@@ -50,17 +50,21 @@ pub struct DccSpec {
     /// Set true for constant correlation (both dynamic coefficients fixed to zero).
     #[serde(default)]
     pub constant: bool,
+    /// Apply Aielli's corrected innovation and parameter-dependent correlation target.
+    /// Defaults to false and cannot be combined with constant correlation.
+    #[serde(default)]
+    pub corrected: bool,
     /// Positive horizon, path count and PCG seed. Use Gaussian margins beyond one period.
     pub forecast: VolatilitySpec,
     /// Exclude and score a trailing panel. Omit to fit through the last return.
     pub evaluation: Option<DccEvaluationSpec>,
 }
 
-/// Expected one-period covariance conditional on the original training sample.
+/// One-period conditional covariance in the filtered history or forecast path.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DccForecast {
-    /// Target period ordinal, starting immediately after the last training period.
+    /// Target period ordinal. Forecasts begin after the final training date.
     pub period: i32,
     /// Row-major asset covariance in squared decimal return units.
     pub covariance: Vec<f64>,
@@ -115,8 +119,15 @@ pub struct DccFit {
     pub alpha: f64,
     /// Weight on the previous unnormalized conditional covariance.
     pub beta: f64,
-    /// Uncentered standardized second moments used as Q target and initial state, row-major.
+    /// Sum of correlation shock and lag loadings, strictly below one.
+    pub persistence: f64,
+    /// True for corrected dynamic conditional correlation.
+    pub corrected: bool,
+    /// Initial state and recursion target, row-major. Standardized second moments
+    /// for CCC and DCC, normalized corrected second moments for corrected DCC.
     pub target: Vec<f64>,
+    /// Dated covariances and correlations before each training return, excluding holdout.
+    pub history: Vec<DccForecast>,
     /// Gaussian correlation log likelihood relative to independent margins.
     pub correlation_log_likelihood: f64,
     /// Iterations for the best converged deterministic start, zero for CCC.
@@ -133,7 +144,7 @@ fn invalid() -> Error {
     Error::Validation("Correlation estimation requires finite, positive definite matrices".into())
 }
 
-fn to_correlation(q: &DMatrix<f64>) -> Result<DMatrix<f64>> {
+pub(crate) fn to_correlation(q: &DMatrix<f64>) -> Result<DMatrix<f64>> {
     let k = q.nrows();
     if k != q.ncols() || q.iter().any(|v| !v.is_finite()) {
         return Err(invalid());
@@ -160,7 +171,9 @@ fn to_correlation(q: &DMatrix<f64>) -> Result<DMatrix<f64>> {
     Ok(r)
 }
 
-fn positive_definite(x: &DMatrix<f64>) -> Result<nalgebra::linalg::Cholesky<f64, nalgebra::Dyn>> {
+pub(crate) fn positive_definite(
+    x: &DMatrix<f64>,
+) -> Result<nalgebra::linalg::Cholesky<f64, nalgebra::Dyn>> {
     let k = x.nrows();
     if k != x.ncols() || x.iter().any(|v| !v.is_finite()) {
         return Err(invalid());
@@ -199,10 +212,47 @@ struct Equation {
     target: DMatrix<f64>,
     alpha: f64,
     beta: f64,
+    corrected: bool,
 }
 
 impl Equation {
+    // Aielli (2013). With the target diagonal fixed at one, the diagonal
+    // path is autonomous. Recompute the transformed moment at each trial.
+    fn new(
+        z: &DMatrix<f64>,
+        target: &DMatrix<f64>,
+        alpha: f64,
+        beta: f64,
+        corrected: bool,
+    ) -> Result<Self> {
+        let target = if corrected {
+            let mut transformed = z.clone();
+            let mut diagonal = DVector::<f64>::from_element(z.nrows(), 1.);
+            for mut row in transformed.column_iter_mut() {
+                for (v, q) in row.iter_mut().zip(diagonal.iter_mut()) {
+                    *v *= q.sqrt();
+                    *q = (1. - alpha - beta) + beta * *q + alpha * (*v * *v);
+                }
+            }
+            let s = to_correlation(&(&transformed * transformed.transpose()))?;
+            positive_definite(&s)?;
+            s
+        } else {
+            target.clone()
+        };
+        Ok(Self {
+            target,
+            alpha,
+            beta,
+            corrected,
+        })
+    }
+
     fn update(&self, q: &mut DMatrix<f64>, innovation: &DVector<f64>) {
+        let adjusted = self
+            .corrected
+            .then(|| DVector::from_fn(q.nrows(), |i, _| q[(i, i)].sqrt() * innovation[i]));
+        let innovation = adjusted.as_ref().unwrap_or(innovation);
         let weight = 1. - self.alpha - self.beta;
         for j in 0..q.ncols() {
             for i in 0..=j {
@@ -216,17 +266,27 @@ impl Equation {
     }
 
     fn filter(&self, z: &DMatrix<f64>) -> Result<(f64, DMatrix<f64>)> {
+        self.filter_with(z, |_, _| Ok(()))
+    }
+
+    fn filter_with(
+        &self,
+        z: &DMatrix<f64>,
+        mut record: impl FnMut(usize, &DMatrix<f64>) -> Result<()>,
+    ) -> Result<(f64, DMatrix<f64>)> {
         let mut q = self.target.clone();
         let mut sum = NeumaierAccumulator::default();
-        for obs in z.column_iter() {
+        for (t, obs) in z.column_iter().enumerate() {
             let shock = obs.into_owned();
-            sum.add(0.5 * shock.norm_squared() - loss(&to_correlation(&q)?, &shock)?)?;
+            let r = to_correlation(&q)?;
+            sum.add(0.5 * shock.norm_squared() - loss(&r, &shock)?)?;
+            record(t, &r)?;
             self.update(&mut q, &shock);
         }
         Ok((sum.get_total()?, q))
     }
 
-    fn estimate(z: &DMatrix<f64>, constant: bool) -> Result<(Self, usize)> {
+    fn estimate(z: &DMatrix<f64>, constant: bool, corrected: bool) -> Result<(Self, usize)> {
         let target = (z * z.transpose()) / z.ncols() as f64;
         positive_definite(&target)?;
         if constant {
@@ -235,6 +295,7 @@ impl Equation {
                     target,
                     alpha: 0.,
                     beta: 0.,
+                    corrected: false,
                 },
                 0,
             ));
@@ -244,11 +305,11 @@ impl Equation {
             let b = x.get(1).map_or(0., |&v| elementary::exp(v));
             let alpha = a / (1. + a + b);
             let beta = b / (1. + a + b);
-            (alpha + beta < 1.).then(|| Self {
-                target: target.clone(),
-                alpha,
-                beta,
-            })
+            if alpha + beta < 1. {
+                Self::new(z, &target, alpha, beta, corrected).ok()
+            } else {
+                None
+            }
         };
         let objective = |x: &[f64]| {
             equation(x)
@@ -258,11 +319,7 @@ impl Equation {
         // At alpha=0 the path is constant for every beta. Test that
         // representative and refit beta=0 as well as the interior.
         let starts: [&[f64]; 3] = [&[0., 3.], &[-1., 0.], &[-1.]];
-        let constant = Self {
-            target: target.clone(),
-            alpha: 0.,
-            beta: 0.,
-        };
+        let constant = Self::new(z, &target, 0., 0., corrected)?;
         let loss = -constant.filter(z)?.0 / z.ncols() as f64;
         let fits = starts.into_iter().filter_map(|start| {
             let fit = minimize(start, objective).ok()?;
@@ -272,11 +329,7 @@ impl Equation {
             .chain(fits)
             .filter(|(eq, _, cost)| {
                 simplex_optimum([eq.alpha, eq.beta], *cost, |[alpha, beta]| {
-                    let probe = Self {
-                        target: target.clone(),
-                        alpha,
-                        beta,
-                    };
+                    let probe = Self::new(z, &target, alpha, beta, corrected).ok()?;
                     probe.filter(z).ok().map(|(ll, _)| -ll / z.ncols() as f64)
                 })
             })
@@ -443,12 +496,15 @@ fn evaluate(
     Ok(scores)
 }
 
-/// Estimate constant or dynamic conditional correlations and forecast covariances.
+/// Estimate constant, dynamic or corrected dynamic conditional correlations.
 ///
 /// Target the training second moment of the standardized marginal shocks.
 /// The recursion is `Q' = (1-a-b) target + a zz' + b Q`, with nonnegative
 /// weights and `a+b<1`. Normalize Q to correlation before scaling by marginal
-/// volatilities. One step is exact. Later steps average conditional covariances
+/// volatilities. For [corrected DCC](https://doi.org/10.1080/07350015.2013.771027)
+/// scale shocks by the current square roots of Q's diagonal before updating
+/// and normalize their sample second moments to obtain the trial target.
+/// One step is exact. Later steps average conditional covariances
 /// along joint Gaussian paths. The optional holdout scores condition on
 /// earlier realized returns without re-estimating parameters or revising
 /// the original forecasts.
@@ -458,7 +514,7 @@ fn evaluate(
 /// * `spec` - Consecutive periods and aligned decimal return rows, one per
 ///   period, in asset-label order. Supply at least twelve training periods
 ///   and more rows than assets. Choose marginal GARCH settings, simulation
-///   horizon and seed, CCC or DCC and an optional out-of-sample comparison.
+///   horizon and seed, CCC, DCC or corrected DCC and an optional out-of-sample comparison.
 ///
 /// # Errors
 ///
@@ -471,6 +527,11 @@ pub fn dcc(spec: &DccSpec) -> Result<DccFit> {
     let holdout = spec.evaluation.as_ref().map_or(0, |e| e.holdout);
     let n = total.saturating_sub(holdout);
     let horizon = spec.forecast.horizon;
+    if spec.corrected && spec.constant {
+        return Err(Error::Validation(
+            "DCC constant and corrected flags are mutually exclusive".into(),
+        ));
+    }
     if k < 2
         || n < 12
         || n <= k
@@ -511,7 +572,12 @@ pub fn dcc(spec: &DccSpec) -> Result<DccFit> {
     let square = k.saturating_mul(k);
     check_workspace(
         square
-            .saturating_mul(horizon.saturating_mul(4).saturating_add(16))
+            .saturating_mul(
+                horizon
+                    .saturating_mul(4)
+                    .saturating_add(16)
+                    .saturating_add(n.saturating_mul(2)),
+            )
             .saturating_add(k.saturating_mul(total).saturating_mul(10))
             .saturating_add(holdout.saturating_mul(10)),
     )?;
@@ -531,8 +597,19 @@ pub fn dcc(spec: &DccSpec) -> Result<DccFit> {
         })
         .collect::<Result<_>>()?;
     let z = DMatrix::from_fn(k, n, |i, j| margins[i].standardized_residuals[j]);
-    let (eq, iterations) = Equation::estimate(&z, spec.constant)?;
-    let (correlation_log_likelihood, q) = eq.filter(&z)?;
+    let (eq, iterations) = Equation::estimate(&z, spec.constant, spec.corrected)?;
+    let mut history = Vec::with_capacity(n);
+    let (correlation_log_likelihood, q) = eq.filter_with(&z, |t, r| {
+        let sd = DVector::from_fn(k, |i, _| margins[i].variance[t].sqrt());
+        let covariance = r.component_mul(&(&sd * sd.transpose()));
+        positive_definite(&covariance)?;
+        history.push(DccForecast {
+            period: spec.periods[t],
+            correlation: r.as_slice().to_vec(),
+            covariance: covariance.as_slice().to_vec(),
+        });
+        Ok(())
+    })?;
     let state = State {
         q,
         h: DVector::from_fn(k, |i, _| margins[i].next_variance),
@@ -549,6 +626,9 @@ pub fn dcc(spec: &DccSpec) -> Result<DccFit> {
         margins,
         alpha: eq.alpha,
         beta: eq.beta,
+        persistence: eq.alpha + eq.beta,
+        corrected: eq.corrected,
+        history,
         target: eq.target.as_slice().to_vec(),
         correlation_log_likelihood,
         iterations,

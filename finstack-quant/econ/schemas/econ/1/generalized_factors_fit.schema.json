@@ -1,0 +1,875 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "DynamicRankFit": {
+      "additionalProperties": false,
+      "description": "Observed spacings and decision at the effective cutoff.",
+      "properties": {
+        "critical_value": {
+          "description": "Effective threshold, either supplied directly or looked up at the requested size.",
+          "format": "double",
+          "type": "number"
+        },
+        "ratios": {
+          "description": "Adjacent spacings ratio for each rank from null plus one through max rank.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "reject": {
+          "description": "True for strict exceedance of the effective cutoff.",
+          "type": "boolean"
+        },
+        "statistic": {
+          "description": "Largest ratio over the specified alternatives.",
+          "format": "double",
+          "type": "number"
+        },
+        "test": {
+          "$ref": "#/$defs/DynamicRankSpec",
+          "description": "Hypotheses, frequency bin and calibration request."
+        }
+      },
+      "required": [
+        "test",
+        "ratios",
+        "statistic",
+        "critical_value",
+        "reject"
+      ],
+      "type": "object"
+    },
+    "DynamicRankSpec": {
+      "additionalProperties": false,
+      "description": "Onatski (2009) spectral spacing test at a single prespecified interior frequency.",
+      "properties": {
+        "bin": {
+          "description": "Interior bin from one to the Bartlett bandwidth, excluding zero frequency.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "critical_value": {
+          "description": "Positive maximum-ratio cutoff from the complex edge law for this alternative width and size.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_rank": {
+          "description": "Upper alternative, above the null and at most the series count minus two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "null_rank": {
+          "description": "Number of dynamic factors under the null, possibly zero.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "size": {
+          "description": "Upper-tail size 0.10, 0.05 or 0.01 for one to eight alternative ranks. Supply either this or a cutoff.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "null_rank",
+        "max_rank",
+        "bin"
+      ],
+      "type": "object"
+    },
+    "GeneralizedSpectrum": {
+      "additionalProperties": false,
+      "description": "Spectral diagnostics at one nonnegative Fourier frequency.",
+      "properties": {
+        "clipped_mass": {
+          "description": "Sum of magnitudes of negative eigenvalues removed after pairwise estimation.",
+          "format": "double",
+          "type": "number"
+        },
+        "eigenvalues": {
+          "description": "Descending nonnegative eigenvalues of the two-sided density per cycle in estimation units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "frequency": {
+          "description": "Cycles per period on the odd grid of length twice the bandwidth plus one.",
+          "format": "double",
+          "type": "number"
+        },
+        "projector_imag": {
+          "description": "Imaginary part under a negative-exponent forward transform.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "projector_real": {
+          "description": "Real part of the orthogonal dynamic projector, series by series.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "frequency",
+        "eigenvalues",
+        "projector_real",
+        "projector_imag",
+        "clipped_mass"
+      ],
+      "type": "object"
+    },
+    "JohansenRank": {
+      "additionalProperties": false,
+      "description": "Rank tests using the upper tails of the asymptotic null distributions.",
+      "properties": {
+        "max_eigen": {
+          "description": "Largest remaining eigenvalue statistic comparing r with r + 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_eigen_critical_10pct": {
+          "description": "Maximum eigenvalue 10% critical value.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_eigen_critical_1pct": {
+          "description": "Maximum eigenvalue 1% critical value.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_eigen_critical_5pct": {
+          "description": "Maximum eigenvalue 5% critical value.",
+          "format": "double",
+          "type": "number"
+        },
+        "rank": {
+          "description": "Null rank r, from zero through the number of series minus one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trace": {
+          "description": "Trace statistic testing rank at most r against higher ranks.",
+          "format": "double",
+          "type": "number"
+        },
+        "trace_critical_10pct": {
+          "description": "Trace 10% critical value.",
+          "format": "double",
+          "type": "number"
+        },
+        "trace_critical_1pct": {
+          "description": "Trace 1% critical value.",
+          "format": "double",
+          "type": "number"
+        },
+        "trace_critical_5pct": {
+          "description": "Trace 5% critical value.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rank",
+        "trace",
+        "max_eigen",
+        "trace_critical_10pct",
+        "trace_critical_5pct",
+        "trace_critical_1pct",
+        "max_eigen_critical_10pct",
+        "max_eigen_critical_5pct",
+        "max_eigen_critical_1pct"
+      ],
+      "type": "object"
+    },
+    "JohansenSpec": {
+      "additionalProperties": false,
+      "description": "Gaussian vector error-correction system with a common levels order.",
+      "properties": {
+        "lags": {
+          "description": "Positive order p of the levels VAR. The test partials out p − 1 lagged changes.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Two to twelve unique labels, in input column and hedge order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "regression": {
+          "$ref": "#/$defs/AdfRegression",
+          "description": "Unrestricted terms in the change equations. None, a constant alone or\na constant and time trend correspond to Johansen cases I, III and V."
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "regression"
+      ],
+      "type": "object"
+    },
+    "JohansenTest": {
+      "additionalProperties": false,
+      "description": "Estimated hedge directions and sequential Johansen rank tests.",
+      "properties": {
+        "eigenvalues": {
+          "description": "Squared canonical correlations in descending order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "max_eigen_rank": {
+          "description": "First rank retained by the sequential 5% maximum eigenvalue tests, or full rank.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_obs": {
+          "description": "Common rows after excluding the first p observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/JohansenSpec",
+          "description": "Series order, level lags and deterministic specification."
+        },
+        "tests": {
+          "description": "Tests in increasing order of the null rank.",
+          "items": {
+            "$ref": "#/$defs/JohansenRank"
+          },
+          "type": "array"
+        },
+        "trace_rank": {
+          "description": "First rank retained by the sequential 5% trace tests, or full rank.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vectors": {
+          "description": "One vector per eigenvalue, in original column order. The largest\nabsolute entry is scaled to +1. Use the leading r rows for rank r.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "n_obs",
+        "spec",
+        "eigenvalues",
+        "vectors",
+        "tests",
+        "trace_rank",
+        "max_eigen_rank"
+      ],
+      "type": "object"
+    },
+    "SingularBlockVar": {
+      "additionalProperties": false,
+      "description": "Fixed-order singular block representation of common dynamics.",
+      "properties": {
+        "blocks": {
+          "description": "Zero-based series indexes of each block in estimation order.",
+          "items": {
+            "items": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "coefficients": {
+          "description": "Centered equation coefficients in input units, response by lag then series.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "responses": {
+          "description": "From impact at zero through horizon, then panel series by principal shock in descending variance order.\nUnits are levels for stationary fits and changes for integrated fits.",
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "retained_share": {
+          "description": "Fraction of innovation variance retained in the dynamic-rank structural shocks, in estimation units.",
+          "format": "double",
+          "type": "number"
+        },
+        "shocks": {
+          "description": "Centered unit sample variance principal shocks, final window after lag trimming.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "spectral_radius": {
+          "description": "Maximum absolute companion root of the assembled system.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "blocks",
+        "coefficients",
+        "spectral_radius",
+        "retained_share",
+        "shocks",
+        "responses"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/generalized_factors_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Time rows in names order give two-sided common components, one-sided common nowcasts and completed observations in original units, two-sided cycles and one-sided band_nowcasts as band-limited deviations in transformed units and a standardized coincident index. Integrated paths start from the initial row or local anchor. Final-window spectra, projectors, common covariance, optional rank decision, overlap and positive-semidefinite corrections describe the fit. Forecast rows begin one period after the final row. The fit records the resolved bandwidth and selected window. Optional cointegration gives normalized Johansen directions on common levels. Optional block_var gives block slopes, principal shock impacts and dynamic responses through the forecast horizon in input units (changes for integrated panels).",
+  "examples": [
+    {
+      "band_nowcasts": [
+        [
+          -1.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          -1.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          2.0
+        ]
+      ],
+      "bandwidth": 1,
+      "block_var": null,
+      "coincident": [
+        -1.32287565553,
+        0.0,
+        1.32287565553,
+        0.0,
+        -1.32287565553,
+        0.0,
+        1.32287565553
+      ],
+      "cointegration": null,
+      "common": [
+        [
+          -1.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          -1.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          2.0
+        ]
+      ],
+      "common_covariance": [
+        [
+          0.571428571429,
+          1.14285714286
+        ],
+        [
+          1.14285714286,
+          2.28571428571
+        ]
+      ],
+      "common_share": 1.0,
+      "completed": [
+        [
+          -1.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          -1.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          2.0
+        ]
+      ],
+      "cycles": [
+        [
+          -1.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          -1.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          2.0
+        ]
+      ],
+      "forecasts": [
+        [
+          1.94289029309e-16,
+          3.88578058619e-16
+        ]
+      ],
+      "means": [
+        0.0,
+        0.0
+      ],
+      "min_overlap": 6,
+      "n_obs": 7,
+      "names": [
+        "a",
+        "b"
+      ],
+      "nowcasts": [
+        [
+          -1.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          -1.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          2.0
+        ]
+      ],
+      "periods": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "rank_test": null,
+      "scales": [
+        1.0,
+        1.0
+      ],
+      "selected_window": null,
+      "spectrum": [
+        {
+          "clipped_mass": 0.0,
+          "eigenvalues": [
+            2.85714285714,
+            0.0
+          ],
+          "frequency": 0.0,
+          "projector_imag": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "projector_real": [
+            [
+              0.2,
+              0.4
+            ],
+            [
+              0.4,
+              0.8
+            ]
+          ]
+        },
+        {
+          "clipped_mass": 0.0,
+          "eigenvalues": [
+            2.85714285714,
+            0.0
+          ],
+          "frequency": 0.333333333333,
+          "projector_imag": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.0,
+              0.0
+            ]
+          ],
+          "projector_real": [
+            [
+              0.2,
+              0.4
+            ],
+            [
+              0.4,
+              0.8
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "band_nowcasts": {
+      "description": "One-sided common deviations in the selected band, in original units or first differences.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "bandwidth": {
+      "description": "Bartlett lag limit actually used, including automatic selection.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "block_var": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SingularBlockVar"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional structural model of the final window's common component."
+    },
+    "coincident": {
+      "description": "Equal-weight average of one-sided common deviations divided by observed series deviations.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "cointegration": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/JohansenTest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional Johansen cointegrating directions on the requested common level columns."
+    },
+    "common": {
+      "description": "Two-sided common levels, using centered zero padding at window boundaries.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "common_covariance": {
+      "description": "Last window's common lag-zero covariance in estimation units.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "common_share": {
+      "description": "Last window's integrated common power as a fraction of total positive power.",
+      "format": "double",
+      "type": "number"
+    },
+    "completed": {
+      "description": "Original levels with missing entries replaced by the one-sided common estimates.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "cycles": {
+      "description": "Zero-mean filter contributions in original units, in first differences for integrated panels.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "forecasts": {
+      "description": "Future common levels in original units, earliest first, conditional on final available columns.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "means": {
+      "description": "Last window's observed means of levels or first differences.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "min_overlap": {
+      "description": "Minimum pair count over all ordered pairs, lags and windows.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "n_obs": {
+      "description": "Input rows before differencing or trimming.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Series order for all observation rows and covariance matrices.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "nowcasts": {
+      "description": "Common levels from generalized projections using current and requested lagged observations.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "periods": {
+      "description": "Periods of recovered rows, excluding the initial integrated anchor and local warmup.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "rank_test": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DynamicRankFit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional dynamic rank test result for the final window."
+    },
+    "scales": {
+      "description": "Last window's divisors in estimation order, one without standardization.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "selected_window": {
+      "description": "Trailing window used after any selection, absent for a single global fit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "spectrum": {
+      "description": "Last window's spectral estimates, including DC and omitting negative conjugates.",
+      "items": {
+        "$ref": "#/$defs/GeneralizedSpectrum"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "bandwidth",
+    "n_obs",
+    "periods",
+    "common",
+    "nowcasts",
+    "completed",
+    "cycles",
+    "band_nowcasts",
+    "coincident",
+    "forecasts",
+    "means",
+    "scales",
+    "min_overlap",
+    "spectrum",
+    "common_covariance",
+    "common_share"
+  ],
+  "title": "GeneralizedFactorsFit",
+  "type": "object"
+}

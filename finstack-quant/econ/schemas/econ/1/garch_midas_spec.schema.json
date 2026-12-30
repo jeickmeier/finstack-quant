@@ -1,0 +1,283 @@
+{
+  "$defs": {
+    "GarchMidasParameters": {
+      "additionalProperties": false,
+      "description": "Parameters of the unit-mean short multiplier and exponential slow variance.",
+      "properties": {
+        "alpha": {
+          "description": "Short loading on squared innovations divided by lagged slow variance.",
+          "format": "double",
+          "type": "number"
+        },
+        "beta": {
+          "description": "Persistence of the short multiplier. Both loadings are nonnegative with sum below one.",
+          "format": "double",
+          "type": "number"
+        },
+        "intercept": {
+          "description": "Intercept of log slow variance in squared decimal return units.",
+          "format": "double",
+          "type": "number"
+        },
+        "loading": {
+          "description": "Log variance change per unit of the weighted driver.",
+          "format": "double",
+          "type": "number"
+        },
+        "shape": {
+          "description": "Second beta shape at least one, with first shape fixed at one.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "intercept",
+        "loading",
+        "shape",
+        "alpha",
+        "beta"
+      ],
+      "type": "object"
+    },
+    "MidasRelease": {
+      "additionalProperties": false,
+      "description": "A high-frequency observation or revision.",
+      "properties": {
+        "available": {
+          "description": "Inclusive publication day of this vintage, in the cutoff calendar.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period": {
+          "description": "High-frequency period ordinal on the same calendar as the anchors.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "value": {
+          "description": "Finite level in the driver's units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "period",
+        "available",
+        "value"
+      ],
+      "type": "object"
+    },
+    "VarianceDriver": {
+      "description": "Source of the lagged variance driver. All releases must precede the target date.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Point-in-time macroeconomic data. New publications replace older vintages.",
+          "properties": {
+            "macro": {
+              "additionalProperties": false,
+              "properties": {
+                "releases": {
+                  "description": "Slow period ordinals, publication days and finite observations.",
+                  "items": {
+                    "$ref": "#/$defs/MidasRelease"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "releases"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "macro"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Overlapping realized sums, updated after every return.",
+          "properties": {
+            "rolling": {
+              "additionalProperties": false,
+              "properties": {
+                "closes": {
+                  "description": "Optional proxy close prices including an initial price. Use squared\nlog price ratios instead of squared input returns when supplied.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "window": {
+                  "description": "Number of consecutive returns per realized sum, at least one.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "window"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "rolling"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Realized sums for the most recent completed blocks.",
+          "properties": {
+            "fixed": {
+              "additionalProperties": false,
+              "properties": {
+                "blocks": {
+                  "description": "One nondecreasing block code per return. The final block is\ncomplete at forecast time.",
+                  "items": {
+                    "format": "int32",
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "closes": {
+                  "description": "Optional positive prices including an initial close, as for rolling.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "blocks"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "fixed"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/garch_midas_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Decompose dated innovation variance into short GARCH and slow MIDAS components.",
+  "examples": [
+    {
+      "driver": {
+        "macro": {
+          "releases": [
+            {
+              "available": 0,
+              "period": 0,
+              "value": -1.0
+            },
+            {
+              "available": 1,
+              "period": 1,
+              "value": 1.0
+            },
+            {
+              "available": 3,
+              "period": 2,
+              "value": -1.0
+            }
+          ]
+        }
+      },
+      "forecast_period": 5,
+      "initial_short": 1.5,
+      "lags": 2,
+      "parameters": {
+        "alpha": 0.2,
+        "beta": 0.5,
+        "intercept": -9.21034037198,
+        "loading": 1.0,
+        "shape": 1.0
+      },
+      "periods": [
+        2,
+        3,
+        4
+      ],
+      "returns": [
+        0.01,
+        0.0,
+        -0.02
+      ]
+    }
+  ],
+  "properties": {
+    "driver": {
+      "$ref": "#/$defs/VarianceDriver",
+      "description": "Point-in-time driver archive or realized variance sampling rule."
+    },
+    "forecast_period": {
+      "description": "Next trading date, strictly after the final period.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "initial_short": {
+      "description": "Positive dimensionless initial multiplier at the first eligible return.",
+      "format": "double",
+      "type": "number"
+    },
+    "lags": {
+      "description": "Number of most recent completed observations to weight, two to 120.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "parameters": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/GarchMidasParameters"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Fixed coefficients. Omit to estimate jointly by Gaussian quasi-likelihood."
+    },
+    "periods": {
+      "description": "Strictly increasing integer dates on the same calendar as publication days.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "returns": {
+      "description": "Zero-mean decimal returns in period order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "periods",
+    "returns",
+    "driver",
+    "lags",
+    "initial_short",
+    "forecast_period"
+  ],
+  "title": "GarchMidasSpec",
+  "type": "object"
+}

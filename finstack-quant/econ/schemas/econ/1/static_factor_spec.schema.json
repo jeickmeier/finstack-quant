@@ -1,0 +1,257 @@
+{
+  "$defs": {
+    "FactorBlock": {
+      "additionalProperties": false,
+      "description": "Series that share a PCA eigenspace.",
+      "properties": {
+        "cap": {
+          "description": "Positive upper bound on retained factors.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "columns": {
+          "description": "Distinct zero-based columns. The blocks must partition the input.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "method": {
+          "$ref": "#/$defs/FactorRank",
+          "description": "Rule for choosing the number of factors in this block."
+        }
+      },
+      "required": [
+        "columns",
+        "cap",
+        "method"
+      ],
+      "type": "object"
+    },
+    "FactorForecast": {
+      "additionalProperties": false,
+      "description": "Joint score VAR and pointwise observation interval settings.",
+      "properties": {
+        "bootstrap": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FactorResampling"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Joint residual block bootstrap. Omit for analytic Gaussian bands."
+        },
+        "horizon": {
+          "description": "Positive forecast horizon in sample periods.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lags": {
+          "description": "Number of preceding score vectors in each equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "description": "Central interval coverage strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lags",
+        "horizon",
+        "level"
+      ],
+      "type": "object"
+    },
+    "FactorRank": {
+      "description": "Retained dimension of one centered block.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Retain a given positive number of axes, subject to the block cap.",
+          "properties": {
+            "fixed": {
+              "additionalProperties": false,
+              "properties": {
+                "rank": {
+                  "description": "Number of axes in decreasing singular value order.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "rank"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "fixed"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "bai_ng1",
+          "description": "Bai–Ng log residual variance with ICp1 penalty.",
+          "type": "string"
+        },
+        {
+          "const": "bai_ng2",
+          "description": "Bai–Ng log residual variance with ICp2 penalty.",
+          "type": "string"
+        },
+        {
+          "const": "bai_ng3",
+          "description": "Bai–Ng log residual variance with ICp3 penalty.",
+          "type": "string"
+        },
+        {
+          "const": "eigen_ratio",
+          "description": "Maximum successive eigenvalue ratio, candidates starting at one.",
+          "type": "string"
+        },
+        {
+          "const": "growth_ratio",
+          "description": "Maximum ratio of successive log residual variance reductions.",
+          "type": "string"
+        },
+        {
+          "const": "onatski",
+          "description": "Iterated Onatski edge gaps with five eigenvalues per edge fit.",
+          "type": "string"
+        }
+      ]
+    },
+    "FactorResampling": {
+      "additionalProperties": false,
+      "description": "Predictive innovation simulation at fixed estimated loadings and dynamics.",
+      "properties": {
+        "block_length": {
+          "description": "Positive number of consecutive residual dates in each nonwrapping block.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "draws": {
+          "description": "Number of complete future paths, at least two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Seed for PCG64 stream zero.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed",
+        "draws",
+        "block_length"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/static_factor_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Extract block principal components with rank diagnostics and optional panel forecasts.",
+  "examples": [
+    {
+      "blocks": [
+        {
+          "cap": 1,
+          "columns": [
+            0,
+            1
+          ],
+          "method": {
+            "fixed": {
+              "rank": 1
+            }
+          }
+        }
+      ],
+      "forecast": null,
+      "names": [
+        "a",
+        "b"
+      ],
+      "standardize": false,
+      "x": [
+        [
+          -1.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          2.0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "blocks": {
+      "description": "Nonempty partition defining the order of the resulting factor axes.",
+      "items": {
+        "$ref": "#/$defs/FactorBlock"
+      },
+      "type": "array"
+    },
+    "forecast": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FactorForecast"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional joint dynamics and projection to the panel."
+    },
+    "names": {
+      "description": "Distinct series names in column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "standardize": {
+      "description": "Divide centered series by sample standard deviations before PCA.",
+      "type": "boolean"
+    },
+    "x": {
+      "description": "Equally spaced finite observations, date by series, oldest first.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "x",
+    "names",
+    "standardize",
+    "blocks"
+  ],
+  "title": "StaticFactorSpec",
+  "type": "object"
+}

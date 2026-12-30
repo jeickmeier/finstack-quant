@@ -10,6 +10,8 @@ reconciliation](INVENTORY.md) accounts for all 338 source rows. All rows
 remain partial against the [roadmap](../../../../docs/plans/todo/ECON-2026-12-13-PARITY.md).
 The original controls use synthetic inputs. The [empirical extension](2026-12-29-empirical.md) also uses public reference data. The [time-series evidence](2026-12-29-stage9.md)
 connects all nine milestones to independent controls and two held-out comparisons.
+The [latent model evidence](2026-12-29-stage10.md) covers the state, volatility,
+factor and nowcast controls and records the release-by-release growth comparison.
 See the [method records](../../../../docs/decisions/financial/econ/README.md)
 and [published references](../../../../docs/REFERENCES.md#econometrics).
 

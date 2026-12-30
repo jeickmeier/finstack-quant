@@ -1,0 +1,641 @@
+{
+  "$defs": {
+    "DrawSummary": {
+      "additionalProperties": false,
+      "description": "Coordinatewise summaries pooled over chains using equal draw weights.",
+      "properties": {
+        "batch_size": {
+          "description": "Full batch length, floor square root of retained draws per chain.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ess": {
+          "description": "Effective sample sizes from nonoverlapping batch means, capped at the sample count.\nAbsent for constant coordinates or fewer than two full batches per chain.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "mcse": {
+          "description": "Monte Carlo errors of means using the positive batch variance with an iid variance floor.\nUnavailable when effective sample sizes cannot be estimated.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "mean": {
+          "description": "Arithmetic means over retained draws.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "r_hat": {
+          "description": "Classical unsplit Gelman–Rubin scale reduction, absent for one chain,\none draw per chain, or zero within-chain variation.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "variance": {
+          "description": "Sample variances with divisor N − 1, absent with one draw.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mean",
+        "ess",
+        "mcse",
+        "r_hat",
+        "batch_size"
+      ],
+      "type": "object"
+    },
+    "TvpResponse": {
+      "additionalProperties": false,
+      "description": "Frozen-date recursive response paths and forecast error variance shares.",
+      "properties": {
+        "date": {
+          "description": "Zero-based input row at which dynamics and contemporaneous impact are frozen.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fevd": {
+          "description": "Variance shares at steps one through horizon, then response and shock.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "irf": {
+          "description": "Original-unit responses to unit variance shocks from impact through horizon,\nflattened by horizon, response and shock.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "date",
+        "irf",
+        "fevd"
+      ],
+      "type": "object"
+    },
+    "TvpStability": {
+      "description": "Screen complete post-training parameter paths using frozen-date companion roots.",
+      "oneOf": [
+        {
+          "const": "all",
+          "description": "Keep all paths, including locally explosive dynamics.",
+          "type": "string"
+        },
+        {
+          "const": "terminal",
+          "description": "Require a stable final observed parameter vector.",
+          "type": "string"
+        },
+        {
+          "const": "every_date",
+          "description": "Require a stable parameter vector at every post-training observation.",
+          "type": "string"
+        }
+      ]
+    },
+    "TvpVarDraw": {
+      "additionalProperties": false,
+      "description": "A complete eligible posterior state path and one future predictive trajectory.",
+      "properties": {
+        "coefficient_steps": {
+          "description": "Coefficient random-walk covariance in row-major equation/term order,\nempty for fixed coefficients. The fit reports the posterior mean.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "coefficients": {
+          "description": "Date, equation, optional intercept and then lag-major series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Date then row-major reduced innovation covariance in squared series units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecasts": {
+          "description": "Terminal-parameter conditional path without future shocks, step then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "iteration": {
+          "description": "One-based sweep number including burn-in and skipped sweeps.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "loading_steps": {
+          "description": "Innovation covariance of each loading row in row-major order, beginning\nat equation two. Empty for fixed loadings. The fit reports posterior means.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "loadings": {
+          "description": "Date then strictly lower triangle by row of recursive innovation regressions.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "log_variance": {
+          "description": "Date then series, natural log of each structural innovation variance.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "predictive": {
+          "description": "Future simulation including state changes and observation shocks, step then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "responses": {
+          "description": "Frozen-parameter structural analysis at requested dates.",
+          "items": {
+            "$ref": "#/$defs/TvpResponse"
+          },
+          "type": "array"
+        },
+        "spectral_radius": {
+          "description": "Frozen-date companion spectral radii, one per post-training row.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "volatility_steps": {
+          "description": "Log variance innovation variances in series order, empty for fixed\ncovariance. The fit reports posterior means.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "iteration",
+        "coefficients",
+        "covariance",
+        "log_variance",
+        "loadings",
+        "coefficient_steps",
+        "loading_steps",
+        "volatility_steps",
+        "spectral_radius",
+        "responses",
+        "forecasts",
+        "predictive"
+      ],
+      "type": "object"
+    },
+    "VarSpec": {
+      "additionalProperties": false,
+      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "properties": {
+        "horizon": {
+          "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "intercept": {
+          "description": "Include a separate unrestricted constant in each equation when true.",
+          "type": "boolean"
+        },
+        "lags": {
+          "description": "Positive number of consecutive past periods used by every equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Nonempty, unique series labels in observation and Cholesky shock order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "intercept",
+        "horizon"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/tvp_var_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Training parameters, smoothed posterior means by date, stability frequencies, recursive responses and FEVD at requested dates, conditional forecasts with terminal parameters frozen, predictive summaries with future shocks and state variation, retention counts and optional paths. Response axes are horizon from zero, response and shock. An empty stability selection fails.",
+  "examples": [
+    {
+      "burn_in": 0,
+      "coefficient_steps": [],
+      "coefficients": [
+        0.4,
+        0.4,
+        0.4
+      ],
+      "covariance": [
+        1.4,
+        1.4,
+        1.4
+      ],
+      "draws": [],
+      "forecasts": [
+        0.8,
+        0.32
+      ],
+      "loading_steps": [],
+      "loadings": [],
+      "log_variance": [
+        0.336472236621,
+        0.336472236621,
+        0.336472236621
+      ],
+      "model": {
+        "horizon": 2,
+        "intercept": false,
+        "lags": 1,
+        "names": [
+          "growth"
+        ]
+      },
+      "n_obs": 3,
+      "p10": [
+        -0.625073233346,
+        -1.36188942149
+      ],
+      "p50": [
+        -0.0887248879183,
+        -0.509904628311
+      ],
+      "p90": [
+        0.263265110658,
+        1.2099116166
+      ],
+      "predictive": {
+        "batch_size": 2,
+        "ess": [
+          4.0,
+          3.78027259906
+        ],
+        "mcse": [
+          0.24895208849,
+          0.760049570893
+        ],
+        "mean": [
+          -0.154567154651,
+          -0.199964824123
+        ],
+        "r_hat": [
+          null,
+          null
+        ],
+        "variance": [
+          0.247908569455,
+          2.18377029757
+        ]
+      },
+      "rejected": 0,
+      "responses": [
+        {
+          "date": 4,
+          "fevd": [
+            1.0,
+            1.0
+          ],
+          "irf": [
+            1.18321595662,
+            0.473286382648,
+            0.189314553059
+          ]
+        },
+        {
+          "date": 6,
+          "fevd": [
+            1.0,
+            1.0
+          ],
+          "irf": [
+            1.18321595662,
+            0.473286382648,
+            0.189314553059
+          ]
+        }
+      ],
+      "retained": 4,
+      "seed": 321,
+      "stability": "terminal",
+      "stable_probability": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "terminal": {
+        "batch_size": 2,
+        "ess": [
+          null
+        ],
+        "mcse": [
+          null
+        ],
+        "mean": [
+          0.4
+        ],
+        "r_hat": [
+          null
+        ],
+        "variance": [
+          0.0
+        ]
+      },
+      "thin": 1,
+      "training": 4,
+      "training_coefficients": [
+        0.4
+      ],
+      "training_covariance": [
+        1.4
+      ],
+      "volatility_steps": []
+    }
+  ],
+  "properties": {
+    "burn_in": {
+      "description": "Initial discarded sweeps.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "coefficient_steps": {
+      "description": "Coefficient random-walk covariance in row-major equation/term order,\nempty for fixed coefficients. The fit reports the posterior mean.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "coefficients": {
+      "description": "Smoothed coefficient means by date, equation and term, beginning at training.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Mean reduced innovation covariance by post-training date then row-major series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "draws": {
+      "description": "Eligible draws by sweep, empty when retention was disabled.",
+      "items": {
+        "$ref": "#/$defs/TvpVarDraw"
+      },
+      "type": "array"
+    },
+    "forecasts": {
+      "description": "Mean conditional path freezing each draw's final parameters, step then series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "loading_steps": {
+      "description": "Innovation covariance of each loading row in row-major order, beginning\nat equation two. Empty for fixed loadings. The fit reports posterior means.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "loadings": {
+      "description": "Smoothed recursive loadings by date then strict lower triangle in row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "log_variance": {
+      "description": "Smoothed log structural variance means by date then series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "model": {
+      "$ref": "#/$defs/VarSpec",
+      "description": "Series, lag order, intercept and horizon used throughout."
+    },
+    "n_obs": {
+      "description": "Number of smoothed post-training dates.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p10": {
+      "description": "Pointwise predictive tenth percentiles by horizon then series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "p50": {
+      "description": "Pointwise predictive medians by horizon then series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "p90": {
+      "description": "Pointwise predictive ninetieth percentiles by horizon then series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "predictive": {
+      "$ref": "#/$defs/DrawSummary",
+      "description": "Future paths including state and observation shocks, step then series.\nBatch diagnostics refer to the eligible draw sequence."
+    },
+    "rejected": {
+      "description": "Number of thinned paths excluded by the stability rule.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "responses": {
+      "description": "Means of draw-specific responses and shares, in requested date order.",
+      "items": {
+        "$ref": "#/$defs/TvpResponse"
+      },
+      "type": "array"
+    },
+    "retained": {
+      "description": "Eligible path count used for all summaries.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "seed": {
+      "description": "Seed used for the chain and future trajectories.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "stability": {
+      "$ref": "#/$defs/TvpStability",
+      "description": "Selection rule applied to complete parameter paths."
+    },
+    "stable_probability": {
+      "description": "Fraction of eligible paths locally stable at each post-training date.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "terminal": {
+      "$ref": "#/$defs/DrawSummary",
+      "description": "Selected terminal coefficients in equation and term order, with sampling diagnostics."
+    },
+    "thin": {
+      "description": "Sweeps between candidate paths.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "training": {
+      "description": "Number of rows used to initialize parameters before smoothing.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "training_coefficients": {
+      "description": "OLS training coefficients, equation then optional intercept and lag-major series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "training_covariance": {
+      "description": "Training innovation covariance, row-major, using the ML divisor.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "volatility_steps": {
+      "description": "Log variance innovation variances in series order, empty for fixed\ncovariance. The fit reports posterior means.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "model",
+    "training",
+    "n_obs",
+    "training_coefficients",
+    "training_covariance",
+    "coefficients",
+    "covariance",
+    "log_variance",
+    "loadings",
+    "coefficient_steps",
+    "loading_steps",
+    "volatility_steps",
+    "stable_probability",
+    "responses",
+    "forecasts",
+    "terminal",
+    "predictive",
+    "p10",
+    "p50",
+    "p90",
+    "stability",
+    "seed",
+    "burn_in",
+    "thin",
+    "retained",
+    "rejected",
+    "draws"
+  ],
+  "title": "TvpVarFit",
+  "type": "object"
+}

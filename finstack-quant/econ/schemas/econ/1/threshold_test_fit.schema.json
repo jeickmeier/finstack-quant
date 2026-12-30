@@ -1,0 +1,399 @@
+{
+  "$defs": {
+    "RegimeForecast": {
+      "additionalProperties": false,
+      "description": "Recursive forecasts in outcome units at horizons one through the requested horizon.",
+      "properties": {
+        "lower": {
+          "description": "Lower equal-tail empirical quantiles of simulated levels.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "mean": {
+          "description": "Monte Carlo conditional means, accounting for regime changes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "path": {
+          "description": "Conditional path with future innovations fixed at zero.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "upper": {
+          "description": "Upper equal-tail empirical quantiles of simulated levels.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "path",
+        "mean",
+        "lower",
+        "upper"
+      ],
+      "type": "object"
+    },
+    "ThresholdCell": {
+      "additionalProperties": false,
+      "description": "Full-rank trimmed cutoff cell with both robust tests at that split.",
+      "properties": {
+        "accepted": {
+          "description": "Membership of this entire cell in the confidence set for the selected delay.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "cutoff": {
+          "description": "Inclusive left endpoint in driver units.",
+          "format": "double",
+          "type": "number"
+        },
+        "delay": {
+          "description": "SETAR delay in periods, absent for an external driver.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lm": {
+          "description": "HC0 statistic using common linear-model residuals.",
+          "format": "double",
+          "type": "number"
+        },
+        "lr": {
+          "description": "Scaled likelihood ratio conditional on the selected delay, absent at other delays.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "next_cutoff": {
+          "description": "Exclusive right endpoint in driver units.",
+          "format": "double",
+          "type": "number"
+        },
+        "rss": {
+          "description": "Residual sum of squares.",
+          "format": "double",
+          "type": "number"
+        },
+        "wald": {
+          "description": "HC0 statistic using unrestricted regime residuals.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cutoff",
+        "next_cutoff",
+        "rss",
+        "lm",
+        "wald"
+      ],
+      "type": "object"
+    },
+    "ThresholdFit": {
+      "additionalProperties": false,
+      "description": "Least-squares threshold estimate on the common set of eligible dates.",
+      "properties": {
+        "candidates": {
+          "description": "Full-rank splits evaluated across all delays.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "coefficients": {
+          "description": "Estimated coefficients for the lower and upper regimes in original units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "counts": {
+          "description": "Count in each regime, lower first.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "cutoff": {
+          "description": "Largest observed driver value in the lower regime, in driver units.",
+          "format": "double",
+          "type": "number"
+        },
+        "delay": {
+          "description": "Selected delay in periods for SETAR, absent for an external driver.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "first": {
+          "description": "Zero-based first fitted date after the common lag and delay history.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rss": {
+          "description": "Sum of squared residuals in squared outcome units.",
+          "format": "double",
+          "type": "number"
+        },
+        "states": {
+          "description": "Regime indicator at each fitted date, zero for driver at or below cutoff.",
+          "items": {
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "terms": {
+          "description": "Intercept, exogenous variables, then lagged outcomes from newest to oldest.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "first",
+        "terms",
+        "cutoff",
+        "coefficients",
+        "counts",
+        "states",
+        "rss",
+        "candidates"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/threshold_test_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Least-squares fit on the common lag and delay sample, residuals, robust supremum LM and Wald tests with Gaussian multiplier probabilities, and the inverted profile likelihood-ratio confidence set conditional on the selected delay. Low states include the cutoff. The profile preserves disconnected accepted cells. Forecasts use fixed parameters and centered regime residual draws.",
+  "examples": [
+    {
+      "critical": 7.35227669416,
+      "fit": {
+        "candidates": 3,
+        "coefficients": [
+          [
+            1.5
+          ],
+          [
+            8.5
+          ]
+        ],
+        "counts": [
+          4,
+          4
+        ],
+        "cutoff": 2.0,
+        "delay": null,
+        "first": 0,
+        "rss": 2.0,
+        "states": [
+          0,
+          0,
+          0,
+          0,
+          1,
+          1,
+          1,
+          1
+        ],
+        "terms": [
+          "intercept"
+        ]
+      },
+      "fitted": [
+        1.5,
+        1.5,
+        1.5,
+        1.5,
+        8.5,
+        8.5,
+        8.5,
+        8.5
+      ],
+      "forecast": null,
+      "lm_p_value": 0.03,
+      "n_obs": 8,
+      "null_rss": 100.0,
+      "profile": [
+        {
+          "accepted": false,
+          "cutoff": 1.0,
+          "delay": null,
+          "lm": 2.61333333333,
+          "lr": 261.333333333,
+          "next_cutoff": 2.0,
+          "rss": 67.3333333333,
+          "wald": 10.9906542056
+        },
+        {
+          "accepted": true,
+          "cutoff": 2.0,
+          "delay": null,
+          "lm": 7.84,
+          "lr": 0.0,
+          "next_cutoff": 3.0,
+          "rss": 2.0,
+          "wald": 392.0
+        },
+        {
+          "accepted": false,
+          "cutoff": 3.0,
+          "delay": null,
+          "lm": 2.61333333333,
+          "lr": 261.333333333,
+          "next_cutoff": 4.0,
+          "rss": 67.3333333333,
+          "wald": 10.9906542056
+        }
+      ],
+      "residuals": [
+        -0.5,
+        0.5,
+        -0.5,
+        0.5,
+        0.5,
+        -0.5,
+        0.5,
+        -0.5
+      ],
+      "sup_lm": 7.84,
+      "sup_wald": 392.0,
+      "variance_ratio": 1.0,
+      "wald_p_value": 0.01
+    }
+  ],
+  "properties": {
+    "critical": {
+      "description": "Hansen asymptotic critical value on the scaled LR scale.",
+      "format": "double",
+      "type": "number"
+    },
+    "fit": {
+      "$ref": "#/$defs/ThresholdFit",
+      "description": "Selected least squares fit with regime memberships."
+    },
+    "fitted": {
+      "description": "Estimated conditional means in chronological order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "forecast": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RegimeForecast"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Forecast bands when requested."
+    },
+    "lm_p_value": {
+      "description": "Inclusive add-one upper-tail multiplier probability for the supremum LM.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_obs": {
+      "description": "Dates in the common estimation window.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "null_rss": {
+      "description": "Pooled linear regression residual sum of squares.",
+      "format": "double",
+      "type": "number"
+    },
+    "profile": {
+      "description": "Admissible splits in ascending delay and cutoff order. The union of\ncells with accepted equal to true is the conditional confidence set.",
+      "items": {
+        "$ref": "#/$defs/ThresholdCell"
+      },
+      "type": "array"
+    },
+    "residuals": {
+      "description": "Chronological outcome minus conditional mean.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sup_lm": {
+      "description": "Supremum robust Lagrange multiplier statistic.",
+      "format": "double",
+      "type": "number"
+    },
+    "sup_wald": {
+      "description": "Supremum robust Wald statistic.",
+      "format": "double",
+      "type": "number"
+    },
+    "variance_ratio": {
+      "description": "Estimated variance ratio dividing the profile LR, or one without a bandwidth.",
+      "format": "double",
+      "type": "number"
+    },
+    "wald_p_value": {
+      "description": "Inclusive add-one upper-tail multiplier probability for the supremum Wald.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "fit",
+    "fitted",
+    "residuals",
+    "null_rss",
+    "sup_lm",
+    "lm_p_value",
+    "sup_wald",
+    "wald_p_value",
+    "critical",
+    "variance_ratio",
+    "profile"
+  ],
+  "title": "ThresholdTestFit",
+  "type": "object"
+}

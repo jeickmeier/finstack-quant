@@ -151,7 +151,29 @@ fn bfgs_update(
 }
 
 pub(crate) fn minimize(start: &[f64], objective: impl Fn(&[f64]) -> f64) -> Result<Optimum> {
+    minimize_with_gradient(start, objective, None)
+}
+
+type Score<'a> = &'a dyn Fn(&[f64]) -> Result<Vec<f64>>;
+
+/// An analytic score, when supplied, is the gradient of the unscaled objective.
+pub(crate) fn minimize_with_gradient(
+    start: &[f64],
+    objective: impl Fn(&[f64]) -> f64,
+    score: Option<Score<'_>>,
+) -> Result<Optimum> {
     let n = start.len();
+    let derivative = |at: &DVector<f64>, scale: f64| {
+        if let Some(score) = score {
+            let g = DVector::from_vec(score(at.as_slice())?) / scale;
+            if g.len() != n || g.iter().any(|v| !v.is_finite()) {
+                return Err(failure("invalid analytic gradient"));
+            }
+            Ok(g)
+        } else {
+            gradient(at, &|p| objective(p) / scale)
+        }
+    };
     if n == 0 || n > MAX_PARAMETERS || start.iter().any(|x| !x.is_finite()) {
         return Err(Error::Validation(
             "Invalid likelihood starting point".into(),
@@ -165,7 +187,7 @@ pub(crate) fn minimize(start: &[f64], objective: impl Fn(&[f64]) -> f64) -> Resu
     let scale = if initial.abs() >= f64::MIN_POSITIVE {
         initial.abs()
     } else {
-        let raw_max = gradient(&x, &objective)?.amax();
+        let raw_max = derivative(&x, 1.)?.amax();
         if raw_max == 0.0 {
             return Ok(Optimum {
                 value: initial,
@@ -177,7 +199,7 @@ pub(crate) fn minimize(start: &[f64], objective: impl Fn(&[f64]) -> f64) -> Resu
     };
     let f = |p: &[f64]| objective(p) / scale;
     let mut cost = initial / scale;
-    let mut grad = gradient(&x, &f)?;
+    let mut grad = derivative(&x, scale)?;
     let initial_norm = grad.amax();
     if initial_norm == 0.0 {
         return Ok(Optimum {
@@ -253,11 +275,12 @@ pub(crate) fn minimize(start: &[f64], objective: impl Fn(&[f64]) -> f64) -> Resu
             // coordinate lies within its own noise floor and probing along the
             // normalized negative gradient finds no lower objective.
             let fd_step = elementary::cbrt(f64::EPSILON);
-            let within_fd_noise = x.iter().zip(grad.iter()).all(|(&xi, &gi)| {
-                let step_i = fd_step * xi.abs().max(1.0);
-                let fd_noise_i = (f64::EPSILON / step_i) * cost.abs();
-                gi.abs() <= stall_tol.max(fd_noise_i)
-            });
+            let within_fd_noise = score.is_none()
+                && x.iter().zip(grad.iter()).all(|(&xi, &gi)| {
+                    let step_i = fd_step * xi.abs().max(1.0);
+                    let fd_noise_i = (f64::EPSILON / step_i) * cost.abs();
+                    gi.abs() <= stall_tol.max(fd_noise_i)
+                });
             if within_fd_noise {
                 let unit_grad = -&grad / norm;
                 let mut probe = x.clone();
@@ -278,7 +301,7 @@ pub(crate) fn minimize(start: &[f64], objective: impl Fn(&[f64]) -> f64) -> Resu
             }
             return Err(failure("line search could not resolve a descent step"));
         };
-        let next_grad = gradient(&next, &f)?;
+        let next_grad = derivative(&next, scale)?;
         let step = &next - &x;
         let change = &next_grad - &grad;
         match bfgs_update(&mut inverse, &step, &change) {

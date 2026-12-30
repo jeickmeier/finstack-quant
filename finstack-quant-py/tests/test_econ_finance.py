@@ -23,6 +23,25 @@ def _check_wire(name: str, result: object) -> None:
     assert json.loads(econ.schema.validate(f"{name}.schema.json", payload)) == []
 
 
+def test_corrected_dcc_excludes_the_holdout_from_the_dated_history() -> None:
+    spec: wire.DccSpec = json.loads(econ.schema.get("dcc_spec.schema.json"))["examples"][0]
+    spec["corrected"] = True
+    fit = econ.dcc(spec)
+    assert fit["corrected"]
+    assert fit["history"][0]["period"] == 1
+    assert fit["history"][-1]["period"] == 21
+    assert fit["forecasts"][0]["period"] == 22
+    # Initial second moments and corrected profile in tests/golden/conditional_covariance.R.
+    assert fit["history"][0]["covariance"][0] == pytest.approx(0.0007, abs=1e-14)
+    assert fit["history"][0]["covariance"][3] == pytest.approx(0.00052380952380952, abs=1e-14)
+    assert fit["target"][1] == pytest.approx(0.29182806782554, abs=1e-5)
+    assert fit["forecasts"][0]["covariance"][1] == pytest.approx(0.00036472068448305, abs=1e-8)
+    _check_wire("dcc_fit", fit)
+    spec["constant"] = True
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        econ.dcc(spec)
+
+
 def test_joint_metrics_keep_paired_rows_with_numpy_fortran_layout_and_named_outputs() -> None:
     data = np.asfortranarray([[0, 1], [1, 4], [2, 7], [3, 10], [4, 13], [5, 16]], dtype=np.float64)
     spec: wire.JointMetricSpec = {
@@ -383,7 +402,6 @@ def test_risk_diagnostics_and_saved_volatility_forecast() -> None:
     y = [-1, 0, 1, 0, -1, 1, 10, -11, 8, -9, 10, -6, 1, -1, 0, 1, -1, 0, 8, -11, 11, -9, 8, -9]
     _check_wire("arch_lm_test", econ.arch_lm(y, {"lags": 2}))
     _check_wire("distribution_fit", econ.distribution_fit(y, {"family": "normal", "seed": 42, "replications": 19}))
-    assert not hasattr(econ, "markov_switching")
     regime = econ.regime({"y": y, "names": [], "x": [], "lags": 0, "train_rows": len(y)})
     _check_wire("regime_fit", regime)
     assert regime.durations[0] * regime.transition[0][1] == pytest.approx(1.0)
@@ -435,3 +453,130 @@ def test_signed_risk_replay_matches_prepared_forecasts() -> None:
     assert coverage["joint_calibration"]["unavailable"]
     with pytest.raises(ValueError, match="ES"):
         econ.risk_backtest(actual, [-0.05] * 8, [-0.03] * 8, {"confidence": 0.95})
+
+
+def test_formation_and_prior_only_spread_signals() -> None:
+    # Exact rebased paths, linear spreads and two-point population moments.
+    prices = [[2, 4, 8], [4, 4, 16], [2, 6, 8]]
+    names = ["a", "b", "c"]
+    assert econ.pair_distances(prices, names) == [[0, 1.25, 0], [1.25, 0, 1.25], [0, 1.25, 0]]
+    assert econ.basket_spread([[2, 1, 1], [6, 2, 2], [5, 1, 1]], [1, -1, -1]) == [0, 2, 3]
+    assert econ.spread_scores([0, 2], [4, 2, 0]) == [3, 1, -1]
+    assert econ.rolling_spread_scores([0, 2, 4, 2, 0], 2) == [3, -1, -3]
+    assert econ.band_positions([3, 3, 1, 2, 1, 0.5, -2, -1, 3, 0, -2], 2, 0.5) == [
+        0,
+        0,
+        0,
+        -1,
+        -1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        1,
+    ]
+    # Independent NumPy VAR projection documented in econ/tests/diagnostic.rs.
+    x = [
+        [1, 2, 4],
+        [2, 4, 3],
+        [3, 5, 6],
+        [5, 2, 2],
+        [2, 7, 8],
+        [6, 8, 4],
+        [9, 2, 1],
+        [4, 8, 7],
+        [3, 9, 6],
+        [7, 3, 4],
+        [8, 7, 3],
+        [2, 8, 2],
+    ]
+    assert econ.least_predictable_basket(x, names) == pytest.approx(
+        [0.8015241554693517, -0.306518611947481, 1.0], abs=1e-10, rel=0
+    )
+    spec: wire.BasketSpec = {
+        "names": ["a", "b", "c"],
+        "grid": [-2, -1, 0, 1, 2],
+        "gross_units": 4,
+        "max_net_units": 0,
+        "max_legs": 3,
+        "min_std": 1.5,
+        "max_std": 2.0,
+        "exposures": [{"loadings": [1, 2, -1], "lower": 0, "upper": 1}],
+        "turnover": {"previous_units": [2, 0, -2], "max_units": 2},
+    }
+    fit = econ.constrained_basket(x, spec)
+    _check_wire("basket_spec", spec)
+    _check_wire("basket_fit", fit)
+    assert fit["units"] == [2, -1, -1]
+    assert fit["weights"] == [0.5, -0.25, -0.25]
+    assert fit["feasible"] == 2
+    assert fit["turnover_units"] == 2
+    assert fit["exposures"] == [0.25]
+    assert fit["spread_std"] == pytest.approx(1.9402223609466405, abs=1e-10, rel=0)
+    assert fit["predictability"] == pytest.approx(0.17622251878464326, abs=1e-10, rel=0)
+    assert fit["lower_bound"] == pytest.approx(5.656469250114321e-05, abs=1e-10, rel=0)
+    with pytest.raises(ValueError, match="No feasible"):
+        econ.constrained_basket(x, {**spec, "max_std": 1.6})
+    with pytest.raises(ValueError, match="strictly positive"):
+        econ.pair_distances([[1, 0], [1, 2]], ["a", "b"])
+    with pytest.raises(ValueError, match="column"):
+        econ.basket_spread(prices, [1, -1])
+    with pytest.raises(ValueError, match="exit"):
+        econ.band_positions([1, 2], 2, 2)
+    with pytest.raises(TypeError):
+        econ.rolling_spread_scores([1, 2, 3], True)
+
+
+def test_relative_value_methods_match_independent_r_controls() -> None:
+    # Fixed controls and matrix conventions in econ/PAIRS_AND_BASKETS.md.
+    names = ["a", "b", "c"]
+    x = [
+        [1, 2, 4],
+        [2, 4, 3],
+        [3, 5, 6],
+        [5, 2, 2],
+        [2, 7, 8],
+        [6, 8, 4],
+        [9, 2, 1],
+        [4, 8, 7],
+        [3, 9, 6],
+        [7, 3, 4],
+        [8, 7, 3],
+        [2, 8, 2],
+    ]
+    fit = econ.partial_cointegration(
+        [4, 3, 6, 2, 8, 4, 1, 7, 6, 4, 3, 2],
+        [1, 2, 3, 5, 2, 6, 9, 4, 3, 7, 8, 2],
+        10,
+        [-0.5, 0, 0.5, 0.8],
+        [0, 0.25, 0.5, 0.75, 1],
+    )
+    _check_wire("partial_fit", fit)
+    assert fit["beta"] == pytest.approx(-0.8045834294976081, abs=1e-10, rel=0)
+    assert fit["transient"][-1] == pytest.approx(-2.5578732166837388, abs=1e-10, rel=0)
+    vine = econ.vine_scores(x, names, 8)
+    _check_wire("vine_fit", vine)
+    assert vine["probabilities"] == pytest.approx(
+        [0.03240930771717486, 0.9523310919275578, 0.3216816268178831, 0.00002864147309422478], abs=1e-10, rel=0
+    )
+    assert econ.ou_passage(-0.5, 1, 0, 1, 1) == pytest.approx(4.731392761083201, abs=1e-10, rel=0)
+    cycle = econ.ou_thresholds(0, 1, 1, 0.5)
+    _check_wire("ou_bands", cycle)
+    assert cycle["exit"] == pytest.approx(0.7786247197212174, abs=1e-10, rel=0)
+    sparse = econ.sparse_basket(x, names, 2)
+    _check_wire("sparse_fit", sparse)
+    assert sparse["selected"] == ["a", "c"]
+    assert sparse["weights"] == pytest.approx([0.7306148841409833, 0, 1], abs=1e-10, rel=0)
+    groups = econ.pair_clusters(x, names, 0.501)
+    _check_wire("cluster_fit", groups)
+    assert groups["labels"] == [0, 1, 0]
+    assert econ.kernel_residuals(x, names, 8, 1, 0.1) == pytest.approx(
+        [-0.9110789199625691, 2.294582199709977, 0.0655166667022824, -5.732742407865034], abs=1e-10, rel=0
+    )
+    with pytest.raises(TypeError):
+        econ.vine_scores(x, names, True)
+    with pytest.raises(ValueError, match="Invalid kernel"):
+        econ.kernel_residuals(x, names, 8, 1, 0)
+    with pytest.raises(ValueError, match="round-trip cost"):
+        econ.ou_thresholds(0, 1, 1, 0)

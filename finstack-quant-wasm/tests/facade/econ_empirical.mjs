@@ -1,3 +1,4 @@
+import { latentCases } from './econ_latent.mjs';
 // Independent numerical controls and input data are documented by family in
 // finstack-quant/econ/tests/golden. The same calls run in Node and the browser.
 export const empiricalCallbacks = {
@@ -39,6 +40,7 @@ function check(name, spec, expected, invalid) {
 }
 
 export const empiricalCases = {
+  ...latentCases(check),
   arSpectrum: check(
     'arSpectrum',
     {
@@ -78,7 +80,15 @@ export const empiricalCases = {
   ),
   beveridgeNelson: check(
     'beveridgeNelson',
-    { y: [1, 2, 3, 5, 8, 4, 2, 7], periods: null, p: 1, q: 0, intercept: true },
+    {
+      y: [1, 2, 3, 5, 8, 4, 2, 7],
+      periods: null,
+      p: 1,
+      q: 0,
+      intercept: true,
+      method: 'css',
+      fixed: null,
+    },
     {
       periods: [2, 3, 4, 5, 6, 7],
       drift: 0.737704918032787,

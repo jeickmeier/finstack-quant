@@ -1,0 +1,171 @@
+{
+  "$defs": {
+    "ArfimaFixed": {
+      "additionalProperties": false,
+      "description": "Known ARFIMA parameters for evaluating a likelihood without fitting.",
+      "properties": {
+        "ar": {
+          "description": "Stationary AR coefficients starting at lag one.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "ma": {
+          "description": "Invertible MA coefficients starting at lag one with positive signs.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "mean": {
+          "description": "Unconditional level mean, zero when mean estimation is disabled.",
+          "format": "double",
+          "type": "number"
+        },
+        "variance": {
+          "description": "Strictly positive innovation variance in squared level units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "ar",
+        "ma",
+        "mean",
+        "variance"
+      ],
+      "type": "object"
+    },
+    "ArfimaMethod": {
+      "description": "History assumption for fractional differencing and prediction.",
+      "oneOf": [
+        {
+          "const": "conditional",
+          "description": "Truncated fractional differences, zero centered prehistory and zero initial shocks.",
+          "type": "string"
+        },
+        {
+          "const": "durbin_levinson",
+          "description": "Stationary Gaussian innovations with a finite short-memory impulse response.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/arfima_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit a stationary fractional ARIMA and forecast in level units.",
+  "examples": [
+    {
+      "d": 0.25,
+      "fixed": {
+        "ar": [],
+        "ma": [],
+        "mean": 0.0,
+        "variance": 1.0
+      },
+      "horizon": 2,
+      "mean": false,
+      "method": "conditional",
+      "p": 0,
+      "periods": null,
+      "q": 0,
+      "truncation": 5,
+      "y": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "properties": {
+    "d": {
+      "description": "Fractional order strictly between -0.5 and 0.5. Omit to estimate.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "fixed": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ArfimaFixed"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional parameter point, requiring an explicit d."
+    },
+    "horizon": {
+      "description": "Number of future observations to predict, at least one.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mean": {
+      "description": "Include an unconditional level mean. Otherwise assume zero.",
+      "type": "boolean"
+    },
+    "method": {
+      "$ref": "#/$defs/ArfimaMethod",
+      "description": "Initialization and likelihood convention."
+    },
+    "p": {
+      "description": "Number of autoregressive coefficients.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "periods": {
+      "description": "Optional consecutive integer dates in observation order.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "q": {
+      "description": "Number of moving-average coefficients.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "truncation": {
+      "description": "Positive maximum difference lag for conditional estimation, or maximum\nshort-memory impulse lag for stationary prediction. Must cover q and,\nfor stationary prediction, p. Fixed d zero bypasses both approximations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "y": {
+      "description": "Finite observations in chronological order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "p",
+    "q",
+    "mean",
+    "method",
+    "truncation",
+    "horizon"
+  ],
+  "title": "ArfimaSpec",
+  "type": "object"
+}

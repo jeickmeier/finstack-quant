@@ -1,0 +1,309 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "DynamicRankSpec": {
+      "additionalProperties": false,
+      "description": "Onatski (2009) spectral spacing test at a single prespecified interior frequency.",
+      "properties": {
+        "bin": {
+          "description": "Interior bin from one to the Bartlett bandwidth, excluding zero frequency.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "critical_value": {
+          "description": "Positive maximum-ratio cutoff from the complex edge law for this alternative width and size.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_rank": {
+          "description": "Upper alternative, above the null and at most the series count minus two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "null_rank": {
+          "description": "Number of dynamic factors under the null, possibly zero.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "size": {
+          "description": "Upper-tail size 0.10, 0.05 or 0.01 for one to eight alternative ranks. Supply either this or a cutoff.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "null_rank",
+        "max_rank",
+        "bin"
+      ],
+      "type": "object"
+    },
+    "JohansenSpec": {
+      "additionalProperties": false,
+      "description": "Gaussian vector error-correction system with a common levels order.",
+      "properties": {
+        "lags": {
+          "description": "Positive order p of the levels VAR. The test partials out p − 1 lagged changes.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Two to twelve unique labels, in input column and hedge order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "regression": {
+          "$ref": "#/$defs/AdfRegression",
+          "description": "Unrestricted terms in the change equations. None, a constant alone or\na constant and time trend correspond to Johansen cases I, III and V."
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "regression"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/generalized_factors_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Recover generalized dynamic factors and ragged-panel nowcasts with Bartlett spectra.",
+  "examples": [
+    {
+      "auto_window": null,
+      "band": null,
+      "bandwidth": 1,
+      "block_lags": null,
+      "cointegration": null,
+      "history": null,
+      "horizon": 1,
+      "integrated": false,
+      "local_window": null,
+      "names": [
+        "a",
+        "b"
+      ],
+      "periods": null,
+      "rank": 1,
+      "rank_test": null,
+      "standardize": false,
+      "static_rank": null,
+      "values": [
+        [
+          -1.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          -1.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          2.0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "auto_window": {
+      "description": "At least two distinct trailing spans of three or more rows, instead of local_window.\nThe longest span plus its floored square root forms a pilot excluded from reported endpoints.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "band": {
+      "description": "Inclusive frequency interval in cycles per period in [0, 0.5]. Omit for all bins.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "bandwidth": {
+      "description": "Bartlett lag limit below the transformed window length. Zero selects automatically.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "block_lags": {
+      "description": "Optional singular block VAR lag order from one through the effective bandwidth.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "cointegration": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/JohansenSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional Johansen system on an ordered subset of reconstructed integrated common levels."
+    },
+    "history": {
+      "description": "Number of lagged panel rows to include in the one-sided projection. Defaults to zero.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "horizon": {
+      "description": "Future periods for common projections, from zero to the Bartlett lag limit minus history.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "integrated": {
+      "description": "Estimate on first differences and accumulate fitted changes from an observed level.",
+      "type": "boolean"
+    },
+    "local_window": {
+      "description": "Optional trailing estimation span of at least three transformed rows. Emit each endpoint.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "names": {
+      "description": "Distinct nonblank series labels in data column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "periods": {
+      "description": "Optional consecutive increasing integer periods. Defaults to zero-based row indexes.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "rank": {
+      "description": "Dynamic principal components retained at every frequency, positive and below panel width.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "rank_test": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DynamicRankSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional spacing-ratio test applied to the final window."
+    },
+    "standardize": {
+      "description": "Divide each centered series by its observed population standard deviation.",
+      "type": "boolean"
+    },
+    "static_rank": {
+      "description": "Positive number of generalized directions for one-sided projection. Omit for all estimable directions.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "values": {
+      "description": "Chronological rows of finite levels in original units. Null marks a missing observation.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "values",
+    "rank",
+    "bandwidth",
+    "standardize",
+    "integrated",
+    "horizon"
+  ],
+  "title": "GeneralizedFactorsSpec",
+  "type": "object"
+}

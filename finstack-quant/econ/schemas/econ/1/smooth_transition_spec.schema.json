@@ -1,0 +1,241 @@
+{
+  "$defs": {
+    "RegimeForecastSpec": {
+      "additionalProperties": false,
+      "description": "Recursive residual bootstrap conditional on estimated autoregression parameters.",
+      "properties": {
+        "draws": {
+          "description": "Number of simulation paths, at least two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "future_driver": {
+          "description": "One finite trigger per forecast period, in the same units as the training\ndriver. Required for external drivers and absent for self-exciting fits.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "future_x": {
+          "default": [],
+          "description": "Finite predictors by forecast period and then model column order,\nexcluding intercept and outcome lags. Exactly horizon times the number\nof exogenous columns. Omit or supply an empty array without predictors.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "horizon": {
+          "description": "Positive number of future periods to simulate.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "default": 0.95,
+          "description": "Central prediction interval probability, default 0.95.",
+          "format": "double",
+          "type": "number"
+        },
+        "seed": {
+          "description": "PCG seed from zero through 2^53 - 1.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "horizon",
+        "draws",
+        "seed"
+      ],
+      "type": "object"
+    },
+    "TransitionFamily": {
+      "description": "Smooth weight assigned to equation two on a standardized transition variable.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "Select ESTR for the smallest quadratic-test probability and LSTR1 otherwise.",
+          "type": "string"
+        },
+        {
+          "const": "lstr1",
+          "description": "Increasing logistic with one location.",
+          "type": "string"
+        },
+        {
+          "const": "lstr2",
+          "description": "Logistic of the product of distances from two ordered locations.",
+          "type": "string"
+        },
+        {
+          "const": "estr",
+          "description": "One minus Gaussian-shaped exponential centered on one location.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/smooth_transition_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit a profiled smooth-transition autoregression and run third-order linearity and family-selection tests.",
+  "examples": [
+    {
+      "delay": null,
+      "driver": [
+        0.0,
+        -2.0,
+        -1.0,
+        1.0,
+        0.0,
+        1.5,
+        -0.5,
+        2.0,
+        0.5,
+        -1.5,
+        -2.0,
+        -1.0,
+        1.0,
+        0.0,
+        1.5,
+        -0.5,
+        2.0,
+        0.5,
+        -1.5,
+        -2.0,
+        -1.0,
+        1.0,
+        0.0,
+        1.5,
+        -0.5,
+        2.0,
+        0.5,
+        -1.5,
+        -2.0,
+        -1.0,
+        1.0,
+        0.0,
+        1.5,
+        -0.5,
+        2.0,
+        0.5,
+        -1.5
+      ],
+      "family": "lstr1",
+      "forecast": null,
+      "grid": 7,
+      "lags": 1,
+      "y": [
+        2.0,
+        0.79052,
+        0.15417,
+        1.37112,
+        0.65125,
+        1.32149,
+        0.47906,
+        1.41385,
+        0.85043,
+        0.14722,
+        -0.27876,
+        -0.43388,
+        1.57458,
+        0.68552,
+        1.27609,
+        0.49257,
+        1.39584,
+        0.79796,
+        0.11854,
+        -0.31178,
+        -0.44134,
+        1.58536,
+        0.71169,
+        1.23456,
+        0.41002,
+        1.48313,
+        0.80208,
+        0.12233,
+        -0.321,
+        -0.4713,
+        1.58067,
+        0.69559,
+        1.26657,
+        0.47463,
+        1.42812,
+        0.81183,
+        0.11543
+      ]
+    }
+  ],
+  "properties": {
+    "delay": {
+      "description": "Positive delay in periods, default one. Omit for an external driver.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "driver": {
+      "description": "Finite transition variable for every date. Omit for a self-exciting model.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "family": {
+      "$ref": "#/$defs/TransitionFamily",
+      "default": "auto",
+      "description": "Transition family or automatic selection by sequential tests."
+    },
+    "forecast": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RegimeForecastSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional residual bootstrap predictions. Supply future_driver for\nevery forecast date when fitting an external transition variable."
+    },
+    "grid": {
+      "default": 7,
+      "description": "Initial grid size per axis, 3 to 20 inclusive. Defaults to seven.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lags": {
+      "description": "Positive autoregressive order, common to both equations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "y": {
+      "description": "Consecutive finite levels, oldest first.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "lags"
+  ],
+  "title": "SmoothTransitionSpec",
+  "type": "object"
+}

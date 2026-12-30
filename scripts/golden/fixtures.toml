@@ -202,6 +202,24 @@ files = [
     "finstack-quant/econ/tests/golden/conditional.json",
 ]
 
+[external_generator.econ_conditional_covariance]
+script = "finstack-quant/econ/tests/golden/conditional_covariance.R"
+files = [
+    "finstack-quant/econ/tests/golden/conditional_covariance.json",
+]
+
+[external_generator.econ_conditional_variance]
+script = "finstack-quant/econ/tests/golden/conditional_variance.R"
+files = [
+    "finstack-quant/econ/tests/golden/conditional_variance_returns.txt",
+]
+
+[external_generator.econ_factor_var]
+script = "finstack-quant/econ/tests/golden/factor_var.R"
+files = [
+    "finstack-quant/econ/tests/golden/factor_var.json",
+]
+
 [external_generator.econ_did]
 script = "finstack-quant/econ/tests/golden/did.R"
 files = [

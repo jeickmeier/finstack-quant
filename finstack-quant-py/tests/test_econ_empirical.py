@@ -7,8 +7,10 @@ from typing import Any
 import pytest
 
 from finstack_quant import econ
+from tests.econ_latent_cases import LATENT_CASES
 
 _CASES = {
+    **LATENT_CASES,
     "ar_spectrum": (
         {"y": [1.0, 1.0, 0.0, 1.0, 0.5], "periods": None, "order": 1, "intercept": False, "frequency": [0.0, 0.5]},
         {"n_obs": 4, "ar": [0.5], "variance": 0.375},
@@ -35,7 +37,15 @@ _CASES = {
         {"high": 2},
     ),
     "beveridge_nelson": (
-        {"y": [1, 2, 3, 5, 8, 4, 2, 7], "periods": None, "p": 1, "q": 0, "intercept": True},
+        {
+            "y": [1, 2, 3, 5, 8, 4, 2, 7],
+            "periods": None,
+            "p": 1,
+            "q": 0,
+            "intercept": True,
+            "method": "css",
+            "fixed": None,
+        },
         {
             "periods": [2, 3, 4, 5, 6, 7],
             "drift": 0.737704918032787,
@@ -1869,3 +1879,224 @@ def test_empirical(name: str) -> None:
     _check(operation(spec, *args), expected)
     with pytest.raises(ValueError, match=r"\S"):
         operation({**spec, **invalid}, *args)
+
+
+def test_order_selection_and_factor_structure() -> None:
+    # Base R HEGY / KPSS worksheet and the independent common-spectrum reconstruction.
+    selected = econ.sarima({
+        "y": [
+            2,
+            -3,
+            -3,
+            -2,
+            3,
+            -5,
+            -4,
+            -3,
+            6,
+            -7,
+            -5,
+            0,
+            5,
+            -10,
+            -8,
+            -3,
+            2,
+            -9,
+            -8,
+            -2,
+            5,
+            -12,
+            -11,
+            -2,
+            7,
+            -15,
+            -13,
+            -3,
+            9,
+            -17,
+            -13,
+            -6,
+            8,
+            -17,
+            -14,
+            -6,
+            6,
+            -16,
+            -15,
+            -5,
+            9,
+            -16,
+            -14,
+            -6,
+            9,
+            -18,
+            -17,
+            -9,
+            12,
+            -15,
+            -16,
+            -11,
+            11,
+            -16,
+            -18,
+            -11,
+            9,
+            -18,
+            -15,
+            -12,
+            11,
+            -16,
+            -13,
+            -9,
+        ],
+        "orders": [{"p": 0, "d": 2, "q": 0, "seasonal_p": 0, "seasonal_d": 1, "seasonal_q": 0}],
+        "period": 4,
+        "method": "exact",
+        "term": "none",
+        "search": "grid",
+        "criterion": "aic",
+        "horizon": 2,
+        "level": 0.95,
+        "differencing": {"bandwidth": 1, "simulations": 199, "seed": 17},
+    })
+    _check(
+        selected,
+        {"n_obs": 60, "order": {"d": 0, "seasonal_d": 1}, "variance": 4.016666666666667, "forecasts": [11, -16]},
+    )
+    _check(selected["seasonal_test"]["tests"][3]["statistic"], 0.5400023883499716)
+    _check(selected["ordinary_tests"][0]["statistic"], 0.24658687405277435)
+    _check(
+        econ.generalized_factors({
+            "names": ["a", "b", "c", "d"],
+            "values": [
+                [1, 5, 9, 2],
+                [3, 6, 8, 3],
+                [2, 2, 6, 1],
+                [4, 4, 2, 4],
+                [7, 3, 1, 7],
+                [8, 1, 3, 9],
+                [6, 8, 5, 6],
+                [5, 7, 7, 8],
+                [9, 5, 6, 4],
+                [7, 9, 4, 3],
+                [8, 10, 6, 7],
+                [12, 7, 1, 8],
+            ],
+            "periods": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+            "rank": 2,
+            "bandwidth": 0,
+            "standardize": True,
+            "integrated": True,
+            "local_window": None,
+            "band": [0.15, 0.25],
+            "static_rank": 2,
+            "rank_test": {"null_rank": 0, "max_rank": 2, "bin": 1, "critical_value": None, "size": 0.05},
+            "horizon": 2,
+            "history": None,
+            "block_lags": 1,
+            "cointegration": {"names": ["d", "b", "a"], "lags": 1, "regression": "constant"},
+            "auto_window": None,
+        }),
+        {
+            "n_obs": 12,
+            "bandwidth": 2,
+            "rank_test": {"critical_value": 5.73},
+            "cointegration": {
+                "n_obs": 10,
+                "eigenvalues": [0.7047425635150736, 0.3783942554704112, 0.043782418350558],
+                "vectors": [
+                    [-0.5444818306638995, -0.6111460492876559, 1.0],
+                    [1.0, -0.2910745203817042, -0.3422785322886077],
+                    [-0.2327473963828139, 0.5239391810937093, 1.0],
+                ],
+            },
+            "block_var": {
+                "blocks": [[0, 1, 2], [3, 0, 1]],
+                "retained_share": 0.7875831140810152,
+                "spectral_radius": 0.5890446740681721,
+            },
+        },
+    )
+    panel = LATENT_CASES["factor_system"][0]
+    _check(
+        econ.factor_system({**panel, "transition_lags": 1}),
+        {
+            "stable": True,
+            "transition": [[[-0.4861351402637485]]],
+            "factor_forecasts": [[-0.3624799205791202], [0.176214227033523]],
+        },
+    )
+    with pytest.raises(ValueError, match=r"\S"):
+        econ.factor_system({**panel, "transition_lags": 0})
+
+
+def test_regime_forecasts_condition_on_future_inputs() -> None:
+    # R predict.lm and joint nls trajectories, see golden/regimes.R.
+    threshold = LATENT_CASES["threshold_test"][0]
+    model = {
+        **threshold["model"],
+        "names": ["activity"],
+        "x": [1, 1, 1, 2, 3, 4, 5, 1, 3, 1, 4, 2],
+        "y": [2.2, 1.7, 1.8, 3.1, 4.2, 4.8, 1.3, 4.5, 2.3, 4.3, 1.9, 3.1],
+        "driver": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+    }
+    path = {"horizon": 3, "draws": 99, "seed": 31, "future_driver": [6, 7, 3], "future_x": [1.5, 4, 2]}
+    _check(
+        econ.threshold_test({**threshold, "model": model, "forecast": path})["forecast"]["path"],
+        [2.460416666666666, 1.86, 2.966666666666666],
+    )
+    smooth = LATENT_CASES["smooth_transition"][0]
+    forecast = {"horizon": 3, "draws": 99, "seed": 31, "future_driver": [0.5, -2, 1.5]}
+    fit = econ.smooth_transition({**smooth, "forecast": forecast})
+    assert fit["forecast"]["path"] == pytest.approx(
+        [0.9961533900309847, 0.2117543490303289, 1.4943492982300119], abs=2e-6, rel=0
+    )
+    with pytest.raises(ValueError, match=r"\S"):
+        econ.smooth_transition({**smooth, "forecast": {**forecast, "future_driver": [1]}})
+
+
+def test_diffuse_simulation_requires_observations() -> None:
+    # One observation under a flat location prior has its likelihood as posterior.
+    spec = LATENT_CASES["simulation_smoother"][0]
+    model = {**spec["model"], "initialization": {"diffuse": {"states": [0]}}}
+    _check(econ.simulation_smoother({**spec, "model": model}), {"conditional_mean": [2], "conditional_covariance": [1]})
+    with pytest.raises(ValueError, match=r"\S"):
+        econ.simulation_smoother({**spec, "model": {**model, "observed": [False]}})
+
+
+def test_adaptive_adjustment_and_autoregressive_seats() -> None:
+    # Independent endpoint and spectral controls in seasonal.R and seasonal_seats.R.
+    spec = LATENT_CASES["seasonal_adjustment"][0]
+    fit = econ.seasonal_adjustment({**spec, "x11": {"asymmetric": True}})
+    _check(
+        fit["x11"],
+        {
+            "asymmetric": True,
+            "trend_span": 5,
+            "seasonal_span": 5,
+            "ic_ratio": 0.4746410212921987,
+            "msr": 4.618201231124756,
+        },
+    )
+    assert fit["components"]["trend"][0] == pytest.approx(14.19579848459007, abs=2e-11, rel=0)
+    assert fit["components"]["adjusted"][23] == pytest.approx(25.50571386816466, abs=2e-11, rel=0)
+    with pytest.raises(ValueError, match=r"\S"):
+        econ.seasonal_adjustment({**spec, "x11": {"asymmetric": True, "sigma": [2, 1]}})
+    seats = econ.seasonal_adjustment({
+        **spec,
+        "method": "seats",
+        "orders": [{"p": 1, "d": 1, "q": 1, "seasonal_p": 0, "seasonal_d": 1, "seasonal_q": 1}],
+        "fixed": {
+            "ar": [0.65],
+            "ma": [-0.5],
+            "seasonal_ar": [],
+            "seasonal_ma": [-0.6],
+            "regression": [],
+            "constant": 0,
+            "variance": 1,
+        },
+    })
+    assert seats["method"] == "seats"
+    assert seats["components"]["trend"][0] == pytest.approx(14.245668553884153, abs=2e-8, rel=0)
+    assert seats["components"]["adjusted"][23] == pytest.approx(24.58544569753317, abs=2e-8, rel=0)

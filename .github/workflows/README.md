@@ -45,6 +45,7 @@ change the mise tool-cache key.
 
 | File | Triggers | What it runs |
 | --- | --- | --- |
+| [`econ-julia.yml`](econ-julia.yml) | Manual | Run the [pinned Econ comparisons](../../finstack-quant/econ/tests/golden/julia/README.md) for stage 8, 9, 10 or the full suite with `mise run econ-julia-test`. |
 | `checks.yml` | manual; called by `pr.yml`, `nightly.yml` and `release.yml` | The fast tier: supply-chain audit, lint, generated-artifact drift, and the uninstrumented fast tests on all three surfaces. |
 | `full-checks.yml` | manual on any branch; called by `nightly.yml` and `release.yml` | The full tier: Rust and Python coverage, SonarQube (`master` only), docs and doctests, and the slow Rust and Python suites. |
 | `pr.yml` | pull request into `master` or `release/**` | The fast tier, the upstream check for release branches, then the `PR gate` check the rulesets require. |

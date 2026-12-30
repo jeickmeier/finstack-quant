@@ -304,8 +304,14 @@ pub(super) fn estimate(spec: &DynamicFactorSpec, v: &Vintage<'_>) -> Result<Esti
         .ok_or_else(|| Error::Computation("Dynamic factor EM exceeded its iteration budget".into()))
 }
 
-// Replays distinguish exhausted iterations from a numerical failure.
-pub(super) fn try_estimate(spec: &DynamicFactorSpec, v: &Vintage<'_>) -> Result<Option<Estimated>> {
+pub(crate) struct Training {
+    pub(crate) means: Vec<f64>,
+    pub(crate) scales: Vec<f64>,
+    pub(crate) full: Vec<Option<f64>>,
+    pub(crate) dates: usize,
+}
+
+pub(crate) fn training(spec: &DynamicFactorSpec, v: &Vintage<'_>) -> Result<Training> {
     let mut means = Vec::with_capacity(v.width);
     let mut scales = Vec::with_capacity(v.width);
     for j in 0..v.width {
@@ -338,7 +344,22 @@ pub(super) fn try_estimate(spec: &DynamicFactorSpec, v: &Vintage<'_>) -> Result<
         .rposition(Option::is_some)
         .ok_or_else(|| invalid("no observations"))?
         / v.width;
-    let z = &full[..(last + 1) * v.width];
+    Ok(Training {
+        means,
+        scales,
+        full,
+        dates: last + 1,
+    })
+}
+// Replays distinguish exhausted iterations from a numerical failure.
+pub(super) fn try_estimate(spec: &DynamicFactorSpec, v: &Vintage<'_>) -> Result<Option<Estimated>> {
+    let Training {
+        means,
+        scales,
+        full,
+        dates,
+    } = training(spec, v)?;
+    let z = &full[..dates * v.width];
     let mut system = system(spec);
     let mut loadings = initialize(spec, z)?;
     set_loadings(spec, &mut system, &loadings);

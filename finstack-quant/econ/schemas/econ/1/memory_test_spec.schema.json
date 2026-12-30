@@ -1,0 +1,97 @@
+{
+  "$defs": {
+    "MemoryMethod": {
+      "description": "Low-frequency estimate of the fractional order.",
+      "oneOf": [
+        {
+          "const": "gph",
+          "description": "Geweke–Porter-Hudak log-periodogram regression with an intercept.",
+          "type": "string"
+        },
+        {
+          "const": "local_whittle",
+          "description": "Robinson local Whittle criterion restricted to the closed interval [-0.5, 0.5].",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/memory_test_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate fractional memory by log-periodogram regression or local Whittle likelihood.",
+  "examples": [
+    {
+      "bandwidth": 5,
+      "method": "gph",
+      "null": 0.0,
+      "periods": null,
+      "trim": 1,
+      "y": [
+        2.0,
+        -1.0,
+        4.0,
+        3.0,
+        1.0,
+        -2.0,
+        3.0,
+        1.0,
+        0.0,
+        2.0,
+        -3.0,
+        -1.0
+      ]
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Highest positive Fourier bin to include, strictly below Nyquist.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "method": {
+      "$ref": "#/$defs/MemoryMethod",
+      "description": "Regression or local spectral likelihood."
+    },
+    "null": {
+      "description": "Fractional order under the null, strictly between -0.5 and 0.5.",
+      "format": "double",
+      "type": "number"
+    },
+    "periods": {
+      "description": "Optional consecutive integer periods aligned with the observations.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "trim": {
+      "description": "Skip this many lowest positive bins. Keep at least three bins.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "y": {
+      "description": "Equally spaced finite levels in time order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "method",
+    "bandwidth",
+    "trim",
+    "null"
+  ],
+  "title": "MemoryTestSpec",
+  "type": "object"
+}

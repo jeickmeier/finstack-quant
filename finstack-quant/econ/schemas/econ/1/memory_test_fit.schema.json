@@ -1,0 +1,125 @@
+{
+  "$defs": {
+    "MemoryMethod": {
+      "description": "Low-frequency estimate of the fractional order.",
+      "oneOf": [
+        {
+          "const": "gph",
+          "description": "Geweke–Porter-Hudak log-periodogram regression with an intercept.",
+          "type": "string"
+        },
+        {
+          "const": "local_whittle",
+          "description": "Robinson local Whittle criterion restricted to the closed interval [-0.5, 0.5].",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/memory_test_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fractional estimate d, bin settings and retained count, asymptotic standard error, two-sided normal test against null and regression standard error for GPH. Local Whittle reports boundary optima at ±0.5 without a normal test.",
+  "examples": [
+    {
+      "bandwidth": 5,
+      "boundary": false,
+      "d": -0.188747345952,
+      "method": "gph",
+      "n_obs": 12,
+      "null": 0.0,
+      "p_value": 0.882667819231,
+      "regression_std_error": 0.981954098004,
+      "retained": 4,
+      "statistic": -0.147588135273,
+      "std_error": 1.2788788584,
+      "trim": 1
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Last included Fourier bin.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "boundary": {
+      "description": "True at either endpoint of the local Whittle search.",
+      "type": "boolean"
+    },
+    "d": {
+      "description": "Estimated fractional order. The regression estimate is unrestricted.",
+      "format": "double",
+      "type": "number"
+    },
+    "method": {
+      "$ref": "#/$defs/MemoryMethod",
+      "description": "Estimation convention."
+    },
+    "n_obs": {
+      "description": "Number of input rows.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "null": {
+      "description": "Tested value of the fractional order.",
+      "format": "double",
+      "type": "number"
+    },
+    "p_value": {
+      "description": "Two-sided normal probability, omitted at a boundary.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "regression_std_error": {
+      "description": "Conventional least-squares slope standard error for GPH only.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "retained": {
+      "description": "Number of frequencies used for the estimate.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "statistic": {
+      "description": "Normal statistic based on the asymptotic standard error, omitted at a boundary.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "std_error": {
+      "description": "Asymptotic interior standard error, assuming negligible trimming for local Whittle.",
+      "format": "double",
+      "type": "number"
+    },
+    "trim": {
+      "description": "Number of omitted lowest positive bins.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "n_obs",
+    "method",
+    "bandwidth",
+    "trim",
+    "retained",
+    "d",
+    "boundary",
+    "std_error",
+    "null"
+  ],
+  "title": "MemoryTestFit",
+  "type": "object"
+}

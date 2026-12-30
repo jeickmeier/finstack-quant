@@ -35,6 +35,10 @@
 //! [`var_analysis()`] or [`vecm_system()`]. Trace identified shocks with
 //! [`shocks()`] or [`svec()`], compare direct [`structural_projection()`]
 //! forecasts and score matched releases with [`forecast_accuracy()`].
+//! For incomplete monthly panels, compare [`vintage_bridge()`] with
+//! [`factor_nowcast()`] and attribute a release with [`grouped_news()`].
+//! [`linear_states()`] distinguishes a forecast from an estimate conditional
+//! on later releases. [`simulation_smoother()`] draws joint conditional paths.
 //! Test a custom statistic with [`metric_test()`] or evaluate a family of
 //! metrics on aligned observations with [`joint_metric_test()`]. Use
 //! [`reversion_report()`] on a spread in levels or [`spread_study()`] to
@@ -44,7 +48,9 @@
 
 mod accuracy;
 mod adoption;
+mod baskets;
 mod bayesian;
+mod bayesian_var;
 mod bubbles;
 mod calendar;
 mod calibration;
@@ -54,6 +60,9 @@ mod choice;
 mod coint;
 mod cointegration;
 mod comparisons;
+mod components;
+mod conditional_covariance;
+mod conditional_variance;
 mod correction;
 mod correlation;
 mod custom;
@@ -63,18 +72,25 @@ mod distributed;
 mod dynamic_panel;
 mod equilibrium;
 mod evaluation;
+mod factor_models;
+mod factor_var;
 mod factors;
 mod filters;
 mod fit;
 mod forecast;
+mod fractional;
 mod frequency;
+mod generalized_factors;
 mod hierarchical;
 mod identification;
 mod instruments;
 mod joint;
 mod limited;
+mod linear_states;
 mod macro_econ;
+mod markov;
 mod migration;
+mod mixed_frequency;
 mod model_search;
 mod moments;
 mod optimize;
@@ -85,9 +101,11 @@ mod panel_errors;
 mod panel_roots;
 mod panel_var;
 mod persistence;
+mod posterior;
 mod projection;
 mod projections;
 mod reduced;
+mod regimes;
 mod regression;
 mod regularization;
 mod resistant;
@@ -97,6 +115,8 @@ mod roots;
 mod sandwich;
 mod scale;
 pub mod schema;
+mod seasonal;
+mod seasonal_arima;
 mod selection;
 mod separation;
 mod series;
@@ -113,11 +133,89 @@ mod switching;
 mod system_gmm;
 mod systems;
 mod tables;
+mod tvp_var;
+mod vintages;
 mod volatility;
 
 pub(crate) use checks::{
     MAX_WORK, check_finite, check_level, check_names, check_work, check_workspace,
     ensure_finite_computation, map_core_numeric, max_abs, normal_critical, with_intercept_name,
+};
+
+pub use bayesian_var::{
+    BayesianVarCalibration, BayesianVarDraw, BayesianVarFit, BayesianVarMoments, BayesianVarPrior,
+    BayesianVarSampler, BayesianVarSpec, BayesianVarStructural, BayesianVarSummary, MinnesotaPrior,
+    bayesian_var,
+};
+pub use components::{
+    ComponentData, ComponentMatrix, ComponentModel, ComponentParameter, ComponentTarget,
+    ComponentsFit, ComponentsSpec, components,
+};
+pub use conditional_covariance::{
+    BekkFit, BekkModel, BekkParameters, BekkSpec, GarchMidasFit, GarchMidasParameters,
+    GarchMidasSpec, VarianceDriver, bekk, garch_midas,
+};
+pub use conditional_variance::{
+    ConditionalVarianceFit, ConditionalVarianceSpec, VarianceEstimation, VarianceInference,
+    VarianceLaw, VarianceModel, conditional_variance,
+};
+pub use factor_models::{
+    FactorBlock, FactorForecast, FactorMethod, FactorPrediction, FactorRank, FactorResampling,
+    FactorSystemFit, FactorSystemSpec, StaticFactorFit, StaticFactorSpec, factor_system,
+    static_factors,
+};
+pub use factor_var::{
+    FactorBlockTest, FactorGrowthFit, FactorGrowthSpec, FactorMeasurement, FactorPanelData,
+    FactorQuantileSolver, FactorSmoothingKernel, FactorVarFit, FactorVarMethod, FactorVarPath,
+    FactorVarSpec, LoadingSubspaceTest, QuantileFactorRank, QuantileFactorSlice,
+    QuantileFactorsFit, QuantileFactorsSpec, factor_var, quantile_factors,
+};
+pub use fractional::{
+    ArfimaFit, ArfimaFixed, ArfimaMethod, ArfimaSpec, MemoryMethod, MemoryTestFit, MemoryTestSpec,
+    arfima, memory_test,
+};
+pub use generalized_factors::{
+    DynamicRankFit, DynamicRankSpec, GeneralizedFactorsFit, GeneralizedFactorsSpec,
+    GeneralizedSpectrum, SingularBlockVar, generalized_factors,
+};
+pub use linear_states::{
+    LinearStateFit, LinearStateSpec, RiccatiFit, RiccatiSpec, StateInitialization, linear_states,
+    riccati,
+};
+pub use markov::{
+    SwitchingFit, SwitchingForecast, SwitchingParameters, SwitchingPrediction, SwitchingSpec,
+    markov_switching,
+};
+pub use mixed_frequency::{
+    MixedNowcast, MixedTarget, MixedVarDraw, MixedVarFit, MixedVarParameters, MixedVarSpec,
+    mixed_var,
+};
+pub use posterior::{
+    DrawSummary, SamplingChain, SamplingSpec, SimulationSmootherFit, SimulationSmootherSpec,
+    StochasticVolatilityFit, StochasticVolatilitySpec, VolatilityPrior, simulation_smoother,
+    stochastic_volatility,
+};
+pub use regimes::{
+    RegimeForecast, RegimeForecastSpec, SmoothTransitionFit, SmoothTransitionSpec, ThresholdCell,
+    ThresholdTestFit, ThresholdTestSpec, TransitionFamily, TransitionTest, smooth_transition,
+    threshold_test,
+};
+pub use seasonal::{
+    SeasonalCalendar, SeasonalChoice, SeasonalComponents, SeasonalDetection, SeasonalFit,
+    SeasonalIntervention, SeasonalKind, SeasonalMethod, SeasonalReconstructionSpec,
+    SeasonalRevision, SeasonalScale, SeasonalSpec, SeasonalTransform, X11Diagnostics, X11Spec,
+    seasonal_adjustment, seasonal_reconstruction,
+};
+pub use seasonal_arima::{
+    SarimaCandidate, SarimaCriterion, SarimaDifferencing, SarimaFit, SarimaFixed, SarimaMethod,
+    SarimaOrder, SarimaSearch, SarimaSpec, SarimaTerm, sarima,
+};
+pub use tvp_var::{
+    TvpDrift, TvpResponse, TvpStability, TvpVarDraw, TvpVarFit, TvpVarSpec, TvpVolatility, tvp_var,
+};
+pub use vintages::{
+    GroupedNewsFit, GroupedNewsSpec, NewsGroup, PairwiseBridge, VintageBridgeFit,
+    VintageBridgeSpec, grouped_news, vintage_bridge,
 };
 
 pub use accuracy::{
@@ -264,6 +362,12 @@ pub use systems::{
     SystemEquation, SystemFit, SystemMethod, SystemRestriction, SystemSpec, systems,
 };
 
+pub use baskets::{
+    BasketExposure, BasketFit, BasketSpec, BasketTurnover, ClusterFit, OuBands, PartialFit,
+    SparseFit, VineFit, band_positions, basket_spread, constrained_basket, kernel_residuals,
+    least_predictable_basket, ou_passage, ou_thresholds, pair_clusters, pair_distances,
+    partial_cointegration, rolling_spread_scores, sparse_basket, spread_scores, vine_scores,
+};
 pub use bayesian::{BvarDraw, BvarFit, BvarSpec, bvar};
 pub use calibration::{
     CalibrationFeed, CalibrationVintage, ComparisonSample, ConfidenceGroup, EncompassingFit,

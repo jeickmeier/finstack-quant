@@ -1,0 +1,490 @@
+{
+  "$defs": {
+    "FactorGrowthFit": {
+      "additionalProperties": false,
+      "description": "Direct conditional growth forecasts in target units.",
+      "properties": {
+        "crossings": {
+          "description": "Adjacent inversions in the raw forecast.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expected_shortfall": {
+          "description": "Average quantile from zero through alpha with constant lower extrapolation.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fitted": {
+          "description": "Date by probability, through the last in-sample target.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "forecast": {
+          "description": "Possibly rearranged out-of-sample forecast.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "growth_at_risk": {
+          "description": "Conditional quantile at alpha, absent for unrearranged crossing curves.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "raw": {
+          "description": "Raw forecast at the end of the panel in input probability order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "fitted",
+        "raw",
+        "forecast",
+        "crossings"
+      ],
+      "type": "object"
+    },
+    "LoadingSubspaceTest": {
+      "additionalProperties": false,
+      "description": "Paired, centered circular block bootstrap of loading projectors.",
+      "properties": {
+        "bootstrap": {
+          "description": "Distances of centered bootstrap projector contrasts.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "p_value": {
+          "description": "Upper-tail fraction including the observed statistic.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Squared Frobenius distance between endpoint projectors.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "statistic",
+        "bootstrap",
+        "p_value"
+      ],
+      "type": "object"
+    },
+    "QuantileFactorRank": {
+      "additionalProperties": false,
+      "description": "Criterion path from rank zero through the fitted maximum.",
+      "properties": {
+        "count": {
+          "description": "Count of strengths above the threshold.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "losses": {
+          "description": "Mean unsmoothed check loss at each candidate dimension.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "selected": {
+          "description": "IC1 to IC3 minimizing dimensions with logarithmic mean loss.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "strengths": {
+          "description": "Ordered eigenvalues of the loading cross-product divided by series count.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "threshold": {
+          "description": "Threshold for the rank counting rule in squared panel units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "losses",
+        "selected",
+        "strengths",
+        "threshold",
+        "count"
+      ],
+      "type": "object"
+    },
+    "QuantileFactorSlice": {
+      "additionalProperties": false,
+      "description": "Results for one probability in a quantile factor panel.",
+      "properties": {
+        "canonical_correlations": {
+          "description": "Principal angle cosines of the fitted factor and PCA spaces.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "converged": {
+          "description": "True if the final relative change met tolerance.",
+          "type": "boolean"
+        },
+        "factor_errors": {
+          "description": "Score standard errors conditional on the loadings, by date then factor.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "factors": {
+          "description": "Factor scores by date and factor, with identity sample second moment.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "fitted": {
+          "description": "Common component plus observed-regressor effects by date and series.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "loading_errors": {
+          "description": "Loading standard errors conditional on the scores, by series then factor.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "loadings": {
+          "description": "Series by factor. Largest absolute loading per axis has positive sign.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "probability": {
+          "description": "Conditional quantile probability.",
+          "format": "double",
+          "type": "number"
+        },
+        "rank": {
+          "$ref": "#/$defs/QuantileFactorRank",
+          "description": "Rank diagnostics through the chosen dimension."
+        },
+        "slopes": {
+          "description": "Common slopes, empty when no additional regressors were supplied.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "spanning_r2": {
+          "description": "Fraction of each score's centered variation explained by the PCA subspace.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "trace": {
+          "description": "Conditional objective per cell at the end of every sweep.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "probability",
+        "factors",
+        "loadings",
+        "slopes",
+        "fitted",
+        "loading_errors",
+        "factor_errors",
+        "spanning_r2",
+        "canonical_correlations",
+        "rank",
+        "trace",
+        "converged"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_factors_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fits in probability order with normalized scores, loadings, fitted values, conditional sandwich errors, rank criteria, PCA spanning diagnostics, convergence, original crossings, optional block test and direct growth quantiles, growth at risk and expected shortfall. Nonconverged iteration limits are reported. Unordered growth forecasts without rearrangement suppress tail summaries.",
+  "examples": [
+    {
+      "crossings": 0,
+      "fits": [
+        {
+          "canonical_correlations": [
+            1.0
+          ],
+          "converged": true,
+          "factor_errors": [
+            [
+              0.0
+            ],
+            [
+              0.0
+            ],
+            [
+              0.0
+            ],
+            [
+              0.0
+            ],
+            [
+              0.0
+            ],
+            [
+              0.0
+            ]
+          ],
+          "factors": [
+            [
+              -1.38873014966
+            ],
+            [
+              -0.925820099773
+            ],
+            [
+              -0.462910049886
+            ],
+            [
+              0.462910049886
+            ],
+            [
+              0.925820099773
+            ],
+            [
+              1.38873014966
+            ]
+          ],
+          "fitted": [
+            [
+              -3.0,
+              -6.0,
+              -9.0
+            ],
+            [
+              -2.0,
+              -4.0,
+              -6.0
+            ],
+            [
+              -1.0,
+              -2.0,
+              -3.0
+            ],
+            [
+              1.0,
+              2.0,
+              3.0
+            ],
+            [
+              2.0,
+              4.0,
+              6.0
+            ],
+            [
+              3.0,
+              6.0,
+              9.0
+            ]
+          ],
+          "loading_errors": [
+            [
+              0.0
+            ],
+            [
+              0.0
+            ],
+            [
+              0.0
+            ]
+          ],
+          "loadings": [
+            [
+              2.16024689947
+            ],
+            [
+              4.32049379894
+            ],
+            [
+              6.48074069841
+            ]
+          ],
+          "probability": 0.5,
+          "rank": {
+            "count": 1,
+            "losses": [
+              2.0,
+              0.0
+            ],
+            "selected": [
+              1,
+              1,
+              1
+            ],
+            "strengths": [
+              21.7777777778
+            ],
+            "threshold": 15.0998677525
+          },
+          "slopes": [],
+          "spanning_r2": [
+            1.0
+          ],
+          "trace": [
+            0.199471140201,
+            0.199471140201
+          ]
+        }
+      ],
+      "growth": null,
+      "losses": [
+        0.0
+      ],
+      "n_obs": 6,
+      "names": [
+        "x",
+        "y",
+        "z"
+      ],
+      "subspace": null
+    }
+  ],
+  "properties": {
+    "crossings": {
+      "description": "Count of fitted adjacent inversions before rearrangement.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "fits": {
+      "description": "Estimated decompositions in probability order.",
+      "items": {
+        "$ref": "#/$defs/QuantileFactorSlice"
+      },
+      "type": "array"
+    },
+    "growth": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FactorGrowthFit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional distributional prediction."
+    },
+    "losses": {
+      "description": "Mean check losses, without smoothing, in quantile order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Number of training dates.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Series labels in panel order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "subspace": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LoadingSubspaceTest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional paired bootstrap comparing the endpoint probabilities."
+    }
+  },
+  "required": [
+    "n_obs",
+    "names",
+    "losses",
+    "crossings",
+    "fits"
+  ],
+  "title": "QuantileFactorsFit",
+  "type": "object"
+}

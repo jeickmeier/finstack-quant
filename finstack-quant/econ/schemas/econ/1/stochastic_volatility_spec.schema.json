@@ -1,0 +1,171 @@
+{
+  "$defs": {
+    "SamplingSpec": {
+      "additionalProperties": false,
+      "description": "Independent chains with a common retention schedule.",
+      "properties": {
+        "burn_in": {
+          "description": "Initial transitions discarded per chain.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "chains": {
+          "description": "Positive number of independent chains.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "draws": {
+          "description": "Positive retained count per chain.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retain": {
+          "description": "Also return individual draws in chain-major order.",
+          "type": "boolean"
+        },
+        "seed": {
+          "description": "PCG64 seed used with distinct stream selectors.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "thin": {
+          "description": "Positive transitions between retained iterations, including after burn-in.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chains",
+        "burn_in",
+        "thin",
+        "draws",
+        "seed",
+        "retain"
+      ],
+      "type": "object"
+    },
+    "VolatilityPrior": {
+      "additionalProperties": false,
+      "description": "Independent normal priors on unconstrained parameters. Centers are given in model units.",
+      "properties": {
+        "leverage": {
+          "description": "Correlation of the Gaussian observation driver with the next log variance shock, in (−1,1).",
+          "format": "double",
+          "type": "number"
+        },
+        "mean": {
+          "description": "Long-run mean of the natural logarithm of conditional variance.",
+          "format": "double",
+          "type": "number"
+        },
+        "nu": {
+          "description": "Student degrees of freedom above two. Omit for Gaussian observations.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "persistence": {
+          "description": "Stationary autoregression coefficient strictly between −1 and 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "sigma": {
+          "description": "Positive standard deviation of a log variance innovation.",
+          "format": "double",
+          "type": "number"
+        },
+        "widths": {
+          "description": "Prior standard deviations for mean, atanh(persistence), log(sigma), atanh(leverage)\nand, for Student innovations only, log(nu − 2). A zero fixes that parameter.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "mean",
+        "persistence",
+        "sigma",
+        "leverage",
+        "widths"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/stochastic_volatility_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit stationary Gaussian or Student-t stochastic volatility with leverage and simulate future shocks.",
+  "examples": [
+    {
+      "horizon": 2,
+      "prior": {
+        "leverage": 0.0,
+        "mean": 0.0,
+        "nu": null,
+        "persistence": 0.8,
+        "sigma": 0.25,
+        "widths": [
+          0.5,
+          0.3,
+          0.2,
+          0.0
+        ]
+      },
+      "sampling": {
+        "burn_in": 4,
+        "chains": 2,
+        "draws": 8,
+        "retain": false,
+        "seed": 17,
+        "thin": 1
+      },
+      "y": [
+        0.9,
+        -1.1,
+        0.0,
+        0.5
+      ]
+    }
+  ],
+  "properties": {
+    "horizon": {
+      "description": "Future returns per draw, starting one observation ahead. Zero disables forecasts.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "prior": {
+      "$ref": "#/$defs/VolatilityPrior",
+      "description": "Stationary parameter centers, shock law and independent transformed prior scales."
+    },
+    "sampling": {
+      "$ref": "#/$defs/SamplingSpec",
+      "description": "Chain schedule and draw storage."
+    },
+    "y": {
+      "description": "Nonempty complete residual series in consistent units. Zero observations are allowed.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "prior",
+    "horizon",
+    "sampling"
+  ],
+  "title": "StochasticVolatilitySpec",
+  "type": "object"
+}

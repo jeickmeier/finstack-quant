@@ -146,3 +146,65 @@ test('econ: unresolved estimates raise mapped errors', () => {
     assert.throws(() => operation(...args), { kind }, name);
   }
 });
+
+test('econ: spread methods reject ragged panels, constant windows and ambiguous thresholds', () => {
+  assert.throws(() => econ.pairDistances([[1, 2], [1]], ['a', 'b']), { kind: 'validation' });
+  assert.throws(() => econ.basketSpread([[1, 2]], [0, 0]), { kind: 'validation' });
+  assert.throws(() => econ.rollingSpreadScores([1, 2, 3], true), { kind: 'invalid_type' });
+  assert.throws(() => econ.spreadScores([1, 1], [2]), { kind: 'validation' });
+  assert.throws(
+    () =>
+      econ.constrainedBasket(
+        [
+          [1, 2],
+          [2, 4],
+          [3, 5],
+          [5, 2],
+          [2, 7],
+          [6, 8],
+        ],
+        {
+          names: ['a', 'b'],
+          grid: [-1, 0, 1],
+          gross_units: 3,
+          max_net_units: 0,
+          max_legs: 2,
+          min_std: 0,
+        }
+      ),
+    { kind: 'validation', message: /No feasible/ }
+  );
+  assert.throws(() => econ.bandPositions([1, 2], 2, 2), { kind: 'validation' });
+  assert.deepEqual(econ.basketSpread(new Float64Array([5, 2, 8, 3]), [1, -2]), [1, 2]);
+});
+
+test('econ: relative value methods preserve numeric and validation errors', () => {
+  assert.throws(() => econ.ouThresholds(0, 1, 1, 0), { kind: 'validation' });
+  assert.throws(
+    () =>
+      econ.vineScores(
+        [
+          [1, 2],
+          [2, 3],
+        ],
+        ['a', 'b'],
+        true
+      ),
+    { kind: 'invalid_type' }
+  );
+  assert.throws(
+    () =>
+      econ.kernelResiduals(
+        [
+          [1, 2],
+          [2, 3],
+          [3, 4],
+        ],
+        ['a', 'b'],
+        2,
+        1,
+        0
+      ),
+    { kind: 'validation' }
+  );
+});

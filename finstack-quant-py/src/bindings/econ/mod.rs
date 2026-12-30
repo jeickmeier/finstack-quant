@@ -8,6 +8,8 @@ mod empirical;
 mod estimators;
 mod evaluation;
 mod fundamentals;
+mod latent;
+
 mod time_series;
 
 mod moments;
@@ -93,6 +95,33 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(models::leontief, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::linear, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::wild_cluster, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::arfima, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::bayesian_var, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::bekk, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::components, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::conditional_variance, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::factor_system, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::factor_var, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::garch_midas, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::generalized_factors, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::grouped_news, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::linear_states, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::markov_switching, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::memory_test, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::mixed_var, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::quantile_factors, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::riccati, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::sarima, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::seasonal_adjustment, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::seasonal_reconstruction, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::simulation_smoother, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::smooth_transition, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::static_factors, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::stochastic_volatility, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::threshold_test, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::tvp_var, &m)?)?;
+    m.add_function(wrap_pyfunction!(latent::vintage_bridge, &m)?)?;
+
     m.add_function(wrap_pyfunction!(time_series::ar_spectrum, &m)?)?;
     m.add_function(wrap_pyfunction!(time_series::ardl_bounds, &m)?)?;
     m.add_function(wrap_pyfunction!(time_series::baxter_king, &m)?)?;
@@ -206,6 +235,20 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(diagnostics::sharpe_test, &m)?)?;
     m.add_function(wrap_pyfunction!(research::signal_study, &m)?)?;
     m.add_function(wrap_pyfunction!(research::spa_test, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::pair_distances, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::least_predictable_basket, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::basket_spread, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::constrained_basket, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::partial_cointegration, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::vine_scores, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::ou_passage, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::ou_thresholds, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::sparse_basket, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::pair_clusters, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::kernel_residuals, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::spread_scores, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::rolling_spread_scores, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::band_positions, &m)?)?;
     m.add_function(wrap_pyfunction!(spreads::spread_study, &m)?)?;
     m.add_function(wrap_pyfunction!(models::transform, &m)?)?;
     m.add_function(wrap_pyfunction!(models::var, &m)?)?;
@@ -408,6 +451,20 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "ResidualDependence",
             "spa_test",
             "splice_drivers",
+            "pair_distances",
+            "least_predictable_basket",
+            "basket_spread",
+            "constrained_basket",
+            "partial_cointegration",
+            "vine_scores",
+            "ou_passage",
+            "ou_thresholds",
+            "sparse_basket",
+            "pair_clusters",
+            "kernel_residuals",
+            "spread_scores",
+            "rolling_spread_scores",
+            "band_positions",
             "spread_study",
             "survival",
             "threshold",
@@ -420,6 +477,32 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "volatility_forecast",
             "wald_test",
             "wild_cluster",
+            "arfima",
+            "bayesian_var",
+            "bekk",
+            "components",
+            "conditional_variance",
+            "factor_system",
+            "factor_var",
+            "garch_midas",
+            "generalized_factors",
+            "grouped_news",
+            "linear_states",
+            "markov_switching",
+            "memory_test",
+            "mixed_var",
+            "quantile_factors",
+            "riccati",
+            "sarima",
+            "seasonal_adjustment",
+            "seasonal_reconstruction",
+            "simulation_smoother",
+            "smooth_transition",
+            "static_factors",
+            "stochastic_volatility",
+            "threshold_test",
+            "tvp_var",
+            "vintage_bridge",
             "ar_spectrum",
             "ardl_bounds",
             "baxter_king",

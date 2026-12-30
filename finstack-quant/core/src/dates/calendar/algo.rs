@@ -56,7 +56,7 @@ use time::{Date, Duration, Month, Weekday};
 /// - Butcher, S. (1876). "Ecclesiastical Calendar." In *The Calculation of Easter*. `docs/REFERENCES.md#meeus-1991`
 /// - Algorithm widely known as "Anonymous Gregorian Algorithm" or "Meeus/Jones/Butcher" `docs/REFERENCES.md#meeus-1991`
 #[inline]
-pub(crate) fn easter_monday(year: i32) -> Option<Date> {
+pub fn easter_monday(year: i32) -> Option<Date> {
     // Anonymous Gregorian algorithm
     let a = year % 19;
     let b = year / 100;

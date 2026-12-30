@@ -1,0 +1,405 @@
+{
+  "$defs": {
+    "FactorAggregation": {
+      "description": "How a series measures the monthly common factors, newest month first.",
+      "oneOf": [
+        {
+          "const": "monthly",
+          "description": "One observation per month when released.",
+          "type": "string"
+        },
+        {
+          "const": "stock",
+          "description": "Quarter-end stock, loading on the closing month only.",
+          "type": "string"
+        },
+        {
+          "const": "sum",
+          "description": "Quarterly flow, summing three months.",
+          "type": "string"
+        },
+        {
+          "const": "average",
+          "description": "Quarterly level, averaging three months.",
+          "type": "string"
+        },
+        {
+          "const": "growth",
+          "description": "Quarter-on-quarter log growth from monthly log changes with weights\n(1, 2, 3, 2, 1) / 3. Supply decimal log changes without annualizing.",
+          "type": "string"
+        }
+      ]
+    },
+    "FactorRelease": {
+      "additionalProperties": false,
+      "description": "One vintage of a measured monthly or quarterly observation.",
+      "properties": {
+        "available": {
+          "description": "First observable day in days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "id": {
+          "description": "Unique identifier of this particular publication.",
+          "type": "string"
+        },
+        "month": {
+          "description": "Monthly ordinal, three times the fiscal quarter plus 0, 1 or 2.\nQuarterly observations use the closing month (offset 2).",
+          "format": "int32",
+          "type": "integer"
+        },
+        "name": {
+          "description": "Series identifier in the model's declared order.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Finite published amount in the series' own units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "month",
+        "available",
+        "value"
+      ],
+      "type": "object"
+    },
+    "FactorSeries": {
+      "additionalProperties": false,
+      "description": "One measured series, with fixed units across releases.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/$defs/FactorAggregation",
+          "description": "Frequency and aggregation of the monthly latent process."
+        },
+        "name": {
+          "description": "Unique, nonblank identifier matching the release archive.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "aggregation"
+      ],
+      "type": "object"
+    },
+    "MinnesotaPrior": {
+      "additionalProperties": false,
+      "description": "Minnesota shrinkage with fixed training scales and optional dummy observations.",
+      "properties": {
+        "co_persistence": {
+          "description": "Optional positive divisor on a joint initial-level observation, including the constant.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "cross": {
+          "description": "Omit for a conjugate prior. Supply a positive off-equation SD multiplier\nfor independent Gaussian coefficients with separate inverse-Wishart covariance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "decay": {
+          "description": "Nonnegative exponent on lag number in the prior standard deviation denominator.",
+          "format": "double",
+          "type": "number"
+        },
+        "own_lag": {
+          "description": "Prior mean for each first own lag. Other coefficients are centered at zero.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "scales": {
+          "description": "Positive innovation standard deviations by series in original units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "sum_of_coefficients": {
+          "description": "Optional positive divisor on k sum-of-coefficients observations. Smaller means tighter.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tightness": {
+          "description": "Positive overall lag standard deviation multiplier.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "own_lag",
+        "scales",
+        "tightness",
+        "decay"
+      ],
+      "type": "object"
+    },
+    "MixedTarget": {
+      "additionalProperties": false,
+      "description": "One monthly or quarter-end cell to predict at the selected cutoff.",
+      "properties": {
+        "month": {
+          "description": "Grid or future month ordinal, with a full aggregation window.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "name": {
+          "description": "Exact declared series name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "month"
+      ],
+      "type": "object"
+    },
+    "MixedVarParameters": {
+      "description": "Conditioning information for a monthly mixed-frequency VAR.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Hold both the monthly VAR and innovation distribution fixed.",
+          "properties": {
+            "fixed": {
+              "additionalProperties": false,
+              "properties": {
+                "coefficients": {
+                  "description": "Equation-major, each row beginning with the optional intercept\nthen series in order at lags one through p.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "covariance": {
+                  "description": "Positive definite monthly innovation covariance, row-major.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "coefficients",
+                "covariance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "fixed"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Gibbs estimation with supplied innovation scales. A cross multiplier\nselects independent Litterman shrinkage, omission selects conjugacy.",
+          "properties": {
+            "minnesota": {
+              "$ref": "#/$defs/MinnesotaPrior"
+            }
+          },
+          "required": [
+            "minnesota"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/mixed_var_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit a monthly VAR under exact mixed-frequency releases and nowcast an optional target.",
+  "examples": [
+    {
+      "burn_in": 0,
+      "cutoff": 22,
+      "draws": 4,
+      "first_month": 0,
+      "horizon": 1,
+      "initial": [
+        3.0,
+        4.0
+      ],
+      "intercept": false,
+      "lags": 1,
+      "last_month": 2,
+      "parameters": {
+        "fixed": {
+          "coefficients": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "covariance": [
+            1.0,
+            0.5,
+            0.5,
+            1.0
+          ]
+        }
+      },
+      "releases": [
+        {
+          "available": 12,
+          "id": "x1",
+          "month": 1,
+          "name": "x",
+          "value": 0.0
+        },
+        {
+          "available": 21,
+          "id": "q0",
+          "month": 2,
+          "name": "y",
+          "value": 18.0
+        }
+      ],
+      "retain_draws": false,
+      "seed": 17,
+      "series": [
+        {
+          "aggregation": "monthly",
+          "name": "x"
+        },
+        {
+          "aggregation": "sum",
+          "name": "y"
+        }
+      ],
+      "target": {
+        "month": 2,
+        "name": "x"
+      }
+    }
+  ],
+  "properties": {
+    "burn_in": {
+      "default": 0,
+      "description": "Number of iterations discarded before recording results, default zero.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "cutoff": {
+      "description": "Inclusive publication day in days since 1970-01-01.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "draws": {
+      "description": "Positive number of draws after burn-in.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "first_month": {
+      "description": "First month of the fixed initial history, equal to 3q + 2 at quarter end.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "horizon": {
+      "description": "Positive number of additional months to forecast.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "initial": {
+      "description": "Complete monthly values from the first month, date then series. Provide\nat least p initial rows. Rows after p also enter the parameter likelihood.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "intercept": {
+      "description": "Include a separate constant in every monthly equation.",
+      "type": "boolean"
+    },
+    "lags": {
+      "description": "Positive VAR order p in months.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "last_month": {
+      "description": "Last estimation month inclusive, including unreleased cells.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "parameters": {
+      "$ref": "#/$defs/MixedVarParameters",
+      "description": "Fixed coefficients or a Litterman prior on monthly coefficients."
+    },
+    "releases": {
+      "description": "Unsorted publication archive. Latest publication per cell at cutoff wins.",
+      "items": {
+        "$ref": "#/$defs/FactorRelease"
+      },
+      "type": "array"
+    },
+    "retain_draws": {
+      "default": false,
+      "description": "Return full saved draws in addition to summaries, default false.",
+      "type": "boolean"
+    },
+    "seed": {
+      "description": "Seed for separate conditional path, parameter and prediction streams.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "series": {
+      "description": "Series in VAR and Cholesky order, each with an explicit measurement rule.",
+      "items": {
+        "$ref": "#/$defs/FactorSeries"
+      },
+      "type": "array"
+    },
+    "target": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MixedTarget"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optionally summarize the predictive distribution for a mapped cell."
+    }
+  },
+  "required": [
+    "series",
+    "releases",
+    "first_month",
+    "last_month",
+    "cutoff",
+    "initial",
+    "lags",
+    "intercept",
+    "horizon",
+    "parameters",
+    "draws",
+    "seed"
+  ],
+  "title": "MixedVarSpec",
+  "type": "object"
+}

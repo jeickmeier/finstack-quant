@@ -1,0 +1,87 @@
+{
+  "$defs": {
+    "SeasonalScale": {
+      "description": "How observed components combine on the original scale.",
+      "oneOf": [
+        {
+          "const": "additive",
+          "description": "Add effects in observation units.",
+          "type": "string"
+        },
+        {
+          "const": "multiplicative",
+          "description": "Multiply positive trend levels and dimensionless factors.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/seasonal_reconstruction_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Recombine aligned trend, seasonal, irregular and optional calendar components.",
+  "examples": [
+    {
+      "calendar": null,
+      "irregular": [
+        -1.0
+      ],
+      "scale": "additive",
+      "seasonal": [
+        4.0
+      ],
+      "trend": [
+        20.0
+      ]
+    }
+  ],
+  "properties": {
+    "calendar": {
+      "description": "Optional calendar adjustment, default zero for addition and one for multiplication.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "irregular": {
+      "description": "Irregular component in level units or as a positive factor.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "scale": {
+      "$ref": "#/$defs/SeasonalScale",
+      "description": "Addition in observed units or multiplication by positive factors."
+    },
+    "seasonal": {
+      "description": "Periodic component in level units or as a positive factor.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "trend": {
+      "description": "Nonempty trend levels in chronological order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "scale",
+    "trend",
+    "seasonal",
+    "irregular"
+  ],
+  "title": "SeasonalReconstructionSpec",
+  "type": "object"
+}

@@ -181,6 +181,24 @@
       "type_name": "ArdlSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/arfima_fit.schema.json",
+      "bytes": 5501,
+      "kind": "output",
+      "path": "schemas/econ/1/arfima_fit.schema.json",
+      "summary": "AR and MA coefficients by increasing lag, fractional order, mean, innovation variance, Gaussian likelihood and criteria, sample innovations and fitted levels from start, and forecasts and error variances from horizon one.",
+      "title": "ArfimaFit",
+      "type_name": "ArfimaFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/arfima_spec.schema.json",
+      "bytes": 4410,
+      "kind": "input",
+      "path": "schemas/econ/1/arfima_spec.schema.json",
+      "summary": "Fit a stationary fractional ARIMA and forecast in level units.",
+      "title": "ArfimaSpec",
+      "type_name": "ArfimaSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/arima_fit.schema.json",
       "bytes": 5991,
       "kind": "output",
@@ -289,6 +307,24 @@
       "type_name": "BalanceSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/basket_fit.schema.json",
+      "bytes": 3198,
+      "kind": "output",
+      "path": "schemas/econ/1/basket_fit.schema.json",
+      "summary": "Best feasible unit-gross grid basket with attained limits, predictability and unrestricted lower bound.",
+      "title": "BasketFit",
+      "type_name": "BasketFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/basket_spec.schema.json",
+      "bytes": 4825,
+      "kind": "input",
+      "path": "schemas/econ/1/basket_spec.schema.json",
+      "summary": "Ordered legs, signed integer weight grid, gross, net, cardinality, dispersion, exposure and turnover limits.",
+      "title": "BasketSpec",
+      "type_name": "BasketSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/baxter_king_fit.schema.json",
       "bytes": 2306,
       "kind": "output",
@@ -305,6 +341,42 @@
       "summary": "Extract a symmetric Baxter–King band-pass cycle.",
       "title": "BaxterKingSpec",
       "type_name": "BaxterKingSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/bayesian_var_fit.schema.json",
+      "bytes": 37862,
+      "kind": "output",
+      "path": "schemas/econ/1/bayesian_var_fit.schema.json",
+      "summary": "Posterior moments when conjugate, calibration results, chain settings, stability counts and pointwise median and tenth and ninetieth percentiles for parameters, predictive paths and requested structural responses, variance shares and historical contributions. Arrays use equation-major coefficients, row-major covariance, horizon then series for forecasts and time then response then shock for decompositions. Invalid or singular inputs, failed identification, excessive work or fewer than two accepted draws fail.",
+      "title": "BayesianVarFit",
+      "type_name": "BayesianVarFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/bayesian_var_spec.schema.json",
+      "bytes": 30847,
+      "kind": "input",
+      "path": "schemas/econ/1/bayesian_var_spec.schema.json",
+      "summary": "Sample a Bayesian VAR, predict future paths and optionally identify and decompose each draw.",
+      "title": "BayesianVarSpec",
+      "type_name": "BayesianVarSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/bekk_fit.schema.json",
+      "bytes": 6955,
+      "kind": "output",
+      "path": "schemas/econ/1/bekk_fit.schema.json",
+      "summary": "Dated conditional covariance and correlation matrices, Cholesky-standardized innovations, initial variance matrix, fitted parameters, maximum persistence, Gaussian log likelihood, iterations and forecast covariances. Matrix axes follow name order and covariance uses squared decimal returns per period.",
+      "title": "BekkFit",
+      "type_name": "BekkFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/bekk_spec.schema.json",
+      "bytes": 4147,
+      "kind": "input",
+      "path": "schemas/econ/1/bekk_spec.schema.json",
+      "summary": "Filter or estimate scalar or diagonal BEKK conditional covariance for dated innovations.",
+      "title": "BekkSpec",
+      "type_name": "BekkSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/bellman_fit.schema.json",
@@ -326,19 +398,19 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/beveridge_nelson_fit.schema.json",
-      "bytes": 8695,
+      "bytes": 31577,
       "kind": "output",
       "path": "schemas/econ/1/beveridge_nelson_fit.schema.json",
-      "summary": "Long-horizon trend and transitory cycle in level units from the first scored innovation, periods, leading loss, drift per period, ARIMA estimates and long-run innovation loading. Coefficients use the full history and presample innovations are zero.",
+      "summary": "Long-horizon trend and transitory cycle in level units from the first scored innovation, periods, leading loss, drift per period, ARIMA estimates and long-run innovation loading. Each projection uses the filtered growth state through that date.",
       "title": "BeveridgeNelsonFit",
       "type_name": "BeveridgeNelsonFit"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/beveridge_nelson_spec.schema.json",
-      "bytes": 1583,
+      "bytes": 4719,
       "kind": "input",
       "path": "schemas/econ/1/beveridge_nelson_spec.schema.json",
-      "summary": "Compute a Beveridge–Nelson trend from a conditional ARIMA fit.",
+      "summary": "Compute a Beveridge–Nelson trend from an ARIMA growth model.",
       "title": "BeveridgeNelsonSpec",
       "type_name": "BeveridgeNelsonSpec"
     },
@@ -514,6 +586,15 @@
       "type_name": "ChowTest"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/cluster_fit.schema.json",
+      "bytes": 1286,
+      "kind": "output",
+      "path": "schemas/econ/1/cluster_fit.schema.json",
+      "summary": "Formation distance correlations and single-linkage group labels.",
+      "title": "ClusterFit",
+      "type_name": "ClusterFit"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/cointegrating_fit.schema.json",
       "bytes": 5091,
       "kind": "output",
@@ -586,6 +667,24 @@
       "type_name": "CompetingRisksSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/components_fit.schema.json",
+      "bytes": 25844,
+      "kind": "output",
+      "path": "schemas/econ/1/components_fit.schema.json",
+      "summary": "State names, estimates and scores in parameter order, fitted state specification, Gaussian likelihood, iteration and evaluation diagnostics, and conditional state and forecast paths. Likelihood omits missing cells and honors the requested initialization. Inference conditions on the fitted parameters.",
+      "title": "ComponentsFit",
+      "type_name": "ComponentsFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/components_spec.schema.json",
+      "bytes": 19131,
+      "kind": "input",
+      "path": "schemas/econ/1/components_spec.schema.json",
+      "summary": "Fit local levels, local linear trends, drifting regressions or custom linear systems by Gaussian prediction-error likelihood.",
+      "title": "ComponentsSpec",
+      "type_name": "ComponentsSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/conditional_var_fit.schema.json",
       "bytes": 9727,
       "kind": "output",
@@ -602,6 +701,24 @@
       "summary": "Released macro history, optional bridge moments and driver scenario restrictions.",
       "title": "ConditionalVarSpec",
       "type_name": "ConditionalVarSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/conditional_variance_fit.schema.json",
+      "bytes": 24195,
+      "kind": "output",
+      "path": "schemas/econ/1/conditional_variance_fit.schema.json",
+      "summary": "Dated in-sample variances, standardized residuals, fitted parameters, persistence or fractional integration index, conditional likelihood, variance forecasts by horizon and next-step news impact in squared return units. Divergent exponential forecasts are null. Hessian and robust standard errors, score stability statistics and joint sign bias are reported when identifiable, with warnings for unavailable diagnostics.",
+      "title": "ConditionalVarianceFit",
+      "type_name": "ConditionalVarianceFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/conditional_variance_spec.schema.json",
+      "bytes": 15816,
+      "kind": "input",
+      "path": "schemas/econ/1/conditional_variance_spec.schema.json",
+      "summary": "Filter or estimate univariate conditional variance models and diagnose standardized shocks.",
+      "title": "ConditionalVarianceSpec",
+      "type_name": "ConditionalVarianceSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/correlated_components_fit.schema.json",
@@ -686,19 +803,19 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dcc_fit.schema.json",
-      "bytes": 19029,
+      "bytes": 26814,
       "kind": "output",
       "path": "schemas/econ/1/dcc_fit.schema.json",
-      "summary": "Conditional correlations and covariance forecasts in squared return units with fit diagnostics.",
+      "summary": "Fitted margins, persistence, dated covariance and correlation paths and their forecasts in squared return units and correlations.",
       "title": "DccFit",
       "type_name": "DccFit"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dcc_spec.schema.json",
-      "bytes": 7967,
+      "bytes": 8261,
       "kind": "input",
       "path": "schemas/econ/1/dcc_spec.schema.json",
-      "summary": "Aligned decimal return series, marginal volatility specifications, correlation model and horizon in observation periods.",
+      "summary": "Aligned decimal returns, marginal volatility models, constant, dynamic or corrected dynamic correlation and forecast horizon in observations.",
       "title": "DccSpec",
       "type_name": "DccSpec"
     },
@@ -1117,6 +1234,42 @@
       "type_name": "FactorNowcastSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/factor_system_fit.schema.json",
+      "bytes": 14291,
+      "kind": "output",
+      "path": "schemas/econ/1/factor_system_fit.schema.json",
+      "summary": "Training means and scales, selected release identifiers, filtered and smoothed factors, original-unit loadings, conditional cell estimates, innovation variances, factor transition coefficients by lag, response and predictor, innovation covariance, companion stability, latent forecasts with covariance, observation forecasts and intervals, latent and measured responses from impact. White errors enter at observation frequency and autoregressive errors aggregate from monthly states.",
+      "title": "FactorSystemFit",
+      "type_name": "FactorSystemFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/factor_system_spec.schema.json",
+      "bytes": 10208,
+      "kind": "input",
+      "path": "schemas/econ/1/factor_system_spec.schema.json",
+      "summary": "Fit restricted monthly factors to a dated release archive and project identified shocks into measured series.",
+      "title": "FactorSystemSpec",
+      "type_name": "FactorSystemSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/factor_var_fit.schema.json",
+      "bytes": 11761,
+      "kind": "output",
+      "path": "schemas/econ/1/factor_var_fit.schema.json",
+      "summary": "System order, estimates and paths by probability or a single Gaussian path. Forecasts start at step one, responses at impact by horizon, response and shock. Latent factors precede observables in recursive shock order. Separate panel projections retain original units. Gibbs reports posterior means and draws. Quantile models report raw scenario crossings before any rearrangement.",
+      "title": "FactorVarFit",
+      "type_name": "FactorVarFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/factor_var_spec.schema.json",
+      "bytes": 8807,
+      "kind": "input",
+      "path": "schemas/econ/1/factor_var_spec.schema.json",
+      "summary": "Estimate factor-augmented vector autoregressions and map responses to panel series.",
+      "title": "FactorVarSpec",
+      "type_name": "FactorVarSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/fama_macbeth_fit.schema.json",
       "bytes": 11053,
       "kind": "output",
@@ -1279,6 +1432,24 @@
       "type_name": "GarchFit"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/garch_midas_fit.schema.json",
+      "bytes": 6921,
+      "kind": "output",
+      "path": "schemas/econ/1/garch_midas_fit.schema.json",
+      "summary": "Periods with full driver history, lag values and publication dates newest first, normalized beta weights, long-run variance in squared return units, dimensionless short multipliers, conditional variances and standardized residuals, one-step forecast, parameters, log likelihood and iteration count. No annualization.",
+      "title": "GarchMidasFit",
+      "type_name": "GarchMidasFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/garch_midas_spec.schema.json",
+      "bytes": 8078,
+      "kind": "input",
+      "path": "schemas/econ/1/garch_midas_spec.schema.json",
+      "summary": "Decompose dated innovation variance into short GARCH and slow MIDAS components.",
+      "title": "GarchMidasSpec",
+      "type_name": "GarchMidasSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/garch_spec.schema.json",
       "bytes": 2479,
       "kind": "input",
@@ -1286,6 +1457,24 @@
       "summary": "Conditional variance model, innovation distribution and mean specification.",
       "title": "GarchSpec",
       "type_name": "GarchSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/generalized_factors_fit.schema.json",
+      "bytes": 22705,
+      "kind": "output",
+      "path": "schemas/econ/1/generalized_factors_fit.schema.json",
+      "summary": "Time rows in names order give two-sided common components, one-sided common nowcasts and completed observations in original units, two-sided cycles and one-sided band_nowcasts as band-limited deviations in transformed units and a standardized coincident index. Integrated paths start from the initial row or local anchor. Final-window spectra, projectors, common covariance, optional rank decision, overlap and positive-semidefinite corrections describe the fit. Forecast rows begin one period after the final row. The fit records the resolved bandwidth and selected window. Optional cointegration gives normalized Johansen directions on common levels. Optional block_var gives block slopes, principal shock impacts and dynamic responses through the forecast horizon in input units (changes for integrated panels).",
+      "title": "GeneralizedFactorsFit",
+      "type_name": "GeneralizedFactorsFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/generalized_factors_spec.schema.json",
+      "bytes": 8303,
+      "kind": "input",
+      "path": "schemas/econ/1/generalized_factors_spec.schema.json",
+      "summary": "Recover generalized dynamic factors and ragged-panel nowcasts with Bartlett spectra.",
+      "title": "GeneralizedFactorsSpec",
+      "type_name": "GeneralizedFactorsSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/gmm_fit.schema.json",
@@ -1322,6 +1511,24 @@
       "summary": "Calibrate empirical distribution tests against a fixed or re-estimated continuous null by simulation.",
       "title": "GoodnessSpec",
       "type_name": "GoodnessSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/grouped_news_fit.schema.json",
+      "bytes": 6083,
+      "kind": "output",
+      "path": "schemas/econ/1/grouped_news_fit.schema.json",
+      "summary": "Individual publication weights, surprises, impacts and refitting effect, plus group totals in first appearance order, change and reconciliation residual in original target units.",
+      "title": "GroupedNewsFit",
+      "type_name": "GroupedNewsFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/grouped_news_spec.schema.json",
+      "bytes": 16016,
+      "kind": "input",
+      "path": "schemas/econ/1/grouped_news_spec.schema.json",
+      "summary": "Reconcile publication groups against a mixed-frequency nowcast revision.",
+      "title": "GroupedNewsSpec",
+      "type_name": "GroupedNewsSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/half_life_interval.schema.json",
@@ -1585,6 +1792,24 @@
       "type_name": "LinearSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/linear_state_fit.schema.json",
+      "bytes": 11638,
+      "kind": "output",
+      "path": "schemas/econ/1/linear_state_fit.schema.json",
+      "summary": "Date-major Kalman states, observation forecasts, conditional log likelihood and counted terms, prior moments, per-date information and conditioning diagnostics. Diffuse initialization uses flat initial coordinates and reports unresolved directions separately.",
+      "title": "LinearStateFit",
+      "type_name": "LinearStateFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/linear_state_spec.schema.json",
+      "bytes": 7958,
+      "kind": "input",
+      "path": "schemas/econ/1/linear_state_spec.schema.json",
+      "summary": "Filter, smooth and forecast a masked linear Gaussian system with correlated disturbances.",
+      "title": "LinearStateSpec",
+      "type_name": "LinearStateSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/local_projection_spec.schema.json",
       "bytes": 7909,
       "kind": "input",
@@ -1657,6 +1882,24 @@
       "type_name": "MeanReversion"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/memory_test_fit.schema.json",
+      "bytes": 3407,
+      "kind": "output",
+      "path": "schemas/econ/1/memory_test_fit.schema.json",
+      "summary": "Fractional estimate d, bin settings and retained count, asymptotic standard error, two-sided normal test against null and regression standard error for GPH. Local Whittle reports boundary optima at ±0.5 without a normal test.",
+      "title": "MemoryTestFit",
+      "type_name": "MemoryTestFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/memory_test_spec.schema.json",
+      "bytes": 2342,
+      "kind": "input",
+      "path": "schemas/econ/1/memory_test_spec.schema.json",
+      "summary": "Estimate fractional memory by log-periodogram regression or local Whittle likelihood.",
+      "title": "MemoryTestSpec",
+      "type_name": "MemoryTestSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/metric_spec.schema.json",
       "bytes": 1535,
       "kind": "input",
@@ -1727,6 +1970,24 @@
       "summary": "Aligned outcomes, predictor rows, issuer identities and sector labels. Keep each column in consistent units.",
       "title": "MixedEffectsSpec",
       "type_name": "MixedEffectsSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/mixed_var_fit.schema.json",
+      "bytes": 10840,
+      "kind": "output",
+      "path": "schemas/econ/1/mixed_var_fit.schema.json",
+      "summary": "Monthly conditional means and mapped observations from first_month through last_month plus horizon, dated source IDs, ordered Cholesky responses from impact at the first forecast month, corresponding aggregate responses, maximum absolute release error, optional target nowcast with predictive variance in squared mapped units and empirical percentiles and optional posterior paths. Numeric arrays are flat, date-major then series, with shock varying fastest for responses. Mapping returns null outside eligible dates or when the initial history is incomplete. Draws include parameter, latent and future innovation uncertainty.",
+      "title": "MixedVarFit",
+      "type_name": "MixedVarFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/mixed_var_spec.schema.json",
+      "bytes": 11554,
+      "kind": "input",
+      "path": "schemas/econ/1/mixed_var_spec.schema.json",
+      "summary": "Fit a monthly VAR under exact mixed-frequency releases and nowcast an optional target.",
+      "title": "MixedVarSpec",
+      "type_name": "MixedVarSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/model_confidence_set_fit.schema.json",
@@ -1853,6 +2114,15 @@
       "summary": "Vintage-aligned quarterly and monthly releases, bridge rules and estimation cutoff.",
       "title": "NowcastSpec",
       "type_name": "NowcastSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/ou_bands.schema.json",
+      "bytes": 1213,
+      "kind": "output",
+      "path": "schemas/econ/1/ou_bands.schema.json",
+      "summary": "Optimal long-spread OU cycle with fixed round-trip cost and continuous monitoring.",
+      "title": "OuBands",
+      "type_name": "OuBands"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/ou_fit.schema.json",
@@ -2042,6 +2312,15 @@
       "summary": "Estimate a panel vector autoregression using equation-wise dynamic GMM.",
       "title": "PanelVarSpec",
       "type_name": "PanelVarSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/partial_fit.schema.json",
+      "bytes": 3225,
+      "kind": "output",
+      "path": "schemas/econ/1/partial_fit.schema.json",
+      "summary": "Partial cointegration hedge, variance decomposition and sequentially filtered states.",
+      "title": "PartialFit",
+      "type_name": "PartialFit"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/pca_fit.schema.json",
@@ -2242,6 +2521,24 @@
       "type_name": "ProjectionStudySpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_factors_fit.schema.json",
+      "bytes": 12444,
+      "kind": "output",
+      "path": "schemas/econ/1/quantile_factors_fit.schema.json",
+      "summary": "Fits in probability order with normalized scores, loadings, fitted values, conditional sandwich errors, rank criteria, PCA spanning diagnostics, convergence, original crossings, optional block test and direct growth quantiles, growth at risk and expected shortfall. Nonconverged iteration limits are reported. Unordered growth forecasts without rearrangement suppress tail summaries.",
+      "title": "QuantileFactorsFit",
+      "type_name": "QuantileFactorsFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_factors_spec.schema.json",
+      "bytes": 8027,
+      "kind": "input",
+      "path": "schemas/econ/1/quantile_factors_spec.schema.json",
+      "summary": "Extract quantile-specific factors and forecast growth at risk.",
+      "title": "QuantileFactorsSpec",
+      "type_name": "QuantileFactorsSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_fit.schema.json",
       "bytes": 7433,
       "kind": "output",
@@ -2431,6 +2728,24 @@
       "type_name": "ReversionSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/riccati_fit.schema.json",
+      "bytes": 3181,
+      "kind": "output",
+      "path": "schemas/econ/1/riccati_fit.schema.json",
+      "summary": "Row-major limiting prior and filtered covariances, filtered and one-step prediction gains, innovation covariance, iteration count, relative residual and closed-loop spectral radius. Failure to converge or stabilize is an error.",
+      "title": "RiccatiFit",
+      "type_name": "RiccatiFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/riccati_spec.schema.json",
+      "bytes": 5100,
+      "kind": "input",
+      "path": "schemas/econ/1/riccati_spec.schema.json",
+      "summary": "Solve the discrete steady-state prediction covariance with a stability check.",
+      "title": "RiccatiSpec",
+      "type_name": "RiccatiSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/risk_backtest.schema.json",
       "bytes": 5672,
       "kind": "output",
@@ -2555,6 +2870,60 @@
       "summary": "Estimate multiway cluster or Conley spatial and space-time covariance for least squares.",
       "title": "SandwichSpec",
       "type_name": "SandwichSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/sarima_fit.schema.json",
+      "bytes": 27985,
+      "kind": "output",
+      "path": "schemas/econ/1/sarima_fit.schema.json",
+      "summary": "Selected order, coefficients and expanded polynomials, conditional regression uncertainty, aligned one-step innovations and variances starting at zero-based start, likelihood, information criteria, candidate diagnostics and forecast means, variances and Gaussian pointwise limits in original units. Intervals condition on fixed coefficients and future regressors. Invalid dimensions, unresolved innovations, inadmissible roots or no successful candidate cause failure. The seasonal_test and ordinary_tests fields report the selection statistics when requested.",
+      "title": "SarimaFit",
+      "type_name": "SarimaFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/sarima_spec.schema.json",
+      "bytes": 10561,
+      "kind": "input",
+      "path": "schemas/econ/1/sarima_spec.schema.json",
+      "summary": "Fit or evaluate a multiplicative seasonal ARIMA with optional level regressors and forecast restored levels.",
+      "title": "SarimaSpec",
+      "type_name": "SarimaSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/seasonal_components.schema.json",
+      "bytes": 2640,
+      "kind": "output",
+      "path": "schemas/econ/1/seasonal_components.schema.json",
+      "summary": "Components, reconstructed original values and adjusted levels with seasonality and calendar effects removed.",
+      "title": "SeasonalComponents",
+      "type_name": "SeasonalComponents"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/seasonal_fit.schema.json",
+      "bytes": 50431,
+      "kind": "output",
+      "path": "schemas/econ/1/seasonal_fit.schema.json",
+      "summary": "Fitted SARIMA and selection details, dated effects and preadjusted series, chronological forecasts and backcasts, actual method and components on the original scale. Logs use multiplicative factors and median predictions. Calendar and seasonality are removed from adjusted values. Revision differences use full minus earlier adjusted values. Failed extraction returns a diagnostic without substituted components. X-11 diagnostics give actual spans, selection ratios and observation weights.",
+      "title": "SeasonalFit",
+      "type_name": "SeasonalFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/seasonal_reconstruction_spec.schema.json",
+      "bytes": 2152,
+      "kind": "input",
+      "path": "schemas/econ/1/seasonal_reconstruction_spec.schema.json",
+      "summary": "Recombine aligned trend, seasonal, irregular and optional calendar components.",
+      "title": "SeasonalReconstructionSpec",
+      "type_name": "SeasonalReconstructionSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/seasonal_spec.schema.json",
+      "bytes": 18087,
+      "kind": "input",
+      "path": "schemas/econ/1/seasonal_spec.schema.json",
+      "summary": "Adjust a complete monthly or quarterly series using regression with SARIMA errors and X-11 moving averages or canonical SEATS extraction.",
+      "title": "SeasonalSpec",
+      "type_name": "SeasonalSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/selection_spec.schema.json",
@@ -2683,6 +3052,24 @@
       "type_name": "SignalStudy"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/simulation_smoother_fit.schema.json",
+      "bytes": 9503,
+      "kind": "output",
+      "path": "schemas/econ/1/simulation_smoother_fit.schema.json",
+      "summary": "Exact smoothed means and same-date covariance blocks, draw moments in date then state order, lag-one covariance blocks ordered current state then previous state, chain diagnostics and optional paths in chain then draw order. Batch means give Monte Carlo errors and effective sample sizes. Undefined diagnostics are null.",
+      "title": "SimulationSmootherFit",
+      "type_name": "SimulationSmootherFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/simulation_smoother_spec.schema.json",
+      "bytes": 10459,
+      "kind": "input",
+      "path": "schemas/econ/1/simulation_smoother_spec.schema.json",
+      "summary": "Draw complete conditional Gaussian state paths with the Durbin–Koopman simulation smoother.",
+      "title": "SimulationSmootherSpec",
+      "type_name": "SimulationSmootherSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/smm_spec.schema.json",
       "bytes": 6430,
       "kind": "input",
@@ -2690,6 +3077,33 @@
       "summary": "Fit simulated moments under common random numbers.",
       "title": "SmmSpec",
       "type_name": "SmmSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/smooth_transition_fit.schema.json",
+      "bytes": 12534,
+      "kind": "output",
+      "path": "schemas/econ/1/smooth_transition_fit.schema.json",
+      "summary": "Regime coefficients ordered by intercept and newest lag first, driver locations in input units, speed, weights, fitted levels, residuals, linearity and sequential tests, numerical diagnostics and optional recursive bootstrap forecast bands. Model selection uses the common fitted rows. Undefined auxiliary regressions and non-convergence fail the request.",
+      "title": "SmoothTransitionFit",
+      "type_name": "SmoothTransitionFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/smooth_transition_spec.schema.json",
+      "bytes": 5944,
+      "kind": "input",
+      "path": "schemas/econ/1/smooth_transition_spec.schema.json",
+      "summary": "Fit a profiled smooth-transition autoregression and run third-order linearity and family-selection tests.",
+      "title": "SmoothTransitionSpec",
+      "type_name": "SmoothTransitionSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_fit.schema.json",
+      "bytes": 1476,
+      "kind": "output",
+      "path": "schemas/econ/1/sparse_fit.schema.json",
+      "summary": "Continuous sparse basket, forward inclusion order and one-step fitted variance shares.",
+      "title": "SparseFit",
+      "type_name": "SparseFit"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/spectrum_fit.schema.json",
@@ -2764,6 +3178,24 @@
       "type_name": "StabilitySpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/static_factor_fit.schema.json",
+      "bytes": 14206,
+      "kind": "output",
+      "path": "schemas/econ/1/static_factor_fit.schema.json",
+      "summary": "Ranks and spectra by block, scores by date, original-unit loadings by series, reconstructed levels and residuals. Optional forecasts include pointwise intervals and recursive panel responses to score innovations.",
+      "title": "StaticFactorFit",
+      "type_name": "StaticFactorFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/static_factor_spec.schema.json",
+      "bytes": 6702,
+      "kind": "input",
+      "path": "schemas/econ/1/static_factor_spec.schema.json",
+      "summary": "Extract block principal components with rank diagnostics and optional panel forecasts.",
+      "title": "StaticFactorSpec",
+      "type_name": "StaticFactorSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/static_panel_fit.schema.json",
       "bytes": 18725,
       "kind": "output",
@@ -2780,6 +3212,24 @@
       "summary": "Estimate a static panel regression by transformation or categorical absorption.",
       "title": "StaticPanelSpec",
       "type_name": "StaticPanelSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/stochastic_volatility_fit.schema.json",
+      "bytes": 14889,
+      "kind": "output",
+      "path": "schemas/econ/1/stochastic_volatility_fit.schema.json",
+      "summary": "Parameter, latent log variance, conditional variance and predictive moments, standardized residuals and lag-one diagnostics. Retained rows run by chain then draw with parameters in prior order, log variance by date and future returns by horizon. Chain summaries give proposal failures. Batch-mean Monte Carlo errors, effective sample sizes and classical between-chain diagnostics are null when unavailable.",
+      "title": "StochasticVolatilityFit",
+      "type_name": "StochasticVolatilityFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/stochastic_volatility_spec.schema.json",
+      "bytes": 4786,
+      "kind": "input",
+      "path": "schemas/econ/1/stochastic_volatility_spec.schema.json",
+      "summary": "Fit stationary Gaussian or Student-t stochastic volatility with leverage and simulate future shocks.",
+      "title": "StochasticVolatilitySpec",
+      "type_name": "StochasticVolatilitySpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/structural_projection_fit.schema.json",
@@ -2854,6 +3304,24 @@
       "type_name": "SvecSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/switching_fit.schema.json",
+      "bytes": 11543,
+      "kind": "output",
+      "path": "schemas/econ/1/switching_fit.schema.json",
+      "summary": "Model parameters, training likelihood and diagnostics, modeled periods, predicted, filtered and smoothed probabilities by date and state, the next state prior and optional simulated forecast summaries in outcome units. The smoother conditions on all rows. Estimated labels ascend by the regression mean at training-average predictors. Fixed labels follow supplied order. Retained draws are replication by horizon.",
+      "title": "SwitchingFit",
+      "type_name": "SwitchingFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/switching_spec.schema.json",
+      "bytes": 7477,
+      "kind": "input",
+      "path": "schemas/econ/1/switching_spec.schema.json",
+      "summary": "Filter, smooth, fit and forecast a Gaussian Markov switching regression or centered autoregression.",
+      "title": "SwitchingSpec",
+      "type_name": "SwitchingSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/system_fit.schema.json",
       "bytes": 7097,
       "kind": "output",
@@ -2908,6 +3376,24 @@
       "type_name": "ThresholdSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/threshold_test_fit.schema.json",
+      "bytes": 10605,
+      "kind": "output",
+      "path": "schemas/econ/1/threshold_test_fit.schema.json",
+      "summary": "Least-squares fit on the common lag and delay sample, residuals, robust supremum LM and Wald tests with Gaussian multiplier probabilities, and the inverted profile likelihood-ratio confidence set conditional on the selected delay. Low states include the cutoff. The profile preserves disconnected accepted cells. Forecasts use fixed parameters and centered regime residual draws.",
+      "title": "ThresholdTestFit",
+      "type_name": "ThresholdTestFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/threshold_test_spec.schema.json",
+      "bytes": 6124,
+      "kind": "input",
+      "path": "schemas/econ/1/threshold_test_spec.schema.json",
+      "summary": "Fit a trimmed threshold regression or SETAR and test linearity over every admissible split.",
+      "title": "ThresholdTestSpec",
+      "type_name": "ThresholdTestSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/transfer_fit.schema.json",
       "bytes": 2546,
       "kind": "output",
@@ -2924,6 +3410,24 @@
       "summary": "Evaluate a stable linear filter and its output spectrum under white noise.",
       "title": "TransferSpec",
       "type_name": "TransferSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/tvp_var_fit.schema.json",
+      "bytes": 17865,
+      "kind": "output",
+      "path": "schemas/econ/1/tvp_var_fit.schema.json",
+      "summary": "Training parameters, smoothed posterior means by date, stability frequencies, recursive responses and FEVD at requested dates, conditional forecasts with terminal parameters frozen, predictive summaries with future shocks and state variation, retention counts and optional paths. Response axes are horizon from zero, response and shock. An empty stability selection fails.",
+      "title": "TvpVarFit",
+      "type_name": "TvpVarFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/tvp_var_spec.schema.json",
+      "bytes": 7798,
+      "kind": "input",
+      "path": "schemas/econ/1/tvp_var_spec.schema.json",
+      "summary": "Estimate a time-varying parameter VAR with optional stochastic covariance.",
+      "title": "TvpVarSpec",
+      "type_name": "TvpVarSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/var_analysis_fit.schema.json",
@@ -3041,6 +3545,33 @@
       "summary": "Fit a Gaussian Johansen system with rank selection, subspace restrictions and forecasts.",
       "title": "VecmSystemSpec",
       "type_name": "VecmSystemSpec"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/vine_fit.schema.json",
+      "bytes": 1286,
+      "kind": "output",
+      "path": "schemas/econ/1/vine_fit.schema.json",
+      "summary": "Gaussian C-vine partial correlations and conditional target probabilities.",
+      "title": "VineFit",
+      "type_name": "VineFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/vintage_bridge_fit.schema.json",
+      "bytes": 7167,
+      "kind": "output",
+      "path": "schemas/econ/1/vintage_bridge_fit.schema.json",
+      "summary": "Monthly source IDs in row order, interpolation and carry dates, training quarters, fitted coefficients, exclusions and the median estimate in target units, null without eligible equations.",
+      "title": "VintageBridgeFit",
+      "type_name": "VintageBridgeFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/vintage_bridge_spec.schema.json",
+      "bytes": 11993,
+      "kind": "input",
+      "path": "schemas/econ/1/vintage_bridge_spec.schema.json",
+      "summary": "Estimate a quarterly target from lagged monthly indicators visible at one publication cutoff.",
+      "title": "VintageBridgeSpec",
+      "type_name": "VintageBridgeSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/volatility_forecast.schema.json",

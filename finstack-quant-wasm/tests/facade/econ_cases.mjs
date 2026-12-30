@@ -1,3 +1,4 @@
+import { checkVintages } from './econ_vintages.mjs';
 import { empiricalCases } from './econ_empirical.mjs';
 import { datedSystems } from './econ_dated.mjs';
 import { core } from '../../index.js';
@@ -82,6 +83,7 @@ function cashRelease(slot, value, delay = 0) {
 
 export const econCases = {
   ...empiricalCases,
+  'growth release vintages and posterior retention': checkVintages,
   'dated system forecasts and historical reconstruction'(econ) {
     datedSystems(econ, equal, close, vector);
   },

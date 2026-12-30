@@ -80,7 +80,7 @@ pub struct PeriodogramTestFit {
     pub bartlett_p_value: f64,
 }
 
-pub(super) fn regular_grid(y: &[f64], periods: Option<&[i32]>) -> Result<()> {
+pub(crate) fn regular_grid(y: &[f64], periods: Option<&[i32]>) -> Result<()> {
     if periods.is_some_and(|p| {
         p.len() != y.len() || p.windows(2).any(|w| w[0].checked_add(1) != Some(w[1]))
     }) {

@@ -17,8 +17,8 @@ pub fn bvar(
 }
 
 /// Forecast conditional covariance using fitted volatility margins and constant or dynamic correlation.
-/// @param spec - Aligned decimal return series, marginal volatility specifications, correlation model and horizon in observation periods.
-/// @returns Conditional correlations and covariance forecasts in squared return units with fit diagnostics.
+/// @param spec - Aligned decimal returns on consecutive integer dates, common marginal specification and forecast horizon in periods. Set constant for CCC or corrected for Aielli's corrected DCC. Both flags default to false for ordinary DCC and are mutually exclusive. Optional evaluation excludes trailing observations from all estimates and initial states.
+/// @returns Fitted margins, persistence, initial correlation target, dated training history, forecasts and optional holdout scores. Matrices are row-major and covariance uses squared decimal returns.
 /// @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
 #[wasm_bindgen(js_name = dcc, unchecked_return_type = "generated.econ.DccFit")]
 pub fn dcc(

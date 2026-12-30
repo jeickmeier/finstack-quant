@@ -74,13 +74,16 @@ def dcc(spec: DccSpec) -> DccFit:
     Parameters
     ----------
     spec : DccSpec
-        Aligned decimal return series, marginal volatility specifications, correlation model and horizon in
-        observation periods.
+        Aligned decimal returns on consecutive integer dates, a common marginal volatility specification
+        and forecast horizon in observation periods. Set ``constant`` for CCC or ``corrected`` for
+        Aielli's corrected DCC. Both flags default to false for ordinary DCC and are mutually exclusive.
+        Optional evaluation excludes a trailing holdout from all fitted parameters and initial states.
 
     Returns
     -------
     DccFit
-        Conditional correlations and covariance forecasts in squared return units with fit diagnostics.
+        Fitted margins, correlation persistence, initial target and dated training history, forecasts
+        and optional holdout scores. Covariances use squared decimal returns. Matrices are row-major.
 
     Raises
     ------

@@ -3182,6 +3182,11 @@ each implementation. The sources below describe the underlying methods.
   by averaging segment periodograms. The [spectral controls](../finstack-quant/econ/tests/golden/spectrum.md)
   compare tapering and frequency conventions with [R stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/spec.pgram.html).
 
+- The [latent model cases](../finstack-quant/econ/tests/golden/2026-12-29-stage10.md)
+  cover filtering, volatility, factor estimation and publication-time forecasts.
+  See the [dynamic factor reference](../finstack-quant/econ/tests/golden/vintage_mq.py)
+  for the fixed mixed-frequency update and the [bridge reference](../finstack-quant/econ/tests/golden/vintage_bridge.R)
+  for the quarter-end score comparison.
 - The [time-series case map](../finstack-quant/econ/tests/golden/2026-12-29-stage9.md)
   links the statistical references and software versions used to check filters,
   root tests, distributed lags, multivariate systems and structural identification.

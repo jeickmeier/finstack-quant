@@ -1,0 +1,511 @@
+{
+  "$defs": {
+    "FactorPrediction": {
+      "additionalProperties": false,
+      "description": "Forecasts and impulse responses in latent and observed coordinates.",
+      "properties": {
+        "dynamics": {
+          "$ref": "#/$defs/VarFit",
+          "description": "Factor VAR including innovations and recursively identified latent responses."
+        },
+        "lower": {
+          "description": "Pointwise lower interval endpoints in original units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "mean": {
+          "description": "Point forecasts by step then original series.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "responses": {
+          "description": "Responses to unit orthogonal shocks from impact through H, time by series by factor.",
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "upper": {
+          "description": "Pointwise upper interval endpoints in original units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "dynamics",
+        "mean",
+        "lower",
+        "upper",
+        "responses"
+      ],
+      "type": "object"
+    },
+    "GrangerTest": {
+      "additionalProperties": false,
+      "description": "Classical conditional Granger exclusion test in a single equation.\nThe null excludes all lags of the named cause given the other regressors.",
+      "properties": {
+        "cause": {
+          "description": "Zero-based series index whose lags are jointly tested.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "df_den": {
+          "description": "Unrestricted residual degrees of freedom in the response equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "df_num": {
+          "description": "Numerator degrees of freedom, equal to the lag order.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Upper-tail F reference probability. Interpret cautiously for unstable systems.",
+          "format": "double",
+          "type": "number"
+        },
+        "response": {
+          "description": "Zero-based series index of the response equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "statistic": {
+          "description": "Homoskedastic Wald F statistic for the joint exclusion.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cause",
+        "response",
+        "statistic",
+        "df_num",
+        "df_den",
+        "p_value"
+      ],
+      "type": "object"
+    },
+    "VarFit": {
+      "additionalProperties": false,
+      "description": "A fitted VAR. All arrays are flat in row-major order, with the last axis\nvarying fastest. Let k be the number of series, p the lag order and H\nthe requested horizon. Response and shock axes follow the series names.",
+      "properties": {
+        "coefficients": {
+          "description": "One row per response. Each row contains the optional intercept first,\nthen k slopes for lag one, k for lag two, and so on through lag p.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "k × k innovation cross-products divided by n_obs, in squared or\ncross-series units. No residual degrees-of-freedom correction is applied.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "deterministic": {
+          "description": "Contributions of the equation constants, n_obs × k. Zero without intercepts.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fevd": {
+          "description": "Forecast error variance shares, H × k × k in step, response, shock\norder. Step h uses squared responses from impact through h − 1.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fitted": {
+          "description": "In-sample one-step predictions, n_obs × k, starting at input row p.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_covariance": {
+          "description": "Unconditional forecast error covariance, H × k × k starting at step\none. Accounts for future innovations with fitted coefficients held fixed.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecasts": {
+          "description": "Recursive conditional means in series units, H × k for steps 1 through H.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "granger": {
+          "description": "Exclusion tests for distinct ordered pairs, cause first then response.\nEmpty for a univariate model. Predictive content does not establish causality.",
+          "items": {
+            "$ref": "#/$defs/GrangerTest"
+          },
+          "type": "array"
+        },
+        "history": {
+          "description": "Contributions of past and current shocks, n_obs × k × k in date, response,\nshock order. Sum over shocks and add initial and deterministic terms\nto recover each observation beginning at row p.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "initial": {
+          "description": "Contributions of the first p observations to each response, n_obs × k.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "innovations": {
+          "description": "Observed minus fitted in original series units, n_obs × k.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "irf": {
+          "description": "Orthogonalized impulse responses, (H + 1) × k × k in time, response,\nshock order. Impact is the lower Cholesky factor of the ML covariance.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "n_obs": {
+          "description": "Estimation sample size after excluding the first p observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shocks": {
+          "description": "Standardized shocks in Cholesky order, n_obs × k beginning at row p.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "spec": {
+          "$ref": "#/$defs/VarSpec",
+          "description": "Series order, lag count, deterministic term and forecast horizon."
+        },
+        "spectral_radius": {
+          "description": "Largest absolute eigenvalue of the fitted companion matrix.",
+          "format": "double",
+          "type": "number"
+        },
+        "stable": {
+          "description": "True when the estimated spectral radius is below 1 − 64 × machine epsilon.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "spec",
+        "n_obs",
+        "coefficients",
+        "fitted",
+        "innovations",
+        "covariance",
+        "spectral_radius",
+        "stable",
+        "forecasts",
+        "forecast_covariance",
+        "irf",
+        "fevd",
+        "shocks",
+        "initial",
+        "deterministic",
+        "history",
+        "granger"
+      ],
+      "type": "object"
+    },
+    "VarSpec": {
+      "additionalProperties": false,
+      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "properties": {
+        "horizon": {
+          "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "intercept": {
+          "description": "Include a separate unrestricted constant in each equation when true.",
+          "type": "boolean"
+        },
+        "lags": {
+          "description": "Positive number of consecutive past periods used by every equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Nonempty, unique series labels in observation and Cholesky shock order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "intercept",
+        "horizon"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/static_factor_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Ranks and spectra by block, scores by date, original-unit loadings by series, reconstructed levels and residuals. Optional forecasts include pointwise intervals and recursive panel responses to score innovations.",
+  "examples": [
+    {
+      "block_ranks": [
+        1
+      ],
+      "common": [
+        [
+          -1.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          2.0
+        ]
+      ],
+      "loadings": [
+        [
+          0.4472135955
+        ],
+        [
+          0.894427191
+        ]
+      ],
+      "means": [
+        0.0,
+        0.0
+      ],
+      "names": [
+        "a",
+        "b"
+      ],
+      "prediction": null,
+      "rank": 1,
+      "residuals": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ]
+      ],
+      "scales": [
+        1.0,
+        1.0
+      ],
+      "scores": [
+        [
+          -2.2360679775
+        ],
+        [
+          0.0
+        ],
+        [
+          2.2360679775
+        ]
+      ],
+      "singular_values": [
+        3.16227766017
+      ],
+      "spectra": [
+        [
+          5.0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "block_ranks": {
+      "description": "Selected dimension per block, possibly zero for information and edge rules.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "common": {
+      "description": "Reconstructed observations including training means.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "loadings": {
+      "description": "Original-unit coefficients by series and retained factor.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "means": {
+      "description": "Original-unit column means.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Series order used by all panel quantities.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "prediction": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FactorPrediction"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Joint forecasts when requested."
+    },
+    "rank": {
+      "description": "Sum of the retained block dimensions.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "residuals": {
+      "description": "Observations less reconstructed values.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "scales": {
+      "description": "Training sample standard deviations, or one when unscaled.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "scores": {
+      "description": "Transformed projections by observation and retained factor.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "singular_values": {
+      "description": "Retained singular values grouped by block.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "spectra": {
+      "description": "Positive sample eigenvalues per block before truncation.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "rank",
+    "block_ranks",
+    "spectra",
+    "singular_values",
+    "means",
+    "scales",
+    "loadings",
+    "scores",
+    "common",
+    "residuals"
+  ],
+  "title": "StaticFactorFit",
+  "type": "object"
+}

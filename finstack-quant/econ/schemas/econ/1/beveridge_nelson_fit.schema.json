@@ -1,34 +1,595 @@
 {
   "$defs": {
-    "ArimaFit": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "KpssBound": {
+      "description": "Relationship of the true tail probability to a published table endpoint.",
+      "oneOf": [
+        {
+          "const": "below",
+          "description": "The right-tail probability is below 0.01.",
+          "type": "string"
+        },
+        {
+          "const": "above",
+          "description": "The right-tail probability exceeds 0.10.",
+          "type": "string"
+        }
+      ]
+    },
+    "KpssRegression": {
+      "description": "Deterministic component permitted by the stationary null.",
+      "oneOf": [
+        {
+          "const": "constant",
+          "description": "Fluctuations about a constant level.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Fluctuations about a fitted linear trend.",
+          "type": "string"
+        }
+      ]
+    },
+    "KpssTest": {
       "additionalProperties": false,
-      "description": "Conditional estimates for the differenced equation and forecasts in levels.",
+      "description": "KPSS right-tailed test. Reject stationarity above the selected critical value.",
       "properties": {
-        "aic": {
-          "description": "Conditional Gaussian AIC, counting the variance as a fitted parameter.",
+        "bandwidth": {
+          "description": "Largest included Bartlett lag.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "critical_10pct": {
+          "description": "Critical value at 10% significance.",
           "format": "double",
           "type": "number"
         },
-        "ar_radius": {
-          "description": "Largest inverse root modulus of the stationary AR polynomial, zero for p = 0.",
+        "critical_1pct": {
+          "description": "Critical value at 1% significance.",
           "format": "double",
           "type": "number"
         },
-        "bic": {
-          "description": "Conditional Gaussian BIC on the same sample and parameter count as AIC.",
+        "critical_2_5pct": {
+          "description": "Critical value at 2.5% significance.",
           "format": "double",
           "type": "number"
         },
-        "bic_by_order": {
-          "description": "Unrestricted BIC by candidate AR order, including unstable candidates.\nEmpty when selection is disabled. An unidentified candidate fails the search.",
+        "critical_5pct": {
+          "description": "Critical value at 5% significance.",
+          "format": "double",
+          "type": "number"
+        },
+        "n_obs": {
+          "description": "Number of levels in the series.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_bound": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KpssBound"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Direction beyond the table, absent for an in-range statistic."
+        },
+        "p_value": {
+          "description": "Interpolated asymptotic probability, clipped to the published 1–10% range.",
+          "format": "double",
+          "type": "number"
+        },
+        "regression": {
+          "$ref": "#/$defs/KpssRegression",
+          "description": "Fitted deterministic component under the null hypothesis."
+        },
+        "statistic": {
+          "description": "Sum of squared partial sums divided by N² and the long-run variance.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_obs",
+        "bandwidth",
+        "regression",
+        "statistic",
+        "p_value",
+        "critical_1pct",
+        "critical_2_5pct",
+        "critical_5pct",
+        "critical_10pct"
+      ],
+      "type": "object"
+    },
+    "RootFit": {
+      "additionalProperties": false,
+      "description": "Finite-sample inference, row alignment and selection history.",
+      "properties": {
+        "bandwidth": {
+          "description": "Bartlett lag limit, absent where no HAC calculation is used.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "break_periods": {
+          "description": "First affected period of each selected shift in chronological order.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "calibration": {
+          "description": "Simulation law, initialization and search convention.",
+          "type": "string"
+        },
+        "first_period": {
+          "description": "First period of the final estimating regression, after differencing and lags.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "frequency": {
+          "description": "Selected or fixed Fourier frequency in cycles per sample.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lag_scores": {
+          "description": "Common-sample information scores minus their minimum in order zero through\nmaximum. Empty for fixed lags.",
           "items": {
             "format": "double",
             "type": "number"
           },
           "type": "array"
         },
-        "coefficients": {
-          "description": "Optional constant in differenced units, followed by dimensionless AR\nand positive-sign MA coefficients, each block in increasing lag order.",
+        "lag_search": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RootLagSearch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Information criterion, absent for fixed lags."
+        },
+        "lags": {
+          "description": "Selected or fixed lag count in periods.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last_period": {
+          "description": "Final period in the sample, inclusive.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "level": {
+          "description": "Marginal significance level as a fraction.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_frequency": {
+          "description": "Largest Fourier candidate, absent for a fixed frequency.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "method": {
+          "$ref": "#/$defs/RootMethod",
+          "description": "Selected test family."
+        },
+        "n_obs": {
+          "description": "Number of effective rows in the final estimating regression.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "null": {
+          "$ref": "#/$defs/RootNull",
+          "description": "Joint reference process, including all seasonal roots for HEGY calibration."
+        },
+        "regression": {
+          "$ref": "#/$defs/AdfRegression",
+          "description": "Deterministic specification before shift, seasonal or Fourier augmentation."
+        },
+        "season": {
+          "description": "Seasonal period in observations, present only for HEGY.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "seasonal_dummies": {
+          "description": "Whether the fitted regression includes seasonal dummies.",
+          "type": "boolean"
+        },
+        "seed": {
+          "description": "PCG seed, stream zero.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shift": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RootShift"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Permitted change at each break date, absent with no breaks."
+        },
+        "simulations": {
+          "description": "Independent null replicates used for every statistic.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tests": {
+          "description": "Ordered marginal statistics. Decisions have no multiplicity correction.",
+          "items": {
+            "$ref": "#/$defs/RootStatistic"
+          },
+          "type": "array"
+        },
+        "trim": {
+          "description": "Effective trimming fraction, absent without a break search.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "method",
+        "null",
+        "regression",
+        "n_obs",
+        "first_period",
+        "last_period",
+        "lags",
+        "lag_scores",
+        "seasonal_dummies",
+        "break_periods",
+        "tests",
+        "calibration",
+        "simulations",
+        "seed",
+        "level"
+      ],
+      "type": "object"
+    },
+    "RootLagSearch": {
+      "description": "Common-sample lag search criterion, minimized over orders zero through lags.",
+      "oneOf": [
+        {
+          "const": "aic",
+          "description": "Akaike information criterion.",
+          "type": "string"
+        },
+        {
+          "const": "bic",
+          "description": "Schwarz information criterion.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootMethod": {
+      "description": "Choice of statistic, deterministic regressors and null process.",
+      "oneOf": [
+        {
+          "const": "adf",
+          "description": "Augmented Dickey–Fuller lagged-level t statistic.",
+          "type": "string"
+        },
+        {
+          "const": "kpss",
+          "description": "Stationary-null KPSS with a Bartlett long-run variance.",
+          "type": "string"
+        },
+        {
+          "const": "phillips_perron",
+          "description": "Phillips–Perron corrected t and normalized coefficient statistics.",
+          "type": "string"
+        },
+        {
+          "const": "df_gls",
+          "description": "Dickey–Fuller t statistic after local-to-unity GLS detrending.",
+          "type": "string"
+        },
+        {
+          "const": "ers",
+          "description": "Elliott–Rothenberg–Stock feasible point-optimal statistic.",
+          "type": "string"
+        },
+        {
+          "const": "ng_perron",
+          "description": "Ng–Perron MZ-alpha, MZ-t, MSB and modified point-optimal statistics.",
+          "type": "string"
+        },
+        {
+          "const": "hegy",
+          "description": "HEGY root tests at zero, seasonal and Nyquist frequencies when present.",
+          "type": "string"
+        },
+        {
+          "const": "zivot_andrews",
+          "description": "Minimum ADF t statistic over one unknown deterministic break.",
+          "type": "string"
+        },
+        {
+          "const": "two_break_adf",
+          "description": "Minimum ADF t statistic over two ordered unknown deterministic breaks.",
+          "type": "string"
+        },
+        {
+          "const": "minimum_lm",
+          "description": "Minimum LM t statistic with zero, one or two shifts in the deterministic terms.",
+          "type": "string"
+        },
+        {
+          "const": "fourier_adf",
+          "description": "Augmented Dickey–Fuller regression including one Fourier sine–cosine pair.",
+          "type": "string"
+        },
+        {
+          "const": "fourier_kpss",
+          "description": "Stationary-null KPSS after removing one Fourier sine–cosine pair.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootNull": {
+      "description": "Process simulated under the null, using independent standard Gaussian innovations.",
+      "oneOf": [
+        {
+          "const": "stationarity",
+          "description": "Stationarity around the selected deterministic terms.",
+          "type": "string"
+        },
+        {
+          "const": "unit_root",
+          "description": "Ordinary unit root with no drift or deterministic shifts in simulation.",
+          "type": "string"
+        },
+        {
+          "const": "seasonal_unit_roots",
+          "description": "All seasonal roots present, including the root at zero frequency.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootShift": {
+      "description": "Deterministic changes permitted at each break date.",
+      "oneOf": [
+        {
+          "const": "level",
+          "description": "A step in the intercept.",
+          "type": "string"
+        },
+        {
+          "const": "slope",
+          "description": "Change in trend slope with a continuous linear spline.",
+          "type": "string"
+        },
+        {
+          "const": "both",
+          "description": "Both an intercept step and a change in slope.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootStatistic": {
+      "additionalProperties": false,
+      "description": "A single marginal decision and finite-sample critical value.",
+      "properties": {
+        "critical_value": {
+          "description": "Strict rejection threshold from the corresponding simulated order statistic.",
+          "format": "double",
+          "type": "number"
+        },
+        "exceedances": {
+          "description": "Simulated statistics at least as extreme as observed, counting ties.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "Statistic label. HEGY harmonics count cycles within one seasonal period.",
+          "type": "string"
+        },
+        "p_value": {
+          "description": "Plus-one Monte Carlo probability, with minimum 1 / (simulations + 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "reject": {
+          "description": "Whether the simulated marginal probability is at most the supplied level.",
+          "type": "boolean"
+        },
+        "statistic": {
+          "description": "Dimensionless statistic in the original test's normalization.",
+          "format": "double",
+          "type": "number"
+        },
+        "tail": {
+          "$ref": "#/$defs/RootTail",
+          "description": "Rejection direction."
+        }
+      },
+      "required": [
+        "name",
+        "statistic",
+        "tail",
+        "critical_value",
+        "exceedances",
+        "p_value",
+        "reject"
+      ],
+      "type": "object"
+    },
+    "RootTail": {
+      "description": "Direction of stronger evidence against the null hypothesis.",
+      "oneOf": [
+        {
+          "const": "left",
+          "description": "Smaller statistics reject.",
+          "type": "string"
+        },
+        {
+          "const": "right",
+          "description": "Larger statistics reject.",
+          "type": "string"
+        }
+      ]
+    },
+    "SarimaCandidate": {
+      "additionalProperties": false,
+      "description": "Scoring trace for a visited candidate, including rejected models.",
+      "properties": {
+        "failure": {
+          "description": "Reason for rejection, absent for successful candidates.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "index": {
+          "description": "Position in the supplied orders, starting at zero.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "order": {
+          "$ref": "#/$defs/SarimaOrder",
+          "description": "Fitted or attempted lag structure."
+        },
+        "score": {
+          "description": "Requested criterion if successfully scored.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "index",
+        "order"
+      ],
+      "type": "object"
+    },
+    "SarimaFit": {
+      "additionalProperties": false,
+      "description": "Gaussian conditional or exact fit, including forecasts with known future regressors.",
+      "properties": {
+        "aic": {
+          "description": "Akaike information criterion counting the structural parameters and scale.",
+          "format": "double",
+          "type": "number"
+        },
+        "aicc": {
+          "description": "Corrected Akaike criterion when its denominator is positive.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ar": {
+          "description": "Ordinary AR coefficients starting at lag one.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "ar_radius": {
+          "description": "Largest stationary inverse AR root modulus, excluding differencing.",
+          "format": "double",
+          "type": "number"
+        },
+        "beveridge_nelson": {
+          "description": "Sum of future expected changes net of drift for each scored date\nwhen d=1 and D=0, excluding level regressor effects. Empty otherwise.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "bic": {
+          "description": "Bayesian information criterion.",
+          "format": "double",
+          "type": "number"
+        },
+        "candidates": {
+          "description": "Visited candidates in evaluation order.",
+          "items": {
+            "$ref": "#/$defs/SarimaCandidate"
+          },
+          "type": "array"
+        },
+        "constant": {
+          "description": "Constant in the requested term convention.",
+          "format": "double",
+          "type": "number"
+        },
+        "expanded_ar": {
+          "description": "Stationary AR recursion including multiplicative cross-lags.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "expanded_ma": {
+          "description": "MA recursion including multiplicative cross-lags.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fitted": {
+          "description": "One-step level predictions from start.",
           "items": {
             "format": "double",
             "type": "number"
@@ -36,7 +597,7 @@
           "type": "array"
         },
         "forecast_variance": {
-          "description": "Forecast error variances in squared original units, conditional on fixed\ncoefficients and past innovations. Parameter uncertainty is excluded.",
+          "description": "Conditional error variances including filtered state and future shocks.",
           "items": {
             "format": "double",
             "type": "number"
@@ -44,7 +605,20 @@
           "type": "array"
         },
         "forecasts": {
-          "description": "Conditional means for steps one through horizon in original series units.",
+          "description": "Forecast conditional means restored to original levels.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "hq": {
+          "description": "Hannan–Quinn information criterion.",
+          "format": "double",
+          "type": "number"
+        },
+        "innovation_variance": {
+          "description": "One-step prediction error variances including initial uncertainty.",
           "items": {
             "format": "double",
             "type": "number"
@@ -52,108 +626,263 @@
           "type": "array"
         },
         "innovations": {
-          "description": "One-step residuals from zero-based input row d + requested p onward.",
+          "description": "Unstandardized one-step prediction errors from start.",
           "items": {
             "format": "double",
             "type": "number"
           },
           "type": "array"
         },
-        "iterations": {
-          "description": "Attempted damped steps of the retained nonlinear fit, zero for linear fits.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "ma_radius": {
-          "description": "Largest inverse root modulus of the invertible MA polynomial, zero for q = 0.",
+        "intercept": {
+          "description": "Additive constant in the expanded stationary equation.",
           "format": "double",
           "type": "number"
         },
+        "iterations": {
+          "description": "Accepted nonlinear iterations across estimation phases for this order.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_likelihood": {
+          "description": "Gaussian log likelihood of the scored rows.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Pointwise lower Gaussian limits excluding parameter uncertainty.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "ma": {
+          "description": "Ordinary MA coefficients with positive signs.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "ma_radius": {
+          "description": "Largest inverse MA root modulus.",
+          "format": "double",
+          "type": "number"
+        },
+        "mean": {
+          "description": "Unconditional mean of differenced, regression-adjusted levels.",
+          "format": "double",
+          "type": "number"
+        },
+        "method": {
+          "$ref": "#/$defs/SarimaMethod",
+          "description": "Requested likelihood convention."
+        },
         "n_obs": {
-          "description": "Number of innovations scored, equal to input length minus d and requested p.",
+          "description": "Number of scored innovations.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
-        "p": {
-          "description": "Selected AR order. Equal to the requested order for a fixed fit.",
+        "order": {
+          "$ref": "#/$defs/SarimaOrder",
+          "description": "Winning multiplicative order."
+        },
+        "ordinary_tests": {
+          "description": "KPSS results starting after seasonal differencing, in increasing d order.\nStop at the first non-rejection or once the maximum d is reached.",
+          "items": {
+            "$ref": "#/$defs/KpssTest"
+          },
+          "type": "array"
+        },
+        "period": {
+          "description": "Observations per season.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
-        "spec": {
-          "$ref": "#/$defs/ArimaSpec",
-          "description": "Requested orders, deterministic term, selection policy and horizon."
+        "regression": {
+          "description": "Estimated or fixed slopes multiplying original level regressors.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "regression_covariance": {
+          "description": "Conditional Gaussian slope covariance holding dynamics fixed, empty at fixed parameters.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "regression_std_errors": {
+          "description": "Square roots of conditional slope variances.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "seasonal_ar": {
+          "description": "Seasonal AR factor coefficients.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "seasonal_ma": {
+          "description": "Seasonal MA factor coefficients with positive signs.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "seasonal_test": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RootFit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "HEGY diagnostics before ordinary differencing. The seasonal difference\nis used when the joint f_seasonal test does not reject seasonal roots."
+        },
+        "start": {
+          "description": "Zero-based input row of the first scored observation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "upper": {
+          "description": "Pointwise upper Gaussian limits excluding parameter uncertainty.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
         },
         "variance": {
-          "description": "Conditional innovation sum of squares divided by n_obs, in squared units.",
+          "description": "Innovation variance in squared series units.",
           "format": "double",
           "type": "number"
         }
       },
       "required": [
-        "spec",
-        "p",
+        "order",
+        "period",
+        "method",
         "n_obs",
-        "coefficients",
-        "innovations",
-        "variance",
+        "start",
+        "ar",
+        "ma",
+        "seasonal_ar",
+        "seasonal_ma",
+        "expanded_ar",
+        "expanded_ma",
         "ar_radius",
         "ma_radius",
+        "regression",
+        "regression_covariance",
+        "regression_std_errors",
+        "constant",
+        "intercept",
+        "mean",
+        "variance",
+        "innovations",
+        "innovation_variance",
+        "fitted",
+        "beveridge_nelson",
+        "log_likelihood",
         "aic",
         "bic",
-        "bic_by_order",
+        "hq",
         "iterations",
+        "candidates",
+        "ordinary_tests",
         "forecasts",
-        "forecast_variance"
+        "forecast_variance",
+        "lower",
+        "upper"
       ],
       "type": "object"
     },
-    "ArimaSpec": {
+    "SarimaMethod": {
+      "description": "Treatment of initial innovations and likelihood.",
+      "oneOf": [
+        {
+          "const": "css",
+          "description": "Condition on the common maximum expanded AR lag with zero earlier shocks.",
+          "type": "string"
+        },
+        {
+          "const": "exact",
+          "description": "Exact stationary Gaussian likelihood of the differenced observations.",
+          "type": "string"
+        },
+        {
+          "const": "css_exact",
+          "description": "Start exact maximum likelihood at the conditional estimate.",
+          "type": "string"
+        }
+      ]
+    },
+    "SarimaOrder": {
       "additionalProperties": false,
-      "description": "Non-seasonal model for x, the series after d ordinary differences.\nThe equation is `x[t] = c + Σ φ[j] x[t−j] + e[t] + Σ θ[j] e[t−j]`.",
+      "description": "Multiplicative (p,d,q) × (P,D,Q) orders.",
       "properties": {
         "d": {
-          "description": "Ordinary differencing order, zero, one or two.",
+          "description": "Ordinary differences, zero through two.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
-        },
-        "horizon": {
-          "description": "Positive number of future periods to forecast in original levels.",
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "intercept": {
-          "description": "Estimate an additive constant c in the differenced equation. With\none difference the long-run drift per period is c divided by 1 − Σ φ.",
-          "type": "boolean"
         },
         "p": {
-          "description": "AR order, or the largest candidate AR order when selecting by BIC.",
+          "description": "Ordinary AR factor degree.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
         "q": {
-          "description": "Moving-average order. Zero uses linear least squares.",
+          "description": "Ordinary MA factor degree.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
-        "select_p": {
-          "description": "Compare orders zero through p on identical response rows, choosing the\nstationary AR fit with lowest BIC. Requires q equal to zero.",
-          "type": "boolean"
+        "seasonal_d": {
+          "description": "Seasonal differences, zero or one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seasonal_p": {
+          "description": "AR factor degree in seasonal lags.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seasonal_q": {
+          "description": "MA factor degree in seasonal lags.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
         "p",
         "d",
         "q",
-        "intercept",
-        "select_p",
-        "horizon"
+        "seasonal_p",
+        "seasonal_d",
+        "seasonal_q"
       ],
       "type": "object"
     }
@@ -161,7 +890,7 @@
   "$id": "https://finstack_quant.dev/schemas/econ/1/beveridge_nelson_fit.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Long-horizon trend and transitory cycle in level units from the first scored innovation, periods, leading loss, drift per period, ARIMA estimates and long-run innovation loading. Coefficients use the full history and presample innovations are zero.",
+  "description": "Long-horizon trend and transitory cycle in level units from the first scored innovation, periods, leading loss, drift per period, ARIMA estimates and long-run innovation loading. Each projection uses the filtered growth state through that date.",
   "examples": [
     {
       "cycle": [
@@ -177,18 +906,62 @@
       "lost_start": 2,
       "model": {
         "aic": 36.1946396641,
-        "ar_radius": 0.167464114833,
-        "bic": 35.5699180717,
-        "bic_by_order": [],
-        "coefficients": [
-          0.861244019139,
+        "aicc": 48.1946396641,
+        "ar": [
           -0.167464114833
+        ],
+        "ar_radius": 0.167464114833,
+        "beveridge_nelson": [
+          -0.0376242945445,
+          -0.181066917495,
+          -0.324509540446,
+          0.67958882021,
+          0.392703574308,
+          -0.611394786348
+        ],
+        "bic": 35.5699180717,
+        "candidates": [
+          {
+            "failure": null,
+            "index": 0,
+            "order": {
+              "d": 1,
+              "p": 1,
+              "q": 0,
+              "seasonal_d": 0,
+              "seasonal_p": 0,
+              "seasonal_q": 0
+            },
+            "score": 36.1946396641
+          }
+        ],
+        "constant": 0.861244019139,
+        "expanded_ar": [
+          -0.167464114833
+        ],
+        "expanded_ma": [],
+        "fitted": [
+          2.69377990431,
+          3.69377990431,
+          5.52631578947,
+          8.35885167464,
+          5.53110047847,
+          3.1961722488
         ],
         "forecast_variance": [
           8.97607655502
         ],
         "forecasts": [
           7.02392344498
+        ],
+        "hq": 33.6938281488,
+        "innovation_variance": [
+          8.97607655502,
+          8.97607655502,
+          8.97607655502,
+          8.97607655502,
+          8.97607655502,
+          8.97607655502
         ],
         "innovations": [
           0.306220095694,
@@ -198,18 +971,37 @@
           -3.53110047847,
           3.8038277512
         ],
+        "intercept": 0.861244019139,
         "iterations": 0,
+        "log_likelihood": -15.097319832,
+        "lower": [
+          1.15185153997
+        ],
+        "ma": [],
         "ma_radius": 0.0,
+        "mean": 0.737704918033,
+        "method": "css",
         "n_obs": 6,
-        "p": 1,
-        "spec": {
+        "order": {
           "d": 1,
-          "horizon": 1,
-          "intercept": true,
           "p": 1,
           "q": 0,
-          "select_p": false
+          "seasonal_d": 0,
+          "seasonal_p": 0,
+          "seasonal_q": 0
         },
+        "ordinary_tests": [],
+        "period": 1,
+        "regression": [],
+        "regression_covariance": [],
+        "regression_std_errors": [],
+        "seasonal_ar": [],
+        "seasonal_ma": [],
+        "seasonal_test": null,
+        "start": 2,
+        "upper": [
+          12.89599535
+        ],
         "variance": 8.97607655502
       },
       "periods": [
@@ -256,8 +1048,8 @@
       "type": "integer"
     },
     "model": {
-      "$ref": "#/$defs/ArimaFit",
-      "description": "Full-sample conditional fit, including its one-step level forecast."
+      "$ref": "#/$defs/SarimaFit",
+      "description": "Full-sample growth model, including its one-step level forecast."
     },
     "periods": {
       "description": "Dates beginning at the first scored innovation.",

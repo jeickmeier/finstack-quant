@@ -1,0 +1,131 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/basket_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Best feasible unit-gross grid basket with attained limits, predictability and unrestricted lower bound.",
+  "examples": [
+    {
+      "exposures": [
+        0.25
+      ],
+      "feasible": 2,
+      "legs": 3,
+      "lower_bound": 0.0000565646925012,
+      "n_obs": 11,
+      "names": [
+        "a",
+        "b",
+        "c"
+      ],
+      "net_units": 0,
+      "predictability": 0.176222518785,
+      "spread_std": 1.94022236095,
+      "turnover_units": 2,
+      "units": [
+        2,
+        -1,
+        -1
+      ],
+      "weights": [
+        0.5,
+        -0.25,
+        -0.25
+      ]
+    }
+  ],
+  "properties": {
+    "exposures": {
+      "description": "Weighted factor exposures in specification order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "feasible": {
+      "description": "Number of feasible signed assignments, counting opposite directions separately.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "legs": {
+      "description": "Number of nonzero legs selected.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lower_bound": {
+      "description": "Minimum continuous R² with all constraints removed, including the grid.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_obs": {
+      "description": "Number of consecutive one-step regression responses.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Security order for all holdings and weights.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "net_units": {
+      "description": "Signed sum of holdings in grid units.",
+      "format": "int64",
+      "type": "integer"
+    },
+    "predictability": {
+      "description": "Fraction of response variance explained by all lagged legs.",
+      "format": "double",
+      "type": "number"
+    },
+    "spread_std": {
+      "description": "Population standard deviation of the response spread in level units.",
+      "format": "double",
+      "type": "number"
+    },
+    "turnover_units": {
+      "description": "Sum of absolute changes in units, present when turnover was constrained.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "units": {
+      "description": "Signed integer holdings chosen from the grid.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "weights": {
+      "description": "Signed unit-gross multipliers ready for basket_spread.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "n_obs",
+    "units",
+    "weights",
+    "legs",
+    "net_units",
+    "exposures",
+    "spread_std",
+    "predictability",
+    "lower_bound",
+    "feasible"
+  ],
+  "title": "BasketFit",
+  "type": "object"
+}

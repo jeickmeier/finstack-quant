@@ -1,0 +1,676 @@
+{
+  "$defs": {
+    "FactorMethod": {
+      "description": "Estimation after extracting the release vintage.",
+      "oneOf": [
+        {
+          "const": "two_step",
+          "description": "Estimate parameters on block principal components, then smooth once.",
+          "type": "string"
+        },
+        {
+          "const": "em",
+          "description": "Iterate exact conditional moments and constrained parameter updates.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/factor_system_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Training means and scales, selected release identifiers, filtered and smoothed factors, original-unit loadings, conditional cell estimates, innovation variances, factor transition coefficients by lag, response and predictor, innovation covariance, companion stability, latent forecasts with covariance, observation forecasts and intervals, latent and measured responses from impact. White errors enter at observation frequency and autoregressive errors aggregate from monthly states.",
+  "examples": [
+    {
+      "common": [
+        [
+          -0.649064276239,
+          0.821084927424
+        ],
+        [
+          1.66273989904,
+          3.19294596552
+        ],
+        [
+          0.178958151049,
+          1.67061801286
+        ],
+        [
+          1.56975403997,
+          3.09754448706
+        ],
+        [
+          1.1884891706,
+          2.70637498468
+        ],
+        [
+          -1.09465068272,
+          0.36392292039
+        ],
+        [
+          1.27521573332,
+          2.79535456058
+        ]
+      ],
+      "cutoff": 5,
+      "factor_forecast_covariance": [
+        [
+          [
+            1.24156265664
+          ]
+        ],
+        [
+          [
+            1.29341524304
+          ]
+        ]
+      ],
+      "factor_forecasts": [
+        [
+          -0.362479920579
+        ],
+        [
+          0.176214227034
+        ]
+      ],
+      "filtered": [
+        [
+          -1.07879400642
+        ],
+        [
+          1.12907726698
+        ],
+        [
+          -0.268745016304
+        ],
+        [
+          1.0819061314
+        ],
+        [
+          0.606994814302
+        ],
+        [
+          -1.53380420357
+        ],
+        [
+          0.74563612164
+        ]
+      ],
+      "first_month": 0,
+      "forecasts": [
+        [
+          0.123140390749,
+          1.61335019913
+        ],
+        [
+          0.683204699003,
+          2.18796405518
+        ]
+      ],
+      "idiosyncratic_ar": [
+        null,
+        null
+      ],
+      "idiosyncratic_variance": [
+        null,
+        null
+      ],
+      "innovation_covariance": [
+        [
+          1.0
+        ]
+      ],
+      "iterations": 0,
+      "latent_responses": [
+        [
+          [
+            1.0
+          ]
+        ],
+        [
+          [
+            -0.486135140264
+          ]
+        ],
+        [
+          [
+            0.236327374599
+          ]
+        ]
+      ],
+      "loadings": [
+        [
+          1.03967030408
+        ],
+        [
+          1.06667922529
+        ]
+      ],
+      "log_likelihood": -18.224068616,
+      "lower": [
+        [
+          -1.93465402965,
+          -0.497902329243
+        ],
+        [
+          -1.41111111501,
+          0.0392413675701
+        ]
+      ],
+      "means": [
+        0.5,
+        2.0
+      ],
+      "method": "two_step",
+      "names": [
+        "a",
+        "b"
+      ],
+      "noise": [
+        0.223103663219,
+        0.234845961284
+      ],
+      "nowcasts": [
+        [
+          -1.0,
+          1.0
+        ],
+        [
+          2.0,
+          3.0
+        ],
+        [
+          0.0,
+          2.0
+        ],
+        [
+          1.0,
+          4.0
+        ],
+        [
+          2.0,
+          2.0
+        ],
+        [
+          -1.0,
+          0.0
+        ],
+        [
+          1.27521573332,
+          2.79535456058
+        ]
+      ],
+      "persistence": [
+        -0.486135140264
+      ],
+      "responses": [
+        [
+          [
+            1.03967030408
+          ],
+          [
+            1.06667922529
+          ]
+        ],
+        [
+          [
+            -0.505420269101
+          ],
+          [
+            -0.518550254802
+          ]
+        ],
+        [
+          [
+            0.245702553411
+          ],
+          [
+            0.252085500852
+          ]
+        ]
+      ],
+      "scales": [
+        1.37840487521,
+        1.41421356237
+      ],
+      "smoothed": [
+        [
+          -1.105219868
+        ],
+        [
+          1.11837367527
+        ],
+        [
+          -0.308791977315
+        ],
+        [
+          1.02893584223
+        ],
+        [
+          0.662218751366
+        ],
+        [
+          -1.53380420357
+        ],
+        [
+          0.74563612164
+        ]
+      ],
+      "source_ids": [
+        [
+          "a0",
+          "b0"
+        ],
+        [
+          "a1",
+          "b1"
+        ],
+        [
+          "a2",
+          "b2"
+        ],
+        [
+          "a3",
+          "b3"
+        ],
+        [
+          "a4",
+          "b4"
+        ],
+        [
+          "a5",
+          "b5"
+        ],
+        [
+          null,
+          null
+        ]
+      ],
+      "spectral_radius": 0.486135140264,
+      "stable": true,
+      "transition": [
+        [
+          [
+            -0.486135140264
+          ]
+        ]
+      ],
+      "upper": [
+        [
+          2.18093481115,
+          3.72460272751
+        ],
+        [
+          2.77752051302,
+          4.33668674278
+        ]
+      ],
+      "variance": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0
+        ],
+        [
+          1.32796314173,
+          1.39785593866
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "common": {
+      "description": "Smoothed common levels with training means, by month and series. Quarterly windows roll monthly.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "cutoff": {
+      "description": "Inclusive information cutoff in days since the Unix epoch.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "factor_forecast_covariance": {
+      "description": "Predictive factor covariance by future month, factor and factor.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "factor_forecasts": {
+      "description": "Predictive factor means by future month and factor.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "filtered": {
+      "description": "Filtered paths by month then factor, conditional on fitted parameters.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "first_month": {
+      "description": "First monthly ordinal of all historical paths.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "forecasts": {
+      "description": "Forecasts by future month and series, absent outside eligible months.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "idiosyncratic_ar": {
+      "description": "Optional AR(1) coefficients by measured series.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "idiosyncratic_variance": {
+      "description": "Optional monthly idiosyncratic innovation variance in squared publication units.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "innovation_covariance": {
+      "description": "Factor innovation covariance in factor order, using the ML divisor.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Completed EM updates. Zero for a two-step fit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "latent_responses": {
+      "description": "Responses to unit orthogonal innovations from impact, month by factor by shock.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "loadings": {
+      "description": "Original-unit slopes by series and factor before time aggregation.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "log_likelihood": {
+      "description": "Observed Gaussian log likelihood in original measurement units.",
+      "format": "double",
+      "type": "number"
+    },
+    "lower": {
+      "description": "Pointwise Gaussian lower endpoints including future observation noise.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "means": {
+      "description": "Original training means by series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/FactorMethod",
+      "description": "Estimation method applied to the training panel."
+    },
+    "names": {
+      "description": "Ordered observation labels.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "noise": {
+      "description": "White measurement variances in squared publication units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "nowcasts": {
+      "description": "Conditional measurement means by date and series, absent outside eligible months.\nKnown releases retain their selected values.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "persistence": {
+      "description": "Own-lag coefficient at lag one per common factor.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "responses": {
+      "description": "Responses in original units by month, series and shock. Quarterly windows roll monthly.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "scales": {
+      "description": "Original training sample standard deviations.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "smoothed": {
+      "description": "Smoothed paths by month then factor, using all selected publications.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "source_ids": {
+      "description": "Selected publication IDs by month and series, absent for missing cells.",
+      "items": {
+        "items": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "spectral_radius": {
+      "description": "Maximum absolute factor companion root.",
+      "format": "double",
+      "type": "number"
+    },
+    "stable": {
+      "description": "True if all factor companion roots lie strictly within the stability boundary.",
+      "type": "boolean"
+    },
+    "transition": {
+      "description": "Factor transition coefficients by lag starting at one, response, then predictor.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "upper": {
+      "description": "Pointwise Gaussian upper endpoints including future observation noise.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "variance": {
+      "description": "Corresponding variances in squared publication units, zero for published observations.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "method",
+    "names",
+    "first_month",
+    "cutoff",
+    "source_ids",
+    "means",
+    "scales",
+    "loadings",
+    "transition",
+    "innovation_covariance",
+    "spectral_radius",
+    "stable",
+    "factor_forecasts",
+    "factor_forecast_covariance",
+    "persistence",
+    "idiosyncratic_ar",
+    "idiosyncratic_variance",
+    "noise",
+    "filtered",
+    "smoothed",
+    "common",
+    "nowcasts",
+    "variance",
+    "forecasts",
+    "lower",
+    "upper",
+    "latent_responses",
+    "responses",
+    "log_likelihood",
+    "iterations"
+  ],
+  "title": "FactorSystemFit",
+  "type": "object"
+}

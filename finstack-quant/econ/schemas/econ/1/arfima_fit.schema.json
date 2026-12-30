@@ -1,0 +1,216 @@
+{
+  "$defs": {
+    "ArfimaMethod": {
+      "description": "History assumption for fractional differencing and prediction.",
+      "oneOf": [
+        {
+          "const": "conditional",
+          "description": "Truncated fractional differences, zero centered prehistory and zero initial shocks.",
+          "type": "string"
+        },
+        {
+          "const": "durbin_levinson",
+          "description": "Stationary Gaussian innovations with a finite short-memory impulse response.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/arfima_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "AR and MA coefficients by increasing lag, fractional order, mean, innovation variance, Gaussian likelihood and criteria, sample innovations and fitted levels from start, and forecasts and error variances from horizon one.",
+  "examples": [
+    {
+      "aic": 14.1037509082,
+      "ar": [],
+      "bic": 13.8955103775,
+      "d": 0.25,
+      "estimated_d": false,
+      "fitted": [
+        0.0,
+        0.25,
+        0.09375,
+        0.0546875,
+        0.03759765625,
+        0.0281982421875
+      ],
+      "forecast_variance": [
+        1.0,
+        1.0625
+      ],
+      "forecasts": [
+        0.0,
+        0.0
+      ],
+      "innovation_variance": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "innovations": [
+        1.0,
+        -0.25,
+        -0.09375,
+        -0.0546875,
+        -0.03759765625,
+        -0.0281982421875
+      ],
+      "iterations": 0,
+      "log_likelihood": -6.05187545412,
+      "ma": [],
+      "mean": 0.0,
+      "method": "conditional",
+      "n_obs": 6,
+      "start": 0,
+      "truncation": 5,
+      "variance": 1.0
+    }
+  ],
+  "properties": {
+    "aic": {
+      "description": "Akaike criterion counting AR, MA, mean if included, scale and estimated d.",
+      "format": "double",
+      "type": "number"
+    },
+    "ar": {
+      "description": "AR slopes in increasing lag order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "bic": {
+      "description": "Bayesian criterion on the same sample and parameter count.",
+      "format": "double",
+      "type": "number"
+    },
+    "d": {
+      "description": "Fractional integration order.",
+      "format": "double",
+      "type": "number"
+    },
+    "estimated_d": {
+      "description": "True when the fractional order was optimized.",
+      "type": "boolean"
+    },
+    "fitted": {
+      "description": "One-step conditional mean levels from the first scored observation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "forecast_variance": {
+      "description": "Forecast error variances in squared level units excluding parameter uncertainty.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "forecasts": {
+      "description": "Predicted levels from one observation ahead onward.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "innovation_variance": {
+      "description": "Conditional one-step error variances from the first scored observation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "innovations": {
+      "description": "One-step errors from the first scored observation onward.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Accepted optimizer iterations, zero for fixed or analytic solutions.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Gaussian log likelihood on the scored observations.",
+      "format": "double",
+      "type": "number"
+    },
+    "ma": {
+      "description": "Positive-sign MA slopes in increasing lag order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "mean": {
+      "description": "Level mean before fractional differencing.",
+      "format": "double",
+      "type": "number"
+    },
+    "method": {
+      "$ref": "#/$defs/ArfimaMethod",
+      "description": "History convention used for the likelihood."
+    },
+    "n_obs": {
+      "description": "Number of scored observations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "start": {
+      "description": "Zero-based position of the first scored observation.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "truncation": {
+      "description": "Requested lag cutoff. Ignored for a supplied zero order.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "variance": {
+      "description": "Innovation variance in squared input units.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "method",
+    "truncation",
+    "estimated_d",
+    "d",
+    "ar",
+    "ma",
+    "mean",
+    "variance",
+    "start",
+    "n_obs",
+    "innovations",
+    "innovation_variance",
+    "fitted",
+    "log_likelihood",
+    "aic",
+    "bic",
+    "iterations",
+    "forecasts",
+    "forecast_variance"
+  ],
+  "title": "ArfimaFit",
+  "type": "object"
+}

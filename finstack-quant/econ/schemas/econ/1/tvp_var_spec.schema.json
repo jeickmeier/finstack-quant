@@ -1,0 +1,266 @@
+{
+  "$defs": {
+    "TvpDrift": {
+      "additionalProperties": false,
+      "description": "Gaussian random walks centered initially on the training fit.",
+      "properties": {
+        "initial_sd": {
+          "description": "Positive prior standard deviation at the first post-training date, in parameter units.",
+          "format": "double",
+          "type": "number"
+        },
+        "innovation_df": {
+          "description": "Optional inverse-Wishart degrees of freedom, strictly greater than\nblock dimension plus one. Its prior mean is innovation_sd² times\nidentity. Null fixes the process covariance at that matrix.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "innovation_sd": {
+          "description": "Positive standard deviation of each subsequent one-period parameter increment.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "initial_sd",
+        "innovation_sd"
+      ],
+      "type": "object"
+    },
+    "TvpStability": {
+      "description": "Screen complete post-training parameter paths using frozen-date companion roots.",
+      "oneOf": [
+        {
+          "const": "all",
+          "description": "Keep all paths, including locally explosive dynamics.",
+          "type": "string"
+        },
+        {
+          "const": "terminal",
+          "description": "Require a stable final observed parameter vector.",
+          "type": "string"
+        },
+        {
+          "const": "every_date",
+          "description": "Require a stable parameter vector at every post-training observation.",
+          "type": "string"
+        }
+      ]
+    },
+    "TvpVolatility": {
+      "additionalProperties": false,
+      "description": "Stationary log structural variances and optional drifting recursive loadings.",
+      "properties": {
+        "loading_drift": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TvpDrift"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Random walks for the regressions of innovations on earlier innovations\nin shock order. Null fixes these loadings at training values."
+        },
+        "persistence": {
+          "description": "AR(1) coefficient strictly between minus one and one. Each series reverts\nto the log of its recursive innovation variance from training.",
+          "format": "double",
+          "type": "number"
+        },
+        "sigma": {
+          "description": "Positive per-period standard deviation of independent log variance shocks.",
+          "format": "double",
+          "type": "number"
+        },
+        "sigma_df": {
+          "description": "Optional inverse-chi-square degrees of freedom above two for each\nlog variance innovation variance, with prior mean sigma². Null fixes sigma.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "persistence",
+        "sigma"
+      ],
+      "type": "object"
+    },
+    "VarSpec": {
+      "additionalProperties": false,
+      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "properties": {
+        "horizon": {
+          "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "intercept": {
+          "description": "Include a separate unrestricted constant in each equation when true.",
+          "type": "boolean"
+        },
+        "lags": {
+          "description": "Positive number of consecutive past periods used by every equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Nonempty, unique series labels in observation and Cholesky shock order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "intercept",
+        "horizon"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/tvp_var_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate a time-varying parameter VAR with optional stochastic covariance.",
+  "examples": [
+    {
+      "burn_in": 0,
+      "coefficients": null,
+      "draws": 4,
+      "model": {
+        "horizon": 2,
+        "intercept": false,
+        "lags": 1,
+        "names": [
+          "growth"
+        ]
+      },
+      "response_dates": [
+        4,
+        6
+      ],
+      "retain_draws": false,
+      "seed": 321,
+      "stability": "terminal",
+      "thin": 1,
+      "training": 4,
+      "volatility": null,
+      "x": [
+        1.0,
+        0.0,
+        2.0,
+        1.0,
+        3.0,
+        1.0,
+        2.0
+      ]
+    }
+  ],
+  "properties": {
+    "burn_in": {
+      "description": "Number of initial sweeps discarded before thinning.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "coefficients": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TvpDrift"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Coefficient drift prior. Null fixes each slope and intercept at its training value."
+    },
+    "draws": {
+      "description": "Positive number of candidate paths after burn-in and thinning, before stability selection.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "model": {
+      "$ref": "#/$defs/VarSpec",
+      "description": "Series in recursive order, positive lag order, intercept and positive horizon."
+    },
+    "response_dates": {
+      "description": "Strictly increasing zero-based input row indices after training for impulse responses.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "retain_draws": {
+      "description": "Retain complete eligible draws in addition to posterior means and quantiles.",
+      "type": "boolean"
+    },
+    "seed": {
+      "description": "Reproducible unsigned seed for independent parameter and prediction streams.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "stability": {
+      "$ref": "#/$defs/TvpStability",
+      "description": "Eligibility rule for retained draws. Future simulated states are unrestricted."
+    },
+    "thin": {
+      "description": "Positive number of sweeps between candidate paths.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "training": {
+      "description": "Number of initial rows used only for the OLS training fit and lag conditioning.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "volatility": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TvpVolatility"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Stochastic covariance prior. Null fixes the entire training covariance."
+    },
+    "x": {
+      "description": "Finite equally spaced observations flattened by date then series, oldest first.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "model",
+    "x",
+    "training",
+    "response_dates",
+    "stability",
+    "seed",
+    "burn_in",
+    "thin",
+    "draws",
+    "retain_draws"
+  ],
+  "title": "TvpVarSpec",
+  "type": "object"
+}

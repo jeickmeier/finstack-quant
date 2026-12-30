@@ -1,0 +1,52 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/vine_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Gaussian C-vine partial correlations and conditional target probabilities.",
+  "examples": [
+    {
+      "correlations": [
+        [
+          0.0852858397649,
+          -0.497145370323
+        ],
+        [
+          0.854271539405
+        ]
+      ],
+      "probabilities": [
+        0.0324093077172,
+        0.952331091928,
+        0.321681626818,
+        0.0000286414730942
+      ]
+    }
+  ],
+  "properties": {
+    "correlations": {
+      "description": "Partial correlations in tree order. Row i contains edges from root i\nto columns i+1 onward, conditional on columns before i.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "probabilities": {
+      "description": "Conditional probabilities for the last column, starting at the first held-out row.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "probabilities",
+    "correlations"
+  ],
+  "title": "VineFit",
+  "type": "object"
+}

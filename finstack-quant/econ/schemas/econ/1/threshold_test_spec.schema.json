@@ -1,0 +1,219 @@
+{
+  "$defs": {
+    "RegimeForecastSpec": {
+      "additionalProperties": false,
+      "description": "Recursive residual bootstrap conditional on estimated autoregression parameters.",
+      "properties": {
+        "draws": {
+          "description": "Number of simulation paths, at least two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "future_driver": {
+          "description": "One finite trigger per forecast period, in the same units as the training\ndriver. Required for external drivers and absent for self-exciting fits.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "future_x": {
+          "default": [],
+          "description": "Finite predictors by forecast period and then model column order,\nexcluding intercept and outcome lags. Exactly horizon times the number\nof exogenous columns. Omit or supply an empty array without predictors.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "horizon": {
+          "description": "Positive number of future periods to simulate.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "default": 0.95,
+          "description": "Central prediction interval probability, default 0.95.",
+          "format": "double",
+          "type": "number"
+        },
+        "seed": {
+          "description": "PCG seed from zero through 2^53 - 1.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "horizon",
+        "draws",
+        "seed"
+      ],
+      "type": "object"
+    },
+    "ThresholdSpec": {
+      "additionalProperties": false,
+      "description": "Search a threshold on an observed driver or on lagged outcomes.",
+      "properties": {
+        "delays": {
+          "description": "Distinct positive outcome delays for SETAR. Empty with an external driver.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "driver": {
+          "description": "One known threshold variable per date. If absent, use past outcomes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "lags": {
+          "description": "Number of outcome lags in both regimes, zero for a static regression.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Predictor labels in column order without the intercept or lag terms.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "trim": {
+          "description": "Minimum fraction of fitted dates in each regime, strictly between zero and one half.",
+          "format": "double",
+          "type": "number"
+        },
+        "x": {
+          "description": "Finite row-major predictors, one row per date including lag history.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Consecutive finite outcomes in chronological order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "y",
+        "names",
+        "x",
+        "lags",
+        "delays",
+        "trim"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/threshold_test_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit a trimmed threshold regression or SETAR and test linearity over every admissible split.",
+  "examples": [
+    {
+      "bandwidth": null,
+      "forecast": null,
+      "level": 0.95,
+      "model": {
+        "delays": [],
+        "driver": [
+          1.0,
+          1.0,
+          2.0,
+          2.0,
+          3.0,
+          3.0,
+          4.0,
+          4.0
+        ],
+        "lags": 0,
+        "names": [],
+        "trim": 0.2,
+        "x": [],
+        "y": [
+          1.0,
+          2.0,
+          1.0,
+          2.0,
+          9.0,
+          8.0,
+          9.0,
+          8.0
+        ]
+      },
+      "replications": 99,
+      "seed": 31
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Positive Gaussian kernel bandwidth in driver units for heteroskedastic LR scaling.\nOmit to assume constant innovation variance for confidence sets.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "forecast": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RegimeForecastSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional recursive simulations conditional on known future exogenous\npredictors and any external driver, one row per forecast period."
+    },
+    "level": {
+      "default": 0.95,
+      "description": "Confidence probability for likelihood-ratio inversion, default 0.95.",
+      "format": "double",
+      "type": "number"
+    },
+    "model": {
+      "$ref": "#/$defs/ThresholdSpec",
+      "description": "Trim, lag order, observations and full candidate delay set."
+    },
+    "replications": {
+      "description": "Positive number of common Gaussian multiplier paths.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "seed": {
+      "description": "PCG seed from zero through 2^53 - 1.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "model",
+    "replications",
+    "seed"
+  ],
+  "title": "ThresholdTestSpec",
+  "type": "object"
+}

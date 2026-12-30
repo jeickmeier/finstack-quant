@@ -1,0 +1,1865 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "KpssBound": {
+      "description": "Relationship of the true tail probability to a published table endpoint.",
+      "oneOf": [
+        {
+          "const": "below",
+          "description": "The right-tail probability is below 0.01.",
+          "type": "string"
+        },
+        {
+          "const": "above",
+          "description": "The right-tail probability exceeds 0.10.",
+          "type": "string"
+        }
+      ]
+    },
+    "KpssRegression": {
+      "description": "Deterministic component permitted by the stationary null.",
+      "oneOf": [
+        {
+          "const": "constant",
+          "description": "Fluctuations about a constant level.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Fluctuations about a fitted linear trend.",
+          "type": "string"
+        }
+      ]
+    },
+    "KpssTest": {
+      "additionalProperties": false,
+      "description": "KPSS right-tailed test. Reject stationarity above the selected critical value.",
+      "properties": {
+        "bandwidth": {
+          "description": "Largest included Bartlett lag.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "critical_10pct": {
+          "description": "Critical value at 10% significance.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical_1pct": {
+          "description": "Critical value at 1% significance.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical_2_5pct": {
+          "description": "Critical value at 2.5% significance.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical_5pct": {
+          "description": "Critical value at 5% significance.",
+          "format": "double",
+          "type": "number"
+        },
+        "n_obs": {
+          "description": "Number of levels in the series.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_bound": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/KpssBound"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Direction beyond the table, absent for an in-range statistic."
+        },
+        "p_value": {
+          "description": "Interpolated asymptotic probability, clipped to the published 1–10% range.",
+          "format": "double",
+          "type": "number"
+        },
+        "regression": {
+          "$ref": "#/$defs/KpssRegression",
+          "description": "Fitted deterministic component under the null hypothesis."
+        },
+        "statistic": {
+          "description": "Sum of squared partial sums divided by N² and the long-run variance.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_obs",
+        "bandwidth",
+        "regression",
+        "statistic",
+        "p_value",
+        "critical_1pct",
+        "critical_2_5pct",
+        "critical_5pct",
+        "critical_10pct"
+      ],
+      "type": "object"
+    },
+    "RootFit": {
+      "additionalProperties": false,
+      "description": "Finite-sample inference, row alignment and selection history.",
+      "properties": {
+        "bandwidth": {
+          "description": "Bartlett lag limit, absent where no HAC calculation is used.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "break_periods": {
+          "description": "First affected period of each selected shift in chronological order.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "calibration": {
+          "description": "Simulation law, initialization and search convention.",
+          "type": "string"
+        },
+        "first_period": {
+          "description": "First period of the final estimating regression, after differencing and lags.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "frequency": {
+          "description": "Selected or fixed Fourier frequency in cycles per sample.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lag_scores": {
+          "description": "Common-sample information scores minus their minimum in order zero through\nmaximum. Empty for fixed lags.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "lag_search": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RootLagSearch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Information criterion, absent for fixed lags."
+        },
+        "lags": {
+          "description": "Selected or fixed lag count in periods.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last_period": {
+          "description": "Final period in the sample, inclusive.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "level": {
+          "description": "Marginal significance level as a fraction.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_frequency": {
+          "description": "Largest Fourier candidate, absent for a fixed frequency.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "method": {
+          "$ref": "#/$defs/RootMethod",
+          "description": "Selected test family."
+        },
+        "n_obs": {
+          "description": "Number of effective rows in the final estimating regression.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "null": {
+          "$ref": "#/$defs/RootNull",
+          "description": "Joint reference process, including all seasonal roots for HEGY calibration."
+        },
+        "regression": {
+          "$ref": "#/$defs/AdfRegression",
+          "description": "Deterministic specification before shift, seasonal or Fourier augmentation."
+        },
+        "season": {
+          "description": "Seasonal period in observations, present only for HEGY.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "seasonal_dummies": {
+          "description": "Whether the fitted regression includes seasonal dummies.",
+          "type": "boolean"
+        },
+        "seed": {
+          "description": "PCG seed, stream zero.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shift": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RootShift"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Permitted change at each break date, absent with no breaks."
+        },
+        "simulations": {
+          "description": "Independent null replicates used for every statistic.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tests": {
+          "description": "Ordered marginal statistics. Decisions have no multiplicity correction.",
+          "items": {
+            "$ref": "#/$defs/RootStatistic"
+          },
+          "type": "array"
+        },
+        "trim": {
+          "description": "Effective trimming fraction, absent without a break search.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "method",
+        "null",
+        "regression",
+        "n_obs",
+        "first_period",
+        "last_period",
+        "lags",
+        "lag_scores",
+        "seasonal_dummies",
+        "break_periods",
+        "tests",
+        "calibration",
+        "simulations",
+        "seed",
+        "level"
+      ],
+      "type": "object"
+    },
+    "RootLagSearch": {
+      "description": "Common-sample lag search criterion, minimized over orders zero through lags.",
+      "oneOf": [
+        {
+          "const": "aic",
+          "description": "Akaike information criterion.",
+          "type": "string"
+        },
+        {
+          "const": "bic",
+          "description": "Schwarz information criterion.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootMethod": {
+      "description": "Choice of statistic, deterministic regressors and null process.",
+      "oneOf": [
+        {
+          "const": "adf",
+          "description": "Augmented Dickey–Fuller lagged-level t statistic.",
+          "type": "string"
+        },
+        {
+          "const": "kpss",
+          "description": "Stationary-null KPSS with a Bartlett long-run variance.",
+          "type": "string"
+        },
+        {
+          "const": "phillips_perron",
+          "description": "Phillips–Perron corrected t and normalized coefficient statistics.",
+          "type": "string"
+        },
+        {
+          "const": "df_gls",
+          "description": "Dickey–Fuller t statistic after local-to-unity GLS detrending.",
+          "type": "string"
+        },
+        {
+          "const": "ers",
+          "description": "Elliott–Rothenberg–Stock feasible point-optimal statistic.",
+          "type": "string"
+        },
+        {
+          "const": "ng_perron",
+          "description": "Ng–Perron MZ-alpha, MZ-t, MSB and modified point-optimal statistics.",
+          "type": "string"
+        },
+        {
+          "const": "hegy",
+          "description": "HEGY root tests at zero, seasonal and Nyquist frequencies when present.",
+          "type": "string"
+        },
+        {
+          "const": "zivot_andrews",
+          "description": "Minimum ADF t statistic over one unknown deterministic break.",
+          "type": "string"
+        },
+        {
+          "const": "two_break_adf",
+          "description": "Minimum ADF t statistic over two ordered unknown deterministic breaks.",
+          "type": "string"
+        },
+        {
+          "const": "minimum_lm",
+          "description": "Minimum LM t statistic with zero, one or two shifts in the deterministic terms.",
+          "type": "string"
+        },
+        {
+          "const": "fourier_adf",
+          "description": "Augmented Dickey–Fuller regression including one Fourier sine–cosine pair.",
+          "type": "string"
+        },
+        {
+          "const": "fourier_kpss",
+          "description": "Stationary-null KPSS after removing one Fourier sine–cosine pair.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootNull": {
+      "description": "Process simulated under the null, using independent standard Gaussian innovations.",
+      "oneOf": [
+        {
+          "const": "stationarity",
+          "description": "Stationarity around the selected deterministic terms.",
+          "type": "string"
+        },
+        {
+          "const": "unit_root",
+          "description": "Ordinary unit root with no drift or deterministic shifts in simulation.",
+          "type": "string"
+        },
+        {
+          "const": "seasonal_unit_roots",
+          "description": "All seasonal roots present, including the root at zero frequency.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootShift": {
+      "description": "Deterministic changes permitted at each break date.",
+      "oneOf": [
+        {
+          "const": "level",
+          "description": "A step in the intercept.",
+          "type": "string"
+        },
+        {
+          "const": "slope",
+          "description": "Change in trend slope with a continuous linear spline.",
+          "type": "string"
+        },
+        {
+          "const": "both",
+          "description": "Both an intercept step and a change in slope.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootStatistic": {
+      "additionalProperties": false,
+      "description": "A single marginal decision and finite-sample critical value.",
+      "properties": {
+        "critical_value": {
+          "description": "Strict rejection threshold from the corresponding simulated order statistic.",
+          "format": "double",
+          "type": "number"
+        },
+        "exceedances": {
+          "description": "Simulated statistics at least as extreme as observed, counting ties.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "Statistic label. HEGY harmonics count cycles within one seasonal period.",
+          "type": "string"
+        },
+        "p_value": {
+          "description": "Plus-one Monte Carlo probability, with minimum 1 / (simulations + 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "reject": {
+          "description": "Whether the simulated marginal probability is at most the supplied level.",
+          "type": "boolean"
+        },
+        "statistic": {
+          "description": "Dimensionless statistic in the original test's normalization.",
+          "format": "double",
+          "type": "number"
+        },
+        "tail": {
+          "$ref": "#/$defs/RootTail",
+          "description": "Rejection direction."
+        }
+      },
+      "required": [
+        "name",
+        "statistic",
+        "tail",
+        "critical_value",
+        "exceedances",
+        "p_value",
+        "reject"
+      ],
+      "type": "object"
+    },
+    "RootTail": {
+      "description": "Direction of stronger evidence against the null hypothesis.",
+      "oneOf": [
+        {
+          "const": "left",
+          "description": "Smaller statistics reject.",
+          "type": "string"
+        },
+        {
+          "const": "right",
+          "description": "Larger statistics reject.",
+          "type": "string"
+        }
+      ]
+    },
+    "SarimaCandidate": {
+      "additionalProperties": false,
+      "description": "Scoring trace for a visited candidate, including rejected models.",
+      "properties": {
+        "failure": {
+          "description": "Reason for rejection, absent for successful candidates.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "index": {
+          "description": "Position in the supplied orders, starting at zero.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "order": {
+          "$ref": "#/$defs/SarimaOrder",
+          "description": "Fitted or attempted lag structure."
+        },
+        "score": {
+          "description": "Requested criterion if successfully scored.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "index",
+        "order"
+      ],
+      "type": "object"
+    },
+    "SarimaFit": {
+      "additionalProperties": false,
+      "description": "Gaussian conditional or exact fit, including forecasts with known future regressors.",
+      "properties": {
+        "aic": {
+          "description": "Akaike information criterion counting the structural parameters and scale.",
+          "format": "double",
+          "type": "number"
+        },
+        "aicc": {
+          "description": "Corrected Akaike criterion when its denominator is positive.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ar": {
+          "description": "Ordinary AR coefficients starting at lag one.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "ar_radius": {
+          "description": "Largest stationary inverse AR root modulus, excluding differencing.",
+          "format": "double",
+          "type": "number"
+        },
+        "beveridge_nelson": {
+          "description": "Sum of future expected changes net of drift for each scored date\nwhen d=1 and D=0, excluding level regressor effects. Empty otherwise.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "bic": {
+          "description": "Bayesian information criterion.",
+          "format": "double",
+          "type": "number"
+        },
+        "candidates": {
+          "description": "Visited candidates in evaluation order.",
+          "items": {
+            "$ref": "#/$defs/SarimaCandidate"
+          },
+          "type": "array"
+        },
+        "constant": {
+          "description": "Constant in the requested term convention.",
+          "format": "double",
+          "type": "number"
+        },
+        "expanded_ar": {
+          "description": "Stationary AR recursion including multiplicative cross-lags.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "expanded_ma": {
+          "description": "MA recursion including multiplicative cross-lags.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fitted": {
+          "description": "One-step level predictions from start.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_variance": {
+          "description": "Conditional error variances including filtered state and future shocks.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecasts": {
+          "description": "Forecast conditional means restored to original levels.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "hq": {
+          "description": "Hannan–Quinn information criterion.",
+          "format": "double",
+          "type": "number"
+        },
+        "innovation_variance": {
+          "description": "One-step prediction error variances including initial uncertainty.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "innovations": {
+          "description": "Unstandardized one-step prediction errors from start.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "intercept": {
+          "description": "Additive constant in the expanded stationary equation.",
+          "format": "double",
+          "type": "number"
+        },
+        "iterations": {
+          "description": "Accepted nonlinear iterations across estimation phases for this order.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_likelihood": {
+          "description": "Gaussian log likelihood of the scored rows.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Pointwise lower Gaussian limits excluding parameter uncertainty.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "ma": {
+          "description": "Ordinary MA coefficients with positive signs.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "ma_radius": {
+          "description": "Largest inverse MA root modulus.",
+          "format": "double",
+          "type": "number"
+        },
+        "mean": {
+          "description": "Unconditional mean of differenced, regression-adjusted levels.",
+          "format": "double",
+          "type": "number"
+        },
+        "method": {
+          "$ref": "#/$defs/SarimaMethod",
+          "description": "Requested likelihood convention."
+        },
+        "n_obs": {
+          "description": "Number of scored innovations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "order": {
+          "$ref": "#/$defs/SarimaOrder",
+          "description": "Winning multiplicative order."
+        },
+        "ordinary_tests": {
+          "description": "KPSS results starting after seasonal differencing, in increasing d order.\nStop at the first non-rejection or once the maximum d is reached.",
+          "items": {
+            "$ref": "#/$defs/KpssTest"
+          },
+          "type": "array"
+        },
+        "period": {
+          "description": "Observations per season.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "regression": {
+          "description": "Estimated or fixed slopes multiplying original level regressors.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "regression_covariance": {
+          "description": "Conditional Gaussian slope covariance holding dynamics fixed, empty at fixed parameters.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "regression_std_errors": {
+          "description": "Square roots of conditional slope variances.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "seasonal_ar": {
+          "description": "Seasonal AR factor coefficients.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "seasonal_ma": {
+          "description": "Seasonal MA factor coefficients with positive signs.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "seasonal_test": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RootFit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "HEGY diagnostics before ordinary differencing. The seasonal difference\nis used when the joint f_seasonal test does not reject seasonal roots."
+        },
+        "start": {
+          "description": "Zero-based input row of the first scored observation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "upper": {
+          "description": "Pointwise upper Gaussian limits excluding parameter uncertainty.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "variance": {
+          "description": "Innovation variance in squared series units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "order",
+        "period",
+        "method",
+        "n_obs",
+        "start",
+        "ar",
+        "ma",
+        "seasonal_ar",
+        "seasonal_ma",
+        "expanded_ar",
+        "expanded_ma",
+        "ar_radius",
+        "ma_radius",
+        "regression",
+        "regression_covariance",
+        "regression_std_errors",
+        "constant",
+        "intercept",
+        "mean",
+        "variance",
+        "innovations",
+        "innovation_variance",
+        "fitted",
+        "beveridge_nelson",
+        "log_likelihood",
+        "aic",
+        "bic",
+        "hq",
+        "iterations",
+        "candidates",
+        "ordinary_tests",
+        "forecasts",
+        "forecast_variance",
+        "lower",
+        "upper"
+      ],
+      "type": "object"
+    },
+    "SarimaMethod": {
+      "description": "Treatment of initial innovations and likelihood.",
+      "oneOf": [
+        {
+          "const": "css",
+          "description": "Condition on the common maximum expanded AR lag with zero earlier shocks.",
+          "type": "string"
+        },
+        {
+          "const": "exact",
+          "description": "Exact stationary Gaussian likelihood of the differenced observations.",
+          "type": "string"
+        },
+        {
+          "const": "css_exact",
+          "description": "Start exact maximum likelihood at the conditional estimate.",
+          "type": "string"
+        }
+      ]
+    },
+    "SarimaOrder": {
+      "additionalProperties": false,
+      "description": "Multiplicative (p,d,q) × (P,D,Q) orders.",
+      "properties": {
+        "d": {
+          "description": "Ordinary differences, zero through two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p": {
+          "description": "Ordinary AR factor degree.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Ordinary MA factor degree.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seasonal_d": {
+          "description": "Seasonal differences, zero or one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seasonal_p": {
+          "description": "AR factor degree in seasonal lags.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seasonal_q": {
+          "description": "MA factor degree in seasonal lags.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "p",
+        "d",
+        "q",
+        "seasonal_p",
+        "seasonal_d",
+        "seasonal_q"
+      ],
+      "type": "object"
+    },
+    "SeasonalChoice": {
+      "additionalProperties": false,
+      "description": "Transformation comparison on the original measurement scale.",
+      "properties": {
+        "diagnostic": {
+          "description": "Reason for an unavailable candidate.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "log_likelihood": {
+          "description": "Maximized log likelihood including the log-transform Jacobian.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "order": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SarimaOrder"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Best SARIMA order before any automatic interventions."
+        },
+        "transform": {
+          "$ref": "#/$defs/SeasonalTransform",
+          "description": "Candidate transformation."
+        }
+      },
+      "required": [
+        "transform"
+      ],
+      "type": "object"
+    },
+    "SeasonalComponents": {
+      "additionalProperties": false,
+      "description": "Reconstructed observations and adjusted levels in chronological order.",
+      "properties": {
+        "adjusted": {
+          "description": "Trend and irregular components combined, without calendar or seasonal effects.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "calendar": {
+          "description": "Trading-day, leap-year and Easter effects.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "irregular": {
+          "description": "Residual component including pulses and temporary effects.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "original": {
+          "description": "Recombined observations in original level units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "scale": {
+          "$ref": "#/$defs/SeasonalScale",
+          "description": "Combination rule for each row."
+        },
+        "seasonal": {
+          "description": "Periodic component in observation units or positive factors.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "trend": {
+          "description": "Trend in observed units, including permanent shifts.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "scale",
+        "trend",
+        "seasonal",
+        "irregular",
+        "calendar",
+        "original",
+        "adjusted"
+      ],
+      "type": "object"
+    },
+    "SeasonalIntervention": {
+      "additionalProperties": false,
+      "description": "Dated deterministic effect in the level regression.",
+      "properties": {
+        "decay": {
+          "description": "Per-period retention in (0,1), required only for temporary changes.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/SeasonalKind",
+          "description": "Shape of the intervention."
+        },
+        "period": {
+          "description": "One-based month or quarter within that year.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "year": {
+          "description": "Gregorian year of the first affected observation.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "year",
+        "period",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "SeasonalKind": {
+      "description": "Intervention profile on transformed levels.",
+      "oneOf": [
+        {
+          "const": "additive_outlier",
+          "description": "A pulse at the event date.",
+          "type": "string"
+        },
+        {
+          "const": "level_shift",
+          "description": "A permanent step beginning at the event date.",
+          "type": "string"
+        },
+        {
+          "const": "temporary_change",
+          "description": "A pulse followed by geometric decay.",
+          "type": "string"
+        }
+      ]
+    },
+    "SeasonalMethod": {
+      "description": "Decomposition of regression-adjusted observations.",
+      "oneOf": [
+        {
+          "const": "x11",
+          "description": "X-11 moving averages with model-based or asymmetric endpoints.",
+          "type": "string"
+        },
+        {
+          "const": "seats",
+          "description": "Canonical SEATS extraction with diffuse initial trend and seasonal levels.",
+          "type": "string"
+        }
+      ]
+    },
+    "SeasonalRevision": {
+      "additionalProperties": false,
+      "description": "Change over the last common year after appending one year of new data.",
+      "properties": {
+        "difference": {
+          "description": "Full-sample adjusted levels minus earlier adjusted levels in original units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "order": {
+          "$ref": "#/$defs/SarimaOrder",
+          "description": "Earlier order after repeating the specified search."
+        },
+        "previous": {
+          "description": "Earlier adjusted levels in original units over the last common year.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "start": {
+          "description": "Zero-based index of the first comparison in the original sample.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transform": {
+          "$ref": "#/$defs/SeasonalTransform",
+          "description": "Selected transformation of the earlier vintage."
+        }
+      },
+      "required": [
+        "start",
+        "transform",
+        "order",
+        "previous",
+        "difference"
+      ],
+      "type": "object"
+    },
+    "SeasonalScale": {
+      "description": "How observed components combine on the original scale.",
+      "oneOf": [
+        {
+          "const": "additive",
+          "description": "Add effects in observation units.",
+          "type": "string"
+        },
+        {
+          "const": "multiplicative",
+          "description": "Multiply positive trend levels and dimensionless factors.",
+          "type": "string"
+        }
+      ]
+    },
+    "SeasonalTransform": {
+      "description": "Transformation before regression and decomposition.",
+      "oneOf": [
+        {
+          "const": "additive",
+          "description": "Work in observed units.",
+          "type": "string"
+        },
+        {
+          "const": "log",
+          "description": "Work in natural logarithms and return multiplicative factors.",
+          "type": "string"
+        },
+        {
+          "const": "auto",
+          "description": "Compare level and log likelihoods on the observed scale when all levels are positive.",
+          "type": "string"
+        }
+      ]
+    },
+    "X11Diagnostics": {
+      "additionalProperties": false,
+      "description": "X-11 decisions before restoring regression effects.",
+      "properties": {
+        "asymmetric": {
+          "description": "Whether endpoints used asymmetric filters on observed data.",
+          "type": "boolean"
+        },
+        "ic_ratio": {
+          "description": "Irregular-to-trend movement ratio, absent for a fixed span or zero trend movement.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "msr": {
+          "description": "Moving seasonality ratio used for selection, absent for fixed\ncontrols or zero seasonal movement.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "seasonal_span": {
+          "description": "Selected final seasonal span k in the 3×k filter.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trend_span": {
+          "description": "Selected final Henderson length in periods.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "weights": {
+          "description": "Final extreme-value weights, one per observation. One retains the observation.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "asymmetric",
+        "seasonal_span",
+        "trend_span",
+        "weights"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/seasonal_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fitted SARIMA and selection details, dated effects and preadjusted series, chronological forecasts and backcasts, actual method and components on the original scale. Logs use multiplicative factors and median predictions. Calendar and seasonality are removed from adjusted values. Revision differences use full minus earlier adjusted values. Failed extraction returns a diagnostic without substituted components. X-11 diagnostics give actual spans, selection ratios and observation weights.",
+  "examples": [
+    {
+      "backcasts": [
+        17.0,
+        14.0
+      ],
+      "choices": [
+        {
+          "diagnostic": null,
+          "log_likelihood": -57.3787706641,
+          "order": {
+            "d": 0,
+            "p": 0,
+            "q": 0,
+            "seasonal_d": 1,
+            "seasonal_p": 0,
+            "seasonal_q": 0
+          },
+          "transform": "additive"
+        }
+      ],
+      "components": {
+        "adjusted": [
+          14.4435825098,
+          14.4814669127,
+          14.1655321241,
+          14.9302012513,
+          16.5071964638,
+          16.4564054507,
+          16.9315375308,
+          17.1108051165,
+          17.613140368,
+          18.4253744881,
+          18.6681314851,
+          19.2387969236,
+          19.8365476176,
+          19.3213110674,
+          20.4517953979,
+          20.2957857825,
+          21.0976172988,
+          22.2259051351,
+          22.2704931931,
+          22.2716412421,
+          23.4023390455,
+          24.0996723546,
+          24.163933961,
+          24.2140447949
+        ],
+        "calendar": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "irregular": [
+          -0.134423749858,
+          0.158157892637,
+          -0.125023495423,
+          -0.159470363962,
+          0.337308581206,
+          -0.218480542061,
+          0.105787114331,
+          -0.0464130073683,
+          -0.0636026261429,
+          0.130461512843,
+          -0.0879803627741,
+          -0.0616232013816,
+          0.286274101818,
+          -0.417864971961,
+          0.380096321629,
+          -0.211154257598,
+          -0.0571825070569,
+          0.179925640614,
+          0.00974590866896,
+          -0.200888056831,
+          0.100095621844,
+          0.06010905911,
+          -0.0904190304827,
+          0.162050942347
+        ],
+        "original": [
+          12.0,
+          15.0,
+          17.0,
+          14.0,
+          14.0,
+          17.0,
+          20.0,
+          16.0,
+          15.0,
+          19.0,
+          22.0,
+          18.0,
+          17.0,
+          20.0,
+          24.0,
+          19.0,
+          18.0,
+          23.0,
+          26.0,
+          21.0,
+          20.0,
+          25.0,
+          28.0,
+          23.0
+        ],
+        "scale": "additive",
+        "seasonal": [
+          -2.44358250979,
+          0.518533087283,
+          2.83446787587,
+          -0.930201251295,
+          -2.50719646384,
+          0.543594549259,
+          3.06846246924,
+          -1.11080511647,
+          -2.61314036802,
+          0.57462551193,
+          3.33186851488,
+          -1.23879692356,
+          -2.8365476176,
+          0.678688932595,
+          3.54820460211,
+          -1.2957857825,
+          -3.09761729879,
+          0.774094864915,
+          3.72950680685,
+          -1.27164124215,
+          -3.4023390455,
+          0.900327645445,
+          3.836066039,
+          -1.2140447949
+        ],
+        "trend": [
+          14.5780062597,
+          14.3233090201,
+          14.2905556195,
+          15.0896716153,
+          16.1698878826,
+          16.6748859928,
+          16.8257504164,
+          17.1572181238,
+          17.6767429942,
+          18.2949129752,
+          18.7561118479,
+          19.3004201249,
+          19.5502735158,
+          19.7391760394,
+          20.0716990763,
+          20.5069400401,
+          21.1547998058,
+          22.0459794945,
+          22.2607472845,
+          22.472529299,
+          23.3022434237,
+          24.0395632954,
+          24.2543529915,
+          24.0519938526
+        ]
+      },
+      "diagnostic": null,
+      "forecasts": [
+        20.0,
+        25.0
+      ],
+      "interventions": [],
+      "method": "x11",
+      "model": {
+        "aic": 116.757541328,
+        "aicc": 116.97976355,
+        "ar": [],
+        "ar_radius": 0.0,
+        "beveridge_nelson": [],
+        "bic": 117.753273602,
+        "candidates": [
+          {
+            "failure": null,
+            "index": 0,
+            "order": {
+              "d": 0,
+              "p": 0,
+              "q": 0,
+              "seasonal_d": 1,
+              "seasonal_p": 0,
+              "seasonal_q": 0
+            },
+            "score": 116.757541328
+          }
+        ],
+        "constant": 0.0,
+        "expanded_ar": [],
+        "expanded_ma": [],
+        "fitted": [
+          12.0,
+          15.0,
+          17.0,
+          14.0,
+          14.0,
+          17.0,
+          20.0,
+          16.0,
+          15.0,
+          19.0,
+          22.0,
+          18.0,
+          17.0,
+          20.0,
+          24.0,
+          19.0,
+          18.0,
+          23.0,
+          26.0,
+          21.0
+        ],
+        "forecast_variance": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          2.0,
+          2.0,
+          2.0,
+          2.0,
+          3.0,
+          3.0,
+          3.0,
+          3.0,
+          4.0,
+          4.0,
+          4.0,
+          4.0,
+          5.0,
+          5.0,
+          5.0,
+          5.0,
+          6.0,
+          6.0,
+          6.0,
+          6.0,
+          7.0,
+          7.0,
+          7.0,
+          7.0,
+          8.0,
+          8.0,
+          8.0,
+          8.0
+        ],
+        "forecasts": [
+          20.0,
+          25.0,
+          28.0,
+          23.0,
+          20.0,
+          25.0,
+          28.0,
+          23.0,
+          20.0,
+          25.0,
+          28.0,
+          23.0,
+          20.0,
+          25.0,
+          28.0,
+          23.0,
+          20.0,
+          25.0,
+          28.0,
+          23.0,
+          20.0,
+          25.0,
+          28.0,
+          23.0,
+          20.0,
+          25.0,
+          28.0,
+          23.0,
+          20.0,
+          25.0,
+          28.0,
+          23.0
+        ],
+        "hq": 116.951918729,
+        "innovation_variance": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "innovations": [
+          2.0,
+          2.0,
+          3.0,
+          2.0,
+          1.0,
+          2.0,
+          2.0,
+          2.0,
+          2.0,
+          1.0,
+          2.0,
+          1.0,
+          1.0,
+          3.0,
+          2.0,
+          2.0,
+          2.0,
+          2.0,
+          2.0,
+          2.0
+        ],
+        "intercept": 0.0,
+        "iterations": 0,
+        "log_likelihood": -57.3787706641,
+        "lower": [
+          18.0400360155,
+          23.0400360155,
+          26.0400360155,
+          21.0400360155,
+          17.2281923513,
+          22.2281923513,
+          25.2281923513,
+          20.2281923513,
+          16.6052427978,
+          21.6052427978,
+          24.6052427978,
+          19.6052427978,
+          16.0800720309,
+          21.0800720309,
+          24.0800720309,
+          19.0800720309,
+          15.6173872971,
+          20.6173872971,
+          23.6173872971,
+          18.6173872971,
+          15.1990883236,
+          20.1990883236,
+          23.1990883236,
+          18.1990883236,
+          14.8144227183,
+          19.8144227183,
+          22.8144227183,
+          17.8144227183,
+          14.4563847026,
+          19.4563847026,
+          22.4563847026,
+          17.4563847026
+        ],
+        "ma": [],
+        "ma_radius": 0.0,
+        "mean": 0.0,
+        "method": "css",
+        "n_obs": 20,
+        "order": {
+          "d": 0,
+          "p": 0,
+          "q": 0,
+          "seasonal_d": 1,
+          "seasonal_p": 0,
+          "seasonal_q": 0
+        },
+        "ordinary_tests": [],
+        "period": 4,
+        "regression": [],
+        "regression_covariance": [],
+        "regression_std_errors": [],
+        "seasonal_ar": [],
+        "seasonal_ma": [],
+        "seasonal_test": null,
+        "start": 4,
+        "upper": [
+          21.9599639845,
+          26.9599639845,
+          29.9599639845,
+          24.9599639845,
+          22.7718076487,
+          27.7718076487,
+          30.7718076487,
+          25.7718076487,
+          23.3947572022,
+          28.3947572022,
+          31.3947572022,
+          26.3947572022,
+          23.9199279691,
+          28.9199279691,
+          31.9199279691,
+          26.9199279691,
+          24.3826127029,
+          29.3826127029,
+          32.3826127029,
+          27.3826127029,
+          24.8009116764,
+          29.8009116764,
+          32.8009116764,
+          27.8009116764,
+          25.1855772817,
+          30.1855772817,
+          33.1855772817,
+          28.1855772817,
+          25.5436152974,
+          30.5436152974,
+          33.5436152974,
+          28.5436152974
+        ],
+        "variance": 1.0
+      },
+      "n_obs": 24,
+      "period": 4,
+      "preadjusted": [
+        12.0,
+        15.0,
+        17.0,
+        14.0,
+        14.0,
+        17.0,
+        20.0,
+        16.0,
+        15.0,
+        19.0,
+        22.0,
+        18.0,
+        17.0,
+        20.0,
+        24.0,
+        19.0,
+        18.0,
+        23.0,
+        26.0,
+        21.0,
+        20.0,
+        25.0,
+        28.0,
+        23.0
+      ],
+      "regressors": [],
+      "requested": "x11",
+      "revision": null,
+      "start_period": 1,
+      "start_year": 2018,
+      "transform": "additive",
+      "x11": {
+        "asymmetric": false,
+        "ic_ratio": null,
+        "msr": null,
+        "seasonal_span": 5,
+        "trend_span": 5,
+        "weights": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "backcasts": {
+      "description": "Predictions preceding the sample in chronological order, medians for log fits.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "choices": {
+      "description": "Candidate transformation likelihoods and failures.",
+      "items": {
+        "$ref": "#/$defs/SeasonalChoice"
+      },
+      "type": "array"
+    },
+    "components": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SeasonalComponents"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Original-scale components, absent when the selected decomposition failed."
+    },
+    "diagnostic": {
+      "description": "Failure of extraction or revision analysis, absent on success.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "forecasts": {
+      "description": "Model predictions following the sample in original units, medians for log fits.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "interventions": {
+      "description": "Explicit interventions followed by detected events in selection order.",
+      "items": {
+        "$ref": "#/$defs/SeasonalIntervention"
+      },
+      "type": "array"
+    },
+    "method": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SeasonalMethod"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Method actually applied, absent on extraction failure."
+    },
+    "model": {
+      "$ref": "#/$defs/SarimaFit",
+      "description": "Underlying model on the transformed scale, including the internal filter extension."
+    },
+    "n_obs": {
+      "description": "Number of original levels.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "period": {
+      "description": "Observations per year.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "preadjusted": {
+      "description": "Observations after transformation and regression removal.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "regressors": {
+      "description": "Regression labels in coefficient order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "requested": {
+      "$ref": "#/$defs/SeasonalMethod",
+      "description": "Requested extraction method."
+    },
+    "revision": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SeasonalRevision"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Endpoint comparison when requested and both fits succeeded."
+    },
+    "start_period": {
+      "description": "One-based month or quarter of the first input level.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "start_year": {
+      "description": "Year of the first input level.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "transform": {
+      "$ref": "#/$defs/SeasonalTransform",
+      "description": "Chosen transformation, always additive or log."
+    },
+    "x11": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/X11Diagnostics"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Actual X-11 filter spans, endpoint choice and irregular weights."
+    }
+  },
+  "required": [
+    "n_obs",
+    "period",
+    "start_year",
+    "start_period",
+    "requested",
+    "transform",
+    "choices",
+    "model",
+    "regressors",
+    "interventions",
+    "preadjusted",
+    "forecasts",
+    "backcasts"
+  ],
+  "title": "SeasonalFit",
+  "type": "object"
+}

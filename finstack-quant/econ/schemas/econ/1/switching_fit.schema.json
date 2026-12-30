@@ -1,0 +1,428 @@
+{
+  "$defs": {
+    "SimulationSpec": {
+      "additionalProperties": false,
+      "description": "Fixed-parameter forecast simulation with independent macro and borrower streams.",
+      "properties": {
+        "replications": {
+          "description": "Requested number of joint paths, at least two. No failed draws are replaced.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retain_draws": {
+          "default": false,
+          "description": "Include complete simulated values in replication order for each reported target.\nDefaults to false. Summaries do not depend on this choice.",
+          "type": "boolean"
+        },
+        "seed": {
+          "description": "Unsigned seed shared across paired scenarios with the same axes and training sample.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed",
+        "replications"
+      ],
+      "type": "object"
+    },
+    "SwitchingParameters": {
+      "additionalProperties": false,
+      "description": "Gaussian regression equations and transition law in supplied state order.",
+      "properties": {
+        "ar": {
+          "description": "Empty without lags. Otherwise one shared row or K current-state rows,\neach of length p and ordered from lag one to lag p.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "coefficients": {
+          "description": "K regression rows in original units, constant then predictors.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "transition": {
+          "description": "K by K transition probabilities, previous state by next state.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "variances": {
+          "description": "Positive innovation variances in squared outcome units, one shared or K.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "coefficients",
+        "ar",
+        "variances",
+        "transition"
+      ],
+      "type": "object"
+    },
+    "SwitchingPrediction": {
+      "additionalProperties": false,
+      "description": "Fixed-parameter simulated outcome distribution by forecast horizon.",
+      "properties": {
+        "draws": {
+          "description": "Optional unsorted outcome paths by replication then horizon.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "level": {
+          "description": "Central interval coverage as a fraction.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Lower equal-tail empirical quantiles.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "mean": {
+          "description": "Monte Carlo mean path in outcome units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "median": {
+          "description": "Empirical median by horizon.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Consecutive forecast periods following the sample.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "probabilities": {
+          "description": "Exact state probabilities by horizon then state, before simulated observations.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "simulation": {
+          "$ref": "#/$defs/SimulationSpec",
+          "description": "Simulation configuration including seed and replication count."
+        },
+        "standard_deviation": {
+          "description": "Sample standard deviations in outcome units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "upper": {
+          "description": "Upper equal-tail empirical quantiles.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "periods",
+        "level",
+        "simulation",
+        "probabilities",
+        "mean",
+        "standard_deviation",
+        "lower",
+        "median",
+        "upper"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/switching_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Model parameters, training likelihood and diagnostics, modeled periods, predicted, filtered and smoothed probabilities by date and state, the next state prior and optional simulated forecast summaries in outcome units. The smoother conditions on all rows. Estimated labels ascend by the regression mean at training-average predictors. Fixed labels follow supplied order. Retained draws are replication by horizon.",
+  "examples": [
+    {
+      "contributions": [
+        -0.930806137225
+      ],
+      "durations": [
+        10.0,
+        5.0
+      ],
+      "em_iterations": 0,
+      "filtered": [
+        [
+          0.75,
+          0.25
+        ]
+      ],
+      "first": 0,
+      "forecast": null,
+      "histories": 2,
+      "initial": [
+        0.5,
+        0.5
+      ],
+      "iterations": 0,
+      "log_likelihood": -0.930806137225,
+      "next": [
+        0.725,
+        0.275
+      ],
+      "parameters": {
+        "ar": [],
+        "coefficients": [
+          [
+            0.0
+          ],
+          [
+            1.0
+          ]
+        ],
+        "transition": [
+          [
+            0.9,
+            0.1
+          ],
+          [
+            0.2,
+            0.8
+          ]
+        ],
+        "variances": [
+          0.455119613313
+        ]
+      },
+      "periods": [
+        0
+      ],
+      "predicted": [
+        [
+          0.5,
+          0.5
+        ]
+      ],
+      "score_norm": null,
+      "smoothed": [
+        [
+          0.75,
+          0.25
+        ]
+      ],
+      "terms": [
+        "intercept"
+      ],
+      "train_rows": 1
+    }
+  ],
+  "properties": {
+    "contributions": {
+      "description": "Conditional log density of each modeled observation, including the holdout.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "durations": {
+      "description": "Expected duration of each state in periods. Absorbing states have no finite duration.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "em_iterations": {
+      "description": "EM initialization steps on the selected regression start. Zero for fixed parameters.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "filtered": {
+      "description": "Updated probabilities using only outcomes observed by that date at fixed parameters.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "first": {
+      "description": "First modeled zero-based row, equal to p.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "forecast": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SwitchingPrediction"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Predictive summaries conditional on fitted or fixed equations."
+    },
+    "histories": {
+      "description": "Number of possible current and lagged state sequences at a modeled date.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "initial": {
+      "description": "Effective initial probabilities on the first input date.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "BFGS refinement steps on the selected start. Zero for fixed parameters.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Sum of conditional training log densities after lag conditioning.",
+      "format": "double",
+      "type": "number"
+    },
+    "next": {
+      "description": "One-period-ahead state probabilities after the last observed outcome.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "parameters": {
+      "$ref": "#/$defs/SwitchingParameters",
+      "description": "Estimated states ordered by fitted mean at training-average predictors,\nor the original supplied state order for known equations."
+    },
+    "periods": {
+      "description": "Dates after conditioning on the first p rows.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "predicted": {
+      "description": "Predicted probabilities before observing each modeled outcome, by date then state.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "score_norm": {
+      "description": "Largest absolute derivative of mean negative log likelihood in standardized\nunconstrained coordinates at the optimum. Absent for fixed parameters.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "smoothed": {
+      "description": "Retrospective probabilities conditional on all rows, including any holdout.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "terms": {
+      "description": "Intercept followed by exogenous labels in coefficient order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "train_rows": {
+      "description": "Number of training rows including the conditioning observations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "periods",
+    "first",
+    "train_rows",
+    "terms",
+    "parameters",
+    "initial",
+    "histories",
+    "predicted",
+    "filtered",
+    "smoothed",
+    "next",
+    "durations",
+    "contributions",
+    "log_likelihood",
+    "em_iterations",
+    "iterations"
+  ],
+  "title": "SwitchingFit",
+  "type": "object"
+}

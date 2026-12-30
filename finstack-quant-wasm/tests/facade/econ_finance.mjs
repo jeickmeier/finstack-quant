@@ -33,6 +33,126 @@ const report = {
 };
 
 export const financeCases = {
+  'pair formation, basket projection and causal signals'(econ) {
+    const names = ['a', 'b', 'c'];
+    const distances = econ.pairDistances(
+      [
+        [2, 4, 8],
+        [4, 4, 16],
+        [2, 6, 8],
+      ],
+      names
+    );
+    equal(JSON.stringify(distances), '[[0,1.25,0],[1.25,0,1.25],[0,1.25,0]]');
+    const levels = econ.basketSpread(
+      [
+        [2, 1, 1],
+        [6, 2, 2],
+        [5, 1, 1],
+      ],
+      [1, -1, -1]
+    );
+    equal(JSON.stringify(levels), '[0,2,3]');
+    equal(JSON.stringify(econ.spreadScores([0, 2], [4, 2, 0])), '[3,1,-1]');
+    equal(JSON.stringify(econ.rollingSpreadScores([0, 2, 4, 2, 0], 2)), '[3,-1,-3]');
+    const targets = econ.bandPositions([3, 3, 1, 2, 1, 0.5, -2, -1, 3, 0, -2], 2, 0.5);
+    equal(JSON.stringify(targets), '[0,0,0,-1,-1,0,1,1,0,0,1]');
+    // Independent NumPy VAR projection documented in econ/tests/diagnostic.rs.
+    const x = [
+      [1, 2, 4],
+      [2, 4, 3],
+      [3, 5, 6],
+      [5, 2, 2],
+      [2, 7, 8],
+      [6, 8, 4],
+      [9, 2, 1],
+      [4, 8, 7],
+      [3, 9, 6],
+      [7, 3, 4],
+      [8, 7, 3],
+      [2, 8, 2],
+    ];
+    const w = econ.leastPredictableBasket(x, names);
+    close(w[0], 0.8015241554693517);
+    close(w[1], -0.306518611947481);
+    close(w[2], 1);
+    const fit = econ.constrainedBasket(x, {
+      names: ['a', 'b', 'c'],
+      grid: [-2, -1, 0, 1, 2],
+      gross_units: 4,
+      max_net_units: 0,
+      max_legs: 3,
+      min_std: 1.5,
+      max_std: 2,
+      exposures: [{ loadings: [1, 2, -1], lower: 0, upper: 1 }],
+      turnover: { previous_units: [2, 0, -2], max_units: 2 },
+    });
+    equal(JSON.stringify(fit.units), '[2,-1,-1]');
+    equal(JSON.stringify(fit.weights), '[0.5,-0.25,-0.25]');
+    equal(fit.feasible, 2);
+    equal(fit.turnover_units, 2);
+    equal(fit.exposures[0], 0.25);
+    close(fit.spread_std, 1.9402223609466405);
+    close(fit.predictability, 0.17622251878464326);
+    close(fit.lower_bound, 5.656469250114321e-5);
+  },
+  'relative value methods match independent R controls'(econ) {
+    const names = ['a', 'b', 'c'];
+    const x = [
+      [1, 2, 4],
+      [2, 4, 3],
+      [3, 5, 6],
+      [5, 2, 2],
+      [2, 7, 8],
+      [6, 8, 4],
+      [9, 2, 1],
+      [4, 8, 7],
+      [3, 9, 6],
+      [7, 3, 4],
+      [8, 7, 3],
+      [2, 8, 2],
+    ];
+    const fit = econ.partialCointegration(
+      [4, 3, 6, 2, 8, 4, 1, 7, 6, 4, 3, 2],
+      [1, 2, 3, 5, 2, 6, 9, 4, 3, 7, 8, 2],
+      10,
+      [-0.5, 0, 0.5, 0.8],
+      [0, 0.25, 0.5, 0.75, 1]
+    );
+    close(fit.beta, -0.8045834294976081);
+    close(fit.transient[11], -2.5578732166837388);
+    const vine = econ.vineScores(x, names, 8);
+    close(vine.probabilities[0], 0.03240930771717486);
+    close(vine.probabilities[3], 0.00002864147309422478);
+    close(econ.ouPassage(-0.5, 1, 0, 1, 1), 4.731392761083201);
+    const cycle = econ.ouThresholds(0, 1, 1, 0.5);
+    close(cycle.exit, 0.7786247197212174);
+    close(cycle.cycle_time, 6.871890462090074);
+    const sparse = econ.sparseBasket(x, names, 2);
+    equal(JSON.stringify(sparse.selected), '["a","c"]');
+    close(sparse.weights[0], 0.7306148841409833);
+    const groups = econ.pairClusters(x, names, 0.501);
+    equal(JSON.stringify(groups.labels), '[0,1,0]');
+    const residuals = econ.kernelResiduals(x, names, 8, 1, 0.1);
+    equal(residuals.length, 4);
+    close(residuals[0], -0.9110789199625691);
+    close(residuals[3], -5.732742407865034);
+  },
+  'corrected DCC separates training covariance history from held-out periods'(econ) {
+    const spec = econ.schema.get('dcc_spec.schema.json').examples[0];
+    const fit = econ.dcc({ ...spec, corrected: true });
+    equal(fit.corrected, true);
+    equal(fit.history[0].period, 1);
+    equal(fit.history[20].period, 21);
+    equal(fit.history.length, 21);
+    equal(fit.forecasts[0].period, 22);
+    // Raw second moments and corrected profile from tests/golden/conditional_covariance.R.
+    close(fit.history[0].covariance[0], 0.0007);
+    close(fit.history[0].covariance[3], 0.00052380952380952);
+    equal(Math.abs(fit.target[1] - 0.29182806782554) <= 1e-5, true);
+    equal(Math.abs(fit.forecasts[0].covariance[1] - 0.00036472068448305) <= 1e-8, true);
+  },
+
   'joint inference preserves common dates and adjusts a family of hypotheses'(econ) {
     const data = [
       [0, 1],
@@ -206,7 +326,6 @@ export const financeCases = {
     close(lm.statistic, (y.length - 2) * lm.r_squared);
     const fit = econ.distributionFit(y, { family: 'normal', seed: 42, replications: 19 });
     close(fit.location, y.reduce((s, v) => s + v, 0) / y.length);
-    equal(econ.markovSwitching, undefined);
     const switching = econ.regime({
       y,
       names: [],

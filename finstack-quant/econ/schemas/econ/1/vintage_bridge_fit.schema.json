@@ -1,0 +1,315 @@
+{
+  "$defs": {
+    "PairwiseBridge": {
+      "additionalProperties": false,
+      "description": "Auditable imputation decisions and fit for one pairwise regression.",
+      "properties": {
+        "carried": {
+          "description": "Monthly ordinals copied after the last release.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "coefficients": {
+          "description": "Intercept and slope in the original series units when estimable.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "estimate": {
+          "description": "Conditional quarterly estimate, absent for excluded equations.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "exclusion": {
+          "description": "Reason an equation was excluded from the median.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "indicator": {
+          "description": "Predictor name.",
+          "type": "string"
+        },
+        "interpolated": {
+          "description": "Monthly ordinals interpolated within this vintage.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "lag": {
+          "description": "Lag from quarter close in months.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "training": {
+          "description": "Closing months of the fitted historical quarters.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "values": {
+          "description": "Monthly values on the full grid, null where the vintage gives no support.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "indicator",
+        "lag",
+        "values",
+        "interpolated",
+        "carried",
+        "training"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/vintage_bridge_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Monthly source IDs in row order, interpolation and carry dates, training quarters, fitted coefficients, exclusions and the median estimate in target units, null without eligible equations.",
+  "examples": [
+    {
+      "cutoff": 500,
+      "equations": [
+        {
+          "carried": [
+            17
+          ],
+          "coefficients": [
+            10.6593406593,
+            0.725274725275
+          ],
+          "estimate": 11.3846153846,
+          "exclusion": null,
+          "indicator": "orders",
+          "interpolated": [],
+          "lag": 0,
+          "training": [
+            2,
+            5,
+            8,
+            11,
+            14
+          ],
+          "values": [
+            0.0,
+            2.0,
+            5.0,
+            2.0,
+            2.0,
+            1.0,
+            -2.0,
+            0.0,
+            2.0,
+            1.0,
+            4.0,
+            4.0,
+            1.0,
+            0.0,
+            0.0,
+            -1.0,
+            1.0,
+            1.0
+          ]
+        },
+        {
+          "carried": [
+            17
+          ],
+          "coefficients": [
+            12.3870967742,
+            -0.0645161290323
+          ],
+          "estimate": 12.3870967742,
+          "exclusion": null,
+          "indicator": "survey",
+          "interpolated": [],
+          "lag": 1,
+          "training": [
+            2,
+            5,
+            8,
+            11,
+            14
+          ],
+          "values": [
+            0.0,
+            1.0,
+            4.0,
+            1.0,
+            2.0,
+            -3.0,
+            -6.0,
+            -5.0,
+            0.0,
+            1.0,
+            4.0,
+            1.0,
+            2.0,
+            -3.0,
+            -6.0,
+            -5.0,
+            0.0,
+            0.0
+          ]
+        }
+      ],
+      "first_month": 0,
+      "month": 17,
+      "names": [
+        "output",
+        "orders",
+        "survey"
+      ],
+      "ridge": 1.0,
+      "source_ids": [
+        null,
+        "orders-0",
+        "survey-0",
+        null,
+        "orders-1",
+        "survey-1",
+        "output-2",
+        "orders-2",
+        "survey-2",
+        null,
+        "orders-3",
+        "survey-3",
+        null,
+        "orders-4",
+        "survey-4",
+        "output-5",
+        "orders-5",
+        "survey-5",
+        null,
+        "orders-6",
+        "survey-6",
+        null,
+        "orders-7",
+        "survey-7",
+        "output-8",
+        "orders-8",
+        "survey-8",
+        null,
+        "orders-9",
+        "survey-9",
+        null,
+        "orders-10",
+        "survey-10",
+        "output-11",
+        "orders-11",
+        "survey-11",
+        null,
+        "orders-12",
+        "survey-12",
+        null,
+        "orders-13",
+        "survey-13",
+        "output-14",
+        "orders-14",
+        "survey-14",
+        null,
+        "orders-15",
+        "survey-15",
+        null,
+        "orders-16",
+        "survey-16",
+        null,
+        null,
+        null
+      ],
+      "value": 11.8858560794
+    }
+  ],
+  "properties": {
+    "cutoff": {
+      "description": "Inclusive publication day.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "equations": {
+      "description": "Individual equations in indicator order, including failures.",
+      "items": {
+        "$ref": "#/$defs/PairwiseBridge"
+      },
+      "type": "array"
+    },
+    "first_month": {
+      "description": "First monthly ordinal represented.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "month": {
+      "description": "Target quarter's closing month.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "names": {
+      "description": "Target and indicator column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "ridge": {
+      "description": "Raw sum of squares penalty applied to each slope.",
+      "format": "double",
+      "type": "number"
+    },
+    "source_ids": {
+      "description": "Original source IDs by month then column, null for missing or imputed cells.",
+      "items": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "value": {
+      "description": "Median in quarterly target units, absent if every equation was excluded.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "names",
+    "first_month",
+    "month",
+    "cutoff",
+    "source_ids",
+    "ridge",
+    "equations"
+  ],
+  "title": "VintageBridgeFit",
+  "type": "object"
+}

@@ -138,6 +138,29 @@ fn filter(
     rows: Option<&[f64]>,
     report: bool,
 ) -> Result<RegressionPath> {
+    if rows.is_some() && (spec.observation_offset.len() != 1 || spec.horizon != 0) {
+        return Err(Error::Validation(
+            "Kalman regression requires a single response and no forecast horizon".into(),
+        ));
+    }
+    filter_path(y, spec, rows, report, None)
+}
+
+/// Retained observation update for sensitivity propagation and diagnostics.
+pub(crate) struct Update {
+    pub(crate) gain: DMatrix<f64>,
+    pub(crate) innovation: DVector<f64>,
+    pub(crate) variance: DMatrix<f64>,
+    pub(crate) term: f64,
+}
+
+pub(crate) fn filter_path(
+    y: &[Option<f64>],
+    spec: &KalmanSpec,
+    rows: Option<&[f64]>,
+    report: bool,
+    mut updates: Option<&mut Vec<Option<Update>>>,
+) -> Result<RegressionPath> {
     let k = spec.initial_mean.len();
     let m = spec.observation_offset.len();
     if k == 0 || m == 0 || y.is_empty() || !y.len().is_multiple_of(m) {
@@ -147,13 +170,15 @@ fn filter(
     }
     let periods = y.len() / m;
     if let Some(x) = rows
-        && (m != 1
-            || spec.horizon != 0
-            || periods.checked_mul(k) != Some(x.len())
+        && (periods
+            .checked_add(spec.horizon)
+            .and_then(|n| n.checked_mul(m))
+            .and_then(|n| n.checked_mul(k))
+            != Some(x.len())
             || x.iter().any(|x| !x.is_finite()))
     {
         return Err(Error::Validation(
-            "Expected one finite Kalman regression row per observation date".into(),
+            "Expected one finite loading matrix per observation and forecast date".into(),
         ));
     }
     // Three state histories and forecasts, plus dense maps, covariance checks,
@@ -198,7 +223,8 @@ fn filter(
         covariance: DMatrix::from_row_slice(k, k, &spec.initial_covariance),
     };
     let saved = if report { periods } else { 0 };
-    let mut predicted = Vec::with_capacity(if rows.is_some() { saved } else { 0 });
+    let regression = rows.is_some() && m == 1 && spec.horizon == 0 && updates.is_none() && report;
+    let mut predicted = Vec::with_capacity(if regression { saved } else { 0 });
     let mut variance = Vec::with_capacity(predicted.capacity());
     let mut fit = KalmanFit {
         periods,
@@ -229,19 +255,24 @@ fn filter(
             .enumerate()
             .filter_map(|(i, y)| y.map(|v| (i, v)))
             .collect();
-        if !present.is_empty() || (report && rows.is_some()) {
+        if present.is_empty()
+            && let Some(tape) = updates.as_deref_mut()
+        {
+            tape.push(None);
+        }
+        if !present.is_empty() || regression {
             if let Some(x) = rows {
-                observation.loading.copy_from_slice(&x[t * k..(t + 1) * k]);
+                observation.set_loading(&x[t * m * k..(t + 1) * m * k]);
             }
             let subset;
-            let equation = if present.len() == m || rows.is_some() {
+            let equation = if present.len() == m || regression {
                 &observation
             } else {
                 subset = observation.restrict(&present);
                 &subset
             };
             let (prediction, projection) = equation.project(&state)?;
-            if rows.is_some() && report {
+            if regression {
                 predicted.push(prediction.mean[0]);
                 variance.push(prediction.covariance[(0, 0)]);
             }
@@ -249,7 +280,7 @@ fn filter(
                 let values = DVector::from_iterator(present.len(), present.iter().map(|&(_, v)| v));
                 let innovation = values - prediction.mean;
                 let (gain, term) =
-                    equation.gain(&projection.cross, &prediction.covariance, Some(&innovation))?;
+                    gain(&projection.cross, &prediction.covariance, Some(&innovation))?;
                 state = equation.condition(
                     &state,
                     &gain,
@@ -257,6 +288,14 @@ fn filter(
                     &equation.noise,
                     projection.factors,
                 )?;
+                if let Some(tape) = updates.as_deref_mut() {
+                    tape.push(Some(Update {
+                        gain,
+                        innovation,
+                        variance: prediction.covariance,
+                        term,
+                    }));
+                }
                 likelihood.add(term)?;
                 last_observed = t;
                 fit.observed += present.len();
@@ -269,8 +308,12 @@ fn filter(
     fit.log_likelihood = likelihood.get_total()?;
     if report {
         smooth(&mut fit, &dynamics, last_observed)?;
-        for _ in 0..spec.horizon {
+        for h in 0..spec.horizon {
             state = dynamics.project(&state)?.0;
+            if let Some(x) = rows {
+                let t = periods + h;
+                observation.set_loading(&x[t * m * k..(t + 1) * m * k]);
+            }
             observation
                 .project(&state)?
                 .0
@@ -329,13 +372,16 @@ impl Moments {
 // Every update uses one state-observation cross moment and its matching
 // observation covariance. Keep a square root when direct projection loses
 // precision, so the Joseph update can form L - K (Z L) before squaring.
-struct Projection {
-    cross: DMatrix<f64>,
-    covariance: DMatrix<f64>,
+pub(crate) struct Projection {
+    pub(crate) cross: DMatrix<f64>,
+    pub(crate) covariance: DMatrix<f64>,
     factors: Option<(DMatrix<f64>, DMatrix<f64>)>,
 }
 
-fn project_covariance(weights: &DMatrix<f64>, covariance: &DMatrix<f64>) -> Result<Projection> {
+pub(crate) fn project_covariance(
+    weights: &DMatrix<f64>,
+    covariance: &DMatrix<f64>,
+) -> Result<Projection> {
     let cross = covariance * weights.transpose();
     let projected = weights * &cross;
     let k = weights.ncols();
@@ -435,6 +481,17 @@ impl Equation {
         })
     }
 
+    fn set_loading(&mut self, row_major: &[f64]) {
+        let k = self.loading.ncols();
+        if self.loading.nrows() == 1 {
+            self.loading.copy_from_slice(row_major);
+        } else {
+            for (mut row, values) in self.loading.row_iter_mut().zip(row_major.chunks_exact(k)) {
+                row.copy_from_slice(values);
+            }
+        }
+    }
+
     fn restrict(&self, present: &[(usize, f64)]) -> Self {
         let indices: Vec<_> = present.iter().map(|&(i, _)| i).collect();
         Self {
@@ -494,97 +551,96 @@ impl Equation {
             remaining + project_covariance(gain, noise)?.covariance,
         )
     }
+}
 
-    // A measurement requires a nonsingular Gaussian density. The smoother
-    // conditions only on independent coordinates of the next state, since
-    // deterministic coordinates add no information. Scale each axis first
-    // so rank decisions are independent of the measurement units.
-    fn gain(
-        &self,
-        projected_cross: &DMatrix<f64>,
-        covariance: &DMatrix<f64>,
-        innovation: Option<&DVector<f64>>,
-    ) -> Result<(DMatrix<f64>, f64)> {
-        let n = covariance.nrows();
-        let k = projected_cross.nrows();
-        let scale = covariance
-            .diagonal()
-            .map(|v| if v > 0.0 { v.sqrt() } else { 1.0 });
-        let mut normalized = DMatrix::from_fn(n, n, |i, j| {
-            if i == j && covariance[(i, i)] > 0.0 {
-                1.0
-            } else {
-                covariance[(i, j)] / scale[i] / scale[j]
-            }
-        });
-        normalized.fill_upper_triangle_with_lower_triangle();
-        let pivot = cholesky_pivoted(normalized.as_slice(), n)
-            .map_err(|err| Error::Computation(format!("Kalman factorization failed: {err}")))?;
-        // E.g. standardizing two exact copies with variance two can leave
-        // an apparent second pivot of one ulp after the square roots.
-        let tolerance = n as f64 * f64::EPSILON;
-        let r = pivot.pivots[..pivot.rank]
-            .iter()
-            .take_while(|&&value| value > tolerance)
-            .count();
-        if innovation.is_some() && r < n {
-            return Err(Error::Validation(
-                "Kalman innovation covariance is singular".into(),
-            ));
-        }
-        if r == 0 {
-            return Ok((DMatrix::zeros(k, n), 0.0));
-        }
-        let order = &pivot.order[..r];
-        let factor: Vec<_> = pivot
-            .factor
-            .chunks_exact(n)
-            .take(r)
-            .flat_map(|row| &row[..r])
-            .copied()
-            .collect();
-        // Column-major k × r is already row-major r × k for the k right-hand sides.
-        let mut cross = projected_cross.select_columns(order);
-        let mut gain = DMatrix::zeros(k, n);
-        if let &[index] = order {
-            // A scalar solve divides by the variance directly. Dividing by
-            // its rounded square root twice can move an exact unit gain,
-            // making a repeat look surprising under tiny measurement noise.
-            for i in 0..k {
-                gain[(i, index)] = cross[(i, 0)] / covariance[(index, index)];
-            }
+// A measurement requires a nonsingular Gaussian density. The smoother
+// conditions only on independent coordinates of the next state, since
+// deterministic coordinates add no information. Scale each axis first
+// so rank decisions are independent of the measurement units.
+pub(crate) fn gain(
+    projected_cross: &DMatrix<f64>,
+    covariance: &DMatrix<f64>,
+    innovation: Option<&DVector<f64>>,
+) -> Result<(DMatrix<f64>, f64)> {
+    let n = covariance.nrows();
+    let k = projected_cross.nrows();
+    let scale = covariance
+        .diagonal()
+        .map(|v| if v > 0.0 { v.sqrt() } else { 1.0 });
+    let mut normalized = DMatrix::from_fn(n, n, |i, j| {
+        if i == j && covariance[(i, i)] > 0.0 {
+            1.0
         } else {
-            for (j, &index) in order.iter().enumerate() {
-                cross.column_mut(j).unscale_mut(scale[index]);
+            covariance[(i, j)] / scale[i] / scale[j]
+        }
+    });
+    normalized.fill_upper_triangle_with_lower_triangle();
+    let pivot = cholesky_pivoted(normalized.as_slice(), n)
+        .map_err(|err| Error::Computation(format!("Kalman factorization failed: {err}")))?;
+    // E.g. standardizing two exact copies with variance two can leave
+    // an apparent second pivot of one ulp after the square roots.
+    let tolerance = n as f64 * f64::EPSILON;
+    let r = pivot.pivots[..pivot.rank]
+        .iter()
+        .take_while(|&&value| value > tolerance)
+        .count();
+    if innovation.is_some() && r < n {
+        return Err(Error::Validation(
+            "Kalman innovation covariance is singular".into(),
+        ));
+    }
+    if r == 0 {
+        return Ok((DMatrix::zeros(k, n), 0.0));
+    }
+    let order = &pivot.order[..r];
+    let factor: Vec<_> = pivot
+        .factor
+        .chunks_exact(n)
+        .take(r)
+        .flat_map(|row| &row[..r])
+        .copied()
+        .collect();
+    // Column-major k × r is already row-major r × k for the k right-hand sides.
+    let mut cross = projected_cross.select_columns(order);
+    let mut gain = DMatrix::zeros(k, n);
+    if let &[index] = order {
+        // A scalar solve divides by the variance directly. Dividing by
+        // its rounded square root twice can move an exact unit gain,
+        // making a repeat look surprising under tiny measurement noise.
+        for i in 0..k {
+            gain[(i, index)] = cross[(i, 0)] / covariance[(index, index)];
+        }
+    } else {
+        for (j, &index) in order.iter().enumerate() {
+            cross.column_mut(j).unscale_mut(scale[index]);
+        }
+        let solved = cholesky_solve_many(&factor, r, cross.as_slice())?;
+        for (j, &index) in order.iter().enumerate() {
+            for i in 0..k {
+                gain[(i, index)] = solved[j * k + i] / scale[index];
             }
-            let solved = cholesky_solve_many(&factor, r, cross.as_slice())?;
-            for (j, &index) in order.iter().enumerate() {
-                for i in 0..k {
-                    gain[(i, index)] = solved[j * k + i] / scale[index];
-                }
-            }
-            // In K F = P Z', a redundant noisy sensor can acquire a
-            // roundoff-sized gain when another sensor determines a state
-            // exactly. Check cancellation against the terms of that solve,
-            // preserving small gains on independently scaled measurements.
-            let magnitude = gain.abs() * covariance.abs();
-            for &j in order {
-                for i in 0..k {
-                    let bound = magnitude[(i, j)];
-                    if bound.is_finite()
-                        && gain[(i, j)].abs() * covariance[(j, j)] <= 4. * tolerance * bound
-                    {
-                        gain[(i, j)] = 0.;
-                    }
+        }
+        // In K F = P Z', a redundant noisy sensor can acquire a
+        // roundoff-sized gain when another sensor determines a state
+        // exactly. Check cancellation against the terms of that solve,
+        // preserving small gains on independently scaled measurements.
+        let magnitude = gain.abs() * covariance.abs();
+        for &j in order {
+            for i in 0..k {
+                let bound = magnitude[(i, j)];
+                if bound.is_finite()
+                    && gain[(i, j)].abs() * covariance[(j, j)] <= 4. * tolerance * bound
+                {
+                    gain[(i, j)] = 0.;
                 }
             }
         }
-        let Some(residual) = innovation else {
-            return Ok((gain, 0.0));
-        };
-        let likelihood = innovation_log_likelihood(&factor, order, scale.as_slice(), residual)?;
-        Ok((gain, likelihood))
     }
+    let Some(residual) = innovation else {
+        return Ok((gain, 0.0));
+    };
+    let likelihood = innovation_log_likelihood(&factor, order, scale.as_slice(), residual)?;
+    Ok((gain, likelihood))
 }
 
 fn innovation_log_likelihood(
@@ -625,7 +681,7 @@ fn smooth(fit: &mut KalmanFit, dynamics: &Equation, last_observed: usize) -> Res
         let predicted =
             DMatrix::from_row_slice(k, k, &fit.predicted_covariance[next_block.clone()]);
         let projection = project_covariance(&dynamics.loading, &filtered.covariance)?;
-        let (gain, _) = dynamics.gain(&projection.cross, &predicted, None)?;
+        let (gain, _) = gain(&projection.cross, &predicted, None)?;
         let innovation = DVector::from_column_slice(&fit.smoothed_mean[next.clone()])
             - DVector::from_column_slice(&fit.predicted_mean[next]);
         let noise =

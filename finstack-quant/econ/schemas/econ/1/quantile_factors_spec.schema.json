@@ -1,0 +1,312 @@
+{
+  "$defs": {
+    "FactorBlockTest": {
+      "additionalProperties": false,
+      "description": "Paired bootstrap test of equal loading subspaces across endpoint probabilities.",
+      "properties": {
+        "block_length": {
+          "description": "Length of each circular time block, positive and below sample length.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "replications": {
+          "description": "Number of independent resampled panels, at least two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Deterministic PCG stream seed.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "replications",
+        "block_length",
+        "seed"
+      ],
+      "type": "object"
+    },
+    "FactorGrowthSpec": {
+      "additionalProperties": false,
+      "description": "Distributional regression for future growth conditional on current factors.",
+      "properties": {
+        "alpha": {
+          "description": "Lower-tail probability covered by the quantile grid.",
+          "format": "double",
+          "type": "number"
+        },
+        "horizon": {
+          "description": "Positive forecast lead in periods. The regressions pair f(t) with target(t+h).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rearrange": {
+          "description": "Sort predicted values into ascending order after recording crossings.",
+          "type": "boolean"
+        },
+        "target": {
+          "description": "Aligned growth series, already measured in the desired forecast units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "target",
+        "horizon",
+        "alpha",
+        "rearrange"
+      ],
+      "type": "object"
+    },
+    "FactorPanelData": {
+      "additionalProperties": false,
+      "description": "Common input panel for low-rank measurements.",
+      "properties": {
+        "names": {
+          "description": "Distinct, nonempty panel identifiers.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rank": {
+          "description": "Positive latent dimension strictly below both panel dimensions.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "values": {
+          "description": "Complete, equally spaced observations by date then series. Keep comparable units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "values",
+        "rank"
+      ],
+      "type": "object"
+    },
+    "FactorQuantileSolver": {
+      "description": "Conditional objective for alternating regressions.",
+      "oneOf": [
+        {
+          "const": "exact",
+          "description": "Standard check loss via primal-dual regression.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Convolve the loss with a symmetric continuous distribution.",
+          "properties": {
+            "smooth": {
+              "additionalProperties": false,
+              "properties": {
+                "kernel": {
+                  "$ref": "#/$defs/FactorSmoothingKernel",
+                  "description": "Distribution scaled by the residual bandwidth."
+                }
+              },
+              "required": [
+                "kernel"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "smooth"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FactorSmoothingKernel": {
+      "description": "Unit-scale convolution kernels for smooth check loss.",
+      "oneOf": [
+        {
+          "const": "gaussian",
+          "description": "Standard normal kernel.",
+          "type": "string"
+        },
+        {
+          "const": "logistic",
+          "description": "Standard logistic density.",
+          "type": "string"
+        },
+        {
+          "const": "epanechnikov",
+          "description": "Parabolic density on the unit interval centered at zero, from −1 to 1.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_factors_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Extract quantile-specific factors and forecast growth at risk.",
+  "examples": [
+    {
+      "bandwidth": 0.5,
+      "block_test": null,
+      "covariates": null,
+      "growth": null,
+      "hac_lags": 0,
+      "iterations": 10,
+      "panel": {
+        "names": [
+          "x",
+          "y",
+          "z"
+        ],
+        "rank": 1,
+        "values": [
+          [
+            -3.0,
+            -6.0,
+            -9.0
+          ],
+          [
+            -2.0,
+            -4.0,
+            -6.0
+          ],
+          [
+            -1.0,
+            -2.0,
+            -3.0
+          ],
+          [
+            1.0,
+            2.0,
+            3.0
+          ],
+          [
+            2.0,
+            4.0,
+            6.0
+          ],
+          [
+            3.0,
+            6.0,
+            9.0
+          ]
+        ]
+      },
+      "quantiles": [
+        0.5
+      ],
+      "solver": {
+        "smooth": {
+          "kernel": "gaussian"
+        }
+      },
+      "tolerance": 1e-6
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Positive residual kernel scale for loading uncertainty and optional convolution.",
+      "format": "double",
+      "type": "number"
+    },
+    "block_test": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FactorBlockTest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional test comparing the first and final loading spaces."
+    },
+    "covariates": {
+      "description": "Optional fixed design by date, series and regressor, with common slopes.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "growth": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FactorGrowthSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional direct prediction of a separate growth series."
+    },
+    "hac_lags": {
+      "description": "Bartlett lag count in periods below the panel length.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "iterations": {
+      "description": "Positive maximum sweeps per alternating fit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "panel": {
+      "$ref": "#/$defs/FactorPanelData",
+      "description": "Unscaled panel. No intercept or time demeaning is implicit."
+    },
+    "quantiles": {
+      "description": "Strictly increasing probabilities in (0,1).",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "solver": {
+      "$ref": "#/$defs/FactorQuantileSolver",
+      "description": "Objective used in the conditional fits."
+    },
+    "tolerance": {
+      "description": "Relative objective tolerance strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "panel",
+    "quantiles",
+    "solver",
+    "iterations",
+    "tolerance",
+    "bandwidth",
+    "hac_lags"
+  ],
+  "title": "QuantileFactorsSpec",
+  "type": "object"
+}

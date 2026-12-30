@@ -23,7 +23,7 @@ pub enum FactorAggregation {
 }
 
 impl FactorAggregation {
-    pub(super) fn weights(self) -> &'static [f64] {
+    pub(crate) fn weights(self) -> &'static [f64] {
         match self {
             Self::Monthly | Self::Stock => &[1.],
             Self::Sum => &[1., 1., 1.],
@@ -32,7 +32,7 @@ impl FactorAggregation {
         }
     }
 
-    pub(super) fn eligible(self, month: i32) -> bool {
+    pub(crate) fn eligible(self, month: i32) -> bool {
         self == Self::Monthly || month.rem_euclid(3) == 2
     }
 }
@@ -151,16 +151,16 @@ pub(super) fn invalid(message: &str) -> Error {
     Error::Validation(format!("Dynamic factors: {message}"))
 }
 
-pub(super) struct Vintage<'a> {
-    pub(super) cells: Vec<Option<&'a FactorRelease>>,
-    pub(super) width: usize,
-    pub(super) months: usize,
-    pub(super) names: Vec<String>,
-    pub(super) first_month: i32,
+pub(crate) struct Vintage<'a> {
+    pub(crate) cells: Vec<Option<&'a FactorRelease>>,
+    pub(crate) width: usize,
+    pub(crate) months: usize,
+    pub(crate) names: Vec<String>,
+    pub(crate) first_month: i32,
 }
 
 impl<'a> Vintage<'a> {
-    pub(super) fn new(spec: &'a DynamicFactorSpec, cutoff: i32) -> Result<Self> {
+    pub(crate) fn new(spec: &'a DynamicFactorSpec, cutoff: i32) -> Result<Self> {
         let width = spec.series.len();
         let months = usize::try_from(i64::from(spec.last_month) - i64::from(spec.first_month) + 1)
             .map_err(|_| invalid("reversed or excessive monthly grid"))?;
@@ -190,7 +190,35 @@ impl<'a> Vintage<'a> {
                 .saturating_add(width.saturating_mul(width).saturating_mul(40))
                 .saturating_add(spec.releases.len().saturating_mul(16)),
         )?;
-        let names: Vec<_> = spec.series.iter().map(|s| s.name.clone()).collect();
+        Self::select(
+            &spec.series,
+            &spec.releases,
+            spec.first_month,
+            spec.last_month,
+            cutoff,
+        )
+    }
+
+    pub(crate) fn select(
+        series: &[FactorSeries],
+        releases: &'a [FactorRelease],
+        first_month: i32,
+        last_month: i32,
+        cutoff: i32,
+    ) -> Result<Self> {
+        let width = series.len();
+        let months = usize::try_from(i64::from(last_month) - i64::from(first_month) + 1)
+            .map_err(|_| invalid("reversed or excessive monthly grid"))?;
+        if width == 0 || months == 0 {
+            return Err(invalid("empty release grid"));
+        }
+        check_workspace(
+            months
+                .saturating_mul(width)
+                .saturating_mul(2)
+                .saturating_add(releases.len().saturating_mul(16)),
+        )?;
+        let names: Vec<_> = series.iter().map(|s| s.name.clone()).collect();
         check_names(&names, false)?;
         let positions: BTreeMap<_, _> = names
             .iter()
@@ -200,7 +228,7 @@ impl<'a> Vintage<'a> {
         let mut cells: Vec<Option<&FactorRelease>> = vec![None; months * width];
         let mut ids = BTreeSet::new();
         let mut keys = BTreeSet::new();
-        for row in &spec.releases {
+        for row in releases {
             let &index = positions
                 .get(&row.name)
                 .ok_or_else(|| invalid("unknown release series"))?;
@@ -208,15 +236,14 @@ impl<'a> Vintage<'a> {
                 || !ids.insert(&row.id)
                 || !keys.insert((index, row.month, row.available))
                 || !row.value.is_finite()
-                || !spec.series[index].aggregation.eligible(row.month)
+                || !series[index].aggregation.eligible(row.month)
             {
                 return Err(invalid(
                     "require distinct IDs, unique finite dated revisions and valid quarter ends",
                 ));
             }
-            if row.available <= cutoff && (spec.first_month..=spec.last_month).contains(&row.month)
-            {
-                let t = (i64::from(row.month) - i64::from(spec.first_month)) as usize;
+            if row.available <= cutoff && (first_month..=last_month).contains(&row.month) {
+                let t = (i64::from(row.month) - i64::from(first_month)) as usize;
                 let cell = &mut cells[t * width + index];
                 if cell.is_none_or(|old| old.available < row.available) {
                     *cell = Some(row);
@@ -228,11 +255,11 @@ impl<'a> Vintage<'a> {
             width,
             months,
             names,
-            first_month: spec.first_month,
+            first_month,
         })
     }
 
-    pub(super) fn target(&self, spec: &FactorNowcastSpec) -> Result<usize> {
+    pub(crate) fn target(&self, spec: &FactorNowcastSpec) -> Result<usize> {
         let col = spec
             .model
             .series

@@ -1,0 +1,279 @@
+{
+  "$defs": {
+    "SimulationSpec": {
+      "additionalProperties": false,
+      "description": "Fixed-parameter forecast simulation with independent macro and borrower streams.",
+      "properties": {
+        "replications": {
+          "description": "Requested number of joint paths, at least two. No failed draws are replaced.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retain_draws": {
+          "default": false,
+          "description": "Include complete simulated values in replication order for each reported target.\nDefaults to false. Summaries do not depend on this choice.",
+          "type": "boolean"
+        },
+        "seed": {
+          "description": "Unsigned seed shared across paired scenarios with the same axes and training sample.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed",
+        "replications"
+      ],
+      "type": "object"
+    },
+    "SwitchingForecast": {
+      "additionalProperties": false,
+      "description": "Conditional predictive distribution request after the last observation.",
+      "properties": {
+        "horizon": {
+          "description": "Positive number of periods to simulate.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "description": "Equal-tail central interval coverage strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        },
+        "simulation": {
+          "$ref": "#/$defs/SimulationSpec",
+          "description": "Path count, unsigned seed and optional retention of every path."
+        },
+        "x": {
+          "description": "Known future predictor rows in chronological order, flattened by row.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "horizon",
+        "x",
+        "level",
+        "simulation"
+      ],
+      "type": "object"
+    },
+    "SwitchingParameters": {
+      "additionalProperties": false,
+      "description": "Gaussian regression equations and transition law in supplied state order.",
+      "properties": {
+        "ar": {
+          "description": "Empty without lags. Otherwise one shared row or K current-state rows,\neach of length p and ordered from lag one to lag p.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "coefficients": {
+          "description": "K regression rows in original units, constant then predictors.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "transition": {
+          "description": "K by K transition probabilities, previous state by next state.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "variances": {
+          "description": "Positive innovation variances in squared outcome units, one shared or K.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "coefficients",
+        "ar",
+        "variances",
+        "transition"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/switching_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Filter, smooth, fit and forecast a Gaussian Markov switching regression or centered autoregression.",
+  "examples": [
+    {
+      "forecast": null,
+      "initial": [
+        0.5,
+        0.5
+      ],
+      "lags": 0,
+      "names": [],
+      "parameters": {
+        "ar": [],
+        "coefficients": [
+          [
+            0.0
+          ],
+          [
+            1.0
+          ]
+        ],
+        "transition": [
+          [
+            0.9,
+            0.1
+          ],
+          [
+            0.2,
+            0.8
+          ]
+        ],
+        "variances": [
+          0.455119613313
+        ]
+      },
+      "periods": null,
+      "regimes": 2,
+      "switching_ar": false,
+      "switching_variance": false,
+      "train_rows": null,
+      "x": [],
+      "y": [
+        0.0
+      ]
+    }
+  ],
+  "properties": {
+    "forecast": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SwitchingForecast"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional prediction from the end of all observed rows."
+    },
+    "initial": {
+      "description": "Prior probabilities for the first input row, only with fixed parameters.\nThe default is the unique stationary distribution.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "lags": {
+      "description": "Lag count p. Each lagged deviation uses that date's own state.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Unique exogenous variable labels excluding the automatic intercept.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "parameters": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SwitchingParameters"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Supply known equations to evaluate, otherwise estimate from the training rows."
+    },
+    "periods": {
+      "description": "Optional consecutive period ordinals, defaulting to zero-based row positions.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "regimes": {
+      "description": "Number K of hidden states, at least two.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "switching_ar": {
+      "description": "Separate AR parameters by current state when true. Requires positive lags.",
+      "type": "boolean"
+    },
+    "switching_variance": {
+      "description": "Separate innovation variances by current state when true.",
+      "type": "boolean"
+    },
+    "train_rows": {
+      "description": "Training row count including conditioning observations. Defaults to all rows.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "x": {
+      "description": "Complete chronological predictor rows, flattened with predictor varying fastest.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Finite outcomes in chronological order, including the p conditioning observations.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "names",
+    "x",
+    "regimes",
+    "lags",
+    "switching_variance",
+    "switching_ar"
+  ],
+  "title": "SwitchingSpec",
+  "type": "object"
+}

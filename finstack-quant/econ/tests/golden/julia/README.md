@@ -8,6 +8,19 @@ The comparisons use [common targets](../EVIDENCE.md) such as the R and
 Python fixtures and hand calculations tested in Rust. Passing a study
 includes reproducing documented differences.
 
+## Expanded studies · 2026-12-29
+
+The three new scripts below are pending their first Julia run. The
+historical results in the following sections apply to the earlier cases.
+Each new study lists its fixed independent controls and explicitly
+separates differences in methodology from common numerical targets.
+
+| Stage | Study | Reference notes |
+| --- | --- | --- |
+| 8 | [Regression, IV, panels, count models, selection and cutoff designs](empirical_check.jl) | [Empirical controls](empirical.md) |
+| 9 | [Filters, roots, cointegration, VAR, VECM, shocks and accuracy](series_check.jl) | [Time series controls](series.md) |
+| 10 | [Filtering, memory, X-11, thresholds, volatility, Bayesian VAR, factors and bridge vintages](latent_extended_check.jl) | [Latent model controls](latent_extended.md) |
+
 ## Results for policy studies
 
 | Study | What agreed | What a researcher needs to align |
@@ -124,28 +137,44 @@ require separate comparisons.
 
 ## Reproduction
 
-Run from the workspace root with Julia 1.13.5 available. The
-[project](Project.toml) pins the revision and the [manifest](Manifest.toml)
-fixes its dependency graph, including DataFrames 1.8.3. The VAR study
-also uses Rscript with jsonlite for the checked R reference and an F
-tail. The first command below creates a temporary depot. Instantiation
-needs network access when the depot is empty.
+From the workspace root, list studies or run a single stage with the
+[runner](run.sh). Omitting the stage runs all 16 studies, including the
+economic accounts and structural examples. Every run checks the API
+inventory first. A failed assertion or missing prerequisite stops the run.
 
 ```sh
-export JULIA_DEPOT_PATH="$(mktemp -d)"
-export OPENBLAS_NUM_THREADS=1
-project=finstack-quant/econ/tests/golden/julia
-julia --startup-file=no --project="$project" -e 'using Pkg; Pkg.instantiate()'
-for study in "$project"/*_check.jl
-do
-  julia --startup-file=no --threads=1 --project="$project" "$study" || exit 1
-done
+mise run econ-julia-test --list
+mise run econ-julia-test --stage 8
+mise run econ-julia-test --stage 9
+mise run econ-julia-test --stage 10
+mise run econ-julia-test
 ```
 
-For a direct web comparison after `mise run wasm-pkg`, use the same
-environment and working directory.
+Use Julia 1.13.5 on PATH or run
+`mise run --tool julia@1.13.5 econ-julia-test` to provision it for this
+task. The [project](Project.toml) pins the revision and the
+[manifest](Manifest.toml) fixes its dependency graph, including DataFrames
+1.8.3. Stage 9 and the complete suite need Rscript with jsonlite for the
+VAR study. Listing needs neither runtime. The
+[manual CI workflow](../../../../../.github/workflows/econ-julia.yml)
+provisions the tools and accepts the same stage choices.
+
+The runner instantiates the project once per invocation. It uses
+`target/econ-julia/depot` unless you supply `JULIA_DEPOT_PATH`.
+A cold depot needs network access. Each study runs in a fresh process
+with a single Julia thread, one OpenBLAS thread, no startup file and
+only the active project and standard libraries on the load path. The
+scripts check Julia against the documented common targets. Run
+`mise run rust-test-crate -- finstack-quant-econ` separately to test
+Quant against its controls.
+
+For a direct web comparison after `mise run wasm-pkg` and a Julia run,
+use the same depot and working directory.
 
 ```sh
+export JULIA_DEPOT_PATH="${JULIA_DEPOT_PATH:-$PWD/target/econ-julia/depot:}"
+export OPENBLAS_NUM_THREADS=1
+project=finstack-quant/econ/tests/golden/julia
 set -o pipefail
 julia --startup-file=no --threads=1 --project="$project" "$project/bellman_check.jl" |
   node "$project/bellman_check.mjs"

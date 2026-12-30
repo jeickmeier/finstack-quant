@@ -1,0 +1,316 @@
+{
+  "$defs": {
+    "BekkModel": {
+      "description": "Restriction on both feedback matrices.",
+      "oneOf": [
+        {
+          "const": "scalar",
+          "description": "One common loading for each term.",
+          "type": "string"
+        },
+        {
+          "const": "diagonal",
+          "description": "Separate loading for each series in both terms.",
+          "type": "string"
+        }
+      ]
+    },
+    "BekkParameters": {
+      "additionalProperties": false,
+      "description": "Coefficients of the BEKK(1,1) recursion.",
+      "properties": {
+        "factor": {
+          "description": "Square lower triangular factor C of the intercept CC', positive diagonal.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "lag": {
+          "description": "Signed diagonal entries of B on lagged covariance, one entry for scalar.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "shock": {
+          "description": "Signed diagonal entries of A on lagged innovations, one entry for scalar.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "factor",
+        "shock",
+        "lag"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/bekk_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Dated conditional covariance and correlation matrices, Cholesky-standardized innovations, initial variance matrix, fitted parameters, maximum persistence, Gaussian log likelihood, iterations and forecast covariances. Matrix axes follow name order and covariance uses squared decimal returns per period.",
+  "examples": [
+    {
+      "correlation": [
+        [
+          [
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            1.0
+          ]
+        ],
+        [
+          [
+            1.0,
+            -0.308606699924
+          ],
+          [
+            -0.308606699924,
+            1.0
+          ]
+        ]
+      ],
+      "covariance": [
+        [
+          [
+            1.0,
+            0.0
+          ],
+          [
+            0.0,
+            2.0
+          ]
+        ],
+        [
+          [
+            1.5,
+            -0.5
+          ],
+          [
+            -0.5,
+            1.75
+          ]
+        ]
+      ],
+      "forecast_periods": [
+        12,
+        13
+      ],
+      "forecasts": [
+        [
+          [
+            0.875,
+            -0.625
+          ],
+          [
+            -0.625,
+            2.4375
+          ]
+        ],
+        [
+          [
+            0.6875,
+            -0.3125
+          ],
+          [
+            -0.3125,
+            2.21875
+          ]
+        ]
+      ],
+      "initial": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          2.0
+        ]
+      ],
+      "iterations": 0,
+      "log_likelihood": -7.91535275763,
+      "model": "scalar",
+      "names": [
+        "x",
+        "y"
+      ],
+      "parameters": {
+        "factor": [
+          [
+            0.5,
+            0.0
+          ],
+          [
+            0.0,
+            1.0
+          ]
+        ],
+        "lag": [
+          0.5
+        ],
+        "shock": [
+          0.5
+        ]
+      },
+      "periods": [
+        10,
+        11
+      ],
+      "persistence": 0.5,
+      "standardized": [
+        [
+          2.0,
+          -0.707106781187
+        ],
+        [
+          -0.816496580928,
+          1.32453235707
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "correlation": {
+      "description": "Implied correlation in observation order.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Conditional covariance before each observation, squared decimal units per period.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "forecast_periods": {
+      "description": "Consecutive periods immediately following the observations.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "forecasts": {
+      "description": "Expected future one-period covariance in squared decimal return units.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "initial": {
+      "description": "Covariance before the first observation.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "BFGS iterations for the selected optimum, zero for fixed coefficients.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Full Gaussian log likelihood including the first period.",
+      "format": "double",
+      "type": "number"
+    },
+    "model": {
+      "$ref": "#/$defs/BekkModel",
+      "description": "Feedback restriction."
+    },
+    "names": {
+      "description": "Series labels.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "parameters": {
+      "$ref": "#/$defs/BekkParameters",
+      "description": "Fitted or supplied coefficients."
+    },
+    "periods": {
+      "description": "Dates of observed innovations.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "persistence": {
+      "description": "Maximum of squared shock plus squared lag across assets.",
+      "format": "double",
+      "type": "number"
+    },
+    "standardized": {
+      "description": "Innovations whitened by solving with each lower Cholesky factor.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "periods",
+    "model",
+    "parameters",
+    "persistence",
+    "initial",
+    "covariance",
+    "correlation",
+    "standardized",
+    "log_likelihood",
+    "iterations",
+    "forecast_periods",
+    "forecasts"
+  ],
+  "title": "BekkFit",
+  "type": "object"
+}

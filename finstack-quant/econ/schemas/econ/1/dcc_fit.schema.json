@@ -2,7 +2,7 @@
   "$defs": {
     "DccForecast": {
       "additionalProperties": false,
-      "description": "Expected one-period covariance conditional on the original training sample.",
+      "description": "One-period conditional covariance in the filtered history or forecast path.",
       "properties": {
         "correlation": {
           "description": "Correlation implied by the expected covariance, in the same row-major order.",
@@ -21,7 +21,7 @@
           "type": "array"
         },
         "period": {
-          "description": "Target period ordinal, starting immediately after the last training period.",
+          "description": "Target period ordinal. Forecasts begin after the final training date.",
           "format": "int32",
           "type": "integer"
         }
@@ -304,11 +304,12 @@
   "$id": "https://finstack_quant.dev/schemas/econ/1/dcc_fit.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Conditional correlations and covariance forecasts in squared return units with fit diagnostics.",
+  "description": "Fitted margins, persistence, dated covariance and correlation paths and their forecasts in squared return units and correlations.",
   "examples": [
     {
       "alpha": 0.764287311467,
       "beta": 0.0,
+      "corrected": false,
       "correlation_log_likelihood": 7.19688605587,
       "forecasts": [
         {
@@ -328,6 +329,323 @@
         }
       ],
       "frequency": "monthly",
+      "history": [
+        {
+          "correlation": [
+            1.0,
+            -0.032467892553,
+            -0.032467892553,
+            1.0
+          ],
+          "covariance": [
+            0.0007,
+            -0.000019660285277,
+            -0.000019660285277,
+            0.00052380952381
+          ],
+          "period": 1
+        },
+        {
+          "correlation": [
+            1.0,
+            0.475621784955,
+            0.475621784955,
+            1.0
+          ],
+          "covariance": [
+            0.000694921925846,
+            0.000286836348307,
+            0.000286836348307,
+            0.000523370064429
+          ],
+          "period": 2
+        },
+        {
+          "correlation": [
+            1.0,
+            0.450070891719,
+            0.450070891719,
+            1.0
+          ],
+          "covariance": [
+            0.00068988069003,
+            0.000270327422532,
+            0.000270327422532,
+            0.000522930973749
+          ],
+          "period": 3
+        },
+        {
+          "correlation": [
+            1.0,
+            0.727086376179,
+            0.727086376179,
+            1.0
+          ],
+          "covariance": [
+            0.000684876025314,
+            0.000434942569728,
+            0.000434942569728,
+            0.000522492251461
+          ],
+          "period": 4
+        },
+        {
+          "correlation": [
+            1.0,
+            0.783254892546,
+            0.783254892546,
+            1.0
+          ],
+          "covariance": [
+            0.000679907666398,
+            0.000466644075639,
+            0.000466644075639,
+            0.000522053897256
+          ],
+          "period": 5
+        },
+        {
+          "correlation": [
+            1.0,
+            0.746797692993,
+            0.746797692993,
+            1.0
+          ],
+          "covariance": [
+            0.000674975349902,
+            0.000443121007014,
+            0.000443121007014,
+            0.000521615910826
+          ],
+          "period": 6
+        },
+        {
+          "correlation": [
+            1.0,
+            0.878413469167,
+            0.878413469167,
+            1.0
+          ],
+          "covariance": [
+            0.000670078814364,
+            0.000519104853106,
+            0.000519104853106,
+            0.00052117829186
+          ],
+          "period": 7
+        },
+        {
+          "correlation": [
+            1.0,
+            0.666620733417,
+            0.666620733417,
+            1.0
+          ],
+          "covariance": [
+            0.000665217800209,
+            0.000392348187823,
+            0.000392348187823,
+            0.000520741040052
+          ],
+          "period": 8
+        },
+        {
+          "correlation": [
+            1.0,
+            0.324547217115,
+            0.324547217115,
+            1.0
+          ],
+          "covariance": [
+            0.000660392049755,
+            0.000190242460724,
+            0.000190242460724,
+            0.000520304155093
+          ],
+          "period": 9
+        },
+        {
+          "correlation": [
+            1.0,
+            -0.76481752186,
+            -0.76481752186,
+            1.0
+          ],
+          "covariance": [
+            0.000655601307185,
+            -0.000446502737093,
+            -0.000446502737093,
+            0.000519867636675
+          ],
+          "period": 10
+        },
+        {
+          "correlation": [
+            1.0,
+            -0.912388773234,
+            -0.912388773234,
+            1.0
+          ],
+          "covariance": [
+            0.00065084531854,
+            -0.000530497034452,
+            -0.000530497034452,
+            0.000519431484491
+          ],
+          "period": 11
+        },
+        {
+          "correlation": [
+            1.0,
+            -0.369647527702,
+            -0.369647527702,
+            1.0
+          ],
+          "covariance": [
+            0.000646123831697,
+            -0.000214056078496,
+            -0.000214056078496,
+            0.000518995698234
+          ],
+          "period": 12
+        },
+        {
+          "correlation": [
+            1.0,
+            -0.567318097658,
+            -0.567318097658,
+            1.0
+          ],
+          "covariance": [
+            0.00064143659637,
+            -0.000327192340397,
+            -0.000327192340397,
+            0.000518560277596
+          ],
+          "period": 13
+        },
+        {
+          "correlation": [
+            1.0,
+            -0.752192805033,
+            -0.752192805033,
+            1.0
+          ],
+          "covariance": [
+            0.000636783364083,
+            -0.000432058343788,
+            -0.000432058343788,
+            0.000518125222271
+          ],
+          "period": 14
+        },
+        {
+          "correlation": [
+            1.0,
+            -0.516059195639,
+            -0.516059195639,
+            1.0
+          ],
+          "covariance": [
+            0.000632163888165,
+            -0.000295222513867,
+            -0.000295222513867,
+            0.000517690531952
+          ],
+          "period": 15
+        },
+        {
+          "correlation": [
+            1.0,
+            -0.373364601263,
+            -0.373364601263,
+            1.0
+          ],
+          "covariance": [
+            0.000627577923735,
+            -0.000212725632791,
+            -0.000212725632791,
+            0.000517256206333
+          ],
+          "period": 16
+        },
+        {
+          "correlation": [
+            1.0,
+            -0.374295018603,
+            -0.374295018603,
+            1.0
+          ],
+          "covariance": [
+            0.000623025227687,
+            -0.000212391661673,
+            -0.000212391661673,
+            0.000516822245109
+          ],
+          "period": 17
+        },
+        {
+          "correlation": [
+            1.0,
+            -0.919049464761,
+            -0.919049464761,
+            1.0
+          ],
+          "covariance": [
+            0.000618505558682,
+            -0.000519396517269,
+            -0.000519396517269,
+            0.000516388647972
+          ],
+          "period": 18
+        },
+        {
+          "correlation": [
+            1.0,
+            0.489296657975,
+            0.489296657975,
+            1.0
+          ],
+          "covariance": [
+            0.000614018677124,
+            0.000275403292149,
+            0.000275403292149,
+            0.000515955414619
+          ],
+          "period": 19
+        },
+        {
+          "correlation": [
+            1.0,
+            0.743281223214,
+            0.743281223214,
+            1.0
+          ],
+          "covariance": [
+            0.000609564345161,
+            0.000416664760178,
+            0.000416664760178,
+            0.000515522544743
+          ],
+          "period": 20
+        },
+        {
+          "correlation": [
+            1.0,
+            0.336375577808,
+            0.336375577808,
+            1.0
+          ],
+          "covariance": [
+            0.000605142326668,
+            0.000187799658172,
+            0.000187799658172,
+            0.00051509003804
+          ],
+          "period": 21
+        }
+      ],
       "iterations": 9,
       "margins": [
         {
@@ -477,6 +795,7 @@
       ],
       "origin": 21,
       "paths": 0,
+      "persistence": 0.764287311467,
       "scores": [
         {
           "covariance_change": null,
@@ -570,6 +889,10 @@
       "format": "double",
       "type": "number"
     },
+    "corrected": {
+      "description": "True for corrected dynamic conditional correlation.",
+      "type": "boolean"
+    },
     "correlation_log_likelihood": {
       "description": "Gaussian correlation log likelihood relative to independent margins.",
       "format": "double",
@@ -585,6 +908,13 @@
     "frequency": {
       "description": "Frequency label of each return.",
       "type": "string"
+    },
+    "history": {
+      "description": "Dated covariances and correlations before each training return, excluding holdout.",
+      "items": {
+        "$ref": "#/$defs/DccForecast"
+      },
+      "type": "array"
     },
     "iterations": {
       "description": "Iterations for the best converged deterministic start, zero for CCC.",
@@ -617,6 +947,11 @@
       "minimum": 0,
       "type": "integer"
     },
+    "persistence": {
+      "description": "Sum of correlation shock and lag loadings, strictly below one.",
+      "format": "double",
+      "type": "number"
+    },
     "scores": {
       "description": "Chronological one-step comparison, empty if no holdout was requested.",
       "items": {
@@ -625,7 +960,7 @@
       "type": "array"
     },
     "target": {
-      "description": "Uncentered standardized second moments used as Q target and initial state, row-major.",
+      "description": "Initial state and recursion target, row-major. Standardized second moments\nfor CCC and DCC, normalized corrected second moments for corrected DCC.",
       "items": {
         "format": "double",
         "type": "number"
@@ -640,7 +975,10 @@
     "margins",
     "alpha",
     "beta",
+    "persistence",
+    "corrected",
     "target",
+    "history",
     "correlation_log_likelihood",
     "iterations",
     "paths",

@@ -55,18 +55,18 @@ pub struct ThresholdFit {
     pub candidates: usize,
 }
 
-struct Split {
-    coefficients: [Vec<f64>; 2],
+pub(crate) struct Split {
+    pub(crate) equations: [LeastSquares; 2],
     counts: [usize; 2],
-    delay: Option<usize>,
-    cutoff: f64,
-    rss: f64,
+    pub(crate) delay: Option<usize>,
+    pub(crate) cutoff: f64,
+    pub(crate) rss: f64,
 }
 
 fn split(y: &[f64], x: &[f64], p: usize, groups: [&[usize]; 2]) -> Result<Option<Split>> {
-    let mut coefficients = [vec![], vec![]];
+    let mut equations = Vec::with_capacity(2);
     let mut rss = 0.;
-    for (i, rows) in groups.iter().enumerate() {
+    for rows in groups {
         let values: Vec<_> = rows.iter().map(|&t| y[t]).collect();
         let design: Vec<_> = rows
             .iter()
@@ -78,13 +78,15 @@ fn split(y: &[f64], x: &[f64], p: usize, groups: [&[usize]; 2]) -> Result<Option
             Err(e) => return Err(e),
         };
         rss += neumaier_sum(fit.residuals().iter().map(|v| v * v))?;
-        coefficients[i] = fit.coefficients().to_vec();
+        equations.push(fit);
     }
     if !rss.is_finite() {
         return Err(Error::Computation("Threshold loss overflowed".into()));
     }
     Ok(Some(Split {
-        coefficients,
+        equations: equations
+            .try_into()
+            .map_err(|_| Error::Internal("Expected two threshold equations".into()))?,
         counts: groups.map(<[usize]>::len),
         delay: None,
         cutoff: 0.,
@@ -111,6 +113,14 @@ fn split(y: &[f64], x: &[f64], p: usize, groups: [&[usize]; 2]) -> Result<Option
 /// Rejects inconsistent inputs, excessive work, or the absence of any trimmed
 /// split with a full-rank design and residual degrees of freedom on both sides.
 pub fn threshold(spec: &ThresholdSpec) -> Result<ThresholdFit> {
+    search(spec, |_, _, _| Ok(()))
+}
+
+// Estimation and tests share the exact admissible grid and rank decisions.
+pub(crate) fn search(
+    spec: &ThresholdSpec,
+    mut visit: impl FnMut(&Split, [&[usize]; 2], f64) -> Result<()>,
+) -> Result<ThresholdFit> {
     let mut delays = spec.delays.clone();
     delays.sort_unstable();
     if !(spec.trim > 0. && spec.trim < 0.5)
@@ -162,9 +172,10 @@ pub fn threshold(spec: &ThresholdSpec) -> Result<ThresholdFit> {
                 continue;
             };
             candidates += 1;
+            fit.cutoff = cutoff;
+            fit.delay = (d > 0).then_some(d);
+            visit(&fit, [&order[..k], &order[k..]], z[order[k]])?;
             if best.as_ref().is_none_or(|previous| fit.rss < previous.rss) {
-                fit.cutoff = cutoff;
-                fit.delay = (d > 0).then_some(d);
                 best = Some(fit);
             }
         }
@@ -181,7 +192,7 @@ pub fn threshold(spec: &ThresholdSpec) -> Result<ThresholdFit> {
         terms,
         delay: fit.delay,
         cutoff: fit.cutoff,
-        coefficients: fit.coefficients,
+        coefficients: fit.equations.map(|f| f.coefficients().to_vec()),
         counts: fit.counts,
         states,
         rss: fit.rss,

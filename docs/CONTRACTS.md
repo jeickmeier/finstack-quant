@@ -257,6 +257,74 @@ carry different information. Read each result in its declared axis order.
 In `shocks`, response indices start at impact and variance shares start
 at step one. Resampling takes seeds and declarative restrictions.
 
+#### Latent states, volatility and nowcasting
+
+The [latent model registry](../finstack-quant/econ/src/schema/latent.rs)
+publishes the following contracts. Each call accepts one specification.
+The table omits the `.schema.json` suffix. Nested keys use snake case on
+both hosts. The [case index](../finstack-quant/econ/tests/golden/2026-12-29-stage10.md)
+records which options have independent checks.
+
+| Rust and Python | WebAssembly | Input | Result |
+| --- | --- | --- | --- |
+| `linear_states` | `linearStates` | `linear_state_spec` | `linear_state_fit` |
+| `riccati` | `riccati` | `riccati_spec` | `riccati_fit` |
+| `components` | `components` | `components_spec` | `components_fit` |
+| `sarima` | `sarima` | `sarima_spec` | `sarima_fit` |
+| `arfima` | `arfima` | `arfima_spec` | `arfima_fit` |
+| `memory_test` | `memoryTest` | `memory_test_spec` | `memory_test_fit` |
+| `seasonal_adjustment` | `seasonalAdjustment` | `seasonal_spec` | `seasonal_fit` |
+| `seasonal_reconstruction` | `seasonalReconstruction` | `seasonal_reconstruction_spec` | `seasonal_components` |
+| `threshold_test` | `thresholdTest` | `threshold_test_spec` | `threshold_test_fit` |
+| `smooth_transition` | `smoothTransition` | `smooth_transition_spec` | `smooth_transition_fit` |
+| `markov_switching` | `markovSwitching` | `switching_spec` | `switching_fit` |
+| `conditional_variance` | `conditionalVariance` | `conditional_variance_spec` | `conditional_variance_fit` |
+| `garch_midas` | `garchMidas` | `garch_midas_spec` | `garch_midas_fit` |
+| `bekk` | `bekk` | `bekk_spec` | `bekk_fit` |
+| `simulation_smoother` | `simulationSmoother` | `simulation_smoother_spec` | `simulation_smoother_fit` |
+| `stochastic_volatility` | `stochasticVolatility` | `stochastic_volatility_spec` | `stochastic_volatility_fit` |
+| `bayesian_var` | `bayesianVar` | `bayesian_var_spec` | `bayesian_var_fit` |
+| `tvp_var` | `tvpVar` | `tvp_var_spec` | `tvp_var_fit` |
+| `mixed_var` | `mixedVar` | `mixed_var_spec` | `mixed_var_fit` |
+| `static_factors` | `staticFactors` | `static_factor_spec` | `static_factor_fit` |
+| `factor_system` | `factorSystem` | `factor_system_spec` | `factor_system_fit` |
+| `generalized_factors` | `generalizedFactors` | `generalized_factors_spec` | `generalized_factors_fit` |
+| `quantile_factors` | `quantileFactors` | `quantile_factors_spec` | `quantile_factors_fit` |
+| `factor_var` | `factorVar` | `factor_var_spec` | `factor_var_fit` |
+| `vintage_bridge` | `vintageBridge` | `vintage_bridge_spec` | `vintage_bridge_fit` |
+| `grouped_news` | `groupedNews` | `grouped_news_spec` | `grouped_news_fit` |
+
+Use `observed` to mark available measurements in `linear_states`. A missing
+date still advances the transition. Keep one-step predictions separate
+from the full-sample smoother. In the publication archive, `month` is the
+observation ordinal and `available` is the first publication day since
+1970-01-01. Supply revisions as distinct releases. A missing source ID
+remains missing when a bridge interpolates or carries an indicator.
+Forecasts and impacts retain the target unit. Conditional variances use
+squared units. The [worked example](../finstack-quant-py/examples/notebooks/08_econometrics/latent_states.ipynb)
+compares the forecasts against the first published growth rate.
+
+Several options change the information used in a fit or forecast.
+
+- In `sarima` and `seasonal_adjustment`, `differencing` turns the common
+  differencing orders into upper bounds. The result records seasonal and
+  ordinary tests. The optional `x11` settings control endpoint treatment,
+  span selection and extreme-value weights. Inspect the actual method
+  and diagnostic before using seasonal components.
+- In `threshold_test` and `smooth_transition`, supply a `future_driver`
+  value per forecast period for an external trigger. Threshold regressions
+  take `future_x` in period order, then training column order. The intervals
+  condition on those future values.
+- In `simulation_smoother`, a diffuse initial coordinate needs enough
+  observed information to identify it. An unresolved direction fails
+  validation before drawing sample paths.
+- In `factor_system`, positive `transition_lags` selects full monthly VAR
+  transitions. Forecast covariance conditions on fitted parameters.
+  In `generalized_factors`, zero bandwidth selects the Bartlett lag count.
+  Use `auto_window` for a rolling validation period, `cointegration` for
+  common-level Johansen estimates and `block_lags` for singular block
+  dynamics. Shock ordering follows the panel columns.
+
 #### Dated forecasts
 
 The [Econ registry](../finstack-quant/econ/src/schema/registry.rs) exposes

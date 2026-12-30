@@ -128,10 +128,11 @@
   "$id": "https://finstack_quant.dev/schemas/econ/1/dcc_spec.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Aligned decimal return series, marginal volatility specifications, correlation model and horizon in observation periods.",
+  "description": "Aligned decimal returns, marginal volatility models, constant, dynamic or corrected dynamic correlation and forecast horizon in observations.",
   "examples": [
     {
       "constant": false,
+      "corrected": false,
       "evaluation": {
         "decay": 0.94,
         "holdout": 3
@@ -281,6 +282,11 @@
     "constant": {
       "default": false,
       "description": "Set true for constant correlation (both dynamic coefficients fixed to zero).",
+      "type": "boolean"
+    },
+    "corrected": {
+      "default": false,
+      "description": "Apply Aielli's corrected innovation and parameter-dependent correlation target.\nDefaults to false and cannot be combined with constant correlation.",
       "type": "boolean"
     },
     "evaluation": {

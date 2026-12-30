@@ -1,0 +1,61 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Continuous sparse basket, forward inclusion order and one-step fitted variance shares.",
+  "examples": [
+    {
+      "lower_bound": 0.0000565646925012,
+      "path": [
+        0.0363487735713
+      ],
+      "selected": [
+        "a",
+        "c"
+      ],
+      "weights": [
+        0.730614884141,
+        0.0,
+        1.0
+      ]
+    }
+  ],
+  "properties": {
+    "lower_bound": {
+      "description": "Unrestricted fitted variance share, a lower bound for every subset.",
+      "format": "double",
+      "type": "number"
+    },
+    "path": {
+      "description": "Fitted variance share for each support size from two to the requested cap.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "selected": {
+      "description": "Selected column names in order of inclusion.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "weights": {
+      "description": "Full column-order weights, zero outside the subset, largest magnitude normalized to +1.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "selected",
+    "weights",
+    "path",
+    "lower_bound"
+  ],
+  "title": "SparseFit",
+  "type": "object"
+}

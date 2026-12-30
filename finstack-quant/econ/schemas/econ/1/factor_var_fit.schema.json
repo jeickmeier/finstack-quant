@@ -1,0 +1,482 @@
+{
+  "$defs": {
+    "FactorMeasurement": {
+      "additionalProperties": false,
+      "description": "Measurement equation and corresponding panel projections.",
+      "properties": {
+        "converged": {
+          "description": "Whether the iterative measurement fit attained its stopping criterion.",
+          "type": "boolean"
+        },
+        "fitted": {
+          "description": "Predicted observations by date and series.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "forecasts": {
+          "description": "Recursive forecasts projected into panel units by future date and series.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "intercept": {
+          "description": "Panel intercepts.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Iterations of measurement estimation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "loadings": {
+          "description": "Coefficients by panel series and full system variable.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "probability": {
+          "description": "Quantile probability, absent for a Gaussian model.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "responses": {
+          "description": "Impulses by horizon, panel series and system shock.",
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "signal_errors": {
+          "description": "Variational standard deviations of the signals by date and series, otherwise empty.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "intercept",
+        "loadings",
+        "fitted",
+        "forecasts",
+        "responses",
+        "signal_errors",
+        "iterations",
+        "converged"
+      ],
+      "type": "object"
+    },
+    "FactorVarPath": {
+      "additionalProperties": false,
+      "description": "Latent and observed dynamics for one parameter realization or point estimate.",
+      "properties": {
+        "coefficients": {
+          "description": "Transition coefficients by equation then constant and lag-major series.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "System innovation covariance by response then response.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "forecasts": {
+          "description": "Recursive system forecasts by step and system variable.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "measurements": {
+          "description": "Single Gaussian measurement or one measurement per probability.",
+          "items": {
+            "$ref": "#/$defs/FactorMeasurement"
+          },
+          "type": "array"
+        },
+        "responses": {
+          "description": "Orthogonalized system impulses by horizon, variable and shock.",
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "states": {
+          "description": "Training states by date, factors first and observables last.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "states",
+        "coefficients",
+        "covariance",
+        "forecasts",
+        "responses",
+        "measurements"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/factor_var_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "System order, estimates and paths by probability or a single Gaussian path. Forecasts start at step one, responses at impact by horizon, response and shock. Latent factors precede observables in recursive shock order. Separate panel projections retain original units. Gibbs reports posterior means and draws. Quantile models report raw scenario crossings before any rearrangement.",
+  "examples": [
+    {
+      "crossings": 0,
+      "draws": [],
+      "n_obs": 11,
+      "panel_names": [
+        "x",
+        "y",
+        "w"
+      ],
+      "path": {
+        "coefficients": [
+          [
+            0.963302555977,
+            -0.44842603388,
+            -1.2108780031
+          ],
+          [
+            0.789897812221,
+            -0.0912896656844,
+            -0.232322885947
+          ]
+        ],
+        "covariance": [
+          [
+            31.6257520684,
+            -2.00606313841
+          ],
+          [
+            -2.00606313841,
+            1.39743813556
+          ]
+        ],
+        "forecasts": [
+          [
+            -2.15271681076,
+            0.155544887182
+          ]
+        ],
+        "measurements": [
+          {
+            "converged": true,
+            "fitted": [
+              [
+                1.0,
+                5.0,
+                3.5527136788e-15
+              ],
+              [
+                -1.0,
+                1.33226762955e-15,
+                -5.0
+              ],
+              [
+                2.0,
+                5.0,
+                5.0
+              ],
+              [
+                2.0,
+                3.0,
+                7.0
+              ],
+              [
+                -2.0,
+                -3.0,
+                -7.0
+              ],
+              [
+                3.0,
+                8.0,
+                7.0
+              ],
+              [
+                -1.0,
+                -2.0,
+                -3.0
+              ],
+              [
+                1.0,
+                5.0,
+                3.5527136788e-15
+              ],
+              [
+                -3.0,
+                -8.0,
+                -7.0
+              ],
+              [
+                2.0,
+                5.0,
+                5.0
+              ],
+              [
+                -2.49800180541e-16,
+                -7.21644966006e-16,
+                -1.16573417586e-15
+              ],
+              [
+                2.0,
+                4.0,
+                6.0
+              ]
+            ],
+            "forecasts": [
+              [
+                -0.365818530965,
+                -0.576092174748,
+                -1.25300048008
+              ]
+            ],
+            "intercept": [
+              0.142857142857,
+              0.285714285714,
+              0.428571428571
+            ],
+            "iterations": 1,
+            "loadings": [
+              [
+                0.267261241912,
+                0.428571428571
+              ],
+              [
+                0.534522483825,
+                1.85714285714
+              ],
+              [
+                0.801783725737,
+                0.285714285714
+              ]
+            ],
+            "probability": null,
+            "responses": [
+              [
+                [
+                  1.35011227364,
+                  0.483011770659
+                ],
+                [
+                  2.34350725167,
+                  2.09305100619
+                ],
+                [
+                  4.40705411652,
+                  0.322007847106
+                ]
+              ],
+              [
+                [
+                  -0.743043540531,
+                  -0.476944172003
+                ],
+                [
+                  -1.91659715633,
+                  -1.21572261719
+                ],
+                [
+                  -1.79862054633,
+                  -1.16899824283
+                ]
+              ]
+            ],
+            "signal_errors": []
+          }
+        ],
+        "responses": [
+          [
+            [
+              5.62367780624,
+              0.0
+            ],
+            [
+              -0.356717295607,
+              1.12702746487
+            ]
+          ],
+          [
+            [
+              -2.08986240789,
+              -1.3646927661
+            ],
+            [
+              -0.430510075266,
+              -0.261834273181
+            ]
+          ]
+        ],
+        "states": [
+          [
+            -1.60356745147,
+            3.0
+          ],
+          [
+            -7.48331477355,
+            2.0
+          ],
+          [
+            5.34522483825,
+            1.0
+          ],
+          [
+            8.5523597412,
+            -1.0
+          ],
+          [
+            -9.62140470885,
+            1.0
+          ],
+          [
+            7.48331477355,
+            2.0
+          ],
+          [
+            -4.2761798706,
+            0.0
+          ],
+          [
+            -1.60356745147,
+            3.0
+          ],
+          [
+            -8.5523597412,
+            -2.0
+          ],
+          [
+            5.34522483825,
+            1.0
+          ],
+          [
+            -0.534522483825,
+            0.0
+          ],
+          [
+            6.94879228972,
+            0.0
+          ]
+        ]
+      },
+      "system_names": [
+        "factor_1",
+        "z"
+      ]
+    }
+  ],
+  "properties": {
+    "crossings": {
+      "description": "Number of adjacent inversions across quantile panel forecasts.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "draws": {
+      "description": "All retained Gibbs paths, empty for other methods.",
+      "items": {
+        "$ref": "#/$defs/FactorVarPath"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Dates remaining after initial lags.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "panel_names": {
+      "description": "Original panel labels.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "path": {
+      "$ref": "#/$defs/FactorVarPath",
+      "description": "Point fit or componentwise posterior means including derived quantities."
+    },
+    "system_names": {
+      "description": "Factor and observable labels in recursive shock order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "n_obs",
+    "panel_names",
+    "system_names",
+    "path",
+    "crossings",
+    "draws"
+  ],
+  "title": "FactorVarFit",
+  "type": "object"
+}

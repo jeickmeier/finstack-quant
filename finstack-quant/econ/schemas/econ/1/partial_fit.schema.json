@@ -1,0 +1,122 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/partial_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Partial cointegration hedge, variance decomposition and sequentially filtered states.",
+  "examples": [
+    {
+      "beta": 1.46428571429,
+      "innovations": [
+        1.53571428571,
+        -1.69642857143,
+        2.40476190476,
+        1.33928571429,
+        -1.39285714286,
+        -0.625,
+        1.0
+      ],
+      "log_likelihood": -11.2558927521,
+      "permanent": [
+        -0.464285714286,
+        0.303571428571,
+        -0.261904761905,
+        0.339285714286,
+        0.607142857143,
+        0.375,
+        0.285714285714,
+        0.410714285714
+      ],
+      "permanent_std": 0.0,
+      "persistence": 0.0,
+      "share": 1.0,
+      "training": 7,
+      "transient": [
+        0.0,
+        0.767857142857,
+        -1.13095238095,
+        1.80357142857,
+        1.07142857143,
+        -1.16071428571,
+        -0.535714285714,
+        0.875
+      ],
+      "transient_std": 1.34297111978
+    }
+  ],
+  "properties": {
+    "beta": {
+      "description": "Hedge coefficient in dependent units per explanatory unit.",
+      "format": "double",
+      "type": "number"
+    },
+    "innovations": {
+      "description": "One-step spread forecast errors in level units, beginning at the second row.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "log_likelihood": {
+      "description": "Gaussian log likelihood of training changes conditional on the initial level.",
+      "format": "double",
+      "type": "number"
+    },
+    "permanent": {
+      "description": "Filtered random-walk component in spread units, starting at the first spread.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "permanent_std": {
+      "description": "Random-walk shock standard deviation in spread units per step.",
+      "format": "double",
+      "type": "number"
+    },
+    "persistence": {
+      "description": "AR coefficient per observation, reported as zero for a pure random walk.",
+      "format": "double",
+      "type": "number"
+    },
+    "share": {
+      "description": "Transient fraction of total shock variance, before AR propagation.",
+      "format": "double",
+      "type": "number"
+    },
+    "training": {
+      "description": "Formation levels used, including the initial observation.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "transient": {
+      "description": "Filtered mean-reverting component in spread units, starting at zero.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "transient_std": {
+      "description": "Transient shock standard deviation in spread units per step.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "training",
+    "beta",
+    "persistence",
+    "share",
+    "transient_std",
+    "permanent_std",
+    "log_likelihood",
+    "permanent",
+    "transient",
+    "innovations"
+  ],
+  "title": "PartialFit",
+  "type": "object"
+}

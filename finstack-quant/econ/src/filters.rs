@@ -7,8 +7,9 @@
 //! use different information sets. Date labels always refer to the decomposed level.
 
 use crate::{
-    AdfSpec, ArimaFit, ArimaSpec, HpFit, HpSpec, KalmanSpec, adf, arima, check_finite, check_work,
-    check_workspace, ensure_finite_computation, hp, kalman, map_core_numeric, max_abs,
+    AdfSpec, HpFit, HpSpec, KalmanSpec, SarimaCriterion, SarimaFit, SarimaFixed, SarimaMethod,
+    SarimaOrder, SarimaSearch, SarimaSpec, SarimaTerm, adf, check_finite, check_work,
+    check_workspace, ensure_finite_computation, hp, kalman, map_core_numeric, max_abs, sarima,
     scale::scaled_levels,
     series::var::{ROOT_LIMIT, ar_radius},
 };
@@ -265,7 +266,7 @@ pub fn baxter_king(spec: &BaxterKingSpec) -> Result<BaxterKingFit> {
     })
 }
 
-/// Conditional ARIMA(p,1,q) specification for the permanent component of a level.
+/// ARIMA(p,1,q) specification for the permanent component of a level.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BeveridgeNelsonSpec {
@@ -279,6 +280,11 @@ pub struct BeveridgeNelsonSpec {
     pub q: usize,
     /// Estimate an intercept in the first-difference equation when true.
     pub intercept: bool,
+    /// Conditional, stationary exact, or conditionally initialized exact estimation.
+    pub method: SarimaMethod,
+    /// Optional ordinary ARMA coefficients, equation intercept and positive variance.
+    /// Seasonal and regression vectors must be empty.
+    pub fixed: Option<SarimaFixed>,
 }
 
 /// Permanent and transitory components from a fitted growth equation.
@@ -297,20 +303,21 @@ pub struct BeveridgeNelsonFit {
     pub trend: Vec<f64>,
     /// Observed levels less the permanent component.
     pub cycle: Vec<f64>,
-    /// Full-sample conditional fit, including its one-step level forecast.
-    pub model: ArimaFit,
+    /// Full-sample growth model, including its one-step level forecast.
+    pub model: SarimaFit,
 }
 
 /// Decompose levels using the infinite sum of conditional growth deviations.
 ///
-/// The growth equation uses a fixed AR and MA order and presample innovations
-/// of zero. Each trend estimate conditions on the past and present at that
-/// date with parameters estimated from the full history.
+/// Each trend estimate conditions on the past and present at that date.
+/// Exact likelihood uses the filtered stationary growth state. Conditional
+/// estimation sets shocks before the scoring sample to zero.
 ///
 /// # Arguments
 ///
 /// * `spec` - Finite regular levels, nonnegative AR and MA orders for first
-///   differences and the choice of an equation intercept.
+///   differences, equation-intercept flag, likelihood and optional fixed
+///   coefficients. Omit fixed parameters to estimate from the full history.
 ///
 /// # Errors
 ///
@@ -318,58 +325,46 @@ pub struct BeveridgeNelsonFit {
 /// long-run roots, excess work or storage, and nonfinite inputs or results.
 pub fn beveridge_nelson(spec: &BeveridgeNelsonSpec) -> Result<BeveridgeNelsonFit> {
     let periods = dates(&spec.y, spec.periods.as_deref())?;
-    let model = arima(
-        &spec.y,
-        &ArimaSpec {
+    let model = sarima(&SarimaSpec {
+        differencing: None,
+        y: spec.y.clone(),
+        x: vec![],
+        future_x: vec![],
+        orders: vec![SarimaOrder {
             p: spec.p,
             d: 1,
             q: spec.q,
-            intercept: spec.intercept,
-            select_p: false,
-            horizon: 1,
+            seasonal_p: 0,
+            seasonal_d: 0,
+            seasonal_q: 0,
+        }],
+        period: 1,
+        method: spec.method,
+        term: if spec.intercept {
+            SarimaTerm::Intercept
+        } else {
+            SarimaTerm::None
         },
-    )?;
-    let lost = 1 + spec.p;
-    let c = if spec.intercept {
-        model.coefficients[0]
-    } else {
-        0.
-    };
-    let (ar, ma) = model.coefficients[usize::from(spec.intercept)..].split_at(spec.p);
+        search: SarimaSearch::Grid,
+        criterion: SarimaCriterion::Aic,
+        horizon: 1,
+        level: 0.95,
+        fixed: spec.fixed.clone(),
+    })?;
+    let lost = model.start;
+    let (ar, ma) = (&model.ar, &model.ma);
     let denominator = 1. - neumaier_sum(ar.iter().copied())?;
     if denominator <= 64. * f64::EPSILON * (1. + neumaier_sum(ar.iter().map(|a| a.abs()))?) {
         return Err(Error::Validation(
             "unresolved long-run autoregressive denominator".into(),
         ));
     }
-    let drift = ensure_finite_computation(c / denominator, "Beveridge-Nelson drift overflow")?;
+    let drift = model.mean;
     let loading = ensure_finite_computation(
         (1. + neumaier_sum(ma.iter().copied())?) / denominator,
         "Beveridge-Nelson loading overflow",
     )?;
-    // Sum the future ARMA equations. Each coefficient at lag j brings
-    // the last j known deviations (or shocks) into the infinite sum once.
-    let mut cycle = Vec::with_capacity(model.n_obs);
-    for i in 0..model.n_obs {
-        let t = lost + i;
-        let mut known = NeumaierAccumulator::new();
-        let mut forecast = NeumaierAccumulator::new();
-        for (lag, phi) in ar.iter().enumerate() {
-            known.add((spec.y[t - lag] - spec.y[t - lag - 1]) - drift)?;
-            forecast.add(phi * known.get_total()?)?;
-        }
-        let mut shocks = NeumaierAccumulator::new();
-        for (lag, theta) in ma.iter().enumerate() {
-            if lag <= i {
-                shocks.add(model.innovations[i - lag])?;
-            }
-            forecast.add(theta * shocks.get_total()?)?;
-        }
-        cycle.push(ensure_finite_computation(
-            -forecast.get_total()? / denominator,
-            "Beveridge-Nelson cycle overflow",
-        )?);
-    }
+    let cycle: Vec<_> = model.beveridge_nelson.iter().map(|s| -s).collect();
     Ok(BeveridgeNelsonFit {
         periods: periods[lost..].to_vec(),
         lost_start: lost,

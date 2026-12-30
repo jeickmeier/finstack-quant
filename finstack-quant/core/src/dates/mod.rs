@@ -112,6 +112,7 @@ pub use daycount::context::{DayCountContext, DayCountContextState};
 pub use daycount::convention::DayCount;
 pub use volatility_clock::VolatilityClock;
 
+pub use calendar::algo::easter_monday;
 pub use calendar::business_days::WEEKENDS_ONLY_ID;
 pub use calendar::business_days::canonical_calendar_id;
 pub use calendar::business_days::{

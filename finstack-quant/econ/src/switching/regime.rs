@@ -21,7 +21,7 @@ const MAX_REGIME_OBS: usize = 100_000;
 
 // Both switching models condition on past observations. For SETAR the common
 // sample may start later than the AR order to allow several threshold delays.
-pub(super) fn lagged(
+pub(crate) fn lagged(
     y: &[f64],
     names: &[String],
     x: &[f64],

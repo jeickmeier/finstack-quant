@@ -1,0 +1,112 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/riccati_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Row-major limiting prior and filtered covariances, filtered and one-step prediction gains, innovation covariance, iteration count, relative residual and closed-loop spectral radius. Failure to converge or stabilize is an error.",
+  "examples": [
+    {
+      "filtered_covariance": [
+        0.75
+      ],
+      "gain": [
+        0.25
+      ],
+      "innovation_condition": 1.0,
+      "innovation_covariance": [
+        4.0
+      ],
+      "iterations": 1,
+      "predicted_covariance": [
+        1.0
+      ],
+      "prediction_gain": [
+        0.25
+      ],
+      "regularization": 0.0,
+      "residual": 0.0,
+      "spectral_radius": 0.75
+    }
+  ],
+  "properties": {
+    "filtered_covariance": {
+      "description": "Row-major k × k same-date posterior covariance in squared state units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "gain": {
+      "description": "Row-major k × m response of the current filtered state to innovations.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "innovation_condition": {
+      "description": "Condition number of the innovation correlation matrix in spectral norm.",
+      "format": "double",
+      "type": "number"
+    },
+    "innovation_covariance": {
+      "description": "Row-major m × m covariance of the current measurement residual.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Number of Riccati map evaluations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "predicted_covariance": {
+      "description": "Row-major k × k steady prediction covariance in squared state units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "prediction_gain": {
+      "description": "Row-major k × m innovation adjustment for the next predicted state.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "regularization": {
+      "description": "Adjustment added to each measurement variance.",
+      "format": "double",
+      "type": "number"
+    },
+    "residual": {
+      "description": "Maximum absolute residual after scaling each axis by the larger\nstandard deviation from the covariance and its image.",
+      "format": "double",
+      "type": "number"
+    },
+    "spectral_radius": {
+      "description": "Spectral radius of transition minus prediction gain times observation loading.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "predicted_covariance",
+    "filtered_covariance",
+    "innovation_covariance",
+    "innovation_condition",
+    "gain",
+    "prediction_gain",
+    "spectral_radius",
+    "residual",
+    "iterations",
+    "regularization"
+  ],
+  "title": "RiccatiFit",
+  "type": "object"
+}

@@ -7,6 +7,7 @@ pub mod empirical;
 pub mod evaluation;
 pub mod fundamentals;
 mod input;
+pub mod latent;
 pub mod macro_models;
 pub mod markets;
 pub mod moments;

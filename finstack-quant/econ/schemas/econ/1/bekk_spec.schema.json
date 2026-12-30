@@ -1,0 +1,186 @@
+{
+  "$defs": {
+    "BekkModel": {
+      "description": "Restriction on both feedback matrices.",
+      "oneOf": [
+        {
+          "const": "scalar",
+          "description": "One common loading for each term.",
+          "type": "string"
+        },
+        {
+          "const": "diagonal",
+          "description": "Separate loading for each series in both terms.",
+          "type": "string"
+        }
+      ]
+    },
+    "BekkParameters": {
+      "additionalProperties": false,
+      "description": "Coefficients of the BEKK(1,1) recursion.",
+      "properties": {
+        "factor": {
+          "description": "Square lower triangular factor C of the intercept CC', positive diagonal.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "lag": {
+          "description": "Signed diagonal entries of B on lagged covariance, one entry for scalar.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "shock": {
+          "description": "Signed diagonal entries of A on lagged innovations, one entry for scalar.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "factor",
+        "shock",
+        "lag"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/bekk_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Filter or estimate scalar or diagonal BEKK conditional covariance for dated innovations.",
+  "examples": [
+    {
+      "horizon": 2,
+      "initial": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          2.0
+        ]
+      ],
+      "innovations": [
+        [
+          2.0,
+          -1.0
+        ],
+        [
+          -1.0,
+          2.0
+        ]
+      ],
+      "model": "scalar",
+      "names": [
+        "x",
+        "y"
+      ],
+      "parameters": {
+        "factor": [
+          [
+            0.5,
+            0.0
+          ],
+          [
+            0.0,
+            1.0
+          ]
+        ],
+        "lag": [
+          0.5
+        ],
+        "shock": [
+          0.5
+        ]
+      },
+      "periods": [
+        10,
+        11
+      ]
+    }
+  ],
+  "properties": {
+    "horizon": {
+      "description": "Number of future periods, at least one.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "initial": {
+      "description": "Positive definite initial covariance. Defaults to uncentered second moments.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "innovations": {
+      "description": "One row of zero-mean decimal return innovations per period.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "model": {
+      "$ref": "#/$defs/BekkModel",
+      "description": "Restriction on the two feedback matrices."
+    },
+    "names": {
+      "description": "Two to five distinct nonempty names in column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "parameters": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BekkParameters"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Fixed coefficients for filtering. Omit for Gaussian quasi-maximum likelihood."
+    },
+    "periods": {
+      "description": "Consecutive increasing period labels.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "periods",
+    "innovations",
+    "model",
+    "horizon"
+  ],
+  "title": "BekkSpec",
+  "type": "object"
+}

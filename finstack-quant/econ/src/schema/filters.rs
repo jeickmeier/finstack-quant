@@ -1,7 +1,7 @@
 //! Historical decomposition examples on a common regular sample.
 use crate::{
     BaxterKingSpec, BeveridgeNelsonSpec, BoostedHpSpec, CorrelatedComponentsSpec, HamiltonSpec,
-    HpStopping,
+    HpStopping, SarimaMethod,
 };
 
 fn levels() -> Vec<f64> {
@@ -34,6 +34,8 @@ pub(super) fn beveridge_nelson() -> BeveridgeNelsonSpec {
         p: 1,
         q: 0,
         intercept: true,
+        method: SarimaMethod::Css,
+        fixed: None,
     }
 }
 

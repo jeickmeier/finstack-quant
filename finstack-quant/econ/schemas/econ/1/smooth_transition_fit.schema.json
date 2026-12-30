@@ -1,0 +1,485 @@
+{
+  "$defs": {
+    "RegimeForecast": {
+      "additionalProperties": false,
+      "description": "Recursive forecasts in outcome units at horizons one through the requested horizon.",
+      "properties": {
+        "lower": {
+          "description": "Lower equal-tail empirical quantiles of simulated levels.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "mean": {
+          "description": "Monte Carlo conditional means, accounting for regime changes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "path": {
+          "description": "Conditional path with future innovations fixed at zero.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "upper": {
+          "description": "Upper equal-tail empirical quantiles of simulated levels.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "path",
+        "mean",
+        "lower",
+        "upper"
+      ],
+      "type": "object"
+    },
+    "TransitionFamily": {
+      "description": "Smooth weight assigned to equation two on a standardized transition variable.",
+      "oneOf": [
+        {
+          "const": "auto",
+          "description": "Select ESTR for the smallest quadratic-test probability and LSTR1 otherwise.",
+          "type": "string"
+        },
+        {
+          "const": "lstr1",
+          "description": "Increasing logistic with one location.",
+          "type": "string"
+        },
+        {
+          "const": "lstr2",
+          "description": "Logistic of the product of distances from two ordered locations.",
+          "type": "string"
+        },
+        {
+          "const": "estr",
+          "description": "One minus Gaussian-shaped exponential centered on one location.",
+          "type": "string"
+        }
+      ]
+    },
+    "TransitionTest": {
+      "additionalProperties": false,
+      "description": "Nested auxiliary regression F test for a block of Taylor terms.",
+      "properties": {
+        "df": {
+          "description": "Numerator and denominator degrees of freedom.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "p_value": {
+          "description": "Upper F tail under the corresponding conditional null.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "F ratio of incremental to residual mean square.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "statistic",
+        "df",
+        "p_value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/smooth_transition_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Regime coefficients ordered by intercept and newest lag first, driver locations in input units, speed, weights, fitted levels, residuals, linearity and sequential tests, numerical diagnostics and optional recursive bootstrap forecast bands. Model selection uses the common fitted rows. Undefined auxiliary regressions and non-convergence fail the request.",
+  "examples": [
+    {
+      "coefficients": [
+        [
+          -0.382796547044,
+          0.592768941427
+        ],
+        [
+          1.66341496527,
+          -0.480225602757
+        ]
+      ],
+      "delay": null,
+      "driver_sd": 1.30930734142,
+      "family": "lstr1",
+      "first": 1,
+      "fitted": [
+        0.802326633414,
+        0.143558926712,
+        1.36712529489,
+        0.648888920089,
+        1.30075943486,
+        0.494784740159,
+        1.41662622904,
+        0.816032557909,
+        0.137560086808,
+        -0.287681049216,
+        -0.434959616964,
+        1.57495951693,
+        0.686373832116,
+        1.28566412144,
+        0.475180438331,
+        1.41029668318,
+        0.818530960749,
+        0.107264386747,
+        -0.304553759596,
+        -0.452824612393,
+        1.57759610106,
+        0.688359909731,
+        1.27413671111,
+        0.4572472521,
+        1.44897203557,
+        0.806421822279,
+        0.109643237219,
+        -0.302324067395,
+        -0.457812960601,
+        1.58818484911,
+        0.687495837002,
+        1.28122846909,
+        0.471069580327,
+        1.41870172039,
+        0.814052979424,
+        0.115272798408
+      ],
+      "forecast": null,
+      "grid_rss": 0.0487814846384,
+      "iterations": 10,
+      "joint": {
+        "df": [
+          3,
+          31
+        ],
+        "p_value": 0.0282372718257,
+        "statistic": 3.45497134603
+      },
+      "lm3": 9.02061358153,
+      "lm3_p_value": 0.029018069476,
+      "locations": [
+        0.194853620689
+      ],
+      "n_obs": 36,
+      "null_rss": 15.065411847,
+      "recommended": "lstr1",
+      "residuals": [
+        -0.0118066334143,
+        0.0106110732882,
+        0.00399470511074,
+        0.00236107991067,
+        0.0207305651437,
+        -0.0157247401589,
+        -0.00277622903583,
+        0.0343974420906,
+        0.00965991319178,
+        0.00892104921615,
+        0.00107961696372,
+        -0.000379516927305,
+        -0.000853832115681,
+        -0.00957412144051,
+        0.0173895616687,
+        -0.0144566831751,
+        -0.0205709607485,
+        0.0112756132525,
+        -0.00722624040386,
+        0.0114846123926,
+        0.00776389894481,
+        0.0233300902688,
+        -0.0395767111082,
+        -0.0472272521001,
+        0.0341579644337,
+        -0.00434182227936,
+        0.0126867627808,
+        -0.0186759326054,
+        -0.0134870393986,
+        -0.00751484910767,
+        0.00809416299766,
+        -0.0146584690887,
+        0.00356041967305,
+        0.00941827961234,
+        -0.00222297942439,
+        0.000157201591709
+      ],
+      "rss": 0.0103756211788,
+      "sequential": [
+        {
+          "df": [
+            1,
+            33
+          ],
+          "p_value": 0.0453642489988,
+          "statistic": 4.32658255881
+        },
+        {
+          "df": [
+            1,
+            32
+          ],
+          "p_value": 0.0491659198437,
+          "statistic": 4.18148276784
+        },
+        {
+          "df": [
+            1,
+            31
+          ],
+          "p_value": 0.255211215595,
+          "statistic": 1.3438305913
+        }
+      ],
+      "speed": 3.26839980438,
+      "standard_errors": [
+        0.0106659849179,
+        0.00795180037555,
+        0.0139603733722,
+        0.0130569130478,
+        0.106197483648,
+        0.0219595438192
+      ],
+      "terms": [
+        "intercept",
+        "lag_1"
+      ],
+      "weights": [
+        0.00415626849753,
+        0.048213986013,
+        0.881829692719,
+        0.380739760544,
+        0.962959978849,
+        0.150006471808,
+        0.989079723665,
+        0.681729496892,
+        0.0143318997481,
+        0.00415626849753,
+        0.048213986013,
+        0.881829692719,
+        0.380739760544,
+        0.962959978849,
+        0.150006471808,
+        0.989079723665,
+        0.681729496892,
+        0.0143318997481,
+        0.00415626849753,
+        0.048213986013,
+        0.881829692719,
+        0.380739760544,
+        0.962959978849,
+        0.150006471808,
+        0.989079723665,
+        0.681729496892,
+        0.0143318997481,
+        0.00415626849753,
+        0.048213986013,
+        0.881829692719,
+        0.380739760544,
+        0.962959978849,
+        0.150006471808,
+        0.989079723665,
+        0.681729496892,
+        0.0143318997481
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Coefficients of equations weighted by one minus G and by G, respectively.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "delay": {
+      "description": "Self-exciting delay in periods, absent for an external transition variable.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "driver_sd": {
+      "description": "Sample standard deviation used to scale the driver.",
+      "format": "double",
+      "type": "number"
+    },
+    "family": {
+      "$ref": "#/$defs/TransitionFamily",
+      "description": "Fitted family, resolving any automatic choice."
+    },
+    "first": {
+      "description": "Zero-based first fitted date.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "fitted": {
+      "description": "Conditional fitted levels, oldest first.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "forecast": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RegimeForecast"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Recursive forecast bands when requested."
+    },
+    "grid_rss": {
+      "description": "Profile residual sum of squares at the best initial grid node.",
+      "format": "double",
+      "type": "number"
+    },
+    "iterations": {
+      "description": "Accepted BFGS iterations for the nonlinear parameters.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "joint": {
+      "$ref": "#/$defs/TransitionTest",
+      "description": "Joint F version of the third-order test."
+    },
+    "lm3": {
+      "description": "Third-order Taylor LM statistic with three times the lag count degrees of freedom.",
+      "format": "double",
+      "type": "number"
+    },
+    "lm3_p_value": {
+      "description": "Asymptotic chi-square upper tail of LM3.",
+      "format": "double",
+      "type": "number"
+    },
+    "locations": {
+      "description": "One location or two ordered locations in original driver units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Number of fitted dates.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "null_rss": {
+      "description": "Linear null residual sum of squares.",
+      "format": "double",
+      "type": "number"
+    },
+    "recommended": {
+      "$ref": "#/$defs/TransitionFamily",
+      "description": "Family recommended by the sequential tests, independent of a fixed request."
+    },
+    "residuals": {
+      "description": "Observed minus fitted levels.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "rss": {
+      "description": "Residual sum of squares.",
+      "format": "double",
+      "type": "number"
+    },
+    "sequential": {
+      "description": "Conditional tests adding linear, quadratic and cubic terms in that order.",
+      "items": {
+        "$ref": "#/$defs/TransitionTest"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "speed": {
+      "description": "Positive speed on the standardized driver, bounded between 0.01 and 100.",
+      "format": "double",
+      "type": "number"
+    },
+    "standard_errors": {
+      "description": "Homoskedastic Gauss-Newton standard errors for both coefficient vectors,\nspeed, then locations. Absent for boundary fits or a rank-deficient Jacobian.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "terms": {
+      "description": "Intercept and newest lag first.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "weights": {
+      "description": "Transition weights G at the fitted dates.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "n_obs",
+    "first",
+    "family",
+    "recommended",
+    "terms",
+    "coefficients",
+    "speed",
+    "locations",
+    "driver_sd",
+    "weights",
+    "fitted",
+    "residuals",
+    "rss",
+    "null_rss",
+    "lm3",
+    "lm3_p_value",
+    "joint",
+    "sequential",
+    "grid_rss",
+    "iterations"
+  ],
+  "title": "SmoothTransitionFit",
+  "type": "object"
+}

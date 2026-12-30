@@ -1,11 +1,101 @@
 {
+  "$defs": {
+    "SarimaFixed": {
+      "additionalProperties": false,
+      "description": "Fully specified parameter point for filtering without optimization.",
+      "properties": {
+        "ar": {
+          "description": "Ordinary AR coefficients in increasing lag order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "constant": {
+          "description": "Deterministic coefficient under the requested term convention, zero for none.",
+          "format": "double",
+          "type": "number"
+        },
+        "ma": {
+          "description": "Ordinary MA coefficients in increasing lag order, positive shock convention.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "regression": {
+          "description": "Level regressor slopes in supplied column order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "seasonal_ar": {
+          "description": "Seasonal AR coefficients starting at one period.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "seasonal_ma": {
+          "description": "Seasonal MA coefficients starting at one period, positive shock convention.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "variance": {
+          "description": "Positive one-step shock variance in squared series units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "ar",
+        "ma",
+        "seasonal_ar",
+        "seasonal_ma",
+        "regression",
+        "constant",
+        "variance"
+      ],
+      "type": "object"
+    },
+    "SarimaMethod": {
+      "description": "Treatment of initial innovations and likelihood.",
+      "oneOf": [
+        {
+          "const": "css",
+          "description": "Condition on the common maximum expanded AR lag with zero earlier shocks.",
+          "type": "string"
+        },
+        {
+          "const": "exact",
+          "description": "Exact stationary Gaussian likelihood of the differenced observations.",
+          "type": "string"
+        },
+        {
+          "const": "css_exact",
+          "description": "Start exact maximum likelihood at the conditional estimate.",
+          "type": "string"
+        }
+      ]
+    }
+  },
   "$id": "https://finstack_quant.dev/schemas/econ/1/beveridge_nelson_spec.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Compute a Beveridge–Nelson trend from a conditional ARIMA fit.",
+  "description": "Compute a Beveridge–Nelson trend from an ARIMA growth model.",
   "examples": [
     {
+      "fixed": null,
       "intercept": true,
+      "method": "css",
       "p": 1,
       "periods": null,
       "q": 0,
@@ -22,9 +112,24 @@
     }
   ],
   "properties": {
+    "fixed": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SarimaFixed"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional ordinary ARMA coefficients, equation intercept and positive variance.\nSeasonal and regression vectors must be empty."
+    },
     "intercept": {
       "description": "Estimate an intercept in the first-difference equation when true.",
       "type": "boolean"
+    },
+    "method": {
+      "$ref": "#/$defs/SarimaMethod",
+      "description": "Conditional, stationary exact, or conditionally initialized exact estimation."
     },
     "p": {
       "description": "Number of lagged first differences in the growth equation.",
@@ -62,7 +167,8 @@
     "y",
     "p",
     "q",
-    "intercept"
+    "intercept",
+    "method"
   ],
   "title": "BeveridgeNelsonSpec",
   "type": "object"

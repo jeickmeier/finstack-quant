@@ -8,6 +8,13 @@ from collections.abc import Sequence
 
 from finstack_quant.econ._results import SpreadStudy
 from finstack_quant._wire.econ import (
+    BasketFit,
+    BasketSpec,
+    ClusterFit,
+    OuBands,
+    PartialFit,
+    SparseFit,
+    VineFit,
     EngleGrangerSpec,
     EngleGrangerTest,
     HalfLifeInterval,
@@ -541,5 +548,584 @@ def reversion_table(report: ReversionReport) -> ArrowTable:
     ... }
     >>> econ.reversion_table(econ.reversion_report(spread, spec)).to_pandas()["current"].tolist()
     [16.0]
+    """
+    ...
+
+def pair_distances(x: MatrixInput, names: Sequence[str]) -> list[list[float]]:
+    """Compare normalized price paths over the formation window.
+
+    Parameters
+    ----------
+    x : MatrixInput
+        At least two rows of positive total-return indices in chronological order, aligned by
+        column. Each column is rebased to one at the first row.
+    names : Sequence[str]
+        Distinct nonempty security labels in column order, at least two.
+
+    Returns
+    -------
+    list[list[float]]
+        Symmetric matrix of summed squared path differences in column order. A small distance
+        measures similarity without testing cointegration.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible type.
+    ValueError
+        The panel is incomplete, nonpositive, nonfinite, too large or has invalid labels.
+    RuntimeError
+        The numerical result cannot be represented reliably.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> econ.pair_distances([[2, 4], [4, 4], [2, 6]], ["a", "b"])
+    [[0.0, 1.25], [1.25, 0.0]]
+    """
+    ...
+
+def least_predictable_basket(x: MatrixInput, names: Sequence[str]) -> list[float]:
+    """Fit the unconstrained Box–Tiao basket with the smallest one-step regression R².
+
+    Parameters
+    ----------
+    x : MatrixInput
+        Consecutive, equally spaced formation levels in fixed units per column, oldest first.
+        Supply at least 2k + 2 rows for k legs. The VAR(1) includes an intercept.
+    names : Sequence[str]
+        Distinct nonempty security labels in column order, at least two.
+
+    Returns
+    -------
+    list[float]
+        Dense hedge weights in original column units, largest absolute weight normalized to +1.
+        Check stationarity and exposures separately.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible type.
+    ValueError
+        The panel is incomplete, nonfinite, too short, too large or rank deficient, the labels are
+        invalid or the minimum is tied.
+    RuntimeError
+        The numerical result cannot be represented reliably.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> x = [[1, 2], [2, 4], [3, 5], [5, 2], [2, 7], [6, 8], [9, 2]]
+    >>> len(econ.least_predictable_basket(x, ["a", "b"]))
+    2
+    """
+    ...
+
+def basket_spread(data: MatrixInput, weights: SeriesInput) -> list[float]:
+    """Apply fixed signed weights to an aligned pair or basket without refitting.
+
+    Parameters
+    ----------
+    data : MatrixInput
+        One or more finite chronological rows of leg levels in the units assumed by the hedge.
+    weights : SeriesInput
+        At least two finite signed multipliers in column order with at least one nonzero leg.
+        Positive means long for a positive target.
+
+    Returns
+    -------
+    list[float]
+        Uncentered weighted spread levels in row order, without normalization.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible type.
+    ValueError
+        Rows or weights are missing, inconsistent, nonfinite, all weights are zero or the work
+        limit is exceeded.
+    RuntimeError
+        The numerical result cannot be represented reliably.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> econ.basket_spread([[5, 2], [8, 3]], [1, -2])
+    [1.0, 2.0]
+    """
+    ...
+
+def spread_scores(training: SeriesInput, holdout: SeriesInput) -> list[float]:
+    """Standardize new spreads with frozen training moments.
+
+    Parameters
+    ----------
+    training : SeriesInput
+        Finite nonconstant spread levels used to estimate the mean and population standard
+        deviation.
+    holdout : SeriesInput
+        One or more later levels under the same hedge in matching units, oldest first.
+
+    Returns
+    -------
+    list[float]
+        One dimensionless Z-score per holdout observation, in input order.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible type.
+    ValueError
+        Either window is empty, nonfinite or too large, or training dispersion is zero.
+    RuntimeError
+        The numerical result cannot be represented reliably.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> econ.spread_scores([0, 2], [4, 2, 0])
+    [3.0, 1.0, -1.0]
+    """
+    ...
+
+def rolling_spread_scores(y: SeriesInput, window: int) -> list[float]:
+    """Compute spread Z-scores using strictly prior observations.
+
+    Parameters
+    ----------
+    y : SeriesInput
+        Finite consecutive spread levels in constant units, oldest first.
+    window : int
+        Number of preceding levels in each population mean and standard deviation, at least two and
+        shorter than the history. Every window must vary.
+
+    Returns
+    -------
+    list[float]
+        Dimensionless scores in time order starting at zero-based index window. The current level
+        never enters its own baseline.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible type.
+    ValueError
+        The history is nonfinite, window length is invalid, a window is constant or work exceeds
+        the limit.
+    OverflowError
+        The window is outside the unsigned integer range.
+    RuntimeError
+        The numerical result cannot be represented reliably.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> econ.rolling_spread_scores([0, 2, 4, 2, 0], 2)
+    [3.0, -1.0, -3.0]
+    """
+    ...
+
+def band_positions(scores: SeriesInput, entry: float, exit: float) -> list[int]:
+    """Generate contrarian target directions from outward Z-score crossings.
+
+    Parameters
+    ----------
+    scores : SeriesInput
+        Nonempty finite chronological Z-scores. The first observation establishes the prior value
+        and starts flat.
+    entry : float
+        Positive finite outer threshold in standard deviations. Cross up to or beyond the positive
+        threshold to short, down to or below its negative to go long.
+    exit : float
+        Nonnegative finite inner threshold strictly below entry. Close shorts at or below exit and
+        longs at or above negative exit. No same-row reversal.
+
+    Returns
+    -------
+    list[int]
+        Targets after each observation, +1 long the spread, −1 short and 0 flat. No fills, costs or
+        forced final liquidation.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible type.
+    ValueError
+        The scores are empty, nonfinite or too large, or the thresholds violate the stated bounds.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> econ.band_positions([0, 2, 1, 0, -2], 2, 0)
+    [0, -1, -1, 0, 1]
+    """
+    ...
+
+def constrained_basket(x: MatrixInput, spec: BasketSpec) -> BasketFit:
+    """Find the least predictable feasible basket on an explicit signed integer grid.
+
+    Parameters
+    ----------
+    x : MatrixInput
+        Consecutive, equally spaced training levels in time order, one column per leg.
+        Supply at least 2k + 2 finite rows for k columns in consistent units per leg.
+    spec : BasketSpec
+        Ordered names and distinct signed grid including zero and both signs. Set positive
+        gross_units, absolute max_net_units, max_legs and nonnegative min_std. Each grid unit
+        represents 1 / gross_units. Optional max_std bounds response dispersion from above.
+        Optional exposures bound linear combinations of weights. Optional turnover limits
+        the sum of absolute changes from previous_units, counting both sides.
+
+    Returns
+    -------
+    BasketFit
+        Signed units, unit-gross weights, population spread deviation on all rows after
+        the first, one-step R² against all lagged legs, unconstrained lower bound, attained
+        exposures, turnover when requested and feasible count. Exact ties favor the
+        lexicographically largest holdings in column order.
+
+    Raises
+    ------
+    TypeError
+        The data have an incompatible type or the specification is not a dictionary.
+    ValueError
+        Data or limits are invalid, a block lacks rank, the grid is infeasible or the
+        computation exceeds resource limits.
+    RuntimeError
+        Dispersion or projection arithmetic cannot be resolved.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> x = [[1, 2], [2, 4], [3, 5], [5, 2], [2, 7], [6, 8], [9, 2]]
+    >>> econ.constrained_basket(
+    ...     x,
+    ...     {
+    ...         "names": ["a", "b"],
+    ...         "grid": [-1, 0, 1],
+    ...         "gross_units": 2,
+    ...         "max_net_units": 0,
+    ...         "max_legs": 2,
+    ...         "min_std": 0,
+    ...     },
+    ... )["weights"]
+    [0.5, -0.5]
+    """
+    ...
+
+def partial_cointegration(
+    y: SeriesInput, x: SeriesInput, training: int, persistence: SeriesInput, shares: SeriesInput
+) -> PartialFit:
+    """Fit a Gaussian partial cointegration hedge on a caller-specified parameter grid.
+
+    Parameters
+    ----------
+    y : SeriesInput
+        Finite dependent levels in consistent units at consecutive equally spaced dates, oldest first.
+    x : SeriesInput
+        Explanatory levels aligned to y, with variation in the formation window.
+    training : int
+        Formation row count from four through the full sample size. Later observations update only the filter.
+    persistence : SeriesInput
+        Nonempty grid of candidate transient AR coefficients strictly between −1 and 1.
+    shares : SeriesInput
+        Nonempty transient shock variance fractions in [0,1]. Zero permits a pure random walk and one a fixed permanent level.
+
+    Returns
+    -------
+    PartialFit
+        Hedge slope, conditional log likelihood, shock scales and sequential permanent and transient components. The first spread initializes the permanent level. Innovations start at row two. Exact ties favor the first candidate.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible type.
+    ValueError
+        Invalid inputs, a singular hedge or an unresolved spread variance, or excessive work.
+    RuntimeError
+        Numerical evaluation cannot be resolved.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> fit = econ.partial_cointegration([1, 4, 3, 8, 9, 8, 10, 13], [1, 2, 3, 4, 5, 6, 7, 8], 7, [0.0], [1.0])
+    >>> fit["share"]
+    1.0
+    """
+    ...
+
+def vine_scores(x: MatrixInput, names: Sequence[str], training: int) -> VineFit:
+    """Fit an ordered Gaussian C-vine with frozen empirical midrank margins.
+
+    Parameters
+    ----------
+    x : MatrixInput
+        Finite observations in chronological rows and fixed units per column, aligned across securities.
+    names : Sequence[str]
+        Distinct nonempty column names in conditioning order, target last, at least two.
+    training : int
+        Number of training rows, greater than the column count. Leave at least one later row.
+
+    Returns
+    -------
+    VineFit
+        Tree-ordered partial correlations and conditional probabilities of the last column for held-out rows only. A low probability indicates a relatively low target. Two columns give a bivariate copula.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible type.
+    ValueError
+        Invalid inputs, constant margins or a singular training edge, or excessive work.
+    RuntimeError
+        Numerical evaluation cannot be resolved.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> x = [
+    ...     [1, 2, 4],
+    ...     [2, 4, 3],
+    ...     [3, 5, 6],
+    ...     [5, 2, 2],
+    ...     [2, 7, 8],
+    ...     [6, 8, 4],
+    ...     [9, 2, 1],
+    ...     [4, 8, 7],
+    ...     [3, 9, 6],
+    ...     [7, 3, 4],
+    ...     [8, 7, 3],
+    ...     [2, 8, 2],
+    ... ]
+    >>> names = ["a", "b", "c"]
+    >>> len(econ.vine_scores(x, names, 8)["probabilities"])
+    4
+    """
+    ...
+
+def ou_passage(start: float, target: float, mean: float, speed: float, diffusion: float) -> float:
+    """Compute mean first hitting time for a continuously monitored Ornstein–Uhlenbeck spread.
+
+    Parameters
+    ----------
+    start : float
+        Finite initial spread level in the same units as the mean.
+    target : float
+        Finite absorbing spread level in the same units as the initial level.
+    mean : float
+        Finite long-run equilibrium in spread units.
+    speed : float
+        Positive mean reversion speed per desired time unit.
+    diffusion : float
+        Positive diffusion in spread units per square root of time.
+
+    Returns
+    -------
+    float
+        Expected duration in the supplied time unit, zero when already at the target.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible type.
+    ValueError
+        Invalid inputs, endpoints beyond 26 diffusion units divided by the square root of speed from equilibrium, or excessive work.
+    RuntimeError
+        Numerical evaluation cannot be resolved.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> econ.ou_passage(1, 1, 0, 1, 1)
+    0.0
+    """
+    ...
+
+def ou_thresholds(mean: float, speed: float, diffusion: float, cost: float) -> OuBands:
+    """Optimize a symmetric long-spread renewal cycle under continuous OU monitoring.
+
+    Parameters
+    ----------
+    mean : float
+        Finite long-run equilibrium in spread units.
+    speed : float
+        Positive mean reversion speed per desired time unit.
+    diffusion : float
+        Positive diffusion in spread units per square root of time.
+    cost : float
+        Strictly positive total round-trip cost in spread units per completed cycle.
+
+    Returns
+    -------
+    OuBands
+        Lower entry, upper liquidation, mean cycle time including the flat wait, and net spread units per time unit. Assumes immediate fills and fixed round-trip cost.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible type.
+    ValueError
+        Invalid inputs, a nonpositive cost or an optimum outside the supported integration range, or excessive work.
+    RuntimeError
+        Numerical evaluation cannot be resolved.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> round(econ.ou_thresholds(0, 1, 1, 0.5)["exit"], 4)
+    0.7786
+    """
+    ...
+
+def sparse_basket(x: MatrixInput, names: Sequence[str], max_legs: int) -> SparseFit:
+    """Select a continuous basket by exhaustive pair comparison and greedy forward inclusion.
+
+    Parameters
+    ----------
+    x : MatrixInput
+        Finite observations in chronological rows and fixed units per column, aligned across securities.
+    names : Sequence[str]
+        Distinct nonempty column names in panel order, at least two.
+    max_legs : int
+        Support size from two through the column count. For k securities supply at least 2k + 2 formation rows.
+
+    Returns
+    -------
+    SparseFit
+        Selected names, full weights with largest magnitude normalized to +1, fitted variance shares and unrestricted lower bound. Every lagged column predicts. Supports above two are heuristic and have no turnover or neutrality constraint.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible type.
+    ValueError
+        Invalid inputs, rank loss or an unidentified winning direction, or excessive work.
+    RuntimeError
+        Numerical evaluation cannot be resolved.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> x = [
+    ...     [1, 2, 4],
+    ...     [2, 4, 3],
+    ...     [3, 5, 6],
+    ...     [5, 2, 2],
+    ...     [2, 7, 8],
+    ...     [6, 8, 4],
+    ...     [9, 2, 1],
+    ...     [4, 8, 7],
+    ...     [3, 9, 6],
+    ...     [7, 3, 4],
+    ...     [8, 7, 3],
+    ...     [2, 8, 2],
+    ... ]
+    >>> names = ["a", "b", "c"]
+    >>> econ.sparse_basket(x, names, 2)["selected"]
+    ['a', 'c']
+    """
+    ...
+
+def pair_clusters(x: MatrixInput, names: Sequence[str], cutoff: float) -> ClusterFit:
+    """Group securities by single linkage on biased sample distance correlation.
+
+    Parameters
+    ----------
+    x : MatrixInput
+        Finite observations in chronological rows and fixed units per column, aligned across securities.
+    names : Sequence[str]
+        Distinct nonempty column names in panel order, at least two.
+    cutoff : float
+        Inclusive distance correlation threshold in [0,1]. Supply at least four formation rows.
+
+    Returns
+    -------
+    ClusterFit
+        Symmetric unsigned dependence matrix and zero-based component labels in column order. Chains may link weakly related endpoints.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible type.
+    ValueError
+        Invalid inputs, constant training columns, or excessive work.
+    RuntimeError
+        Numerical evaluation cannot be resolved.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> x = [
+    ...     [1, 2, 4],
+    ...     [2, 4, 3],
+    ...     [3, 5, 6],
+    ...     [5, 2, 2],
+    ...     [2, 7, 8],
+    ...     [6, 8, 4],
+    ...     [9, 2, 1],
+    ...     [4, 8, 7],
+    ...     [3, 9, 6],
+    ...     [7, 3, 4],
+    ...     [8, 7, 3],
+    ...     [2, 8, 2],
+    ... ]
+    >>> names = ["a", "b", "c"]
+    >>> econ.pair_clusters(x, names, 0.501)["labels"]
+    [0, 1, 0]
+    """
+    ...
+
+def kernel_residuals(
+    x: MatrixInput, names: Sequence[str], training: int, bandwidth: float, penalty: float
+) -> list[float]:
+    """Fit Gaussian kernel ridge regression on a frozen training prefix.
+
+    Parameters
+    ----------
+    x : MatrixInput
+        Finite observations in chronological rows and fixed units per column, aligned across securities.
+    names : Sequence[str]
+        Distinct nonempty column names in conditioning order, target last, at least two.
+    training : int
+        Number of training rows, at least two. Leave one or more later observations.
+    bandwidth : float
+        Positive Gaussian length scale after population standardization of predictors on training rows.
+    penalty : float
+        Positive ridge on the kernel diagonal for summed squared errors. The intercept is unpenalized.
+
+    Returns
+    -------
+    list[float]
+        Held-out target minus prediction in target units, one per later row. Contemporaneous predictors must be observed before a residual is available.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible type.
+    ValueError
+        Invalid inputs, constant predictors or nonpositive hyperparameters, or excessive work.
+    RuntimeError
+        Numerical evaluation cannot be resolved.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> x = [
+    ...     [1, 2, 4],
+    ...     [2, 4, 3],
+    ...     [3, 5, 6],
+    ...     [5, 2, 2],
+    ...     [2, 7, 8],
+    ...     [6, 8, 4],
+    ...     [9, 2, 1],
+    ...     [4, 8, 7],
+    ...     [3, 9, 6],
+    ...     [7, 3, 4],
+    ...     [8, 7, 3],
+    ...     [2, 8, 2],
+    ... ]
+    >>> names = ["a", "b", "c"]
+    >>> len(econ.kernel_residuals(x, names, 8, 1, 0.1))
+    4
     """
     ...

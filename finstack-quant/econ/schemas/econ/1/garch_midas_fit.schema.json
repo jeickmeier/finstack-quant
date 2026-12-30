@@ -1,0 +1,280 @@
+{
+  "$defs": {
+    "GarchMidasParameters": {
+      "additionalProperties": false,
+      "description": "Parameters of the unit-mean short multiplier and exponential slow variance.",
+      "properties": {
+        "alpha": {
+          "description": "Short loading on squared innovations divided by lagged slow variance.",
+          "format": "double",
+          "type": "number"
+        },
+        "beta": {
+          "description": "Persistence of the short multiplier. Both loadings are nonnegative with sum below one.",
+          "format": "double",
+          "type": "number"
+        },
+        "intercept": {
+          "description": "Intercept of log slow variance in squared decimal return units.",
+          "format": "double",
+          "type": "number"
+        },
+        "loading": {
+          "description": "Log variance change per unit of the weighted driver.",
+          "format": "double",
+          "type": "number"
+        },
+        "shape": {
+          "description": "Second beta shape at least one, with first shape fixed at one.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "intercept",
+        "loading",
+        "shape",
+        "alpha",
+        "beta"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/garch_midas_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Periods with full driver history, lag values and publication dates newest first, normalized beta weights, long-run variance in squared return units, dimensionless short multipliers, conditional variances and standardized residuals, one-step forecast, parameters, log likelihood and iteration count. No annualization.",
+  "examples": [
+    {
+      "forecast_lag_values": [
+        -1.0,
+        1.0
+      ],
+      "forecast_long": 0.0001,
+      "forecast_period": 5,
+      "forecast_publication_days": [
+        3,
+        1
+      ],
+      "forecast_short": 1.5625,
+      "forecast_variance": 0.00015625,
+      "iterations": 0,
+      "lag_values": [
+        [
+          1.0,
+          -1.0
+        ],
+        [
+          1.0,
+          -1.0
+        ],
+        [
+          -1.0,
+          1.0
+        ]
+      ],
+      "log_likelihood": 8.28787590388,
+      "long": [
+        0.0001,
+        0.0001,
+        0.0001
+      ],
+      "parameters": {
+        "alpha": 0.2,
+        "beta": 0.5,
+        "intercept": -9.21034037198,
+        "loading": 1.0,
+        "shape": 1.0
+      },
+      "periods": [
+        2,
+        3,
+        4
+      ],
+      "persistence": 0.7,
+      "publication_days": [
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          3,
+          1
+        ]
+      ],
+      "short": [
+        1.5,
+        1.25,
+        0.925
+      ],
+      "standardized": [
+        0.816496580928,
+        0.0,
+        -2.07950097964
+      ],
+      "variance": [
+        0.00015,
+        0.000125,
+        0.0000925
+      ],
+      "weights": [
+        0.5,
+        0.5
+      ]
+    }
+  ],
+  "properties": {
+    "forecast_lag_values": {
+      "description": "Most recent driver levels available before the forecast date.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "forecast_long": {
+      "description": "One-step slow variance.",
+      "format": "double",
+      "type": "number"
+    },
+    "forecast_period": {
+      "description": "Next trading date.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "forecast_publication_days": {
+      "description": "Publication dates matching each forecast driver.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "forecast_short": {
+      "description": "One-step short multiplier.",
+      "format": "double",
+      "type": "number"
+    },
+    "forecast_variance": {
+      "description": "One-step conditional variance in squared decimal units.",
+      "format": "double",
+      "type": "number"
+    },
+    "iterations": {
+      "description": "BFGS iterations at the selected optimum, zero for fixed parameters.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lag_values": {
+      "description": "Driver observations at each return date, most recent period first.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "log_likelihood": {
+      "description": "Gaussian log likelihood including the first eligible date.",
+      "format": "double",
+      "type": "number"
+    },
+    "long": {
+      "description": "Slow variance per return, in squared decimal units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "parameters": {
+      "$ref": "#/$defs/GarchMidasParameters",
+      "description": "Fitted or supplied parameters."
+    },
+    "periods": {
+      "description": "Dates of included returns.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "persistence": {
+      "description": "Sum of short shock and lag weights.",
+      "format": "double",
+      "type": "number"
+    },
+    "publication_days": {
+      "description": "Publication dates matching each cell of lag values.",
+      "items": {
+        "items": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "short": {
+      "description": "Short multiplier before observing each return, including the initialization.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "standardized": {
+      "description": "Return divided by conditional standard deviation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "variance": {
+      "description": "Conditional variance per return, in squared decimal units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "weights": {
+      "description": "Unit-sum beta weights, most recent driver first.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "periods",
+    "parameters",
+    "persistence",
+    "weights",
+    "lag_values",
+    "publication_days",
+    "long",
+    "short",
+    "variance",
+    "standardized",
+    "log_likelihood",
+    "iterations",
+    "forecast_period",
+    "forecast_lag_values",
+    "forecast_publication_days",
+    "forecast_long",
+    "forecast_short",
+    "forecast_variance"
+  ],
+  "title": "GarchMidasFit",
+  "type": "object"
+}

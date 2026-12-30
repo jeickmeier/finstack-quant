@@ -1,0 +1,60 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/cluster_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Formation distance correlations and single-linkage group labels.",
+  "examples": [
+    {
+      "dependence": [
+        [
+          1.0,
+          0.319983092214,
+          0.501445537282
+        ],
+        [
+          0.319983092214,
+          1.0,
+          0.500739328356
+        ],
+        [
+          0.501445537282,
+          0.500739328356,
+          1.0
+        ]
+      ],
+      "labels": [
+        0,
+        0,
+        0
+      ]
+    }
+  ],
+  "properties": {
+    "dependence": {
+      "description": "Symmetric biased sample distance correlations in input column order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "labels": {
+      "description": "Zero-based group IDs by input column, assigned in order of first appearance.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "dependence",
+    "labels"
+  ],
+  "title": "ClusterFit",
+  "type": "object"
+}

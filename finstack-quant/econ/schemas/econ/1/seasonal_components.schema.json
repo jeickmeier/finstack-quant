@@ -1,0 +1,111 @@
+{
+  "$defs": {
+    "SeasonalScale": {
+      "description": "How observed components combine on the original scale.",
+      "oneOf": [
+        {
+          "const": "additive",
+          "description": "Add effects in observation units.",
+          "type": "string"
+        },
+        {
+          "const": "multiplicative",
+          "description": "Multiply positive trend levels and dimensionless factors.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/seasonal_components.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Components, reconstructed original values and adjusted levels with seasonality and calendar effects removed.",
+  "examples": [
+    {
+      "adjusted": [
+        19.0
+      ],
+      "calendar": [
+        0.0
+      ],
+      "irregular": [
+        -1.0
+      ],
+      "original": [
+        23.0
+      ],
+      "scale": "additive",
+      "seasonal": [
+        4.0
+      ],
+      "trend": [
+        20.0
+      ]
+    }
+  ],
+  "properties": {
+    "adjusted": {
+      "description": "Trend and irregular components combined, without calendar or seasonal effects.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "calendar": {
+      "description": "Trading-day, leap-year and Easter effects.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "irregular": {
+      "description": "Residual component including pulses and temporary effects.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "original": {
+      "description": "Recombined observations in original level units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "scale": {
+      "$ref": "#/$defs/SeasonalScale",
+      "description": "Combination rule for each row."
+    },
+    "seasonal": {
+      "description": "Periodic component in observation units or positive factors.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "trend": {
+      "description": "Trend in observed units, including permanent shifts.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "scale",
+    "trend",
+    "seasonal",
+    "irregular",
+    "calendar",
+    "original",
+    "adjusted"
+  ],
+  "title": "SeasonalComponents",
+  "type": "object"
+}

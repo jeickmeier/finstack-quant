@@ -1,0 +1,414 @@
+{
+  "$defs": {
+    "FactorAggregation": {
+      "description": "How a series measures the monthly common factors, newest month first.",
+      "oneOf": [
+        {
+          "const": "monthly",
+          "description": "One observation per month when released.",
+          "type": "string"
+        },
+        {
+          "const": "stock",
+          "description": "Quarter-end stock, loading on the closing month only.",
+          "type": "string"
+        },
+        {
+          "const": "sum",
+          "description": "Quarterly flow, summing three months.",
+          "type": "string"
+        },
+        {
+          "const": "average",
+          "description": "Quarterly level, averaging three months.",
+          "type": "string"
+        },
+        {
+          "const": "growth",
+          "description": "Quarter-on-quarter log growth from monthly log changes with weights\n(1, 2, 3, 2, 1) / 3. Supply decimal log changes without annualizing.",
+          "type": "string"
+        }
+      ]
+    },
+    "FactorSeries": {
+      "additionalProperties": false,
+      "description": "One measured series, with fixed units across releases.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/$defs/FactorAggregation",
+          "description": "Frequency and aggregation of the monthly latent process."
+        },
+        "name": {
+          "description": "Unique, nonblank identifier matching the release archive.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "aggregation"
+      ],
+      "type": "object"
+    },
+    "MixedNowcast": {
+      "additionalProperties": false,
+      "description": "Predictive summary for one publication at the information cutoff.",
+      "properties": {
+        "observed_id": {
+          "description": "Selected release ID if observed, null for an unreleased target.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "quantiles": {
+          "description": "Empirical 5th, 50th and 95th percentiles in published units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "target": {
+          "$ref": "#/$defs/MixedTarget",
+          "description": "Target measured at its declared frequency."
+        },
+        "value": {
+          "description": "Average of conditional predictions in published units.",
+          "format": "double",
+          "type": "number"
+        },
+        "variance": {
+          "description": "Predictive variance in squared published units, combining the conditional\nKalman variance and the dispersion of conditional means across draws.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "target",
+        "value",
+        "variance",
+        "quantiles"
+      ],
+      "type": "object"
+    },
+    "MixedTarget": {
+      "additionalProperties": false,
+      "description": "One monthly or quarter-end cell to predict at the selected cutoff.",
+      "properties": {
+        "month": {
+          "description": "Grid or future month ordinal, with a full aggregation window.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "name": {
+          "description": "Exact declared series name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "month"
+      ],
+      "type": "object"
+    },
+    "MixedVarDraw": {
+      "additionalProperties": false,
+      "description": "One posterior state and predictive path in original series units.",
+      "properties": {
+        "coefficients": {
+          "description": "Monthly coefficients by equation, optional intercept then lag blocks.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Monthly innovation covariance in row-major order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "mapped": {
+          "description": "Measurements of this path, null outside a complete eligible window.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "monthly": {
+          "description": "Monthly history and stochastic forecast, date then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "coefficients",
+        "covariance",
+        "monthly",
+        "mapped"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/mixed_var_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Monthly conditional means and mapped observations from first_month through last_month plus horizon, dated source IDs, ordered Cholesky responses from impact at the first forecast month, corresponding aggregate responses, maximum absolute release error, optional target nowcast with predictive variance in squared mapped units and empirical percentiles and optional posterior paths. Numeric arrays are flat, date-major then series, with shock varying fastest for responses. Mapping returns null outside eligible dates or when the initial history is incomplete. Draws include parameter, latent and future innovation uncertainty.",
+  "examples": [
+    {
+      "coefficients": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "covariance": [
+        1.0,
+        0.5,
+        0.5,
+        1.0
+      ],
+      "cutoff": 22,
+      "draws": 4,
+      "mapped": [
+        3.0,
+        null,
+        0.0,
+        null,
+        4.0,
+        18.0,
+        0.0,
+        null
+      ],
+      "mapped_responses": [
+        1.0,
+        0.0,
+        null,
+        null,
+        0.0,
+        0.0,
+        null,
+        null
+      ],
+      "max_release_error": 3.5527136788e-15,
+      "monthly": [
+        3.0,
+        4.0,
+        0.0,
+        6.0,
+        4.0,
+        8.0,
+        0.0,
+        0.0
+      ],
+      "months": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "nowcast": {
+        "observed_id": null,
+        "quantiles": [
+          3.22867130132,
+          3.94977426017,
+          4.88811892704
+        ],
+        "target": {
+          "month": 2,
+          "name": "x"
+        },
+        "value": 4.0,
+        "variance": 0.857142857143
+      },
+      "response_months": [
+        3,
+        4
+      ],
+      "responses": [
+        1.0,
+        0.0,
+        0.5,
+        0.866025403784,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "retained": null,
+      "series": [
+        {
+          "aggregation": "monthly",
+          "name": "x"
+        },
+        {
+          "aggregation": "sum",
+          "name": "y"
+        }
+      ],
+      "source_ids": [
+        null,
+        null,
+        "x1",
+        null,
+        null,
+        "q0"
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Mean coefficient vector, equation-major with optional intercept first.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Mean innovation covariance, row-major.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "cutoff": {
+      "description": "Inclusive information cutoff in days since 1970-01-01.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "draws": {
+      "description": "Number of posterior paths entering the summaries.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "mapped": {
+      "description": "Mapped means, null outside eligible dates or incomplete windows.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "mapped_responses": {
+      "description": "Corresponding measurements on publication dates, null between releases.\nPre-impact changes in the response are zero.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "max_release_error": {
+      "description": "Largest absolute release discrepancy across conditional paths in published units.",
+      "format": "double",
+      "type": "number"
+    },
+    "monthly": {
+      "description": "Average conditional means in monthly units by month then series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "months": {
+      "description": "Month ordinals, including the fixed history and H forecast months.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "nowcast": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MixedNowcast"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Requested target summary, absent if no target was requested."
+    },
+    "response_months": {
+      "description": "Response dates, impact at the first future month through horizon H.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "responses": {
+      "description": "Posterior mean Cholesky responses by horizon, response then shock.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "retained": {
+      "description": "Saved paths in iteration order, omitted in summary mode.",
+      "items": {
+        "$ref": "#/$defs/MixedVarDraw"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "series": {
+      "description": "Series labels and measurement rules in column order.",
+      "items": {
+        "$ref": "#/$defs/FactorSeries"
+      },
+      "type": "array"
+    },
+    "source_ids": {
+      "description": "Source IDs by estimation month then series, null for no visible release.",
+      "items": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "series",
+    "cutoff",
+    "months",
+    "source_ids",
+    "monthly",
+    "mapped",
+    "response_months",
+    "responses",
+    "mapped_responses",
+    "coefficients",
+    "covariance",
+    "max_release_error",
+    "draws"
+  ],
+  "title": "MixedVarFit",
+  "type": "object"
+}

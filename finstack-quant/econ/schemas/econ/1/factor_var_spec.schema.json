@@ -1,0 +1,353 @@
+{
+  "$defs": {
+    "FactorPanelData": {
+      "additionalProperties": false,
+      "description": "Common input panel for low-rank measurements.",
+      "properties": {
+        "names": {
+          "description": "Distinct, nonempty panel identifiers.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rank": {
+          "description": "Positive latent dimension strictly below both panel dimensions.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "values": {
+          "description": "Complete, equally spaced observations by date then series. Keep comparable units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "values",
+        "rank"
+      ],
+      "type": "object"
+    },
+    "FactorVarMethod": {
+      "description": "Estimation method for an augmented VAR.",
+      "oneOf": [
+        {
+          "const": "two_step",
+          "description": "PCA after removing contemporaneous observables and intercept.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Gaussian conditional Gibbs draws with leading series anchored to identity loadings.",
+          "properties": {
+            "gibbs": {
+              "additionalProperties": false,
+              "properties": {
+                "burn": {
+                  "description": "Initial discarded sweeps.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "draws": {
+                  "description": "Retained consecutive sweeps, at least two.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "seed": {
+                  "description": "PCG stream seed.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "tightness": {
+                  "description": "Positive Minnesota prior lag standard deviation at lag one.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "burn",
+                "draws",
+                "seed",
+                "tightness"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "gibbs"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Estimate quantile-specific measurements by exact alternating regressions.",
+          "properties": {
+            "quantile": {
+              "additionalProperties": false,
+              "properties": {
+                "iterations": {
+                  "description": "Maximum alternating sweeps per probability.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "quantiles": {
+                  "description": "Strictly increasing probabilities in (0,1).",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "tolerance": {
+                  "description": "Relative objective tolerance in (0,1).",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "quantiles",
+                "iterations",
+                "tolerance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "quantile"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Mean-field asymmetric Laplace measurement model followed by a joint VAR.",
+          "properties": {
+            "variational": {
+              "additionalProperties": false,
+              "properties": {
+                "iterations": {
+                  "description": "Maximum mean-field sweeps per probability.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "quantiles": {
+                  "description": "Strictly increasing probabilities in (0,1).",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "scale": {
+                  "description": "Positive fixed asymmetric Laplace scale in measurement units.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "tolerance": {
+                  "description": "Relative fitted-component tolerance in (0,1).",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "quantiles",
+                "iterations",
+                "tolerance",
+                "scale"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "variational"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/factor_var_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate factor-augmented vector autoregressions and map responses to panel series.",
+  "examples": [
+    {
+      "horizon": 1,
+      "lags": 1,
+      "method": "two_step",
+      "observed": [
+        [
+          3.0
+        ],
+        [
+          2.0
+        ],
+        [
+          1.0
+        ],
+        [
+          -1.0
+        ],
+        [
+          1.0
+        ],
+        [
+          2.0
+        ],
+        [
+          0.0
+        ],
+        [
+          3.0
+        ],
+        [
+          -2.0
+        ],
+        [
+          1.0
+        ],
+        [
+          0.0
+        ],
+        [
+          0.0
+        ]
+      ],
+      "observed_names": [
+        "z"
+      ],
+      "panel": {
+        "names": [
+          "x",
+          "y",
+          "w"
+        ],
+        "rank": 1,
+        "values": [
+          [
+            1.0,
+            5.0,
+            0.0
+          ],
+          [
+            -1.0,
+            0.0,
+            -5.0
+          ],
+          [
+            2.0,
+            5.0,
+            5.0
+          ],
+          [
+            2.0,
+            3.0,
+            7.0
+          ],
+          [
+            -2.0,
+            -3.0,
+            -7.0
+          ],
+          [
+            3.0,
+            8.0,
+            7.0
+          ],
+          [
+            -1.0,
+            -2.0,
+            -3.0
+          ],
+          [
+            1.0,
+            5.0,
+            0.0
+          ],
+          [
+            -3.0,
+            -8.0,
+            -7.0
+          ],
+          [
+            2.0,
+            5.0,
+            5.0
+          ],
+          [
+            0.0,
+            0.0,
+            0.0
+          ],
+          [
+            2.0,
+            4.0,
+            6.0
+          ]
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "horizon": {
+      "description": "Positive forecast length. Impulse responses include impact through this horizon.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lags": {
+      "description": "Positive transition lag count.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "method": {
+      "$ref": "#/$defs/FactorVarMethod",
+      "description": "Estimator and options."
+    },
+    "observed": {
+      "description": "Aligned rows of observed transition variables, oldest first.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "observed_names": {
+      "description": "Nonempty unique observable labels in recursive order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "panel": {
+      "$ref": "#/$defs/FactorPanelData",
+      "description": "Complete measurements, distinct from the observed transition variables."
+    }
+  },
+  "required": [
+    "panel",
+    "observed_names",
+    "observed",
+    "lags",
+    "horizon",
+    "method"
+  ],
+  "title": "FactorVarSpec",
+  "type": "object"
+}

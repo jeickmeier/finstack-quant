@@ -8,10 +8,7 @@ use crate::{
     hurst, johansen, kpss, persistence::half_life_interval_with_fit,
     regression::inference::cusum_from_residuals, series::reversion::ar1_fit, variance_ratio,
 };
-use finstack_quant_core::{
-    Error, Result,
-    math::{stats::CenterScale, summation::neumaier_sum},
-};
+use finstack_quant_core::{Error, Result};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -383,32 +380,19 @@ pub fn spread_study(data: &[f64], spec: &SpreadStudySpec) -> Result<SpreadStudy>
             fixed.clone()
         }
     };
-    // Hedge terms can nearly cancel. Restore the multiplication errors
-    // alongside each product before summing the legs.
-    let mut training_spread = data
-        .chunks_exact(k)
-        .map(|row| {
-            neumaier_sum(weights.iter().zip(row).flat_map(|(&w, &x)| {
-                let product = w * x;
-                [product, w.mul_add(x, -product)]
-            }))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let mut training_spread = crate::basket_spread(data, &weights)?;
     let holdout_spread = training_spread.split_off(split);
-    let cs = CenterScale::fit(&training_spread)?;
+    let cs = crate::baskets::spread_scale(&training_spread)?;
     let training_mean = cs.mean();
     let training_std = cs.population_std()?.unwrap_or_default();
     if training_std == 0.0 {
-        return Err(Error::Validation(
-            "Spread has no training dispersion".into(),
+        return Err(Error::Computation(
+            "Unrepresentable training dispersion".into(),
         ));
     }
     let holdout_z_scores = holdout_spread
         .iter()
-        .map(|&value| {
-            cs.standardize_population(value)?
-                .ok_or_else(|| Error::Computation("Unrepresentable spread Z-score".into()))
-        })
+        .map(|&v| crate::baskets::score(&cs, v))
         .collect::<Result<Vec<_>>>()?;
     let holdout = reversion_report(&holdout_spread, &spec.report)?;
     Ok(SpreadStudy {

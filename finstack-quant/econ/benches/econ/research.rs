@@ -33,6 +33,100 @@ fn measure<S, F>(
 }
 
 pub(super) fn stages(c: &mut Criterion) {
+    // One independent control per latent-model milestone, plus two scale cases.
+    let mut long: econ::LinearStateSpec = example("linear_state");
+    long.y.resize(4096, 0.);
+    long.observed.resize(4096, false);
+    measure(c, "long_filter", long, econ::linear_states, |fit| {
+        assert_eq!(fit.states.periods, 4096);
+        assert!((fit.states.filtered_covariance[4095] - 1024.5).abs() < 1e-9);
+    });
+    let mut wide: econ::StaticFactorSpec = example("static_factor");
+    wide.x = [vec![-1.; 64], vec![1.; 64]]
+        .into_iter()
+        .cycle()
+        .take(128)
+        .collect();
+    wide.names = (0..64).map(|i| format!("x{i}")).collect();
+    wide.blocks[0].columns = (0..64).collect();
+    measure(c, "wide_factors", wide, econ::static_factors, |fit| {
+        assert!((fit.singular_values[0] - 90.50966799187809).abs() < 1e-9);
+    });
+    measure(
+        c,
+        "linear_states",
+        example("linear_state"),
+        econ::linear_states,
+        |fit| {
+            assert!((fit.states.filtered_mean[0] - 1.0).abs() < 1e-9);
+        },
+    );
+    measure(c, "sarima", example("sarima"), econ::sarima, |fit| {
+        assert!((fit.forecast_variance[1] - 2.5).abs() < 1e-9);
+    });
+    measure(
+        c,
+        "seasonal_adjustment",
+        example("seasonal"),
+        econ::seasonal_adjustment,
+        |fit| {
+            assert!((fit.forecasts[0] - 20.0).abs() < 1e-9);
+        },
+    );
+    measure(
+        c,
+        "markov_switching",
+        example("switching"),
+        econ::markov_switching,
+        |fit| {
+            assert!((fit.next[0] - 0.725).abs() < 1e-9);
+        },
+    );
+    measure(
+        c,
+        "conditional_variance",
+        example("conditional_variance"),
+        econ::conditional_variance,
+        |fit| {
+            assert!((fit.forecasts[1].expect("finite estimate") - 2.2).abs() < 1e-9);
+        },
+    );
+    measure(
+        c,
+        "simulation_smoother",
+        example("simulation_smoother"),
+        econ::simulation_smoother,
+        |fit| {
+            assert!((fit.conditional_covariance[0] - 0.5).abs() < 1e-9);
+        },
+    );
+    measure(
+        c,
+        "mixed_var",
+        example("mixed_var"),
+        econ::mixed_var,
+        |fit| {
+            assert!((fit.monthly[5] - 8.0).abs() < 1e-9);
+        },
+    );
+    measure(
+        c,
+        "static_factors",
+        example("static_factor"),
+        econ::static_factors,
+        |fit| {
+            assert!((fit.singular_values[0] - 3.1622776601683795).abs() < 1e-9);
+        },
+    );
+    measure(
+        c,
+        "vintage_bridge",
+        example("vintage_bridge"),
+        econ::vintage_bridge,
+        |fit| {
+            assert!((fit.value.expect("finite estimate") - 11.885856079404467).abs() < 1e-9);
+        },
+    );
     // One control per time-series milestone. See golden/2026-12-29-stage9.md.
     measure(
         c,

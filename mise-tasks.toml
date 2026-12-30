@@ -249,6 +249,16 @@ if [ "${usage_coverage:-false}" = "true" ]; then
 fi
 '''
 
+[econ-julia-test]
+description = "Run the pinned Econ Julia reference studies in isolated processes"
+usage = '''
+flag "--stage <number>" help="Run only stage 8, 9 or 10 and the API inventory"
+flag "--list" help="List the selected studies without starting Julia"
+'''
+run = '''
+exec bash finstack-quant/econ/tests/golden/julia/run.sh "${usage_stage:-all}" "${usage_list:-false}"
+'''
+
 [rust-test-crate]
 description = "Run lib + integration tests for one crate"
 usage = '''

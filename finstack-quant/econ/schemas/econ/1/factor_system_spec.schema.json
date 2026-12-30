@@ -1,0 +1,368 @@
+{
+  "$defs": {
+    "DynamicFactorSpec": {
+      "additionalProperties": false,
+      "description": "Estimation window and point-in-time mixed-frequency release archive.",
+      "properties": {
+        "cutoff": {
+          "description": "Inclusive information cutoff in days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "factors": {
+          "description": "Positive rank supported by the monthly indicators. Each series needs\nat least this many observations plus two at the selected cutoff.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "first_month": {
+          "description": "First inclusive monthly ordinal in the estimation grid.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "last_month": {
+          "description": "Last inclusive monthly ordinal. Keep pending months on the grid.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "max_iterations": {
+          "description": "Positive limit on expectation-maximization updates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "releases": {
+          "description": "Unsorted archive. Latest available publication per series and month wins.",
+          "items": {
+            "$ref": "#/$defs/FactorRelease"
+          },
+          "type": "array"
+        },
+        "series": {
+          "description": "Output order. Supply more monthly indicators than latent factors.",
+          "items": {
+            "$ref": "#/$defs/FactorSeries"
+          },
+          "type": "array"
+        },
+        "tolerance": {
+          "description": "Positive convergence tolerance below one on the likelihood change\ndivided by one plus the absolute previous standardized likelihood.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "series",
+        "releases",
+        "first_month",
+        "last_month",
+        "cutoff",
+        "factors",
+        "max_iterations",
+        "tolerance"
+      ],
+      "type": "object"
+    },
+    "FactorAggregation": {
+      "description": "How a series measures the monthly common factors, newest month first.",
+      "oneOf": [
+        {
+          "const": "monthly",
+          "description": "One observation per month when released.",
+          "type": "string"
+        },
+        {
+          "const": "stock",
+          "description": "Quarter-end stock, loading on the closing month only.",
+          "type": "string"
+        },
+        {
+          "const": "sum",
+          "description": "Quarterly flow, summing three months.",
+          "type": "string"
+        },
+        {
+          "const": "average",
+          "description": "Quarterly level, averaging three months.",
+          "type": "string"
+        },
+        {
+          "const": "growth",
+          "description": "Quarter-on-quarter log growth from monthly log changes with weights\n(1, 2, 3, 2, 1) / 3. Supply decimal log changes without annualizing.",
+          "type": "string"
+        }
+      ]
+    },
+    "FactorMethod": {
+      "description": "Estimation after extracting the release vintage.",
+      "oneOf": [
+        {
+          "const": "two_step",
+          "description": "Estimate parameters on block principal components, then smooth once.",
+          "type": "string"
+        },
+        {
+          "const": "em",
+          "description": "Iterate exact conditional moments and constrained parameter updates.",
+          "type": "string"
+        }
+      ]
+    },
+    "FactorRelease": {
+      "additionalProperties": false,
+      "description": "One vintage of a measured monthly or quarterly observation.",
+      "properties": {
+        "available": {
+          "description": "First observable day in days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "id": {
+          "description": "Unique identifier of this particular publication.",
+          "type": "string"
+        },
+        "month": {
+          "description": "Monthly ordinal, three times the fiscal quarter plus 0, 1 or 2.\nQuarterly observations use the closing month (offset 2).",
+          "format": "int32",
+          "type": "integer"
+        },
+        "name": {
+          "description": "Series identifier in the model's declared order.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Finite published amount in the series' own units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "month",
+        "available",
+        "value"
+      ],
+      "type": "object"
+    },
+    "FactorSeries": {
+      "additionalProperties": false,
+      "description": "One measured series, with fixed units across releases.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/$defs/FactorAggregation",
+          "description": "Frequency and aggregation of the monthly latent process."
+        },
+        "name": {
+          "description": "Unique, nonblank identifier matching the release archive.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "aggregation"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/factor_system_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit restricted monthly factors to a dated release archive and project identified shocks into measured series.",
+  "examples": [
+    {
+      "allowed": [
+        [
+          true
+        ],
+        [
+          true
+        ]
+      ],
+      "autoregressive": [
+        false,
+        false
+      ],
+      "horizon": 2,
+      "level": 0.9,
+      "method": "two_step",
+      "model": {
+        "cutoff": 5,
+        "factors": 1,
+        "first_month": 0,
+        "last_month": 6,
+        "max_iterations": 150,
+        "releases": [
+          {
+            "available": 0,
+            "id": "a0",
+            "month": 0,
+            "name": "a",
+            "value": -1.0
+          },
+          {
+            "available": 1,
+            "id": "a1",
+            "month": 1,
+            "name": "a",
+            "value": 2.0
+          },
+          {
+            "available": 2,
+            "id": "a2",
+            "month": 2,
+            "name": "a",
+            "value": 0.0
+          },
+          {
+            "available": 3,
+            "id": "a3",
+            "month": 3,
+            "name": "a",
+            "value": 1.0
+          },
+          {
+            "available": 4,
+            "id": "a4",
+            "month": 4,
+            "name": "a",
+            "value": 2.0
+          },
+          {
+            "available": 5,
+            "id": "a5",
+            "month": 5,
+            "name": "a",
+            "value": -1.0
+          },
+          {
+            "available": 0,
+            "id": "b0",
+            "month": 0,
+            "name": "b",
+            "value": 1.0
+          },
+          {
+            "available": 1,
+            "id": "b1",
+            "month": 1,
+            "name": "b",
+            "value": 3.0
+          },
+          {
+            "available": 2,
+            "id": "b2",
+            "month": 2,
+            "name": "b",
+            "value": 2.0
+          },
+          {
+            "available": 3,
+            "id": "b3",
+            "month": 3,
+            "name": "b",
+            "value": 4.0
+          },
+          {
+            "available": 4,
+            "id": "b4",
+            "month": 4,
+            "name": "b",
+            "value": 2.0
+          },
+          {
+            "available": 5,
+            "id": "b5",
+            "month": 5,
+            "name": "b",
+            "value": 0.0
+          }
+        ],
+        "series": [
+          {
+            "aggregation": "monthly",
+            "name": "a"
+          },
+          {
+            "aggregation": "monthly",
+            "name": "b"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "rotation": null,
+      "transition_lags": 1
+    }
+  ],
+  "properties": {
+    "allowed": {
+      "description": "Series by factor. False fixes this coefficient at zero.",
+      "items": {
+        "items": {
+          "type": "boolean"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "autoregressive": {
+      "description": "Include an additional monthly AR(1) idiosyncratic state for each true entry.\nWhite measurement noise remains at the publication frequency.",
+      "items": {
+        "type": "boolean"
+      },
+      "type": "array"
+    },
+    "horizon": {
+      "description": "Months of observation predictions after the grid and response lags after impact.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "level": {
+      "description": "Pointwise predictive coverage as a fraction strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    },
+    "method": {
+      "$ref": "#/$defs/FactorMethod",
+      "description": "Two-step estimates or EM initialized at those estimates."
+    },
+    "model": {
+      "$ref": "#/$defs/DynamicFactorSpec",
+      "description": "Archive, publication cutoff, monthly grid, rank and EM stopping controls."
+    },
+    "rotation": {
+      "description": "Orthogonal rotation applied on the right of the lower innovation Cholesky factor. Identity if absent.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "transition_lags": {
+      "description": "Positive lag order of an unrestricted monthly factor VAR with correlated innovations.\nOmit for independent AR(1) factors with unit innovation variance.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "model",
+    "method",
+    "allowed",
+    "autoregressive",
+    "horizon",
+    "level"
+  ],
+  "title": "FactorSystemSpec",
+  "type": "object"
+}

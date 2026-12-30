@@ -1,0 +1,180 @@
+{
+  "$defs": {
+    "BasketExposure": {
+      "additionalProperties": false,
+      "description": "Inclusive linear exposure limits on the signed, unit-gross weights.",
+      "properties": {
+        "loadings": {
+          "description": "Finite exposure per unit weight in security order, such as market betas.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "lower": {
+          "description": "Lowest permitted weighted exposure in the loadings' units.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper": {
+          "description": "Highest permitted weighted exposure in the same units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "loadings",
+        "lower",
+        "upper"
+      ],
+      "type": "object"
+    },
+    "BasketTurnover": {
+      "additionalProperties": false,
+      "description": "Rebalancing budget in integer units of the current grid.",
+      "properties": {
+        "max_units": {
+          "description": "Inclusive sum of absolute changes across all legs, counting both sides.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "previous_units": {
+          "description": "Signed previous holdings by security, including zeros for new positions.\nHoldings need not belong to the new grid.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "previous_units",
+        "max_units"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/basket_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Ordered legs, signed integer weight grid, gross, net, cardinality, dispersion, exposure and turnover limits.",
+  "examples": [
+    {
+      "exposures": [
+        {
+          "loadings": [
+            1.0,
+            2.0,
+            -1.0
+          ],
+          "lower": 0.0,
+          "upper": 1.0
+        }
+      ],
+      "grid": [
+        -2,
+        -1,
+        0,
+        1,
+        2
+      ],
+      "gross_units": 4,
+      "max_legs": 3,
+      "max_net_units": 0,
+      "max_std": 2.0,
+      "min_std": 1.5,
+      "names": [
+        "a",
+        "b",
+        "c"
+      ],
+      "turnover": {
+        "max_units": 2,
+        "previous_units": [
+          2,
+          0,
+          -2
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "exposures": {
+      "default": [],
+      "description": "Additional factor or leg bounds. Omission imposes no extra exposures.",
+      "items": {
+        "$ref": "#/$defs/BasketExposure"
+      },
+      "type": "array"
+    },
+    "grid": {
+      "description": "Distinct allowed signed integer holdings for each leg, including zero.\nBoth positive and negative holdings must be available.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "gross_units": {
+      "description": "Required sum of absolute holdings. Divide each holding by this positive\ncount to obtain a signed weight with unit gross exposure.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_legs": {
+      "description": "Maximum number of nonzero positions, between two and the column count.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_net_units": {
+      "description": "Maximum absolute sum of signed holdings, from zero through gross_units.\nZero enforces neutrality in the chosen weight convention.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_std": {
+      "description": "Optional inclusive upper limit on the same dispersion.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "min_std": {
+      "description": "Minimum population standard deviation of response spread levels,\nin spread units, nonnegative and unannualized.",
+      "format": "double",
+      "type": "number"
+    },
+    "names": {
+      "description": "Unique, nonempty security labels in matrix column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "turnover": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BasketTurnover"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional two-sided turnover budget relative to a supplied portfolio."
+    }
+  },
+  "required": [
+    "names",
+    "grid",
+    "gross_units",
+    "max_net_units",
+    "max_legs",
+    "min_std"
+  ],
+  "title": "BasketSpec",
+  "type": "object"
+}

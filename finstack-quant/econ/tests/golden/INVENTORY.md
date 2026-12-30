@@ -19,11 +19,11 @@ neither completeness nor statistical equivalence.
 | --- | ---: | ---: | ---: |
 | 8 · Empirical methods | 57 | 57 | 0 |
 | 9 · Time series and shocks | 83 | 83 | 0 |
-| 10 · Latent states and simulation | 46 | 5 | 41 |
+| 10 · Latent states and simulation | 46 | 46 | 0 |
 | 11 · Input–output economics | 23 | 8 | 15 |
 | 12 · Structural macroeconomics | 54 | 4 | 50 |
 | 13 · Shared capabilities | 75 | 12 | 63 |
-| **Total** | **338** | **169** | **169** |
+| **Total** | **338** | **210** | **128** |
 
 The [22 operations](EVIDENCE.md#case-map) cite 49 distinct IDs. The
 [policy notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/policy_effects.ipynb)
@@ -33,8 +33,11 @@ adds D188, D189, D191 and D192. The [29 December inference controls](2026-12-29-
 add E110. The [empirical evidence map](2026-12-29-empirical.md) adds
 25 manual pages and 15 export groups. The [time-series controls](2026-12-29-time-series.md)
 add D036, D038, D039, E098 and E100. The [time-series and structural checks](2026-12-29-stage9.md)
-add 40 manual pages and 26 export groups. Together these reference 100 manual
-pages and 69 export groups. Each stage 8 and 9 row now has a cited case.
+add 40 manual pages and 26 export groups. The [latent model checks](2026-12-29-stage10.md)
+add 25 manual pages, 15 export groups and one public group. Together these
+reference 125 manual pages, 84 export groups and one public group. Stages
+8 through 10 have a cited case in each row. P001 covers the typed seasonal
+adjustment and serialization examples only.
 Live Julia comparisons for the new variants, browser runs and release
 qualification are still open. No cited case means that the
 evidence record gives no explicit mapping for that ID. Related code
@@ -67,15 +70,15 @@ belongs to S8.1 even when used in S8.2. D001 stays in S8.1 for prediction.
 | S9.7 · Statistical identification | 6 | D067–D069, E088, E090–E091 | — |
 | S9.8 · Projections and panel VAR | 14 | D070–D077, E039, E047, E069, E076, E080, E082 | — |
 | S9.9 · Forecast evaluation | 5 | D078–D081, E120 | — |
-| S10.1 · Linear states | 4 | D082, E086 | D083, E072 |
-| S10.2 · ARIMA and fractional dynamics | 4 | D084, E085 | D085–D086 |
-| S10.3 · Seasonal adjustment | 3 | — | D087, E099, P001 |
-| S10.4 · Regime switching | 4 | — | D088–D090, E095 |
-| S10.5 · Conditional volatility | 8 | — | D091–D096, E092, E094 |
-| S10.6 · Posterior simulation | 2 | — | D097, E093 |
-| S10.7 · Bayesian and mixed-frequency VAR | 6 | — | D098–D100, E013, E057, E059 |
-| S10.8 · Factor models | 10 | — | D101–D105, E014, E066, E068, E070, E121 |
-| S10.9 · Nowcasting | 5 | D109 | D106–D108, E015 |
+| S10.1 · Linear states | 4 | D082–D083, E072, E086 | — |
+| S10.2 · ARIMA and fractional dynamics | 4 | D084–D086, E085 | — |
+| S10.3 · Seasonal adjustment | 3 | D087, E099, P001 | — |
+| S10.4 · Regime switching | 4 | D088–D090, E095 | — |
+| S10.5 · Conditional volatility | 8 | D091–D096, E092, E094 | — |
+| S10.6 · Posterior simulation | 2 | D097, E093 | — |
+| S10.7 · Bayesian and mixed-frequency VAR | 6 | D098–D100, E013, E057, E059 | — |
+| S10.8 · Factor models | 10 | D101–D105, E014, E066, E068, E070, E121 | — |
+| S10.9 · Nowcasting | 5 | D106–D109, E015 | — |
 | S11.1 · Sector accounts | 5 | D110–D112, E001, E003 | — |
 | S11.2 · Balancing and decomposition | 3 | D113–D114, E002 | — |
 | S11.3 · Multi-region accounts | 4 | — | D115–D116, E004, E006 |

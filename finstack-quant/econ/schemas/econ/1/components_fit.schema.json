@@ -1,0 +1,901 @@
+{
+  "$defs": {
+    "KalmanFit": {
+      "additionalProperties": false,
+      "description": "Conditional moments in chronological order. Means use the original units\nand covariance entries the product of their coordinates' units. Every\ncovariance block is row-major and describes a single date.",
+      "properties": {
+        "filtered_covariance": {
+          "description": "k × k state covariance per date after the measurement update.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "filtered_mean": {
+          "description": "k state means per date including measurements at that date.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_covariance": {
+          "description": "m × m observation covariance per horizon, including measurement noise.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_mean": {
+          "description": "m observation means per horizon, starting one period past the sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "log_likelihood": {
+          "description": "Gaussian log likelihood of the observed cells, including normalizing constants.",
+          "format": "double",
+          "type": "number"
+        },
+        "observed": {
+          "description": "Total number of observed scalar measurements in the likelihood.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "periods": {
+          "description": "In-sample period count, including completely missing dates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "predicted_covariance": {
+          "description": "k × k state covariance per date before the measurement update.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "predicted_mean": {
+          "description": "k state means per date given all strictly earlier observations.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "series": {
+          "description": "Number m of series per date.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "smoothed_covariance": {
+          "description": "k × k state covariance per date given the entire sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "smoothed_mean": {
+          "description": "k state means per date given the entire sample.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "states": {
+          "description": "State dimension k.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "periods",
+        "states",
+        "series",
+        "observed",
+        "log_likelihood",
+        "predicted_mean",
+        "predicted_covariance",
+        "filtered_mean",
+        "filtered_covariance",
+        "smoothed_mean",
+        "smoothed_covariance",
+        "forecast_mean",
+        "forecast_covariance"
+      ],
+      "type": "object"
+    },
+    "KalmanSpec": {
+      "additionalProperties": false,
+      "description": "A time-invariant Gaussian system with independent process and measurement\nshocks, uncorrelated across dates. The state evolves as `x[t+1] = c + T x[t] + w[t]`.\nObservations follow `y[t] = d + Z x[t] + v[t]`. All matrices are row-major.\nA covariance must be symmetric positive semidefinite, in the products of\nthe units of its two coordinates.",
+      "properties": {
+        "horizon": {
+          "description": "Number of future periods to predict. Zero returns empty forecast arrays.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "initial_covariance": {
+          "description": "Prior k × k covariance at the first observation date, before conditioning.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "initial_mean": {
+          "description": "Prior state mean at the first observation date. Its positive length defines k.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "measurement_covariance": {
+          "description": "m × m covariance of measurement error v, including same-date correlations.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "observation": {
+          "description": "m × k matrix Z, one row of state loadings per observed series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "observation_offset": {
+          "description": "Intercepts d in observation units. The positive length defines m.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "process_covariance": {
+          "description": "k × k covariance of one period's state shock w.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "state_offset": {
+          "description": "k entries of the per-period drift c, in state units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "transition": {
+          "description": "k × k matrix T mapping today's state to the next period.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "initial_mean",
+        "initial_covariance",
+        "transition",
+        "state_offset",
+        "process_covariance",
+        "observation",
+        "observation_offset",
+        "measurement_covariance",
+        "horizon"
+      ],
+      "type": "object"
+    },
+    "LinearStateFit": {
+      "additionalProperties": false,
+      "description": "Conditional state paths, Gaussian likelihood and initialization diagnostics.",
+      "properties": {
+        "diffuse_rank": {
+          "description": "Rank of the remaining unidentified initial effects after each update.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "filtered_diffuse": {
+          "description": "Date-major k × k coefficients of infinite variance after each observation.\nEmpty when initialized with a proper distribution.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "gain": {
+          "description": "State update gain per date, row-major k × observed count in input order.\nEmpty on fully absent dates or when the prior still has diffuse directions.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "initial_covariance": {
+          "description": "Row-major finite part of the initial covariance, in state product units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "initial_mean": {
+          "description": "First-date predicted mean before seeing the data, in state units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "initialization": {
+          "$ref": "#/$defs/StateInitialization",
+          "description": "Initialization policy used for the first predicted state."
+        },
+        "innovation_condition": {
+          "description": "Spectral condition number of the observed innovation correlation at each\nproper update. Absent on unobserved dates or under a diffuse prior.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "likelihood_terms": {
+          "description": "Count of observed scalar cells less the number of integrated initial effects.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_likelihood_by_date": {
+          "description": "Increment to the likelihood by date. Flat-prior integration includes the\ndeterminant term as each new initial direction becomes identified.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "observed_per_date": {
+          "description": "Number of observed measurement coordinates on each in-sample date.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "predicted_diffuse": {
+          "description": "Date-major k × k coefficients of infinite variance before each observation.\nEmpty when initialized with a proper distribution.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "regularization": {
+          "description": "Added variance on each measurement diagonal. Zero means no regularization.",
+          "format": "double",
+          "type": "number"
+        },
+        "smoothed_signal": {
+          "description": "Date-major full-history means of the observation offset plus state signal\non all in-sample dates, including unobserved cells. Excludes measurement shocks.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "states": {
+          "$ref": "#/$defs/KalmanFit",
+          "description": "Predicted, filtered and full-sample state paths and observation forecasts.\nDuring diffuse initialization covariance fields give only the finite part."
+        }
+      },
+      "required": [
+        "states",
+        "smoothed_signal",
+        "initialization",
+        "initial_mean",
+        "initial_covariance",
+        "likelihood_terms",
+        "observed_per_date",
+        "log_likelihood_by_date",
+        "gain",
+        "innovation_condition",
+        "diffuse_rank",
+        "predicted_diffuse",
+        "filtered_diffuse",
+        "regularization"
+      ],
+      "type": "object"
+    },
+    "LinearStateSpec": {
+      "additionalProperties": false,
+      "description": "Linear state system with separate availability and correlated noises.",
+      "properties": {
+        "cross": {
+          "description": "Row-major k × m covariance of w and v on the same date. Omit for zero.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "initialization": {
+          "$ref": "#/$defs/StateInitialization",
+          "description": "Initial moments or flat initial effects before the first measurement update."
+        },
+        "observation_path": {
+          "description": "Optional date-major m × k row-major loadings replacing the fixed observation\nmatrix on all in-sample and forecast dates. Offsets remain fixed.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "observed": {
+          "description": "True to observe a cell, false to ignore it. Same order and length as y.",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
+        "regularization": {
+          "description": "Nonnegative variance added to each measurement diagonal after validating inputs.",
+          "format": "double",
+          "type": "number"
+        },
+        "system": {
+          "$ref": "#/$defs/KalmanSpec",
+          "description": "Row-major equations with k state and m measurement coordinates. At date t,\nprocess shock w enters the transition to t+1 and measurement v enters y at t."
+        },
+        "y": {
+          "description": "Finite measurements in complete date-major blocks of m, including finite placeholders.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "system",
+        "y",
+        "observed",
+        "initialization",
+        "regularization"
+      ],
+      "type": "object"
+    },
+    "StateInitialization": {
+      "description": "Prior at the first date, before conditioning on any measurements.",
+      "oneOf": [
+        {
+          "const": "explicit",
+          "description": "Use the supplied finite initial mean and covariance.",
+          "type": "string"
+        },
+        {
+          "const": "stationary",
+          "description": "Solve for the unconditional mean and covariance under stable dynamics.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Retain the supplied mean and replace initial covariance by a scaled identity.",
+          "properties": {
+            "large_variance": {
+              "additionalProperties": false,
+              "properties": {
+                "variance": {
+                  "description": "Positive finite variance in squared state units on every coordinate.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "variance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "large_variance"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Integrate unknown initial coordinates with respect to flat Lebesgue measure.",
+          "properties": {
+            "diffuse": {
+              "additionalProperties": false,
+              "properties": {
+                "states": {
+                  "description": "Unique zero-based indices of initial coordinates with improper priors.",
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "states"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "diffuse"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/components_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "State names, estimates and scores in parameter order, fitted state specification, Gaussian likelihood, iteration and evaluation diagnostics, and conditional state and forecast paths. Likelihood omits missing cells and honors the requested initialization. Inference conditions on the fitted parameters.",
+  "examples": [
+    {
+      "at_bound": [],
+      "estimates": [
+        0.72538873719,
+        0.780829468341
+      ],
+      "evaluations": 183,
+      "fit": {
+        "diffuse_rank": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "filtered_diffuse": [],
+        "gain": [
+          [
+            0.579579533844
+          ],
+          [
+            0.623495184722
+          ],
+          [
+            0.629619228558
+          ],
+          [
+            0.63045743538
+          ],
+          [
+            0.630571866889
+          ],
+          [
+            0.630587483515
+          ],
+          [
+            0.630589614635
+          ],
+          [
+            0.630589905456
+          ],
+          [
+            0.630589945142
+          ],
+          [
+            0.630589950558
+          ],
+          [
+            0.630589951297
+          ],
+          [
+            0.630589951398
+          ],
+          [
+            0.630589951412
+          ],
+          [
+            0.630589951414
+          ]
+        ],
+        "initial_covariance": [
+          1.0
+        ],
+        "initial_mean": [
+          0.0
+        ],
+        "initialization": "explicit",
+        "innovation_condition": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "likelihood_terms": 14,
+        "log_likelihood_by_date": [
+          -1.19456262087,
+          -1.71424124497,
+          -1.56097593822,
+          -2.97084295568,
+          -1.25719445438,
+          -1.70116069102,
+          -1.89865817392,
+          -1.5719241865,
+          -1.55816613871,
+          -1.38188981587,
+          -2.44367271334,
+          -1.68818386429,
+          -1.63465687993,
+          -1.65437530026
+        ],
+        "observed_per_date": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "predicted_diffuse": [],
+        "regularization": 0.0,
+        "smoothed_signal": [
+          0.347964238481,
+          0.886580865491,
+          0.872538250249,
+          2.01300690432,
+          2.30633337243,
+          3.0370488637,
+          3.5923590273,
+          3.38594393084,
+          4.02554166888,
+          4.58499030048,
+          5.34356785504,
+          5.07261411837,
+          5.74096751893,
+          6.23813374595
+        ],
+        "states": {
+          "filtered_covariance": [
+            0.420420466156,
+            0.45227638469,
+            0.456718697115,
+            0.457326722903,
+            0.457409730231,
+            0.457421058355,
+            0.457422604245,
+            0.457422815203,
+            0.457422843992,
+            0.45742284792,
+            0.457422848456,
+            0.457422848529,
+            0.457422848539,
+            0.457422848541
+          ],
+          "filtered_mean": [
+            0.0579579533844,
+            0.894714707144,
+            0.205461277741,
+            1.84120750657,
+            1.87828039891,
+            2.71174023607,
+            3.71328034855,
+            3.01125699881,
+            3.6978073882,
+            4.14060299256,
+            5.50229704631,
+            4.68108161517,
+            5.44971930024,
+            6.23813374595
+          ],
+          "forecast_covariance": [
+            1.96364105407,
+            2.74447052241
+          ],
+          "forecast_mean": [
+            6.23813374595,
+            6.23813374595
+          ],
+          "log_likelihood": -24.230504978,
+          "observed": 14,
+          "periods": 14,
+          "predicted_covariance": [
+            1.0,
+            1.2012499345,
+            1.23310585303,
+            1.23754816546,
+            1.23815619124,
+            1.23823919857,
+            1.2382505267,
+            1.23825207259,
+            1.23825228354,
+            1.23825231233,
+            1.23825231626,
+            1.2382523168,
+            1.23825231687,
+            1.23825231688
+          ],
+          "predicted_mean": [
+            0.0,
+            0.0579579533844,
+            0.894714707144,
+            0.205461277741,
+            1.84120750657,
+            1.87828039891,
+            2.71174023607,
+            3.71328034855,
+            3.01125699881,
+            3.6978073882,
+            4.14060299256,
+            5.50229704631,
+            4.68108161517,
+            5.44971930024
+          ],
+          "series": 1,
+          "smoothed_covariance": [
+            0.313857333169,
+            0.331276411161,
+            0.33365348449,
+            0.333977869145,
+            0.334022137619,
+            0.334028191239,
+            0.334029109496,
+            0.334029910132,
+            0.334034968155,
+            0.3340719227,
+            0.334342708753,
+            0.33632701378,
+            0.350867904634,
+            0.457422848541
+          ],
+          "smoothed_mean": [
+            0.347964238481,
+            0.886580865491,
+            0.872538250249,
+            2.01300690432,
+            2.30633337243,
+            3.0370488637,
+            3.5923590273,
+            3.38594393084,
+            4.02554166888,
+            4.58499030048,
+            5.34356785504,
+            5.07261411837,
+            5.74096751893,
+            6.23813374595
+          ],
+          "states": 1
+        }
+      },
+      "fitted": {
+        "cross": null,
+        "initialization": "explicit",
+        "observation_path": null,
+        "observed": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "regularization": 0.0,
+        "system": {
+          "horizon": 2,
+          "initial_covariance": [
+            1.0
+          ],
+          "initial_mean": [
+            0.0
+          ],
+          "measurement_covariance": [
+            0.72538873719
+          ],
+          "observation": [
+            1.0
+          ],
+          "observation_offset": [
+            0.0
+          ],
+          "process_covariance": [
+            0.780829468341
+          ],
+          "state_offset": [
+            0.0
+          ],
+          "transition": [
+            1.0
+          ]
+        },
+        "y": [
+          0.1,
+          1.4,
+          -0.2,
+          2.8,
+          1.9,
+          3.2,
+          4.3,
+          2.6,
+          4.1,
+          4.4,
+          6.3,
+          4.2,
+          5.9,
+          6.7
+        ]
+      },
+      "iterations": 9,
+      "likelihood_terms": 14,
+      "log_likelihood": -24.230504978,
+      "max_projected_score": 2.61457522299e-9,
+      "parameter_names": [
+        "measurement_variance",
+        "level_variance"
+      ],
+      "scores": [
+        -1.67898203483e-9,
+        -3.34845869553e-9
+      ],
+      "state_names": [
+        "level"
+      ]
+    }
+  ],
+  "properties": {
+    "at_bound": {
+      "description": "Names of parameters estimated exactly at finite bounds.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "estimates": {
+      "description": "Estimated parameter values in the units of their starting values.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "evaluations": {
+      "description": "Likelihood evaluations for optimization and independent optimality checks.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "fit": {
+      "$ref": "#/$defs/LinearStateFit",
+      "description": "Conditional predicted, filtered, smoothed and forecast moments."
+    },
+    "fitted": {
+      "$ref": "#/$defs/LinearStateSpec",
+      "description": "Complete fitted system, ready to replay with linear_states."
+    },
+    "iterations": {
+      "description": "Number of completed BFGS updates, with a maximum of 300.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "likelihood_terms": {
+      "description": "Observed scalar contributions after initialization losses.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Total Gaussian log likelihood including its normalization constants.",
+      "format": "double",
+      "type": "number"
+    },
+    "max_projected_score": {
+      "description": "Largest absolute bound-projected score after scaling by parameter units.",
+      "format": "double",
+      "type": "number"
+    },
+    "parameter_names": {
+      "description": "Parameter order shared by estimates and scores.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "scores": {
+      "description": "Derivatives of the average log likelihood per counted observation in\noriginal parameter units. At a bound this is an inward finite difference.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "state_names": {
+      "description": "Labels for state coordinates in every reported moment.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "state_names",
+    "parameter_names",
+    "estimates",
+    "scores",
+    "max_projected_score",
+    "at_bound",
+    "log_likelihood",
+    "likelihood_terms",
+    "iterations",
+    "evaluations",
+    "fitted",
+    "fit"
+  ],
+  "title": "ComponentsFit",
+  "type": "object"
+}

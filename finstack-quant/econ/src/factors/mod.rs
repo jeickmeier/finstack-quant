@@ -6,12 +6,13 @@
 //! uses the Mariano–Murasawa (2003) log-linear approximation.
 
 mod em;
-mod model;
+pub(crate) mod model;
 mod updates;
 
-use model::{Vintage, invalid};
+use model::invalid;
 
-pub(crate) use model::quarter_block;
+pub(crate) use em::training;
+pub(crate) use model::{Vintage, quarter_block};
 pub(crate) use updates::quarter_updates;
 
 pub use model::{

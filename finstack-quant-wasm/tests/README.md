@@ -179,7 +179,14 @@ the ban, `return_shapes.rs` asserts it, and this file proves it at runtime.
 ### Econ browser checks
 
 After `mise run wasm-build`, serve `finstack-quant-wasm/` over local HTTP and
-open `/tests/browser/econ.html`. The page runs the same numeric and failure
+open `/tests/browser/econ.html`. The page first runs the [vintage study](facade/econ_vintages.mjs)
+in one module worker and then in two concurrent workers. It checks the
+publication history, forecast errors and posterior summaries, and reports
+the first worker's elapsed time and WASM memory capacity. The
+[Node worker test](facade/econ_workers.test.mjs) also checks that rejecting
+an oversized draw request leaves memory capacity unchanged.
+
+The page then runs the same numeric and failure
 cases as [the Node suite](facade/econ.test.mjs) through the public JS
 facade. A browser runner can wait for `#results` to change its `data-status`
 from `running` to `passed` or `failed`. The page identifies the failing case

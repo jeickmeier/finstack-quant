@@ -1,0 +1,554 @@
+{
+  "$defs": {
+    "DrawSummary": {
+      "additionalProperties": false,
+      "description": "Coordinatewise summaries pooled over chains using equal draw weights.",
+      "properties": {
+        "batch_size": {
+          "description": "Full batch length, floor square root of retained draws per chain.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ess": {
+          "description": "Effective sample sizes from nonoverlapping batch means, capped at the sample count.\nAbsent for constant coordinates or fewer than two full batches per chain.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "mcse": {
+          "description": "Monte Carlo errors of means using the positive batch variance with an iid variance floor.\nUnavailable when effective sample sizes cannot be estimated.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "mean": {
+          "description": "Arithmetic means over retained draws.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "r_hat": {
+          "description": "Classical unsplit Gelman–Rubin scale reduction, absent for one chain,\none draw per chain, or zero within-chain variation.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "variance": {
+          "description": "Sample variances with divisor N − 1, absent with one draw.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mean",
+        "ess",
+        "mcse",
+        "r_hat",
+        "batch_size"
+      ],
+      "type": "object"
+    },
+    "SamplingChain": {
+      "additionalProperties": false,
+      "description": "Reproducible chain metadata, including attempts discarded during burn-in or thinning.",
+      "properties": {
+        "id": {
+          "description": "Zero-based chain identifier.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "iterations": {
+          "description": "Total transitions including burn-in.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "local_rejections": {
+          "description": "Rejected single-site volatility moves.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "parameter_rejections": {
+          "description": "Rejected parameter proposals in parameter order. Fixed parameters have none.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "path_rejections": {
+          "description": "Failed latent-path Metropolis proposals. Exact Gaussian smoothers always return zero.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retained": {
+          "description": "Retained iterations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scale_rejections": {
+          "description": "Rejected Student scale updates under leverage.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stream": {
+          "description": "Path index passed to Core’s PCG64 stream mixer. Forecasts use odd indices.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "stream",
+        "iterations",
+        "retained",
+        "path_rejections",
+        "local_rejections",
+        "parameter_rejections",
+        "scale_rejections"
+      ],
+      "type": "object"
+    },
+    "SamplingSpec": {
+      "additionalProperties": false,
+      "description": "Independent chains with a common retention schedule.",
+      "properties": {
+        "burn_in": {
+          "description": "Initial transitions discarded per chain.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "chains": {
+          "description": "Positive number of independent chains.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "draws": {
+          "description": "Positive retained count per chain.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retain": {
+          "description": "Also return individual draws in chain-major order.",
+          "type": "boolean"
+        },
+        "seed": {
+          "description": "PCG64 seed used with distinct stream selectors.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "thin": {
+          "description": "Positive transitions between retained iterations, including after burn-in.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chains",
+        "burn_in",
+        "thin",
+        "draws",
+        "seed",
+        "retain"
+      ],
+      "type": "object"
+    },
+    "VolatilityPrior": {
+      "additionalProperties": false,
+      "description": "Independent normal priors on unconstrained parameters. Centers are given in model units.",
+      "properties": {
+        "leverage": {
+          "description": "Correlation of the Gaussian observation driver with the next log variance shock, in (−1,1).",
+          "format": "double",
+          "type": "number"
+        },
+        "mean": {
+          "description": "Long-run mean of the natural logarithm of conditional variance.",
+          "format": "double",
+          "type": "number"
+        },
+        "nu": {
+          "description": "Student degrees of freedom above two. Omit for Gaussian observations.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "persistence": {
+          "description": "Stationary autoregression coefficient strictly between −1 and 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "sigma": {
+          "description": "Positive standard deviation of a log variance innovation.",
+          "format": "double",
+          "type": "number"
+        },
+        "widths": {
+          "description": "Prior standard deviations for mean, atanh(persistence), log(sigma), atanh(leverage)\nand, for Student innovations only, log(nu − 2). A zero fixes that parameter.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "mean",
+        "persistence",
+        "sigma",
+        "leverage",
+        "widths"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/stochastic_volatility_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Parameter, latent log variance, conditional variance and predictive moments, standardized residuals and lag-one diagnostics. Retained rows run by chain then draw with parameters in prior order, log variance by date and future returns by horizon. Chain summaries give proposal failures. Batch-mean Monte Carlo errors, effective sample sizes and classical between-chain diagnostics are null when unavailable.",
+  "examples": [
+    {
+      "chains": [
+        {
+          "id": 0,
+          "iterations": 12,
+          "local_rejections": 17,
+          "parameter_rejections": [
+            7,
+            5,
+            2,
+            0
+          ],
+          "path_rejections": 0,
+          "retained": 8,
+          "scale_rejections": 0,
+          "stream": 0
+        },
+        {
+          "id": 1,
+          "iterations": 12,
+          "local_rejections": 19,
+          "parameter_rejections": [
+            6,
+            4,
+            2,
+            0
+          ],
+          "path_rejections": 2,
+          "retained": 8,
+          "scale_rejections": 0,
+          "stream": 2
+        }
+      ],
+      "draws": null,
+      "estimates": {
+        "batch_size": 2,
+        "ess": [
+          8.71432400319,
+          9.53396993768,
+          7.6321975574,
+          null
+        ],
+        "mcse": [
+          0.170549271354,
+          0.0179465612179,
+          0.0280186313113,
+          null
+        ],
+        "mean": [
+          0.319575578909,
+          0.837433166446,
+          0.340759560384,
+          0.0
+        ],
+        "r_hat": [
+          1.91542520147,
+          1.31448890194,
+          4.2415721686,
+          null
+        ],
+        "variance": [
+          0.253474012502,
+          0.00307069207129,
+          0.00599160861383,
+          0.0
+        ]
+      },
+      "horizon": 2,
+      "log_variance": {
+        "batch_size": 2,
+        "ess": [
+          11.9165578194,
+          12.7004285162,
+          9.59996277137,
+          8.34592439428
+        ],
+        "mcse": [
+          0.215964231257,
+          0.180662768782,
+          0.243361676876,
+          0.265809220111
+        ],
+        "mean": [
+          0.198997282182,
+          0.212817041554,
+          0.0672801789723,
+          0.0142219355609
+        ],
+        "r_hat": [
+          1.51582496856,
+          1.2535558578,
+          1.4475856821,
+          1.54536876121
+        ],
+        "variance": [
+          0.555794801057,
+          0.414529743857,
+          0.568556890549,
+          0.589677461436
+        ]
+      },
+      "parameters": [
+        "mean",
+        "persistence",
+        "sigma",
+        "leverage"
+      ],
+      "periods": 4,
+      "predictive": {
+        "batch_size": 2,
+        "ess": [
+          13.2266545566,
+          16.0
+        ],
+        "mcse": [
+          0.296327100219,
+          0.288291220682
+        ],
+        "mean": [
+          0.567572454921,
+          0.108914881612
+        ],
+        "r_hat": [
+          0.936445640656,
+          0.954812511894
+        ],
+        "variance": [
+          1.16142923424,
+          1.32978924676
+        ]
+      },
+      "prior": {
+        "leverage": 0.0,
+        "mean": 0.0,
+        "nu": null,
+        "persistence": 0.8,
+        "sigma": 0.25,
+        "widths": [
+          0.5,
+          0.3,
+          0.2,
+          0.0
+        ]
+      },
+      "residual_acf": -0.391275934228,
+      "residuals": [
+        0.871915535293,
+        -1.03670061318,
+        0.0,
+        0.534927858235
+      ],
+      "sampling": {
+        "burn_in": 4,
+        "chains": 2,
+        "draws": 8,
+        "retain": false,
+        "seed": 17,
+        "thin": 1
+      },
+      "squared_acf": -0.0493507685909,
+      "variance": {
+        "batch_size": 2,
+        "ess": [
+          10.8509162427,
+          13.5086660666,
+          10.770956068,
+          8.89985117161
+        ],
+        "mcse": [
+          0.301596871033,
+          0.276295790648,
+          0.254748702782,
+          0.251080465254
+        ],
+        "mean": [
+          1.53477309121,
+          1.5070074612,
+          1.33762616852,
+          1.270633711
+        ],
+        "r_hat": [
+          1.44519478152,
+          1.1295940146,
+          1.35056540776,
+          1.49703384574
+        ],
+        "variance": [
+          0.987006639949,
+          1.03124297507,
+          0.69900167575,
+          0.561059077935
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "chains": {
+      "description": "Per-chain transition and rejection counts.",
+      "items": {
+        "$ref": "#/$defs/SamplingChain"
+      },
+      "type": "array"
+    },
+    "draws": {
+      "description": "Optional rows in chain then draw order. Each row concatenates parameters,\nlog variances in sample order and future returns from one through horizon.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "estimates": {
+      "$ref": "#/$defs/DrawSummary",
+      "description": "Posterior parameter moments on the original, constrained scales."
+    },
+    "horizon": {
+      "description": "Number of future returns per draw.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_variance": {
+      "$ref": "#/$defs/DrawSummary",
+      "description": "Natural logarithm of conditional variance by observation."
+    },
+    "parameters": {
+      "description": "Parameter order used by estimates, draws and rejection counts.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "periods": {
+      "description": "Number of observations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "predictive": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DrawSummary"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Future observation moments in horizon order, absent at horizon zero."
+    },
+    "prior": {
+      "$ref": "#/$defs/VolatilityPrior",
+      "description": "Parameter prior and fixed values in the supplied units."
+    },
+    "residual_acf": {
+      "description": "Lag-one correlation of standardized residuals, absent for a constant or single observation.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "residuals": {
+      "description": "Posterior mean of observations divided by their conditional standard deviations.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "sampling": {
+      "$ref": "#/$defs/SamplingSpec",
+      "description": "Original sampling and storage settings."
+    },
+    "squared_acf": {
+      "description": "Lag-one correlation of squared standardized residuals, absent if undefined.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "variance": {
+      "$ref": "#/$defs/DrawSummary",
+      "description": "Conditional variance in squared observation units, averaged after exponentiation."
+    }
+  },
+  "required": [
+    "periods",
+    "horizon",
+    "parameters",
+    "prior",
+    "estimates",
+    "log_variance",
+    "variance",
+    "residuals",
+    "sampling",
+    "chains"
+  ],
+  "title": "StochasticVolatilityFit",
+  "type": "object"
+}

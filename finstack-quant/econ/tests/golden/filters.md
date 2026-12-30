@@ -110,3 +110,15 @@ and separate stage 10 parameter-estimation comparisons remain open.
 | --- | --- |
 | filters.R | `a4a0184bf0fbdcf9c06ef524397094d2e78e5317240b6e697b5da91989362083` |
 | filters.rs (tests) | `c4d9bbec541a75ae30f0d57ff42a0cc7e32d72f70be1b843d145268074923be1` |
+
+## Stage 10.2 ARIMA integration
+
+Beveridge–Nelson uses the shared seasonal ARIMA fitter at ordinary
+order (p,1,q) without regressors. The conditional references above still
+apply. For exact likelihood the stationary growth state is filtered through
+each date, including uncertainty about earlier shocks. The final worksheet
+case uses a fixed MA(1) with coefficient +0.5 and unit shock variance.
+Its next growth has covariance 0.5 with the last growth and zero with
+all earlier rows. The entire future after that step has zero conditional
+mean. Compare the cycle against independent dense Gaussian conditioning
+to 2e−12, and the loading of 1.5 to 2e−14.

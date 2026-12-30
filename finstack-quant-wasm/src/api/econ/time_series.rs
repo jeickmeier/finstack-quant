@@ -38,9 +38,9 @@ pub fn baxter_king(
     to_js_value(&econ::baxter_king(&specification(&spec)?).map_err(to_js_err)?)
 }
 
-/// Compute a Beveridge–Nelson trend from a conditional ARIMA fit.
-/// @param spec - Supply finite chronological levels y, optional consecutive integer periods (default zero-based), nonnegative AR and MA orders p and q of first differences, and intercept to include a constant. Conditional sum of squares requires stationary growth, invertible positive-sign MA terms and positive residual degrees of freedom.
-/// @returns Long-horizon trend and transitory cycle in level units from the first scored innovation, periods, leading loss, drift per period, ARIMA estimates and long-run innovation loading. Coefficients use the full history and presample innovations are zero.
+/// Compute a Beveridge–Nelson trend from an ARIMA growth model.
+/// @param spec - Supply finite chronological levels y, optional consecutive integer periods (default zero-based), nonnegative AR and MA orders p and q of first differences, and intercept to include a constant. Choose method css (zero initial shocks), exact (stationary initial state), or css_exact (conditional start for exact estimation). Growth must be stationary with invertible positive-sign MA terms. Optional fixed supplies ar, ma, constant (equation intercept, zero if disabled), positive variance, and empty seasonal_ar, seasonal_ma and regression lists. Omit fixed to estimate on the full sample.
+/// @returns Long-horizon trend and transitory cycle in level units from the first scored innovation, periods, leading loss, drift per period, ARIMA estimates and long-run innovation loading. Each projection uses the filtered growth state through that date.
 /// @throws Error - Throws for invalid data or configuration, insufficient support or numerical failure.
 #[wasm_bindgen(js_name = beveridgeNelson, unchecked_return_type = "generated.econ.BeveridgeNelsonFit")]
 pub fn beveridge_nelson(

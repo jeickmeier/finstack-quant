@@ -1,0 +1,40 @@
+name: Econ Julia comparisons
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Econ reference studies
+        type: choice
+        options:
+          - all
+          - "8"
+          - "9"
+          - "10"
+        default: all
+
+permissions:
+  contents: read
+
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Julia
+        uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: julia@1.13.5
+          cache: false
+      - name: Install the R fixture reader for VAR
+        if: inputs.stage == 'all' || inputs.stage == '9'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends r-base-core r-cran-jsonlite
+      - name: Run pinned studies
+        env:
+          STAGE: ${{ inputs.stage }}
+        run: mise run --skip-tools --tool julia@1.13.5 econ-julia-test --stage "$STAGE"

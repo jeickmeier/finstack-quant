@@ -4,7 +4,8 @@ mod dynamic;
 mod regime;
 mod threshold;
 
-use regime::lagged;
+pub(crate) use regime::lagged;
+pub(crate) use threshold::{Split, search};
 
 pub use dynamic::{DynamicRegressionFit, DynamicRegressionSpec, dynamic_regression};
 pub use regime::{RegimeFit, RegimeSpec, regime};

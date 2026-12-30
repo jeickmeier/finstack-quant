@@ -121,6 +121,32 @@ pub(super) fn engle_granger_spec() -> EngleGrangerSpec {
     }
 }
 
+pub(super) const BASKET_LEVELS: [f64; 36] = [
+    1., 2., 4., 2., 4., 3., 3., 5., 6., 5., 2., 2., 2., 7., 8., 6., 8., 4., 9., 2., 1., 4., 8., 7.,
+    3., 9., 6., 7., 3., 4., 8., 7., 3., 2., 8., 2.,
+];
+
+pub(super) fn basket_spec() -> crate::BasketSpec {
+    crate::BasketSpec {
+        names: vec!["a".into(), "b".into(), "c".into()],
+        grid: vec![-2, -1, 0, 1, 2],
+        gross_units: 4,
+        max_net_units: 0,
+        max_legs: 3,
+        min_std: 1.5,
+        max_std: Some(2.),
+        exposures: vec![crate::BasketExposure {
+            loadings: vec![1., 2., -1.],
+            lower: 0.,
+            upper: 1.,
+        }],
+        turnover: Some(crate::BasketTurnover {
+            previous_units: vec![2, 0, -2],
+            max_units: 2,
+        }),
+    }
+}
+
 pub(super) fn johansen_spec() -> JohansenSpec {
     JohansenSpec {
         names: vec!["a".into(), "b".into()],
@@ -302,6 +328,7 @@ pub(crate) fn dcc_example() -> DccSpec {
             .collect(),
         marginal: GarchSpec::default(),
         constant: false,
+        corrected: false,
         forecast: VolatilitySpec {
             horizon: 1,
             seed: 42,

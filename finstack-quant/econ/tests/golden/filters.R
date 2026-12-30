@@ -93,3 +93,12 @@ z <- y-trend_mu-cycle_mu
 print(drop(cycle_mu + (cycle_cov+t(cross)) %*% solve(V,z)))
 print(sapply(seq_len(n),function(k)
     cycle_mu[k] + (cycle_cov+t(cross))[k,1:k] %*% solve(V[1:k,1:k,drop=FALSE],z[1:k])))
+
+# Exact BN with fixed MA(1) coefficient +0.5. Condition next growth on its
+# full observed prefix using the stationary Toeplitz covariance. Later growth
+# has zero covariance with the entire prefix and hence zero projection.
+growth <- diff(c(1,2,3,5,8,4,2,7))
+print(sapply(seq_along(growth),function(k) {
+    V <- toeplitz(c(1.25,rep(0.5,min(1,k-1)),numeric(max(0,k-2))))
+    -0.5*solve(V,growth[1:k])[k]
+}))

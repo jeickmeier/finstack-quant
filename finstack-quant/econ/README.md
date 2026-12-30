@@ -25,6 +25,14 @@ The [case map](tests/golden/2026-12-29-stage9.md) gives independent checks,
 sample restrictions and interpretation by family. See the
 [contract table](../../docs/CONTRACTS.md#time-series-structural-shocks-and-forecast-accuracy)
 for the corresponding Python, Rust and WASM calls.
+To explain quarterly growth revisions, follow the
+[latent states notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/latent_states.ipynb).
+Use `vintage_bridge` to see which indicators were carried forward, `grouped_news`
+to attribute revisions and new releases, and `forecast_accuracy` to score frozen
+forecasts. The [latent model evidence](tests/golden/2026-12-29-stage10.md)
+and [API table](../../docs/CONTRACTS.md#latent-states-volatility-and-nowcasting)
+cover the supported estimation, simulation and nowcasting options.
+
 For an economic scenario and its effect on an issuer, start with
 [quarterly borrower forecasts](#quarterly-borrower-forecasts).
 The [credit review notebook](../../finstack-quant-py/examples/notebooks/10_capstone/credit_review.ipynb)
@@ -318,6 +326,114 @@ of losses against a benchmark loss. Negate returns if greater returns
 are better. For `deflated_sharpe`, supply per-period excess returns,
 the effective number of independent trials and the cross-trial standard
 deviation of per-period Sharpes.
+
+### Pairs and baskets
+
+Screen formation paths with `pair_distances`. For integrated levels use
+`engle_granger` or `johansen` and inspect the evidence before choosing a hedge.
+For stationary inputs, `least_predictable_basket` returns the unconstrained
+direction with the smallest one-step VAR(1) fitted variance share. Check
+exposures and out-of-sample stationarity separately.
+
+Use `constrained_basket` to minimize the same fitted share on a finite grid.
+In this example each unit represents a quarter of gross weight. Two portfolios
+satisfy the limits. The winner changes two units from the previous holdings.
+The unannualized dispersion limits apply to the last 11 training levels.
+
+```python
+from finstack_quant import econ
+
+panel = [
+    [1, 2, 4],
+    [2, 4, 3],
+    [3, 5, 6],
+    [5, 2, 2],
+    [2, 7, 8],
+    [6, 8, 4],
+    [9, 2, 1],
+    [4, 8, 7],
+    [3, 9, 6],
+    [7, 3, 4],
+    [8, 7, 3],
+    [2, 8, 2],
+]
+fit = econ.constrained_basket(
+    panel,
+    {
+        "names": ["a", "b", "c"],
+        "grid": [-2, -1, 0, 1, 2],
+        "gross_units": 4,
+        "max_net_units": 0,
+        "max_legs": 3,
+        "min_std": 1.5,
+        "max_std": 2.0,
+        "exposures": [{"loadings": [1, 2, -1], "lower": 0, "upper": 1}],
+        "turnover": {"previous_units": [2, 0, -2], "max_units": 2},
+    },
+)
+# Keep the selected [0.5, -0.25, -0.25] fixed on later observations.
+held_out = econ.basket_spread([[6, 3, 5], [8, 2, 6]], fit["weights"])
+```
+
+The same example panel can illustrate the other formation methods. For
+each comparison below the sample ends before the observations being scored.
+Choose parameters on an earlier validation window in a real study.
+
+```python
+names = ["a", "b", "c"]
+partial = econ.partial_cointegration(
+    [4, 3, 6, 2, 8, 4, 1, 7, 6, 4, 3, 2],
+    [1, 2, 3, 5, 2, 6, 9, 4, 3, 7, 8, 2],
+    training=10,
+    persistence=[-0.5, 0, 0.5, 0.8],
+    shares=[0, 0.25, 0.5, 0.75, 1],
+)
+later_transient = partial["transient"][10:]
+percentiles = econ.vine_scores(panel, names, training=8)["probabilities"]
+groups = econ.pair_clusters(panel[:8], names, cutoff=0.5)
+continuous = econ.sparse_basket(panel[:8], names, max_legs=2)
+errors = econ.kernel_residuals(panel, names, training=8, bandwidth=1, penalty=0.1)
+```
+
+The last column is the target for the vine and kernel models. The groups
+and continuous weights above are independent screens. Use the exact grid
+method when exposure or turnover constraints must hold.
+
+For an OU spread, use `ou_fit` to estimate equilibrium, speed and diffusion
+on formation data, or supply those coefficients directly. This example uses
+unit speed and diffusion. The cycle assumes continuous observation and a
+fixed round-trip cost of 0.5 spread units.
+
+```python
+from finstack_quant import econ
+
+duration = econ.ou_passage(start=-0.5, target=1, mean=0, speed=1, diffusion=1)
+cycle = econ.ou_thresholds(mean=0, speed=1, diffusion=1, cost=0.5)
+# Enter long at about -0.779 and liquidate at about +0.779.
+```
+
+This small example illustrates the timing of a prespecified two-leg spread.
+The thresholds are illustrative. Both windows use the same signed hedge.
+
+```python
+from finstack_quant import econ
+
+formation = [[10, 10], [12, 10], [10, 10], [12, 10]]
+later = [[11, 10], [13, 10], [12, 10], [11, 10], [9, 10]]
+weights = [1, -1]
+history = econ.basket_spread(formation, weights)
+observed = econ.basket_spread(later, weights)
+scores = econ.spread_scores(history, observed)
+targets = econ.band_positions(scores, entry=2, exit=0)
+# scores [0, 2, 1, 0, -2] and targets [0, -1, -1, 0, 1]
+```
+
+For an adaptive baseline, `rolling_spread_scores(y, window)` uses only
+the preceding window. The first output belongs to zero-based row `window`.
+Targets start flat, close without a same-row reversal and remain open at
+the end if no exit occurred. They are available **after** observing the
+score. Fills, sizing, borrow and costs require separate assumptions.
+See the [method comparison and validation guide](PAIRS_AND_BASKETS.md).
 
 ### Choose a study
 

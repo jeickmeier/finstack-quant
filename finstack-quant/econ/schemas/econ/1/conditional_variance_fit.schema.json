@@ -1,0 +1,834 @@
+{
+  "$defs": {
+    "DiagnosticFit": {
+      "additionalProperties": false,
+      "description": "One regression or innovation test with its effective row and parameter counts.",
+      "properties": {
+        "denominator_df": {
+          "description": "Residual degrees of freedom for RESET.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "df": {
+          "description": "Chi-squared or numerator F degrees of freedom when applicable.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "law": {
+          "$ref": "#/$defs/DiagnosticLaw",
+          "description": "Reference law and tail convention."
+        },
+        "n_obs": {
+          "description": "Effective rows after dropping any incomplete lag or embedding prefix.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Nominal probability, omitted for descriptive statistics.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "statistic": {
+          "description": "Dimensionless test statistic.",
+          "format": "double",
+          "type": "number"
+        },
+        "test": {
+          "$ref": "#/$defs/DiagnosticTest",
+          "description": "Test applied to the original or fitted innovations."
+        }
+      },
+      "required": [
+        "test",
+        "n_obs",
+        "statistic",
+        "law"
+      ],
+      "type": "object"
+    },
+    "DiagnosticLaw": {
+      "description": "Reference distribution for the reported statistic.",
+      "oneOf": [
+        {
+          "const": "chi_squared",
+          "description": "Upper-tail chi-squared test.",
+          "type": "string"
+        },
+        {
+          "const": "f",
+          "description": "Upper-tail F test.",
+          "type": "string"
+        },
+        {
+          "const": "normal",
+          "description": "Two-sided standard normal test.",
+          "type": "string"
+        },
+        {
+          "const": "descriptive",
+          "description": "No model-free reference probability supplied.",
+          "type": "string"
+        }
+      ]
+    },
+    "DiagnosticTest": {
+      "description": "Null hypotheses and auxiliary regressions for consecutive innovations.",
+      "oneOf": [
+        {
+          "const": "reset",
+          "description": "Ramsey F test adding fitted powers two through order.",
+          "type": "string"
+        },
+        {
+          "const": "bds",
+          "description": "Brock–Dechert–Scheinkman independence test at one embedding dimension.",
+          "type": "string"
+        },
+        {
+          "const": "likelihood_ratio",
+          "description": "Gaussian likelihood ratio for excluded mean regressors.",
+          "type": "string"
+        },
+        {
+          "const": "score",
+          "description": "Gaussian score test for excluded mean regressors.",
+          "type": "string"
+        },
+        {
+          "const": "white",
+          "description": "Squared residual LM test on the design and all quadratic products.",
+          "type": "string"
+        },
+        {
+          "const": "breusch_pagan",
+          "description": "Studentized Breusch–Pagan test on squared residuals.",
+          "type": "string"
+        },
+        {
+          "const": "glejser",
+          "description": "Absolute residual LM test.",
+          "type": "string"
+        },
+        {
+          "const": "harvey",
+          "description": "Log squared residual LM test.",
+          "type": "string"
+        },
+        {
+          "const": "arch",
+          "description": "Engle squared residual lag regression.",
+          "type": "string"
+        },
+        {
+          "const": "durbin_watson",
+          "description": "First difference energy divided by residual energy.",
+          "type": "string"
+        },
+        {
+          "const": "breusch_godfrey",
+          "description": "Residual lag LM test with zero initial conditions.",
+          "type": "string"
+        },
+        {
+          "const": "box_pierce",
+          "description": "Sum of squared sample autocorrelations times sample size.",
+          "type": "string"
+        },
+        {
+          "const": "ljung_box",
+          "description": "Finite sample weighted portmanteau statistic.",
+          "type": "string"
+        },
+        {
+          "const": "sign_bias",
+          "description": "Joint Engle–Ng sign and size test on standardized innovations.",
+          "type": "string"
+        }
+      ]
+    },
+    "VarianceInference": {
+      "additionalProperties": false,
+      "description": "Observed-information and robust covariance in the original parameterization.",
+      "properties": {
+        "hessian_covariance": {
+          "description": "Inverse observed negative log likelihood Hessian.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "hessian_errors": {
+          "description": "Observed-information standard errors in parameter units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "joint_stability": {
+          "description": "Joint Nyblom statistic, absent for singular score information.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "names": {
+          "description": "Free parameters in matrix and score order, lags numbered from one.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "robust_covariance": {
+          "description": "Independent-score sandwich covariance without a finite-sample correction.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "robust_errors": {
+          "description": "Sandwich standard errors in parameter units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "stability": {
+          "description": "Individual Nyblom cumulative-score stability statistics.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "hessian_covariance",
+        "robust_covariance",
+        "hessian_errors",
+        "robust_errors",
+        "stability"
+      ],
+      "type": "object"
+    },
+    "VarianceLaw": {
+      "description": "Symmetric standardized innovation family. Each density has unit variance.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Standard normal.",
+          "properties": {
+            "kind": {
+              "const": "normal",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Student t divided by its population standard deviation.",
+          "properties": {
+            "kind": {
+              "const": "student_t",
+              "type": "string"
+            },
+            "nu": {
+              "description": "Degrees of freedom above two.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "nu"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exponential power density scaled to unit variance.",
+          "properties": {
+            "kind": {
+              "const": "generalized_error",
+              "type": "string"
+            },
+            "shape": {
+              "description": "Positive exponent, two for Gaussian and one for Laplace.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "shape"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VarianceModel": {
+      "description": "Conditional variance equation. All arrays begin at lag one.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Finite-order autoregression in squared residuals.",
+          "properties": {
+            "alpha": {
+              "description": "Nonempty nonnegative shock loadings summing to less than one.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "arch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Stationary GARCH with nonnegative loadings summing to less than one.",
+          "properties": {
+            "alpha": {
+              "description": "Nonempty squared-residual slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "beta": {
+              "description": "Nonempty lagged conditional variance slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "garch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha",
+            "beta"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Threshold GARCH, with negative-shock loading alpha + gamma.",
+          "properties": {
+            "alpha": {
+              "description": "Nonnegative positive-shock slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "beta": {
+              "description": "Nonnegative lagged conditional variance slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "gamma": {
+              "description": "Extra slopes aligned to alpha, with nonnegative total negative-shock slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "gjr",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha",
+            "gamma",
+            "beta"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exponential GARCH with centered absolute and signed standardized shocks.",
+          "properties": {
+            "alpha": {
+              "description": "Slopes on |z| − E|z| by shock lag.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "beta": {
+              "description": "Stable lag polynomial for log conditional variance.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "gamma": {
+              "description": "Slopes on signed z, aligned to alpha.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "egarch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha",
+            "gamma",
+            "beta"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Asymmetric power GARCH for volatility raised to delta.",
+          "properties": {
+            "alpha": {
+              "description": "Nonnegative transformed shock slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "beta": {
+              "description": "Nonnegative lagged powered volatility slopes.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "delta": {
+              "description": "Positive power, below Student degrees of freedom when applicable.",
+              "format": "double",
+              "type": "number"
+            },
+            "gamma": {
+              "description": "Sign effects in (−1,1), aligned to alpha, in |e| − gamma e.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "aparch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha",
+            "gamma",
+            "beta",
+            "delta"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Integrated GARCH(1,1) with unit total persistence.",
+          "properties": {
+            "alpha": {
+              "description": "Squared shock slope in (0,1], leaving one minus alpha on lagged variance.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "igarch",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Engle–Lee component GARCH with a permanent and transitory component.",
+          "properties": {
+            "alpha": {
+              "description": "Nonnegative transitory shock slope.",
+              "format": "double",
+              "type": "number"
+            },
+            "beta": {
+              "description": "Nonnegative transitory variance slope.",
+              "format": "double",
+              "type": "number"
+            },
+            "initial_component": {
+              "description": "Fixed first permanent variance in squared return units.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "component",
+              "type": "string"
+            },
+            "phi": {
+              "description": "Permanent shock slope in `[0, beta]`.",
+              "format": "double",
+              "type": "number"
+            },
+            "rho": {
+              "description": "Permanent persistence above alpha + beta and below one.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha",
+            "beta",
+            "rho",
+            "phi",
+            "initial_component"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "FIGARCH(1,d,1) with a truncated ARCH infinity representation.",
+          "properties": {
+            "beta": {
+              "description": "Lagged variance coefficient in [0,d+phi], strictly below one.",
+              "format": "double",
+              "type": "number"
+            },
+            "d": {
+              "description": "Fractional integration parameter in (0,1).",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "figarch",
+              "type": "string"
+            },
+            "phi": {
+              "description": "Short-run autoregressive coefficient in [0,(1−d)/2].",
+              "format": "double",
+              "type": "number"
+            },
+            "truncation": {
+              "description": "Positive number of retained squared-residual lags.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "phi",
+            "beta",
+            "d",
+            "truncation"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fractionally integrated log variance with centered absolute and signed shocks.",
+          "properties": {
+            "alpha": {
+              "description": "Slope on |z| − E|z|.",
+              "format": "double",
+              "type": "number"
+            },
+            "beta": {
+              "description": "Persistence in (−1,1) of centered log variance.",
+              "format": "double",
+              "type": "number"
+            },
+            "d": {
+              "description": "Fractional integration parameter in (0,0.5).",
+              "format": "double",
+              "type": "number"
+            },
+            "gamma": {
+              "description": "Signed standardized shock slope.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "fiegarch",
+              "type": "string"
+            },
+            "truncation": {
+              "description": "Positive number of fractional shock weights, counting lag one.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "alpha",
+            "gamma",
+            "beta",
+            "d",
+            "truncation"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/conditional_variance_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Dated in-sample variances, standardized residuals, fitted parameters, persistence or fractional integration index, conditional likelihood, variance forecasts by horizon and next-step news impact in squared return units. Divergent exponential forecasts are null. Hessian and robust standard errors, score stability statistics and joint sign bias are reported when identifiable, with warnings for unavailable diagnostics.",
+  "examples": [
+    {
+      "component": null,
+      "distribution": {
+        "kind": "normal"
+      },
+      "forecasts": [
+        2.5,
+        2.2
+      ],
+      "inference": null,
+      "initial_variance": 2.0,
+      "iterations": 0,
+      "log_likelihood": -3.51551212348,
+      "mean": 0.0,
+      "model": {
+        "alpha": [
+          0.1
+        ],
+        "beta": [
+          0.7
+        ],
+        "kind": "garch"
+      },
+      "news_impact": [
+        1.6,
+        2.5,
+        2.5
+      ],
+      "omega": 0.2,
+      "periods": [
+        0
+      ],
+      "persistence": 0.8,
+      "sign_bias": null,
+      "simulated_paths": 0,
+      "standardized_residuals": [
+        2.12132034356
+      ],
+      "variance": [
+        2.0
+      ],
+      "warnings": [
+        "Sign bias requires additional observations"
+      ]
+    }
+  ],
+  "properties": {
+    "component": {
+      "description": "Permanent variances by date for component GARCH, otherwise absent.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "distribution": {
+      "$ref": "#/$defs/VarianceLaw",
+      "description": "Estimated or fixed innovation density."
+    },
+    "forecasts": {
+      "description": "Expected variance at each future step, absent for divergent exponential moments.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "inference": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VarianceInference"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Joint likelihood inference when estimated with usable curvature."
+    },
+    "initial_variance": {
+      "description": "First conditional variance in squared return units.",
+      "format": "double",
+      "type": "number"
+    },
+    "iterations": {
+      "description": "Number of BFGS updates, zero when filtering.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "log_likelihood": {
+      "description": "Total conditional log likelihood including the fixed initial state.",
+      "format": "double",
+      "type": "number"
+    },
+    "mean": {
+      "description": "Mean return in input units.",
+      "format": "double",
+      "type": "number"
+    },
+    "model": {
+      "$ref": "#/$defs/VarianceModel",
+      "description": "Estimated or fixed variance dynamics."
+    },
+    "news_impact": {
+      "description": "One-step variance for each replacement residual, in supplied news order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "omega": {
+      "description": "Conditional intercept or log level in the model's natural units.",
+      "format": "double",
+      "type": "number"
+    },
+    "periods": {
+      "description": "Ordered input labels. A gap in labels never inserts missing observations.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "persistence": {
+      "description": "Expected persistence, sum of log-variance slopes for EGARCH,\npermanent rho for component GARCH or fractional index d.",
+      "format": "double",
+      "type": "number"
+    },
+    "sign_bias": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DiagnosticFit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Joint sign and size bias diagnostic on standardized residuals when estimable."
+    },
+    "simulated_paths": {
+      "description": "Number of simulated paths, zero for analytic forecasts.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "standardized_residuals": {
+      "description": "Mean-adjusted returns in conditional standard deviation units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "variance": {
+      "description": "Filtered conditional variances in squared return units, including initialization.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "warnings": {
+      "description": "Unavailable diagnostics, divergent moments and finite truncation details.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "periods",
+    "mean",
+    "omega",
+    "model",
+    "distribution",
+    "initial_variance",
+    "persistence",
+    "variance",
+    "standardized_residuals",
+    "log_likelihood",
+    "iterations",
+    "forecasts",
+    "simulated_paths",
+    "news_impact",
+    "warnings"
+  ],
+  "title": "ConditionalVarianceFit",
+  "type": "object"
+}

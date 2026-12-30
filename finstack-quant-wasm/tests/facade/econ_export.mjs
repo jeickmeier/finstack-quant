@@ -165,6 +165,59 @@ assert.deepEqual(short.means, sparse.means);
 assert.equal(short.covariance, null);
 assert.ok(short.reason);
 
+// Reproduce the 24 R-checked forecasts in econ/tests/mixed_frequency.rs.
+// The installed Python replay compares every returned monthly and quarterly field.
+if (full) {
+  const history = {
+    series: [{ name: 's', aggregation: 'sum' }],
+    releases: [
+      { id: 'first', name: 's', month: 41, available: 100, value: 2.1 },
+      { id: 'revised', name: 's', month: 41, available: 120, value: -0.2 },
+    ],
+    first_month: 0,
+    last_month: 41,
+    initial: [
+      -0.5, -0.4, 0, 0.5, 0.8, 0.3, -0.2, -0.7, -0.6, -0.1, 0.35, 0.8, 0.85, 0.4, 0.1, -0.35, -0.85,
+      -0.65, -0.1, 0.15, 0.65, 0.7, 0.4, -0.1, -0.6, -0.35, 0.1, 0.55, 0.7, 0.3, 0.25, -0.35, -0.45,
+      -0.7, -0.1, 0.05, 0.4, 0.9, 0.35, 0.6,
+    ],
+    lags: 1,
+    intercept: false,
+    horizon: 12,
+    seed: 74,
+    draws: 2048,
+    burn_in: 128,
+    retain_draws: false,
+  };
+  const minnesota = {
+    own_lag: [0.45],
+    scales: [0.5],
+    tightness: 0.15,
+    decay: 1.0,
+    sum_of_coefficients: null,
+    co_persistence: null,
+    cross: null,
+  };
+  for (const cross of [null, 0.4]) {
+    for (const [cutoff, source] of [
+      [90, null],
+      [100, 'first'],
+      [120, 'revised'],
+    ]) {
+      for (const month of [44, 47, 50, 53]) {
+        const fit = recorded.mixedVar({
+          ...history,
+          cutoff,
+          parameters: { minnesota: { ...minnesota, cross } },
+          target: { name: 's', month },
+        });
+        assert.equal(fit.source_ids[41], source);
+        assert.equal(fit.nowcast.target.month, month);
+      }
+    }
+  }
+}
+
 process.stdout.write(
   JSON.stringify(calls, (_, value) => (ArrayBuffer.isView(value) ? Array.from(value) : value))
 );

@@ -1,0 +1,44 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/ou_bands.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Optimal long-spread OU cycle with fixed round-trip cost and continuous monitoring.",
+  "examples": [
+    {
+      "cycle_time": 6.87189046209,
+      "entry": -0.778624719721,
+      "exit": 0.778624719721,
+      "reward_rate": 0.153851323049
+    }
+  ],
+  "properties": {
+    "cycle_time": {
+      "description": "Mean time from entry to exit plus waiting flat for the next entry.",
+      "format": "double",
+      "type": "number"
+    },
+    "entry": {
+      "description": "Lower level at which to enter long, in spread units.",
+      "format": "double",
+      "type": "number"
+    },
+    "exit": {
+      "description": "Upper level at which to exit, in spread units.",
+      "format": "double",
+      "type": "number"
+    },
+    "reward_rate": {
+      "description": "Expected net spread units earned per time unit over repeated cycles.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "entry",
+    "exit",
+    "cycle_time",
+    "reward_rate"
+  ],
+  "title": "OuBands",
+  "type": "object"
+}

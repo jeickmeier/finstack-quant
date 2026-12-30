@@ -2,8 +2,8 @@
 use finstack_quant_core::Error;
 use finstack_quant_econ::{
     AdfRegression, AdfSpec, BaxterKingSpec, BeveridgeNelsonSpec, BoostedHpSpec,
-    CorrelatedComponentsSpec, HamiltonSpec, HpStopping, baxter_king, beveridge_nelson, boosted_hp,
-    correlated_components, hamilton,
+    CorrelatedComponentsSpec, HamiltonSpec, HpStopping, SarimaMethod, baxter_king,
+    beveridge_nelson, boosted_hp, correlated_components, hamilton,
 };
 
 fn levels() -> Vec<f64> {
@@ -106,6 +106,8 @@ fn beveridge_nelson_removes_future_drift_and_retains_signed_shocks() {
         p: 1,
         q: 0,
         intercept: true,
+        method: SarimaMethod::Css,
+        fixed: None,
     };
     let fit = beveridge_nelson(&spec).unwrap();
     assert_eq!(fit.periods, [2, 3, 4, 5, 6, 7]);
@@ -135,7 +137,7 @@ fn beveridge_nelson_removes_future_drift_and_retains_signed_shocks() {
     spec.q = 1;
     let ma = beveridge_nelson(&spec).unwrap();
     assert_eq!(ma.lost_start, 1);
-    close(&ma.model.coefficients, &[-0.4954896024970896], 1e-6);
+    close(&ma.model.ma, &[-0.4954896024970896], 1e-6);
     close(
         &ma.cycle,
         &[
@@ -153,6 +155,43 @@ fn beveridge_nelson_removes_future_drift_and_retains_signed_shocks() {
     spec.p = 1;
     spec.q = 0;
     assert!(beveridge_nelson(&spec).is_err());
+}
+
+#[test]
+fn beveridge_nelson_exact_conditions_on_the_initial_ma_state() {
+    let fit = beveridge_nelson(&BeveridgeNelsonSpec {
+        y: levels(),
+        periods: None,
+        p: 0,
+        q: 1,
+        intercept: false,
+        method: SarimaMethod::Exact,
+        fixed: Some(finstack_quant_econ::SarimaFixed {
+            ar: vec![],
+            ma: vec![0.5],
+            seasonal_ar: vec![],
+            seasonal_ma: vec![],
+            regression: vec![],
+            constant: 0.,
+            variance: 1.,
+        }),
+    })
+    .unwrap();
+    assert_eq!(fit.lost_start, 1);
+    close(
+        &fit.cycle,
+        &[
+            -0.4,
+            -0.2857142857142857,
+            -0.8470588235294119,
+            -1.0733137829912023,
+            2.5347985347985347,
+            -0.2673503021424647,
+            -2.366_216_525_520_714,
+        ],
+        2e-12,
+    );
+    close(&[fit.loading], &[1.5], 2e-14);
 }
 
 fn structural() -> CorrelatedComponentsSpec {

@@ -79,14 +79,14 @@ pub(super) const ARTIFACTS: &[SchemaArtifact] = &[
         BeveridgeNelsonFit,
         "beveridge_nelson_fit",
         Output,
-        "Long-horizon trend and transitory cycle in level units from the first scored innovation, periods, leading loss, drift per period, ARIMA estimates and long-run innovation loading. Coefficients use the full history and presample innovations are zero.",
+        "Long-horizon trend and transitory cycle in level units from the first scored innovation, periods, leading loss, drift per period, ARIMA estimates and long-run innovation loading. Each projection uses the filtered growth state through that date.",
         crate::beveridge_nelson(&super::filters::beveridge_nelson())?
     ),
     econ_schema!(
         BeveridgeNelsonSpec,
         "beveridge_nelson_spec",
         Input,
-        "Compute a Beveridge–Nelson trend from a conditional ARIMA fit.",
+        "Compute a Beveridge–Nelson trend from an ARIMA growth model.",
         super::filters::beveridge_nelson()
     ),
     econ_schema!(

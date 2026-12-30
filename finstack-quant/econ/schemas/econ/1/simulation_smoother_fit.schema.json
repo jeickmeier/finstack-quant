@@ -1,0 +1,340 @@
+{
+  "$defs": {
+    "DrawSummary": {
+      "additionalProperties": false,
+      "description": "Coordinatewise summaries pooled over chains using equal draw weights.",
+      "properties": {
+        "batch_size": {
+          "description": "Full batch length, floor square root of retained draws per chain.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ess": {
+          "description": "Effective sample sizes from nonoverlapping batch means, capped at the sample count.\nAbsent for constant coordinates or fewer than two full batches per chain.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "mcse": {
+          "description": "Monte Carlo errors of means using the positive batch variance with an iid variance floor.\nUnavailable when effective sample sizes cannot be estimated.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "mean": {
+          "description": "Arithmetic means over retained draws.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "r_hat": {
+          "description": "Classical unsplit Gelman–Rubin scale reduction, absent for one chain,\none draw per chain, or zero within-chain variation.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "variance": {
+          "description": "Sample variances with divisor N − 1, absent with one draw.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "mean",
+        "ess",
+        "mcse",
+        "r_hat",
+        "batch_size"
+      ],
+      "type": "object"
+    },
+    "SamplingChain": {
+      "additionalProperties": false,
+      "description": "Reproducible chain metadata, including attempts discarded during burn-in or thinning.",
+      "properties": {
+        "id": {
+          "description": "Zero-based chain identifier.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "iterations": {
+          "description": "Total transitions including burn-in.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "local_rejections": {
+          "description": "Rejected single-site volatility moves.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "parameter_rejections": {
+          "description": "Rejected parameter proposals in parameter order. Fixed parameters have none.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "path_rejections": {
+          "description": "Failed latent-path Metropolis proposals. Exact Gaussian smoothers always return zero.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retained": {
+          "description": "Retained iterations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scale_rejections": {
+          "description": "Rejected Student scale updates under leverage.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stream": {
+          "description": "Path index passed to Core’s PCG64 stream mixer. Forecasts use odd indices.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "stream",
+        "iterations",
+        "retained",
+        "path_rejections",
+        "local_rejections",
+        "parameter_rejections",
+        "scale_rejections"
+      ],
+      "type": "object"
+    },
+    "SamplingSpec": {
+      "additionalProperties": false,
+      "description": "Independent chains with a common retention schedule.",
+      "properties": {
+        "burn_in": {
+          "description": "Initial transitions discarded per chain.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "chains": {
+          "description": "Positive number of independent chains.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "draws": {
+          "description": "Positive retained count per chain.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retain": {
+          "description": "Also return individual draws in chain-major order.",
+          "type": "boolean"
+        },
+        "seed": {
+          "description": "PCG64 seed used with distinct stream selectors.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "thin": {
+          "description": "Positive transitions between retained iterations, including after burn-in.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "chains",
+        "burn_in",
+        "thin",
+        "draws",
+        "seed",
+        "retain"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/simulation_smoother_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Exact smoothed means and same-date covariance blocks, draw moments in date then state order, lag-one covariance blocks ordered current state then previous state, chain diagnostics and optional paths in chain then draw order. Batch means give Monte Carlo errors and effective sample sizes. Undefined diagnostics are null.",
+  "examples": [
+    {
+      "chains": [
+        {
+          "id": 0,
+          "iterations": 8,
+          "local_rejections": 0,
+          "parameter_rejections": [],
+          "path_rejections": 0,
+          "retained": 8,
+          "scale_rejections": 0,
+          "stream": 0
+        },
+        {
+          "id": 1,
+          "iterations": 8,
+          "local_rejections": 0,
+          "parameter_rejections": [],
+          "path_rejections": 0,
+          "retained": 8,
+          "scale_rejections": 0,
+          "stream": 2
+        }
+      ],
+      "conditional_covariance": [
+        0.5
+      ],
+      "conditional_mean": [
+        1.0
+      ],
+      "lag_covariance": [],
+      "paths": null,
+      "periods": 1,
+      "sampling": {
+        "burn_in": 0,
+        "chains": 2,
+        "draws": 8,
+        "retain": false,
+        "seed": 13,
+        "thin": 1
+      },
+      "states": 1,
+      "summary": {
+        "batch_size": 2,
+        "ess": [
+          16.0
+        ],
+        "mcse": [
+          0.195790930865
+        ],
+        "mean": [
+          0.943587540904
+        ],
+        "r_hat": [
+          1.02761722619
+        ],
+        "variance": [
+          0.613345417741
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "chains": {
+      "description": "Chain identifiers and transition counts.",
+      "items": {
+        "$ref": "#/$defs/SamplingChain"
+      },
+      "type": "array"
+    },
+    "conditional_covariance": {
+      "description": "Exact same-date smoothed covariance blocks in row-major order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "conditional_mean": {
+      "description": "Exact smoothed state means in date then coordinate order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "lag_covariance": {
+      "description": "Sample covariance blocks of current against preceding states, from the second date,\nrow-major by current then previous coordinate. Absent with one pooled draw.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "paths": {
+      "description": "Optional paths ordered by chain then retained iteration, date then state within a row.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "periods": {
+      "description": "Sample dates including entirely missing rows.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "sampling": {
+      "$ref": "#/$defs/SamplingSpec",
+      "description": "Original sampling and storage settings."
+    },
+    "states": {
+      "description": "State coordinates per date.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "summary": {
+      "$ref": "#/$defs/DrawSummary",
+      "description": "Simulated state moments in date then coordinate order."
+    }
+  },
+  "required": [
+    "periods",
+    "states",
+    "conditional_mean",
+    "conditional_covariance",
+    "summary",
+    "sampling",
+    "chains"
+  ],
+  "title": "SimulationSmootherFit",
+  "type": "object"
+}

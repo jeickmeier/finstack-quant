@@ -1,0 +1,639 @@
+{
+  "$defs": {
+    "SarimaCriterion": {
+      "description": "Gaussian criteria minimized on common response rows.",
+      "oneOf": [
+        {
+          "const": "aic",
+          "description": "Akaike information criterion.",
+          "type": "string"
+        },
+        {
+          "const": "aicc",
+          "description": "Finite-sample corrected Akaike criterion, requiring n greater than k + 1.",
+          "type": "string"
+        },
+        {
+          "const": "bic",
+          "description": "Bayesian information criterion.",
+          "type": "string"
+        },
+        {
+          "const": "hq",
+          "description": "Hannan–Quinn information criterion.",
+          "type": "string"
+        }
+      ]
+    },
+    "SarimaDifferencing": {
+      "additionalProperties": false,
+      "description": "Sequential differencing before candidate ARMA fits. Tests use a 5% size.",
+      "properties": {
+        "bandwidth": {
+          "description": "Largest Bartlett lag for each ordinary KPSS test. Zero uses sample variance.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "PCG stream-zero seed for HEGY. Unused without seasonal testing.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "simulations": {
+          "description": "HEGY Gaussian null draws, at least 19. Unused without seasonal testing.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bandwidth",
+        "simulations",
+        "seed"
+      ],
+      "type": "object"
+    },
+    "SarimaFixed": {
+      "additionalProperties": false,
+      "description": "Fully specified parameter point for filtering without optimization.",
+      "properties": {
+        "ar": {
+          "description": "Ordinary AR coefficients in increasing lag order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "constant": {
+          "description": "Deterministic coefficient under the requested term convention, zero for none.",
+          "format": "double",
+          "type": "number"
+        },
+        "ma": {
+          "description": "Ordinary MA coefficients in increasing lag order, positive shock convention.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "regression": {
+          "description": "Level regressor slopes in supplied column order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "seasonal_ar": {
+          "description": "Seasonal AR coefficients starting at one period.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "seasonal_ma": {
+          "description": "Seasonal MA coefficients starting at one period, positive shock convention.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "variance": {
+          "description": "Positive one-step shock variance in squared series units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "ar",
+        "ma",
+        "seasonal_ar",
+        "seasonal_ma",
+        "regression",
+        "constant",
+        "variance"
+      ],
+      "type": "object"
+    },
+    "SarimaMethod": {
+      "description": "Treatment of initial innovations and likelihood.",
+      "oneOf": [
+        {
+          "const": "css",
+          "description": "Condition on the common maximum expanded AR lag with zero earlier shocks.",
+          "type": "string"
+        },
+        {
+          "const": "exact",
+          "description": "Exact stationary Gaussian likelihood of the differenced observations.",
+          "type": "string"
+        },
+        {
+          "const": "css_exact",
+          "description": "Start exact maximum likelihood at the conditional estimate.",
+          "type": "string"
+        }
+      ]
+    },
+    "SarimaOrder": {
+      "additionalProperties": false,
+      "description": "Multiplicative (p,d,q) × (P,D,Q) orders.",
+      "properties": {
+        "d": {
+          "description": "Ordinary differences, zero through two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p": {
+          "description": "Ordinary AR factor degree.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Ordinary MA factor degree.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seasonal_d": {
+          "description": "Seasonal differences, zero or one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seasonal_p": {
+          "description": "AR factor degree in seasonal lags.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seasonal_q": {
+          "description": "MA factor degree in seasonal lags.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "p",
+        "d",
+        "q",
+        "seasonal_p",
+        "seasonal_d",
+        "seasonal_q"
+      ],
+      "type": "object"
+    },
+    "SarimaSearch": {
+      "description": "Search strategy on the explicit candidate list.",
+      "oneOf": [
+        {
+          "const": "grid",
+          "description": "Fit every listed model.",
+          "type": "string"
+        },
+        {
+          "const": "stepwise",
+          "description": "Start at the first successful order, descend along unit changes to one factor degree.",
+          "type": "string"
+        }
+      ]
+    },
+    "SarimaTerm": {
+      "description": "Constant convention after differencing and regressor removal.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic constant.",
+          "type": "string"
+        },
+        {
+          "const": "intercept",
+          "description": "Additive constant in the stationary AR equation.",
+          "type": "string"
+        },
+        {
+          "const": "drift",
+          "description": "Mean change per difference interval, requiring exactly one difference.",
+          "type": "string"
+        }
+      ]
+    },
+    "SeasonalCalendar": {
+      "additionalProperties": false,
+      "description": "Regressors derived from the Gregorian calendar for flow series.",
+      "properties": {
+        "easter_days": {
+          "description": "Number of days immediately preceding Easter Sunday, from one through 25.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "leap_year": {
+          "description": "Include February day count less 28.25 in the period containing February.",
+          "type": "boolean"
+        },
+        "trading_days": {
+          "description": "Monday through Saturday counts minus the Sunday count, in weekday order.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "trading_days",
+        "leap_year"
+      ],
+      "type": "object"
+    },
+    "SeasonalDetection": {
+      "additionalProperties": false,
+      "description": "Iterative conditional innovation screening with a full refit after each inclusion.",
+      "properties": {
+        "decay": {
+          "description": "Retention in (0,1) for the temporary-change candidates.",
+          "format": "double",
+          "type": "number"
+        },
+        "limit": {
+          "description": "Maximum number of newly selected intervention dates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "threshold": {
+          "description": "Minimum absolute standardized innovation score, strictly positive.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "threshold",
+        "limit",
+        "decay"
+      ],
+      "type": "object"
+    },
+    "SeasonalIntervention": {
+      "additionalProperties": false,
+      "description": "Dated deterministic effect in the level regression.",
+      "properties": {
+        "decay": {
+          "description": "Per-period retention in (0,1), required only for temporary changes.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/SeasonalKind",
+          "description": "Shape of the intervention."
+        },
+        "period": {
+          "description": "One-based month or quarter within that year.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "year": {
+          "description": "Gregorian year of the first affected observation.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "year",
+        "period",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "SeasonalKind": {
+      "description": "Intervention profile on transformed levels.",
+      "oneOf": [
+        {
+          "const": "additive_outlier",
+          "description": "A pulse at the event date.",
+          "type": "string"
+        },
+        {
+          "const": "level_shift",
+          "description": "A permanent step beginning at the event date.",
+          "type": "string"
+        },
+        {
+          "const": "temporary_change",
+          "description": "A pulse followed by geometric decay.",
+          "type": "string"
+        }
+      ]
+    },
+    "SeasonalMethod": {
+      "description": "Decomposition of regression-adjusted observations.",
+      "oneOf": [
+        {
+          "const": "x11",
+          "description": "X-11 moving averages with model-based or asymmetric endpoints.",
+          "type": "string"
+        },
+        {
+          "const": "seats",
+          "description": "Canonical SEATS extraction with diffuse initial trend and seasonal levels.",
+          "type": "string"
+        }
+      ]
+    },
+    "SeasonalTransform": {
+      "description": "Transformation before regression and decomposition.",
+      "oneOf": [
+        {
+          "const": "additive",
+          "description": "Work in observed units.",
+          "type": "string"
+        },
+        {
+          "const": "log",
+          "description": "Work in natural logarithms and return multiplicative factors.",
+          "type": "string"
+        },
+        {
+          "const": "auto",
+          "description": "Compare level and log likelihoods on the observed scale when all levels are positive.",
+          "type": "string"
+        }
+      ]
+    },
+    "X11Spec": {
+      "additionalProperties": false,
+      "description": "Seasonal and trend filters, endpoint treatment and irregular weighting.",
+      "properties": {
+        "asymmetric": {
+          "description": "Use asymmetric Musgrave endpoint weights on observed data. Otherwise\ncomplete the symmetric filters with regression-based predictions.",
+          "type": "boolean"
+        },
+        "seasonal_span": {
+          "description": "Second span in the final 3×k seasonal average, 3, 5 or 9.\nOmit to select using moving seasonality ratios.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sigma": {
+          "description": "Lower and upper irregular standard deviation limits, positive and\nstrictly increasing. Omit to skip extreme-value weighting.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "trend_span": {
+          "description": "Final Henderson length, 5 or 7 quarterly and 9, 13 or 23 monthly.\nOmit to select from irregular-to-trend movements.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "asymmetric"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/seasonal_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Adjust a complete monthly or quarterly series using regression with SARIMA errors and X-11 moving averages or canonical SEATS extraction.",
+  "examples": [
+    {
+      "calendar": null,
+      "criterion": "aic",
+      "detect": null,
+      "differencing": null,
+      "estimation": "css",
+      "fixed": {
+        "ar": [],
+        "constant": 0.0,
+        "ma": [],
+        "regression": [],
+        "seasonal_ar": [],
+        "seasonal_ma": [],
+        "variance": 1.0
+      },
+      "horizon": 2,
+      "interventions": [],
+      "method": "x11",
+      "orders": [
+        {
+          "d": 0,
+          "p": 0,
+          "q": 0,
+          "seasonal_d": 1,
+          "seasonal_p": 0,
+          "seasonal_q": 0
+        }
+      ],
+      "period": 4,
+      "revise": false,
+      "search": "grid",
+      "start_period": 1,
+      "start_year": 2018,
+      "term": "none",
+      "transform": "additive",
+      "x11": null,
+      "y": [
+        12.0,
+        15.0,
+        17.0,
+        14.0,
+        14.0,
+        17.0,
+        20.0,
+        16.0,
+        15.0,
+        19.0,
+        22.0,
+        18.0,
+        17.0,
+        20.0,
+        24.0,
+        19.0,
+        18.0,
+        23.0,
+        26.0,
+        21.0,
+        20.0,
+        25.0,
+        28.0,
+        23.0
+      ]
+    }
+  ],
+  "properties": {
+    "calendar": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SeasonalCalendar"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional calendar columns before any intervention regressors."
+    },
+    "criterion": {
+      "$ref": "#/$defs/SarimaCriterion",
+      "description": "Information criterion minimized across candidate orders."
+    },
+    "detect": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SeasonalDetection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional automatic intervention search after transformation selection."
+    },
+    "differencing": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SarimaDifferencing"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional HEGY and KPSS selection. Candidate differences then specify\nupper bounds. Incompatible with fixed parameters."
+    },
+    "estimation": {
+      "$ref": "#/$defs/SarimaMethod",
+      "description": "Conditional, exact or conditional-start Gaussian estimation."
+    },
+    "fixed": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SarimaFixed"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional fixed model for one order and explicit transformation without detection."
+    },
+    "horizon": {
+      "description": "Number of chronological forecasts and backcasts, at least one.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "interventions": {
+      "description": "Events in coefficient order, with unique in-sample dates.",
+      "items": {
+        "$ref": "#/$defs/SeasonalIntervention"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/SeasonalMethod",
+      "description": "Requested decomposition. An unsuccessful extraction reports a diagnostic."
+    },
+    "orders": {
+      "description": "Explicit candidates. An empty list compares the four airline submodels with\nordinary and seasonal differencing and zero or one MA lag in each factor.",
+      "items": {
+        "$ref": "#/$defs/SarimaOrder"
+      },
+      "type": "array"
+    },
+    "period": {
+      "description": "Observations per Gregorian year, either four or twelve.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "revise": {
+      "description": "Also estimate on the prefix ending one year earlier, requiring five years.",
+      "type": "boolean"
+    },
+    "search": {
+      "$ref": "#/$defs/SarimaSearch",
+      "description": "Grid search or stepwise search from the first candidate."
+    },
+    "start_period": {
+      "description": "One-based quarter or month of the first observation.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "start_year": {
+      "description": "Gregorian year of the first observation.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "term": {
+      "$ref": "#/$defs/SarimaTerm",
+      "description": "SARIMA constant convention on transformed data."
+    },
+    "transform": {
+      "$ref": "#/$defs/SeasonalTransform",
+      "description": "Transformation of original levels before fitting."
+    },
+    "x11": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/X11Spec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional X-11 controls. Omission uses symmetric 3×5 and Henderson\n5 quarterly or 13 monthly with no irregular downweighting."
+    },
+    "y": {
+      "description": "At least four years of finite consecutive levels in observation units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "period",
+    "start_year",
+    "start_period",
+    "method",
+    "transform",
+    "orders",
+    "estimation",
+    "term",
+    "search",
+    "criterion",
+    "interventions",
+    "horizon",
+    "revise"
+  ],
+  "title": "SeasonalSpec",
+  "type": "object"
+}

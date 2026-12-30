@@ -1,0 +1,359 @@
+//! Kalman inference with explicit masks, dated loadings and joint disturbance laws.
+
+use super::{
+    diffuse,
+    system::{augment, initialize_stationary, regularize, validate},
+};
+use crate::{
+    KalmanFit, KalmanSpec, check_finite, check_work, check_workspace,
+    series::state_space::filter_path,
+};
+use finstack_quant_core::{Error, Result};
+use nalgebra::{DMatrix, SymmetricEigen};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Prior at the first date, before conditioning on any measurements.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum StateInitialization {
+    /// Use the supplied finite initial mean and covariance.
+    Explicit,
+    /// Solve for the unconditional mean and covariance under stable dynamics.
+    Stationary,
+    /// Retain the supplied mean and replace initial covariance by a scaled identity.
+    LargeVariance {
+        /// Positive finite variance in squared state units on every coordinate.
+        variance: f64,
+    },
+    /// Integrate unknown initial coordinates with respect to flat Lebesgue measure.
+    Diffuse {
+        /// Unique zero-based indices of initial coordinates with improper priors.
+        states: Vec<usize>,
+    },
+}
+
+/// Linear state system with separate availability and correlated noises.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LinearStateSpec {
+    /// Row-major equations with k state and m measurement coordinates. At date t,
+    /// process shock w enters the transition to t+1 and measurement v enters y at t.
+    pub system: KalmanSpec,
+    /// Finite measurements in complete date-major blocks of m, including finite placeholders.
+    pub y: Vec<f64>,
+    /// True to observe a cell, false to ignore it. Same order and length as y.
+    pub observed: Vec<bool>,
+    /// Initial moments or flat initial effects before the first measurement update.
+    pub initialization: StateInitialization,
+    /// Row-major k × m covariance of w and v on the same date. Omit for zero.
+    pub cross: Option<Vec<f64>>,
+    /// Optional date-major m × k row-major loadings replacing the fixed observation
+    /// matrix on all in-sample and forecast dates. Offsets remain fixed.
+    pub observation_path: Option<Vec<f64>>,
+    /// Nonnegative variance added to each measurement diagonal after validating inputs.
+    pub regularization: f64,
+}
+
+/// Conditional state paths, Gaussian likelihood and initialization diagnostics.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LinearStateFit {
+    /// Predicted, filtered and full-sample state paths and observation forecasts.
+    /// During diffuse initialization covariance fields give only the finite part.
+    pub states: KalmanFit,
+    /// Date-major full-history means of the observation offset plus state signal
+    /// on all in-sample dates, including unobserved cells. Excludes measurement shocks.
+    pub smoothed_signal: Vec<f64>,
+    /// Initialization policy used for the first predicted state.
+    pub initialization: StateInitialization,
+    /// First-date predicted mean before seeing the data, in state units.
+    pub initial_mean: Vec<f64>,
+    /// Row-major finite part of the initial covariance, in state product units.
+    pub initial_covariance: Vec<f64>,
+    /// Count of observed scalar cells less the number of integrated initial effects.
+    pub likelihood_terms: usize,
+    /// Number of observed measurement coordinates on each in-sample date.
+    pub observed_per_date: Vec<usize>,
+    /// Increment to the likelihood by date. Flat-prior integration includes the
+    /// determinant term as each new initial direction becomes identified.
+    pub log_likelihood_by_date: Vec<f64>,
+    /// State update gain per date, row-major k × observed count in input order.
+    /// Empty on fully absent dates or when the prior still has diffuse directions.
+    pub gain: Vec<Vec<f64>>,
+    /// Spectral condition number of the observed innovation correlation at each
+    /// proper update. Absent on unobserved dates or under a diffuse prior.
+    pub innovation_condition: Vec<Option<f64>>,
+    /// Rank of the remaining unidentified initial effects after each update.
+    pub diffuse_rank: Vec<usize>,
+    /// Date-major k × k coefficients of infinite variance before each observation.
+    /// Empty when initialized with a proper distribution.
+    pub predicted_diffuse: Vec<f64>,
+    /// Date-major k × k coefficients of infinite variance after each observation.
+    /// Empty when initialized with a proper distribution.
+    pub filtered_diffuse: Vec<f64>,
+    /// Added variance on each measurement diagonal. Zero means no regularization.
+    pub regularization: f64,
+}
+
+/// Filter and smooth a linear Gaussian system and forecast future measurements.
+///
+/// Same-date state and measurement disturbances may be correlated. The state
+/// shock changes the next state, so observing a measurement also informs the
+/// next transition. Augmenting the state with the two disturbances preserves
+/// that information during Joseph updates, backward smoothing and forecasting.
+///
+/// # Arguments
+///
+/// * `spec` - Regularly sampled row-major system, finite observations and availability
+///   mask, initial law, optional process-measurement covariance, optional dated
+///   loadings through the forecast horizon and measurement variance adjustment.
+///
+/// # Errors
+///
+/// Rejects invalid dimensions, indefinite covariances, singular observed
+/// innovations, unstable stationary starts, unresolved diffuse coordinates,
+/// excessive work or storage and unrepresentable numerical results.
+pub fn linear_states(spec: &LinearStateSpec) -> Result<LinearStateFit> {
+    run(spec, true)
+}
+
+pub(crate) fn state_likelihood(spec: &LinearStateSpec) -> Result<f64> {
+    Ok(run(spec, false)?.states.log_likelihood)
+}
+
+fn run(spec: &LinearStateSpec, report: bool) -> Result<LinearStateFit> {
+    let (k, m) = validate(&spec.system, spec.cross.as_deref(), spec.regularization)?;
+    let n = spec.y.len() / m;
+    let dates = n.saturating_add(spec.system.horizon);
+    if n == 0
+        || !spec.y.len().is_multiple_of(m)
+        || spec.y.len() != spec.observed.len()
+        || spec
+            .observation_path
+            .as_ref()
+            .is_some_and(|x| dates.checked_mul(m).and_then(|a| a.checked_mul(k)) != Some(x.len()))
+    {
+        return Err(Error::Validation("expected date blocks, aligned masks and measurement loadings through the last forecast".into()));
+    }
+    check_finite(&spec.y)?;
+    let cross = spec.cross.as_deref().filter(|c| c.iter().any(|&v| v != 0.));
+    let width = if cross.is_some() { k + k + m } else { k.max(m) };
+    check_work(
+        dates.saturating_mul(width.saturating_pow(3)),
+        "linear state history",
+    )?;
+    let flat = match &spec.initialization {
+        StateInitialization::Diffuse { states } => {
+            if states.is_empty() || states.len() > k {
+                return Err(Error::Validation(
+                    "expected nonempty diffuse indices within the state dimension".into(),
+                ));
+            }
+            states.as_slice()
+        }
+        _ => &[],
+    };
+    let save = report || !flat.is_empty();
+    let histories = if save {
+        if flat.is_empty() { 8 } else { 16 }
+    } else {
+        1
+    };
+    check_workspace(
+        dates
+            .saturating_mul(
+                width
+                    .saturating_pow(2)
+                    .saturating_mul(histories)
+                    .saturating_add(24),
+            )
+            .saturating_add(width.saturating_pow(2).saturating_mul(48)),
+    )?;
+    let mut system = spec.system.clone();
+    match &spec.initialization {
+        StateInitialization::Stationary => initialize_stationary(&mut system)?,
+        StateInitialization::LargeVariance { variance } => {
+            if !variance.is_finite() || *variance <= 0. {
+                return Err(Error::Validation(
+                    "large-variance initialization requires positive finite variance".into(),
+                ));
+            }
+            system.initial_covariance.fill(0.);
+            for j in 0..k {
+                system.initial_covariance[j * k + j] = *variance;
+            }
+        }
+        StateInitialization::Diffuse { states } => {
+            let mut seen = vec![false; k];
+            for &j in states {
+                if j >= k || seen[j] {
+                    return Err(Error::Validation(
+                        "invalid or repeated diffuse state index".into(),
+                    ));
+                }
+                seen[j] = true;
+                // Finite auxiliary variance makes exact observations of a flat
+                // coordinate nonsingular. Integration removes its contribution.
+                for i in 0..k {
+                    system.initial_covariance[j * k + i] = 0.;
+                    system.initial_covariance[i * k + j] = 0.;
+                }
+                system.initial_covariance[j * k + j] = 1.;
+            }
+        }
+        StateInitialization::Explicit => {}
+    }
+    let initial_mean = system.initial_mean.clone();
+    let mut initial_covariance = system.initial_covariance.clone();
+    for &j in flat {
+        initial_covariance[j * k + j] = 0.;
+    }
+    regularize(&mut system, spec.regularization)?;
+    let mut path = spec.observation_path.clone();
+    if let Some(c) = cross {
+        augment(&mut system, c, &mut path);
+    }
+    let y = spec
+        .y
+        .iter()
+        .zip(&spec.observed)
+        .map(|(&v, &yes)| yes.then_some(v))
+        .collect::<Vec<_>>();
+    let mut updates = Vec::new();
+    let states = filter_path(
+        &y,
+        &system,
+        path.as_deref(),
+        report,
+        save.then_some(&mut updates),
+    )?
+    .states;
+    let likelihood_terms = states.observed.checked_sub(flat.len()).ok_or_else(|| {
+        Error::Validation("too few measurements for diffuse initial effects".into())
+    })?;
+    let mut fit = LinearStateFit {
+        states,
+        smoothed_signal: vec![],
+        initial_mean,
+        initial_covariance,
+        initialization: spec.initialization.clone(),
+        likelihood_terms,
+        observed_per_date: vec![],
+        log_likelihood_by_date: vec![],
+        gain: vec![],
+        innovation_condition: vec![],
+        diffuse_rank: vec![0; if save { n } else { 0 }],
+        predicted_diffuse: vec![],
+        filtered_diffuse: vec![],
+        regularization: spec.regularization,
+    };
+    if save {
+        fit.log_likelihood_by_date = updates
+            .iter()
+            .map(|u| u.as_ref().map_or(0., |v| v.term))
+            .collect();
+        if !flat.is_empty() {
+            diffuse::integrate(
+                &mut fit,
+                &system,
+                path.as_deref(),
+                &updates,
+                &spec.observed,
+                flat,
+                report,
+            )?;
+        }
+        if report {
+            for u in &updates {
+                fit.observed_per_date
+                    .push(u.as_ref().map_or(0, |v| v.innovation.len()));
+                // Diffuse gains are reconstructed by the integration pass.
+                if !flat.is_empty() {
+                    continue;
+                }
+                if let Some(update) = u {
+                    fit.gain
+                        .push(update.gain.rows(0, k).transpose().as_slice().to_vec());
+                    fit.innovation_condition
+                        .push(Some(condition(&update.variance)?));
+                } else {
+                    fit.gain.push(vec![]);
+                    fit.innovation_condition.push(None);
+                }
+            }
+            if fit.states.states != k {
+                truncate(&mut fit.states, k);
+            }
+            fit.smoothed_signal.reserve(spec.y.len());
+            for (t, state) in fit.states.smoothed_mean.chunks_exact(k).enumerate() {
+                let loadings = spec
+                    .observation_path
+                    .as_deref()
+                    .map_or(spec.system.observation.as_slice(), |path| {
+                        &path[t * m * k..(t + 1) * m * k]
+                    });
+                for (row, &offset) in loadings
+                    .chunks_exact(k)
+                    .zip(&spec.system.observation_offset)
+                {
+                    let signal = finstack_quant_core::math::summation::neumaier_sum(
+                        row.iter()
+                            .zip(state)
+                            .flat_map(|(&w, &v)| [w * v, w.mul_add(v, -(w * v))])
+                            .chain([offset]),
+                    )?;
+                    fit.smoothed_signal.push(signal);
+                }
+            }
+        }
+    }
+    Ok(fit)
+}
+
+fn truncate(fit: &mut KalmanFit, k: usize) {
+    let d = fit.states;
+    for means in [
+        &mut fit.predicted_mean,
+        &mut fit.filtered_mean,
+        &mut fit.smoothed_mean,
+    ] {
+        *means = means
+            .chunks_exact(d)
+            .flat_map(|v| v[..k].iter().copied())
+            .collect();
+    }
+    for covs in [
+        &mut fit.predicted_covariance,
+        &mut fit.filtered_covariance,
+        &mut fit.smoothed_covariance,
+    ] {
+        *covs = covs
+            .chunks_exact(d * d)
+            .flat_map(|block| {
+                block
+                    .chunks_exact(d)
+                    .take(k)
+                    .flat_map(|v| v[..k].iter().copied())
+            })
+            .collect();
+    }
+    fit.states = k;
+}
+
+pub(super) fn condition(f: &DMatrix<f64>) -> Result<f64> {
+    let n = f.nrows();
+    if n == 1 && f[(0, 0)] > 0. && f[(0, 0)].is_finite() {
+        return Ok(1.);
+    }
+    let correlation =
+        DMatrix::from_fn(n, n, |i, j| f[(i, j)] / f[(i, i)].sqrt() / f[(j, j)].sqrt());
+    let eigen = SymmetricEigen::try_new(correlation, f64::EPSILON, 1000 * n)
+        .ok_or_else(|| Error::Computation("innovation condition eigensolve failed".into()))?
+        .eigenvalues;
+    let value = eigen.max() / eigen.min();
+    if !value.is_finite() || eigen.min() <= 0. {
+        return Err(Error::Computation("unresolved innovation condition".into()));
+    }
+    Ok(value)
+}

@@ -177,7 +177,7 @@ pub fn bvar(spec: &BvarSpec) -> Result<BvarFit> {
 
 const NUMERICAL_ERROR: &str = "BVAR factorization or predictive result cannot be represented";
 
-fn numerical() -> Error {
+pub(crate) fn numerical() -> Error {
     Error::Computation(NUMERICAL_ERROR.into())
 }
 
@@ -266,7 +266,7 @@ fn training_scales(x: &[f64], k: usize) -> Result<Vec<f64>> {
         .collect()
 }
 
-fn log_abs_diag(matrix: &DMatrix<f64>) -> Result<f64> {
+pub(crate) fn log_abs_diag(matrix: &DMatrix<f64>) -> Result<f64> {
     let mut sum = NeumaierAccumulator::new();
     for &entry in matrix.diagonal().iter() {
         let abs = entry.abs();
@@ -281,23 +281,51 @@ fn log_abs_diag(matrix: &DMatrix<f64>) -> Result<f64> {
 struct Posterior {
     tightness: f64,
     evidence: f64,
-    df: usize,
-    beta: DMatrix<f64>,
+    law: Conjugate,
+}
+
+pub(crate) struct Conjugate {
+    pub(crate) df: usize,
+    pub(crate) beta: DMatrix<f64>,
     // Upper triangles with R_x'R_x = coefficient precision, R_y'R_y = IW scale.
-    rx: DMatrix<f64>,
-    ry: DMatrix<f64>,
+    pub(crate) rx: DMatrix<f64>,
+    pub(crate) ry: DMatrix<f64>,
 }
 
 fn posterior(x: &[f64], spec: &BvarSpec, scales: &[f64], tightness: f64) -> Result<Posterior> {
     let v = &spec.model;
     let k = scales.len();
     let n = x.len() / k - v.lags;
+    let m = k * v.lags + usize::from(v.intercept);
+    let mut augmented = joint_data(x, v, m + k);
+    minnesota_rows(
+        &mut augmented,
+        v,
+        &spec.own_lag,
+        scales,
+        tightness,
+        spec.decay,
+    )?;
+    let log_prior = neumaier_sum((0..m).map(|j| elementary::log(augmented[(n + j, j)])))?;
+    let log_scale = neumaier_sum(scales.iter().map(|s| elementary::log(*s)))?;
+    let law = factor(augmented, m, k, k + 2 + n)?;
+    let evidence = law.log_evidence(n, log_prior, log_scale)?;
+    Ok(Posterior {
+        tightness,
+        evidence,
+        law,
+    })
+}
+
+pub(crate) fn joint_data(x: &[f64], v: &VarSpec, extra: usize) -> DMatrix<f64> {
+    let k = v.names.len();
+    let n = x.len() / k - v.lags;
     let offset = usize::from(v.intercept);
     let width = k * v.lags;
     let m = width + offset;
     // Augmented QR avoids normal equations and the cancellation in subtracting
     // fitted cross-products from observed cross-products to obtain the IW scale.
-    let mut augmented = DMatrix::zeros(n + m + k, m + k);
+    let mut augmented = DMatrix::zeros(n + extra, m + k);
     let lagged = var::lag_design(x, v, n);
     for i in 0..n {
         if v.intercept {
@@ -310,56 +338,75 @@ fn posterior(x: &[f64], spec: &BvarSpec, scales: &[f64], tightness: f64) -> Resu
             augmented[(i, m + j)] = x[width + i * k + j];
         }
     }
+    augmented
+}
+
+pub(crate) fn minnesota_rows(
+    augmented: &mut DMatrix<f64>,
+    v: &VarSpec,
+    own_lag: &[f64],
+    scales: &[f64],
+    tightness: f64,
+    decay: f64,
+) -> Result<()> {
+    let k = scales.len();
+    let width = k * v.lags;
+    let offset = usize::from(v.intercept);
+    let m = width + offset;
+    let n = augmented.nrows() - m - k;
     if v.intercept {
         augmented[(n, 0)] = 0.01;
     }
     for j in 0..width {
         let lag = (j / k + 1) as f64;
-        let root = scales[j % k] * elementary::pow(lag, spec.decay) / tightness;
+        let root = scales[j % k] * elementary::pow(lag, decay) / tightness;
         if !root.is_finite() || root <= 0. {
             return Err(numerical());
         }
         augmented[(n + offset + j, offset + j)] = root;
         if j < k {
             augmented[(n + offset + j, m + j)] =
-                crate::ensure_finite_computation(root * spec.own_lag[j], NUMERICAL_ERROR)?;
+                crate::ensure_finite_computation(root * own_lag[j], NUMERICAL_ERROR)?;
         }
     }
     for j in 0..k {
         augmented[(n + m + j, m + j)] = scales[j];
     }
-    let log_prior = neumaier_sum((0..m).map(|j| elementary::log(augmented[(n + j, j)])))?;
+    Ok(())
+}
+
+pub(crate) fn factor(augmented: DMatrix<f64>, m: usize, k: usize, df: usize) -> Result<Conjugate> {
     let upper = augmented.qr().unpack_r();
     let rx = upper.view((0, 0), (m, m)).into_owned();
     let ry = upper.view((m, m), (k, k)).into_owned();
     let beta = rx
         .solve_upper_triangular(&upper.view((0, m), (m, k)))
         .ok_or_else(numerical)?;
-    let df0 = k + 2;
-    let df = df0 + n;
-    let gamma = |nu: usize| -> Result<f64> {
-        let terms = (0..k)
-            .map(|j| ln_gamma((nu - j) as f64 * 0.5))
-            .collect::<Result<Vec<_>>>()?;
-        neumaier_sum(terms)
-    };
-    let evidence = -0.5 * (n * k) as f64 * elementary::log(std::f64::consts::PI)
-        + k as f64 * (log_prior - log_abs_diag(&rx)?)
-        + df0 as f64 * neumaier_sum(scales.iter().map(|s| elementary::log(*s)))?
-        - df as f64 * log_abs_diag(&ry)?
-        + gamma(df)?
-        - gamma(df0)?;
-    Ok(Posterior {
-        tightness,
-        evidence: crate::ensure_finite_computation(evidence, NUMERICAL_ERROR)?,
-        df,
-        beta,
-        rx,
-        ry,
-    })
+    Ok(Conjugate { df, beta, rx, ry })
 }
 
-fn normals(rng: &mut Pcg64Rng, n: usize, k: usize) -> Result<DMatrix<f64>> {
+impl Conjugate {
+    pub(crate) fn log_evidence(&self, n: usize, log_prior: f64, log_scale: f64) -> Result<f64> {
+        let k = self.beta.ncols();
+        let df = self.df;
+        let df0 = df - n;
+        let gamma = |nu: usize| -> Result<f64> {
+            let terms = (0..k)
+                .map(|j| ln_gamma((nu - j) as f64 * 0.5))
+                .collect::<Result<Vec<_>>>()?;
+            neumaier_sum(terms)
+        };
+        let evidence = -0.5 * (n * k) as f64 * elementary::log(std::f64::consts::PI)
+            + k as f64 * (log_prior - log_abs_diag(&self.rx)?)
+            + df0 as f64 * log_scale
+            - df as f64 * log_abs_diag(&self.ry)?
+            + gamma(df)?
+            - gamma(df0)?;
+        crate::ensure_finite_computation(evidence, NUMERICAL_ERROR)
+    }
+}
+
+pub(crate) fn normals(rng: &mut Pcg64Rng, n: usize, k: usize) -> Result<DMatrix<f64>> {
     let mut z = DMatrix::zeros(n, k);
     for elt in z.iter_mut() {
         *elt = rng.normal(0., 1.)?;
@@ -367,13 +414,12 @@ fn normals(rng: &mut Pcg64Rng, n: usize, k: usize) -> Result<DMatrix<f64>> {
     Ok(z)
 }
 
-fn draw(
-    fit: &Posterior,
-    spec: &BvarSpec,
+pub(crate) fn inverse_wishart_factor(
+    ry: &DMatrix<f64>,
+    df: usize,
     parameters: &mut Pcg64Rng,
-    shocks: &mut Pcg64Rng,
-) -> Result<BvarDraw> {
-    let (m, k) = fit.beta.shape();
+) -> Result<DMatrix<f64>> {
+    let k = ry.ncols();
     // Bartlett decomposition: if A A' ~ Wishart(I, df) then F = A^-1 R_y
     // gives Sigma = F' F ~ IW(R_y' R_y, df). F need not be triangular.
     let mut a = DMatrix::zeros(k, k);
@@ -382,14 +428,35 @@ fn draw(
         while u == 0. {
             u = parameters.uniform();
         }
-        a[(j, j)] = chi_squared_quantile(u, (fit.df - j) as f64)?.sqrt();
+        a[(j, j)] = chi_squared_quantile(u, (df - j) as f64)?.sqrt();
         for i in j + 1..k {
             a[(i, j)] = parameters.normal(0., 1.)?;
         }
     }
-    let f = a.solve_lower_triangular(&fit.ry).ok_or_else(numerical)?;
-    let z = normals(parameters, m, k)?;
-    let beta = &fit.beta + fit.rx.solve_upper_triangular(&z).ok_or_else(numerical)? * &f;
+    a.solve_lower_triangular(ry).ok_or_else(numerical)
+}
+
+impl Conjugate {
+    pub(crate) fn conditional_beta(
+        &self,
+        f: &DMatrix<f64>,
+        parameters: &mut Pcg64Rng,
+    ) -> Result<DMatrix<f64>> {
+        let (m, k) = self.beta.shape();
+        let z = normals(parameters, m, k)?;
+        Ok(&self.beta + self.rx.solve_upper_triangular(&z).ok_or_else(numerical)? * f)
+    }
+}
+
+fn draw(
+    fit: &Conjugate,
+    spec: &BvarSpec,
+    parameters: &mut Pcg64Rng,
+    shocks: &mut Pcg64Rng,
+) -> Result<BvarDraw> {
+    let (_, k) = fit.beta.shape();
+    let f = inverse_wishart_factor(&fit.ry, fit.df, parameters)?;
+    let beta = fit.conditional_beta(&f, parameters)?;
     let sigma = f.transpose() * &f;
     let model = &spec.model;
     let innovations = f.transpose() * normals(shocks, k, model.horizon)?;
@@ -427,6 +494,8 @@ fn simulate(
     scales: Vec<f64>,
     log_evidence: Vec<f64>,
 ) -> Result<BvarFit> {
+    let tightness = fit.tightness;
+    let fit = &fit.law;
     let (m, k) = fit.beta.shape();
     let size = spec.model.horizon * k;
     // An h-step path is a polynomial of degree at most h in coefficients
@@ -513,7 +582,7 @@ fn simulate(
         model: spec.model.clone(),
         nobs: fit.df - k - 2,
         scales,
-        tightness: fit.tightness,
+        tightness,
         log_evidence,
         coefficients: fit.beta.as_slice().to_vec(),
         term_covariance: term_covariance.data.into(),

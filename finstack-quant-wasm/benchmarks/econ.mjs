@@ -293,6 +293,106 @@ function empirical(args, estimate, field, target, tolerance) {
 }
 
 const cases = {
+  long_filter() {
+    const spec = example('linear_state');
+    spec.y = [4, ...Array(4095).fill(0)];
+    spec.observed = [true, ...Array(4095).fill(false)];
+    return empirical(
+      [spec],
+      econ.linearStates,
+      (fit) => fit.states.filtered_covariance[4095],
+      1024.5,
+      1e-9
+    );
+  },
+  wide_factors() {
+    const spec = example('static_factor');
+    spec.x = Array.from({ length: 128 }, (_, i) => Array(64).fill(i % 2 ? 1 : -1));
+    spec.names = Array.from({ length: 64 }, (_, i) => `x${i}`);
+    spec.blocks[0].columns = Array.from({ length: 64 }, (_, i) => i);
+    return empirical(
+      [spec],
+      econ.staticFactors,
+      (fit) => fit.singular_values[0],
+      90.50966799187809,
+      1e-9
+    );
+  },
+  linear_states() {
+    return empirical(
+      [example('linear_state')],
+      econ.linearStates,
+      (fit) => fit.states.filtered_mean[0],
+      1.0,
+      1e-9
+    );
+  },
+  sarima() {
+    return empirical(
+      [example('sarima')],
+      econ.sarima,
+      (fit) => fit.forecast_variance[1],
+      2.5,
+      1e-9
+    );
+  },
+  seasonal_adjustment() {
+    return empirical(
+      [example('seasonal')],
+      econ.seasonalAdjustment,
+      (fit) => fit.forecasts[0],
+      20.0,
+      1e-9
+    );
+  },
+  markov_switching() {
+    return empirical(
+      [example('switching')],
+      econ.markovSwitching,
+      (fit) => fit.next[0],
+      0.725,
+      1e-9
+    );
+  },
+  conditional_variance() {
+    return empirical(
+      [example('conditional_variance')],
+      econ.conditionalVariance,
+      (fit) => fit.forecasts[1],
+      2.2,
+      1e-9
+    );
+  },
+  simulation_smoother() {
+    return empirical(
+      [example('simulation_smoother')],
+      econ.simulationSmoother,
+      (fit) => fit.conditional_covariance[0],
+      0.5,
+      1e-9
+    );
+  },
+  mixed_var() {
+    return empirical([example('mixed_var')], econ.mixedVar, (fit) => fit.monthly[5], 8.0, 1e-9);
+  },
+  static_factors() {
+    return empirical(
+      [example('static_factor')],
+      econ.staticFactors,
+      (fit) => fit.singular_values[0],
+      3.1622776601683795,
+      1e-9
+    );
+  },
+  vintage_bridge() {
+    return empirical(
+      [example('vintage_bridge')],
+      econ.vintageBridge,
+      (fit) => fit.value,
+      11.885856079404467,
+      1e-9
+    );
+  },
   ar_spectrum() {
     return empirical(
       [example('ar_spectrum')],
