@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from finstack_quant import econ
+from finstack_quant.reporting import plots
 
 if TYPE_CHECKING:
     from finstack_quant.econ import VarFit
@@ -66,10 +67,60 @@ def test_arima_forecast_keeps_history_at_and_before_the_origin() -> None:
     np.testing.assert_array_equal(ax.lines[0].get_ydata(), y[-3:])
     np.testing.assert_array_equal(ax.lines[-1].get_xdata(), [1, 2])
     np.testing.assert_array_equal(ax.lines[-1].get_ydata(), fit.forecasts)
+    assert [fan.get_label() for fan in ax.collections] == ["±2 SD", "±1 SD"]
+    for fan in ax.collections:
+        assert fan.get_paths()[0].get_extents().intervalx.tolist() == [1, 2]
     with pytest.raises(TypeError, match="series"):
         fit.plot(series="x", ax=ax)
     with pytest.raises(ValueError, match="History"):
         fit.plot(history=[], ax=ax)
+
+
+def test_forecast_fan_keeps_variance_scale_and_explicit_coordinates() -> None:
+    ax = Figure().subplots()
+    ax.set_title("Cash flow")
+    assert plots.forecast_fan([10, 10], periods=[4, 6], variance=[1, 4], ax=ax) is ax
+    FigureCanvasAgg(ax.figure).draw()
+    assert ax.get_title() == "Cash flow"
+    np.testing.assert_array_equal(ax.lines[0].get_xdata(), [4, 6])
+    # The second forecast has an SD of two units. Both bands are centered on ten.
+    assert ax.collections[0].get_paths()[0].get_extents().bounds == (4, 6, 2, 8)
+    assert ax.collections[1].get_paths()[0].get_extents().bounds == (4, 8, 2, 4)
+
+
+def test_forecast_fan_preserves_asymmetric_bounds_gaps_and_isolated_ranges() -> None:
+    ax = plots.forecast_fan(
+        [10, 11, 9, 12, None, 8, 9],
+        lower=[None, 6, 7, None, 4, None, 5],
+        upper=[None, 12, 13, None, 11, None, 14],
+        band="90% predictive",
+        ax=Figure().subplots(),
+    )
+    assert [label.get_text() for label in ax.get_legend().get_texts()] == ["Forecast", "90% predictive"]
+    np.testing.assert_array_equal(ax.lines[0].get_ydata(), [10, 11, 9, 12, np.nan, 8, 9])
+    assert len(ax.collections[0].get_paths()) == 1
+    assert ax.collections[0].get_paths()[0].get_extents().bounds == (2, 6, 1, 7)
+    np.testing.assert_array_equal(ax.collections[1].get_segments(), [[[5, 4], [5, 11]], [[7, 5], [7, 14]]])
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {"variance": [-1, 1]},
+        {"variance": [1]},
+        {"variance": [None, None]},
+        {"lower": [1, 2]},
+        {"lower": [1, 2], "upper": [0, 3]},
+        {"variance": [1, 2], "lower": [1, 2], "upper": [3, 4]},
+        {"variance": [1, 2], "periods": [1, 1]},
+    ],
+)
+def test_forecast_fan_rejects_invalid_inputs_before_drawing(options: dict) -> None:
+    ax = Figure().subplots()
+    with pytest.raises(ValueError, match="Supply"):
+        plots.forecast_fan([2, 3], ax=ax, **options)
+    assert not ax.has_data()
 
 
 def test_kalman_has_distinct_paths_preserving_missing_periods() -> None:
@@ -108,20 +159,22 @@ def test_forecast_revision_keeps_news_separate_from_outcome_revisions() -> None:
     ax = Figure().subplots()
     with pytest.raises(ValueError, match="update"):
         econ.explain_forecast(spec).plot(ax=ax)
-    report = econ.explain_forecast({
-        **spec,
-        "update": {
-            "decision": 15,
-            "components": [
-                {"model": "plan", "weight": 1, "forecast": 12, "revised": 11, "news": 13, "assumptions": 10},
-            ],
-        },
-    })
+    update = {
+        "decision": 15,
+        "components": [{"model": "plan", "weight": 1, "forecast": 12, "revised": 11, "news": 13, "assumptions": 10}],
+    }
+    report = econ.explain_forecast({**spec, "update": update})
     report.plot(ax=ax)
     assert [bar.get_y() for bar in ax.patches] == [0, 10, 11, 13, 10, 0]
     assert [bar.get_height() for bar in ax.patches] == [10, 1, 2, -3, 2, 12]
     assert report.update is not None
     assert ax.patches[-1].get_height() == report.update["forecast"]
+    error = report.plot.error_breakdown(ax=Figure().subplots())
+    assert [bar.get_height() for bar in error.patches] == [-3, -1, -4]
+    assert [tick.get_text() for tick in error.get_xticklabels()] == ["Unattributed", "Revision", "Revised error"]
+    before_publication = econ.explain_forecast({**spec, "update": update, "actual": None})
+    with pytest.raises(ValueError, match="published actual"):
+        before_publication.plot.error_breakdown(ax=ax)
 
 
 def test_matched_forecast_scores_have_signed_bias_and_calibration_only_where_available() -> None:

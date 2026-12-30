@@ -2464,6 +2464,7 @@ public = [
     "cds_legs",
     "coefficients",
     "cs01",
+    "forecast_fan",
     "fund_multiples",
     "metric_comparison",
     "metric_history",
@@ -3220,6 +3221,7 @@ YieldPcaPlots = "pure-python"
 cds_legs = "pure-python"
 coefficients = "pure-python"
 cs01 = "pure-python"
+forecast_fan = "pure-python"
 fund_multiples = "pure-python"
 metric_comparison = "pure-python"
 metric_history = "pure-python"

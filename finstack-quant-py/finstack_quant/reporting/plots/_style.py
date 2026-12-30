@@ -387,6 +387,38 @@ def _intervals(
     _legend(ax)
 
 
+def _fan_band(
+    ax: Axes,
+    periods: npt.ArrayLike,
+    lower: npt.ArrayLike,
+    upper: npt.ArrayLike,
+    *,
+    color: ColorType,
+    label: str,
+    alpha: float = 0.18,
+) -> None:
+    """Shade consecutive intervals and draw isolated ones as whiskers without bridging gaps."""
+    import numpy as np
+
+    x, lo, hi = (np.asarray(row, dtype=float) for row in (periods, lower, upper))
+    valid = np.isfinite(lo) & np.isfinite(hi)
+    adjacent = valid[1:] & valid[:-1]
+    joined = np.r_[adjacent, False] | np.r_[False, adjacent]
+    if joined.any():
+        ax.fill_between(x, lo, hi, where=joined, color=color, alpha=alpha, label=label)
+    single = valid & ~joined
+    if single.any():
+        ax.vlines(
+            x[single],
+            lo[single],
+            hi[single],
+            color=color,
+            linewidth=4,
+            alpha=min(1, 3 * alpha),
+            label="_nolegend_" if joined.any() else label,
+        )
+
+
 def _waterfall(
     ax: Axes,
     labels: Sequence[str],

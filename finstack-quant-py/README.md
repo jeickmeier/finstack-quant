@@ -186,13 +186,14 @@ tables.show(tables.predictions(fit, cases))
 ```
 
 The [econometrics guide](examples/notebooks/08_econometrics/README.md)
-links each estimator to a worked example, including the
-[comparison of cash flow forecasts](examples/notebooks/08_econometrics/borrower_regression.ipynb).
+groups worked examples by role and lists the functions each one calls.
+Financial analysts can [compare cash-flow forecasts](examples/notebooks/08_econometrics/financial_analysts/forecast_selection.ipynb).
+Credit analysts can [estimate default risk](examples/notebooks/08_econometrics/financial_analysts/borrower_regression.ipynb).
 Run [performance analytics](examples/notebooks/03_analytics/performance_analytics.ipynb)
 and [risk and factor analytics](examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb)
 for performance, regression and risk examples.
-Use [selection and rotation](examples/notebooks/08_econometrics/selection_and_rotation.ipynb)
-for signal decay and [changing exposures](examples/notebooks/08_econometrics/changing_exposures.ipynb)
+Use [selection and rotation](examples/notebooks/08_econometrics/portfolio_managers/selection_and_rotation.ipynb)
+for signal decay and [changing exposures](examples/notebooks/08_econometrics/risk_analysts/changing_exposures.ipynb)
 for historical and GARCH risk forecasts.
 
 ## Quick start

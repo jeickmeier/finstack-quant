@@ -66,7 +66,7 @@ periodogram bins within 2e−12 absolute and check discrete outputs exactly.
 The [regression](../hac.rs) and [correlogram](../series/correlogram.rs)
 cases share the independent window controls above.
 
-The [credit relative value notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/credit_relative_value.ipynb)
+The [credit relative value notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/portfolio_managers/credit_relative_value.ipynb)
 applies HP smoothing only after freezing the hedge and observing the holdout.
 It compares raw and cycle power on seven complete 52-week segments.
 

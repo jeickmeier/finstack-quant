@@ -26,7 +26,7 @@ SHA-256 is `ef76a79f7d8ff3cd7f053a92ec0438e38f78a5a02e837e0e9846fa042b1d7c25`.
 20,0,10,20
 ```
 
-The [notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/production_networks.ipynb)
+The [notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/risk_analysts/production_networks.ipynb)
 labels A's goods and B's services in millions of CAD at basic prices.
 The first two columns are intermediate purchases. The last two columns
 are household demand in A and B. Each host supplies its own labels and

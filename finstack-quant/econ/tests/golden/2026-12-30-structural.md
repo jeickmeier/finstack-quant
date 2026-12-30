@@ -1,7 +1,7 @@
 # Structural macroeconomics and policy · 30 December 2026
 
-The [monetary study](../../../../finstack-quant-py/examples/notebooks/08_econometrics/monetary_policy.ipynb)
-starts from equations. The [other structural examples](../../../../finstack-quant-py/examples/notebooks/08_econometrics/structural_methods.ipynb)
+The [monetary study](../../../../finstack-quant-py/examples/notebooks/08_econometrics/macro_strategists/monetary_policy.ipynb)
+starts from equations. The [other structural examples](../../../../finstack-quant-py/examples/notebooks/08_econometrics/macro_strategists/structural_methods.ipynb)
 start from the published inputs. Both run against an installed Python
 package. [Contract names](../../../../docs/CONTRACTS.md#structural-models)
 map the 25 calls to Rust, Python and the WASM facade. The

@@ -289,7 +289,7 @@ Regenerate with `mise run gen-write`; check for drift with
 
 The Python notebooks are the main tutorial path. Each one answers a desk
 question. [`index.toml`](finstack-quant-py/examples/notebooks/index.toml) sets
-the reading order in nine levels:
+the reading order across ten levels.
 
 1. Foundations (`01_foundations`): money, dates, rates and curves, and the
    conventions behind every calculation.
@@ -302,12 +302,15 @@ the reading order in nine levels:
 5. Portfolios (`05_portfolio`): build a book, value it and manage its risk.
 6. Scenarios (`06_scenarios`): describe a market move once, then see what it
    does.
-7. Advanced methods (`07_advanced_quant`, `08_econometrics`): simulation,
-   correlation, margin, capital and econometrics.
-8. Reporting (`09_reporting`): [charts and tables](finstack-quant-py/finstack_quant/reporting/README.md)
+7. Advanced methods (`07_advanced_quant`) — simulation, correlation, margin
+   and capital.
+8. [Econometrics](finstack-quant-py/examples/notebooks/08_econometrics/README.md)
+   (`08_econometrics`) groups forecasts, credit analysis, investment decisions,
+   policy, risk and research methods by role.
+9. Reporting (`09_reporting`): [charts and tables](finstack-quant-py/finstack_quant/reporting/README.md)
    a portfolio manager can use.
-9. Capstones (`10_capstone`): complete workflows from market inputs to a
-   decision.
+10. Capstones (`10_capstone`) — complete workflows from market inputs to a
+    decision.
 
 Start at
 [`finstack-quant-py/examples/notebooks/README.md`](finstack-quant-py/examples/notebooks/README.md),

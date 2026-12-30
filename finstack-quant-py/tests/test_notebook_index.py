@@ -25,6 +25,14 @@ def test_index_lists_every_notebook_once() -> None:
     assert set(listed) == present
 
 
+def test_econometrics_folders_match_roles() -> None:
+    """Jupyter's file browser and the notebook index should group the same lessons together."""
+    econ = next(level for level in _levels() if level["title"] == "Econometrics")
+    for group in econ["group"]:
+        folder = NOTEBOOKS / "08_econometrics" / group["title"].lower().replace(" ", "_")
+        assert {NOTEBOOKS / f"{name}.ipynb" for name in group["notebooks"]} == set(folder.glob("*.ipynb"))
+
+
 def test_readme_lists_the_index_in_order() -> None:
     """The README's ``## Notebooks`` section has the index's levels, groups and notebooks in its order.
 

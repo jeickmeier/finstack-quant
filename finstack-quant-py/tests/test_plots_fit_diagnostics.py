@@ -109,8 +109,28 @@ def test_forecast_paths_align_reordered_submissions_with_gaps_and_publications(p
     np.testing.assert_array_equal(ax.lines[1].get_ydata(), [110.0, np.nan, 114.0])
     np.testing.assert_array_equal(ax.lines[2].get_ydata(), [96.0, np.nan, np.nan])
     np.testing.assert_array_equal(ax.lines[3].get_ydata(), [published, 108.0, np.nan])
+    shaded = fit.plot.paths(forecasts=spec["forecasts"], ax=Figure().subplots())
+    assert [band.get_label() for band in shaded.collections] == ["challenger · submitted interval"]
+    np.testing.assert_array_equal(shaded.collections[0].get_segments(), [[[0, 99], [0, 103]]])
+    with pytest.raises(ValueError, match="input order"):
+        fit.plot.paths(forecasts=spec["forecasts"][::-1], ax=Figure().subplots())
     with pytest.raises(ValueError, match="summary index"):
         fit.plot.paths(summary=1, ax=ax)
+
+
+def test_forecast_paths_only_shade_uncrossed_quantiles_without_explicit_bounds() -> None:
+    spec = json.loads(econ.schema.get("forecast_evaluation_spec.schema.json"))["examples"][0]
+    challenger = next(row for row in spec["forecasts"] if row["model"] == "challenger")
+    challenger.update(lower=None, upper=None)
+    fit = econ.evaluate_forecasts(spec)
+    ax = fit.plot.paths(forecasts=spec["forecasts"], ax=Figure().subplots())
+    assert ax.collections[0].get_label() == "challenger · P10 to P90"
+    np.testing.assert_array_equal(ax.collections[0].get_segments(), [[[0, 99], [0, 103]]])
+    challenger.update(p50=104.0, crossed=True)
+    crossed = econ.evaluate_forecasts(spec)
+    ax = crossed.plot.paths(forecasts=spec["forecasts"], ax=Figure().subplots())
+    assert not ax.collections
+    np.testing.assert_array_equal(ax.lines[0].get_ydata(), [101.0])
 
 
 def test_signal_horizon_and_date_axes_preserve_native_decimal_coordinates() -> None:

@@ -184,7 +184,7 @@ export default function OverviewPage() {
               <h2 id="notebooks-title">Learn by working an example.</h2>
             </div>
             <p>
-              Read the levels in order, or open the instrument you need. Every page shows its
+              Read the levels in order, or choose a group by topic or role. Every page shows its
               inputs, code and results.
             </p>
           </div>
@@ -205,18 +205,21 @@ export default function OverviewPage() {
                     <h3>{level.title}</h3>
                     <p>{level.summary}</p>
                   </div>
-                  <ol className="level-list">
-                    {level.groups.flatMap((group) =>
-                      group.notebooks.map((notebook) => (
-                        <li key={notebook.slug}>
-                          <Link href={notebookHref(notebook.slug)}>
-                            <span className="level-item">{plainTitle(notebook.title)}</span>
-                            <ArrowUpRight className="level-arrow" size={17} aria-hidden="true" />
-                          </Link>
-                        </li>
-                      )),
-                    )}
-                  </ol>
+                  {level.groups.map((group) => (
+                    <div key={group.title}>
+                      {level.groups.length > 1 && <h4 className="section-eyebrow">{group.title}</h4>}
+                      <ol className="level-list">
+                        {group.notebooks.map((notebook) => (
+                          <li key={notebook.slug}>
+                            <Link href={notebookHref(notebook.slug)}>
+                              <span className="level-item">{plainTitle(notebook.title)}</span>
+                              <ArrowUpRight className="level-arrow" size={17} aria-hidden="true" />
+                            </Link>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  ))}
                 </section>
               ))}
             </div>

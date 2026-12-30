@@ -225,7 +225,7 @@ notebooks = [
 
 [[level]]
 title = "Advanced methods"
-summary = "Simulation, correlation, margin, capital and econometrics."
+summary = "Simulation, correlation, margin and capital."
 
 [[level.group]]
 title = "Monte Carlo"
@@ -270,31 +270,60 @@ notebooks = [
   "07_advanced_quant/frtb_from_quotes",
 ]
 
-[[level.group]]
+[[level]]
 title = "Econometrics"
+summary = "Choose a role to explore company forecasts, credit decisions, portfolio selection, macroeconomic policy, risk or research methods."
+
+[[level.group]]
+title = "Financial analysts"
 notebooks = [
-  "08_econometrics/revenue_drivers",
-  "08_econometrics/borrower_regression",
-  "08_econometrics/issuer_fundamentals",
-  "08_econometrics/borrower_credit",
-  "08_econometrics/quarterly_borrower",
-  "08_econometrics/forecast_selection",
-  "08_econometrics/credit_relative_value",
-  "08_econometrics/changing_exposures",
-  "08_econometrics/manager_selection",
-  "08_econometrics/selection_and_rotation",
-  "08_econometrics/vintage_forecast",
-  "08_econometrics/macro_releases",
-  "08_econometrics/empirical_methods",
-  "08_econometrics/time_series",
-  "08_econometrics/latent_states",
-  "08_econometrics/instrumental_variables",
-  "08_econometrics/policy_effects",
-  "08_econometrics/sector_scenarios",
-  "08_econometrics/production_networks",
-  "08_econometrics/monetary_policy",
-  "08_econometrics/structural_methods",
-  "08_econometrics/replication",
+  "08_econometrics/financial_analysts/revenue_drivers",
+  "08_econometrics/financial_analysts/borrower_regression",
+  "08_econometrics/financial_analysts/quarterly_borrower",
+  "08_econometrics/financial_analysts/forecast_selection",
+]
+
+[[level.group]]
+title = "Credit analysts"
+notebooks = [
+  "08_econometrics/credit_analysts/issuer_fundamentals",
+  "08_econometrics/credit_analysts/borrower_credit",
+]
+
+[[level.group]]
+title = "Portfolio managers"
+notebooks = [
+  "08_econometrics/portfolio_managers/manager_selection",
+  "08_econometrics/portfolio_managers/selection_and_rotation",
+  "08_econometrics/portfolio_managers/credit_relative_value",
+]
+
+[[level.group]]
+title = "Macro strategists"
+notebooks = [
+  "08_econometrics/macro_strategists/vintage_forecast",
+  "08_econometrics/macro_strategists/macro_releases",
+  "08_econometrics/macro_strategists/latent_states",
+  "08_econometrics/macro_strategists/monetary_policy",
+  "08_econometrics/macro_strategists/structural_methods",
+]
+
+[[level.group]]
+title = "Risk analysts"
+notebooks = [
+  "08_econometrics/risk_analysts/changing_exposures",
+  "08_econometrics/risk_analysts/sector_scenarios",
+  "08_econometrics/risk_analysts/production_networks",
+]
+
+[[level.group]]
+title = "Quantitative researchers"
+notebooks = [
+  "08_econometrics/quantitative_researchers/empirical_methods",
+  "08_econometrics/quantitative_researchers/time_series",
+  "08_econometrics/quantitative_researchers/instrumental_variables",
+  "08_econometrics/quantitative_researchers/policy_effects",
+  "08_econometrics/quantitative_researchers/replication",
 ]
 
 [[level]]

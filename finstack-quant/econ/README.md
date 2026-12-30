@@ -15,7 +15,7 @@ specification fields retain their Rust names.
 
 To choose an estimator or pass a real fit between the three languages,
 follow the [installation and replay guide](examples/README.md).
-For a dated forecast, follow the [replication notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/replication.ipynb).
+For a dated forecast, follow the [replication notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/quantitative_researchers/replication.ipynb).
 It keeps repaired cells, initial levels, source observations and reporting
 choices alongside the fit. The [workflow contracts](../../docs/CONTRACTS.md#shared-econometric-workflows)
 and [replay evidence](tests/golden/2026-12-30-replay.md) describe the supported
@@ -24,18 +24,18 @@ The [stages 8–10 comparisons](tests/golden/2026-12-29-stage8-10.md)
 give the R and Julia commands, host replay results and known differences.
 The [Econ notebook guide](../../finstack-quant-py/examples/notebooks/08_econometrics/README.md)
 maps every public operation to a runnable Jupyter example. Start with
-[borrower credit](../../finstack-quant-py/examples/notebooks/08_econometrics/borrower_credit.ipynb)
+[borrower credit](../../finstack-quant-py/examples/notebooks/08_econometrics/credit_analysts/borrower_credit.ipynb)
 for loan exits and rating changes or
-[selection and rotation](../../finstack-quant-py/examples/notebooks/08_econometrics/selection_and_rotation.ipynb)
+[selection and rotation](../../finstack-quant-py/examples/notebooks/08_econometrics/portfolio_managers/selection_and_rotation.ipynb)
 for investable returns.
 For a quarterly comparison of recursive and direct forecasts, see
-[time series and structural shocks](../../finstack-quant-py/examples/notebooks/08_econometrics/time_series.ipynb).
+[time series and structural shocks](../../finstack-quant-py/examples/notebooks/08_econometrics/quantitative_researchers/time_series.ipynb).
 The [case map](tests/golden/2026-12-29-stage9.md) gives independent checks,
 sample restrictions and interpretation by family. See the
 [contract table](../../docs/CONTRACTS.md#time-series-structural-shocks-and-forecast-accuracy)
 for the corresponding Python, Rust and WASM calls.
 To explain quarterly growth revisions, follow the
-[latent states notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/latent_states.ipynb).
+[latent states notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/macro_strategists/latent_states.ipynb).
 Use `vintage_bridge` to see which indicators were carried forward, `grouped_news`
 to attribute revisions and new releases, and `forecast_accuracy` to score frozen
 forecasts. The [latent model evidence](tests/golden/2026-12-29-stage10.md)
@@ -329,7 +329,7 @@ Real held-out observations are required to assess investment usefulness.
 
 ### Performance and spread studies
 
-The [Python notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/selection_and_rotation.ipynb),
+The [Python notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/portfolio_managers/selection_and_rotation.ipynb),
 [Rust example](../examples/finance_research.rs) and
 [TypeScript example](../../finstack-quant-wasm/examples/finance-research.ts)
 run the same four studies with [synthetic data](examples/finance_research.json).
@@ -506,7 +506,7 @@ automatic = econ.mixed_vine(
 )
 ```
 
-The [four-leg example](../../finstack-quant-py/examples/notebooks/08_econometrics/credit_relative_value.ipynb)
+The [four-leg example](../../finstack-quant-py/examples/notebooks/08_econometrics/portfolio_managers/credit_relative_value.ipynb)
 compares both vine modes and both sparse search methods. For continuous
 weights, `search="exhaustive"` compares all subsets at every requested size.
 Choose `"forward"` for greedy expansion of the best pair. An excessive search
@@ -715,7 +715,7 @@ releases. A shorter schedule can change the history available for
 combination weights.
 
 Follow the workflow in the
-[Python notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/quarterly_borrower.ipynb).
+[Python notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/financial_analysts/quarterly_borrower.ipynb).
 For the [browser example](../../finstack-quant-wasm/tests/browser/quarterly-borrower.html),
 serve the workspace root over loopback after building the WASM package.
 The page runs the example in a worker. Append `?full` to its URL for the
@@ -850,7 +850,7 @@ prediction errors and downside calibration separately.
 
 ## Trace a production shock
 
-The [production networks notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/production_networks.ipynb)
+The [production networks notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/risk_analysts/production_networks.ipynb)
 starts with a two-region CSV. Use `read_io` to validate labels and recover
 the accounts. Pass `table` to `regional`, `value_chain` or `footprint` for
 trade and physical flows. Pass `national` to `leontief` for a fixed-coefficient
@@ -872,7 +872,7 @@ size limits for caller-supplied files.
 
 ## Estimate a monetary policy rule
 
-The [monetary policy notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/monetary_policy.ipynb)
+The [monetary policy notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/macro_strategists/monetary_policy.ipynb)
 starts with four dated equations. Use `steady_state` to check the equilibrium,
 `solve_policy` to diagnose determinacy and `dynamics` to trace a demand shock.
 Compare measurements with `recoverability` before estimating the inflation
@@ -880,7 +880,7 @@ coefficient with `estimate_model`. To study a new rule, change the coefficient
 and solve again. To constrain the interest rate on individual dates,
 use `transition_path` and inspect the binding dates.
 
-The [structural methods notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/structural_methods.ipynb)
+The [structural methods notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/macro_strategists/structural_methods.ipynb)
 covers additional solvers from perturbation and sovereign borrowing through
 generations and information choice. The [evidence ledger](tests/golden/2026-12-30-structural.md)
 records the independent controls and model restrictions for each method.
@@ -890,7 +890,7 @@ records the independent controls and model restrictions for each method.
 The [external comparisons](tests/golden/julia/README.md) show where results
 agree with the pinned MacroEconometricModels.jl v2.1.0 on tested inputs and
 where conventions differ. The [coverage inventory](tests/golden/INVENTORY.md)
-tracks the evidence for each family. The [empirical methods notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/empirical_methods.ipynb)
+tracks the evidence for each family. The [empirical methods notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/quantitative_researchers/empirical_methods.ipynb)
 walks through the estimation choices using the installed schema examples.
 The [empirical checks](tests/golden/2026-12-29-empirical.md) link each
 method to independent controls, applicable options and known limitations.
@@ -969,7 +969,7 @@ Run `cargo run -p finstack-quant-econ --example policy_studies` at the
 workspace root. The [Rust example](examples/policy_studies.rs) compares
 within OLS (4) with IV (3), reports event effects of 6, 8 and 6 with a
 treated-cell mean of 6.8, and recovers sharp and fuzzy cutoff effects of
-5 and 4. Companion examples are the [Python notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/policy_effects.ipynb)
+5 and 4. Companion examples are the [Python notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/quantitative_researchers/policy_effects.ipynb)
 and the [TypeScript study](../../finstack-quant-wasm/examples/econ-policy-studies.ts).
 The notebook plots event effects and cohort support. Each group in this example
 has one entity, so Econ withholds estimated intervals and reports the reason
@@ -999,7 +999,7 @@ The survey changes the estimate by its surprise multiplied by the Kalman
 gain. December output of 0.4030% arrives on January 9 and is kept out of
 the fits. One observation illustrates how to score forecasts from a common
 date. It provides little evidence about which model will forecast best.
-The [Python notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/vintage_forecast.ipynb) plots
+The [Python notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/macro_strategists/vintage_forecast.ipynb) plots
 the changes and distinguishes uncertainty about the latent state from
 uncertainty about the next release.
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal
 
 from ._accessor import _ObjectPlots
-from ._style import _MUTED, _SERIES, _axes, _integer_ticks, _intervals, _legend
+from ._style import _MUTED, _SERIES, _axes, _fan_band, _integer_ticks, _intervals, _legend
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -177,9 +177,9 @@ class ReportFitPlots(_ObjectPlots):
 
         Returns:
             Axes: Estimates by one-based prediction row or forecast step in response units
-                (conditional variance for GARCH). A complete multi-step forecast
-                interval forms a ribbon. Other bounds appear as vertical segments,
-                including where a mean is unavailable.
+                (conditional variance for GARCH). Consecutive forecast intervals
+                form a ribbon with gaps at missing bounds. Isolated intervals and
+                separate prediction rows appear as vertical segments.
 
         Raises:
             ModuleNotFoundError: If Matplotlib is unavailable.
@@ -217,11 +217,18 @@ class ReportFitPlots(_ObjectPlots):
             (line,) = ax.plot(steps, estimates, "o-" if forecast else "o", markersize=4, label="Estimate")
             color = line.get_color()
         if bounds:
-            x, lower, upper = zip(*bounds, strict=True)
             label = f"{report.level * 100:g}% {_band(report, report.prediction_band)}"
-            if forecast and len(bounds) == len(rows) > 1:
-                ax.fill_between(x, lower, upper, color=color, alpha=0.18, label=label)
+            if forecast:
+                _fan_band(
+                    ax,
+                    steps,
+                    [row.get("lower") for row in rows],
+                    [row.get("upper") for row in rows],
+                    color=color,
+                    label=label,
+                )
             else:
+                x, lower, upper = zip(*bounds, strict=True)
                 ax.vlines(x, lower, upper, color=color, linewidth=2, alpha=0.65, label=label)
         _integer_ticks(ax)
         if bounds:

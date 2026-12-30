@@ -35,6 +35,7 @@ True
 """
 
 from ._credit_derivatives import cds_legs
+from ._econometrics import forecast_fan
 from ._fixed_income import spread_duration
 from ._instruments import metric_comparison
 from ._metrics import metric_history
@@ -47,6 +48,7 @@ __all__ = [
     "cds_legs",
     "coefficients",
     "cs01",
+    "forecast_fan",
     "fund_multiples",
     "metric_comparison",
     "metric_history",

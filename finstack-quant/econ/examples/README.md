@@ -30,7 +30,7 @@ you need.
 | [`io_fetch`](io_fetch.rs) | [Fetch or reuse a pinned file](#acquire-a-pinned-input-output-file) and retain the manifest. |
 | [`io_import`](io_import.rs) | [Inspect or import a table](#inspect-and-import-a-table) using an independent file digest. |
 
-For a dated forecast, follow the [replication notebook](../../../finstack-quant-py/examples/notebooks/08_econometrics/replication.ipynb).
+For a dated forecast, follow the [replication notebook](../../../finstack-quant-py/examples/notebooks/08_econometrics/quantitative_researchers/replication.ipynb).
 Save the original inputs and model options. A [study](study.rs) accepts a
 `StudyArchiveSpec` on standard input and emits its result as JSON. Use
 the [exchange driver](../tests/golden/archive_exchange.py) to reproduce

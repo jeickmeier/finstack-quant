@@ -18,13 +18,61 @@ from typing import TYPE_CHECKING
 
 from ._accessor import _ObjectPlots
 from ._econometrics import _forecast_title
-from ._style import _INK, _MUTED, _axes, _integer_ticks, _intervals, _legend, _percent, _period_ticks
+from ._style import _INK, _MUTED, _axes, _fan_band, _integer_ticks, _intervals, _legend, _percent, _period_ticks
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from matplotlib.axes import Axes
 
-    from finstack_quant._wire.econ import FamaMacBethDelay, ForecastMatch
+    from finstack_quant._wire.econ import FamaMacBethDelay, ForecastMatch, ForecastPoint
     from finstack_quant.econ import EvaluateSignalsFit, ForecastEvaluation, ForecastSummary, SignalHorizon
+
+
+def _submitted_bounds(
+    rows: list[ForecastMatch], forecasts: Sequence[ForecastPoint], models: list[str]
+) -> dict[tuple[str, str], tuple[list[float], list[float]]]:
+    """Follow the evaluation's input indices, preserving missing and failed attempts."""
+    bands: dict[tuple[str, str], tuple[list[float], list[float]]] = {}
+    for step, row in enumerate(rows):
+        for model, index, issued, value in zip(
+            models, row["forecast_rows"], row["issued"], row["predictions"], strict=True
+        ):
+            if index is None:
+                continue
+            if not 0 <= index < len(forecasts):
+                raise ValueError("Missing original forecast submission.")
+            point = forecasts[index]
+            if (point["schedule_id"], point["model"], point["issued"], point.get("value")) != (
+                row["schedule"]["id"],
+                model,
+                issued,
+                value,
+            ):
+                raise ValueError("Supply the original forecast submissions in input order.")
+            if value is None:
+                continue
+            lo, hi = point.get("lower"), point.get("upper")
+            kind = "submitted interval"
+            if lo is None and hi is None:
+                lo, mid, hi = point.get("p10"), point.get("p50"), point.get("p90")
+                if (
+                    lo is None
+                    or hi is None
+                    or point.get("crossed")
+                    or lo > hi
+                    or (mid is not None and not lo <= mid <= hi)
+                ):
+                    continue
+                kind = "P10 to P90"
+            if lo is None or hi is None or lo > hi:
+                raise ValueError("Expected ordered bounds for the submitted interval.")
+            key = model, kind
+            if key not in bands:
+                bands[key] = ([float("nan")] * len(rows), [float("nan")] * len(rows))
+            lower, upper = bands[key]
+            lower[step], upper[step] = lo, hi
+    return bands
 
 
 class ForecastEvaluationPlots(_ObjectPlots):
@@ -119,7 +167,9 @@ class ForecastEvaluationPlots(_ObjectPlots):
         _legend(ax)
         return ax
 
-    def paths(self, *, summary: int = 0, ax: Axes | None = None) -> Axes:
+    def paths(
+        self, *, summary: int = 0, forecasts: Sequence[ForecastPoint] | None = None, ax: Axes | None = None
+    ) -> Axes:
         """Compare submitted forecasts with the selected actual vintage by schedule ID.
 
         Each visible decision has its own position in evaluation order, including
@@ -130,6 +180,11 @@ class ForecastEvaluationPlots(_ObjectPlots):
         Args:
             summary: Zero-based index into ``evaluation.summaries``, defaulting to the
                 first issuer, target, horizon, scenario, slot, cohort and close status.
+            forecasts: Original input sequence from the evaluation specification.
+                Pass it to overlay submitted intervals in target units. Explicit
+                bounds take precedence over uncrossed P10 and P90. Missing bounds
+                leave gaps. Omit for levels alone, as the result retains only
+                point forecasts and source row indices.
             ax: Existing Matplotlib panel. Omit to create a new figure.
 
         Returns:
@@ -139,7 +194,8 @@ class ForecastEvaluationPlots(_ObjectPlots):
         Raises:
             ModuleNotFoundError: If Matplotlib is unavailable.
             ValueError: If the summary is out of range, the model vectors are
-                misaligned, or neither forecasts nor actuals are available.
+                misaligned, submissions disagree with the recorded rows, explicit
+                bounds are incomplete or reversed, or no levels are available.
 
         Examples:
             >>> import json
@@ -148,7 +204,7 @@ class ForecastEvaluationPlots(_ObjectPlots):
             >>> spec = json.loads(econ.schema.get("forecast_evaluation_spec.schema.json"))["examples"][0]
             >>> fit = econ.evaluate_forecasts(spec)
             >>> ax = Figure().subplots()
-            >>> fit.plot.paths(summary=0, ax=ax) is ax
+            >>> fit.plot.paths(summary=0, forecasts=spec["forecasts"], ax=ax) is ax
             True
         """
         series, title, rows = self._series(summary)
@@ -159,10 +215,14 @@ class ForecastEvaluationPlots(_ObjectPlots):
             row.get("actual_value") is not None or any(v is not None for v in row["predictions"]) for row in rows
         ):
             raise ValueError("No forecasts or actuals for the selected series.")
+        bands = _submitted_bounds(rows, forecasts, models) if forecasts is not None else {}
         ax = _axes(ax, title=title, xlabel="Schedule ID", ylabel=series.unit)
         for index, model in enumerate(models):
             values = [v if (v := row["predictions"][index]) is not None else float("nan") for row in rows]
-            ax.plot(values, "o--", markersize=3, label=model)
+            (line,) = ax.plot(values, "o--", markersize=3, label=model)
+            for (owner, kind), (lo, hi) in bands.items():
+                if owner == model:
+                    _fan_band(ax, range(len(rows)), lo, hi, color=line.get_color(), label=f"{model} · {kind}")
         actuals = [v if (v := row.get("actual_value")) is not None else float("nan") for row in rows]
         ax.plot(actuals, "o-", color=_INK, markersize=4, label=f"Actual ({series.policy} release)")
         _period_ticks(ax, [row["schedule"]["id"] for row in rows])

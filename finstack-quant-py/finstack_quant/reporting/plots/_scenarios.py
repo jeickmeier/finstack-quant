@@ -22,6 +22,7 @@ from ._style import (
     _MUTED,
     _amount,
     _axes,
+    _fan_band,
     _font,
     _legend,
     _money_axis,
@@ -595,10 +596,7 @@ class ArdlSimulationPlots(_ObjectPlots):
         x = range(len(periods))
         prefix = f"{label} · " if label else ""
         (line,) = ax.plot(x, median, marker="o", markersize=4, label=f"{prefix}median")
-        if len(periods) == 1:
-            ax.vlines(x, lower, upper, color=line.get_color(), label=f"{prefix}{band}")
-        else:
-            ax.fill_between(x, lower, upper, color=line.get_color(), alpha=0.18, label=f"{prefix}{band}")
+        _fan_band(ax, x, lower, upper, color=line.get_color(), label=f"{prefix}{band}")
         drawn = set(ax.get_legend_handles_labels()[1])
         for name, (period, level) in marks.items():
             if name in drawn:

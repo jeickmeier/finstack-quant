@@ -28,25 +28,25 @@ Choose `kind="line"`, `"step"`, `"scatter"` or `"bar"`. For aligned series witho
 bands, `kind="heatmap"` uses a color scale in the panel's units. Use
 `exhibit.plot.panel("Output", ax=ax)` to draw just one panel on your own axes.
 
-For [regression scenarios](../../examples/notebooks/08_econometrics/borrower_regression.ipynb),
+For [regression scenarios](../../examples/notebooks/08_econometrics/financial_analysts/borrower_regression.ipynb),
 `tables.predictions(fit, cases)` keeps the DataFrame index as case labels.
 Logit gives event probabilities, OLS and Huber report point estimates, and
 quantile fits label columns by probability. For multivariate paths, use
 `tables.forecast_grid(fit)` to select a forecast by horizon and series name.
-The [credit example](../../examples/notebooks/08_econometrics/borrower_credit.ipynb)
+The [credit example](../../examples/notebooks/08_econometrics/credit_analysts/borrower_credit.ipynb)
 uses `credit.survival_path` and `credit.grade_transitions` to put horizon,
 exit cause and grade labels on the fitted probabilities.
 
 An Econ `ReportFit` keeps estimates at their original precision. Call
 `report.plot()` for all coefficients or select terms and equations by name.
-For example, after [fitting the shipment model](../../examples/notebooks/08_econometrics/replication.ipynb),
-compare the slope with the fitted errors on the same figure.
+For example, after [fitting the shipment model](../../examples/notebooks/08_econometrics/quantitative_researchers/replication.ipynb),
+compare the fitted path with the residuals on the same figure.
 
 ```python
 import matplotlib.pyplot as plt
 
 fig, (left, right) = plt.subplots(1, 2, figsize=(10, 3), layout="constrained")
-summary.plot.coefficients(terms="orders", ax=left)
+summary.plot.fitted(ax=left)
 summary.plot.residuals(against="fitted", ax=right)
 fig.savefig("shipments.svg")
 ```
@@ -313,7 +313,7 @@ Find the class of the object you hold. `obj.plot()` draws the main chart and
 | `BridgeChart` | [Baseline to comparison value, driver by driver](../../examples/notebooks/09_reporting/dcf_and_scenarios.ipynb) |  |
 | `CheckReport` | [Check outcomes, with missing evidence kept apart](../../examples/notebooks/04_statement_modeling/models/borrower_model.ipynb) |  |
 | `NormalizationResult` | [Reported to adjusted value through each add-back](../../examples/notebooks/04_statement_modeling/models/normalization_and_adjustments.ipynb) |  |
-| `ArdlSimulation` | [Forecast median and P10 to P90 band](../../examples/notebooks/08_econometrics/quarterly_borrower.ipynb) |  |
+| `ArdlSimulation` | [Forecast median and P10 to P90 band](../../examples/notebooks/08_econometrics/financial_analysts/quarterly_borrower.ipynb) |  |
 | `MonteCarloResults` | [Median forecast with its simulated band](../../examples/notebooks/04_statement_modeling/statement_analytics.ipynb) |  |
 | `CapitalStructureCashflows` | [Interest, principal and equity distributions by period](../../examples/notebooks/04_statement_modeling/models/debt_waterfall.ipynb) |  |
 | `CapitalStructureSummary` | [Debt outstanding by maturity year](../../examples/notebooks/09_reporting/statements_and_credit.ipynb) |  |
@@ -343,32 +343,32 @@ Find the class of the object you hold. `obj.plot()` draws the main chart and
 
 | Object | `obj.plot()` | `obj.plot.<name>()` |
 |---|---|---|
-| `EvaluateSignalsFit` | [Mean premia by holding horizon](../../examples/notebooks/08_econometrics/selection_and_rotation.ipynb) | — |
-| `ExhibitFit` | [Ordered panels with labelled axes and intervals](../../examples/notebooks/08_econometrics/replication.ipynb) | [`panel`](../../examples/notebooks/08_econometrics/replication.ipynb) |
-| `FeFit` | [Within-panel coefficient intervals](../../examples/notebooks/08_econometrics/instrumental_variables.ipynb) | [`residuals`](../../examples/notebooks/08_econometrics/instrumental_variables.ipynb) |
-| `ForecastEvaluation` | [Forecast errors by scheduled period](../../examples/notebooks/08_econometrics/forecast_selection.ipynb) | [`paths`](../../examples/notebooks/08_econometrics/forecast_selection.ipynb) |
-| `IvFit` | [Instrumental variable estimates and intervals](../../examples/notebooks/08_econometrics/instrumental_variables.ipynb) | — |
-| `ReportFit` | [Coefficients by equation](../../examples/notebooks/08_econometrics/replication.ipynb) | [`coefficients`](../../examples/notebooks/08_econometrics/replication.ipynb), [`predictions`](../../examples/notebooks/08_econometrics/replication.ipynb), [`fitted`](../../examples/notebooks/08_econometrics/replication.ipynb), [`residuals`](../../examples/notebooks/08_econometrics/replication.ipynb) |
-| `SignalHorizon` | [Dated signal premia](../../examples/notebooks/08_econometrics/selection_and_rotation.ipynb) | — |
-| `LinearFit` | [Coefficients with confidence intervals](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) | [`residuals`](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb), [`influence`](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) |
-| `LogitFit` | [Log-odds coefficients with available standard errors](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) | — |
-| `QuantileFit` | [Coefficients across quantiles with optional bootstrap intervals](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) | — |
-| `RobustFit` | [Huber coefficients with optional bootstrap intervals](../../examples/notebooks/08_econometrics/borrower_regression.ipynb) | — |
+| `EvaluateSignalsFit` | [Mean premia by holding horizon](../../examples/notebooks/08_econometrics/portfolio_managers/selection_and_rotation.ipynb) | — |
+| `ExhibitFit` | [Ordered panels with labelled axes and intervals](../../examples/notebooks/08_econometrics/macro_strategists/latent_states.ipynb) | [`panel`](../../examples/notebooks/08_econometrics/macro_strategists/monetary_policy.ipynb) |
+| `FeFit` | [Within-panel coefficient intervals](../../examples/notebooks/08_econometrics/quantitative_researchers/instrumental_variables.ipynb) | [`residuals`](../../examples/notebooks/08_econometrics/quantitative_researchers/instrumental_variables.ipynb) |
+| `ForecastEvaluation` | [Forecast errors by scheduled period](../../examples/notebooks/08_econometrics/financial_analysts/forecast_selection.ipynb) | [`paths`](../../examples/notebooks/08_econometrics/financial_analysts/forecast_selection.ipynb) |
+| `IvFit` | [Instrumental variable estimates and intervals](../../examples/notebooks/08_econometrics/quantitative_researchers/instrumental_variables.ipynb) | — |
+| `ReportFit` | [Coefficients by equation](../../examples/notebooks/08_econometrics/quantitative_researchers/replication.ipynb) | [`coefficients`](../../examples/notebooks/08_econometrics/quantitative_researchers/replication.ipynb), [`predictions`](../../examples/notebooks/08_econometrics/quantitative_researchers/replication.ipynb), [`fitted`](../../examples/notebooks/08_econometrics/quantitative_researchers/replication.ipynb), [`residuals`](../../examples/notebooks/08_econometrics/quantitative_researchers/replication.ipynb) |
+| `SignalHorizon` | [Dated signal premia](../../examples/notebooks/08_econometrics/portfolio_managers/selection_and_rotation.ipynb) | — |
+| `LinearFit` | [Coefficients with confidence intervals](../../examples/notebooks/08_econometrics/financial_analysts/borrower_regression.ipynb) | [`residuals`](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb), [`influence`](../../examples/notebooks/08_econometrics/financial_analysts/borrower_regression.ipynb) |
+| `LogitFit` | [Log-odds coefficients with available standard errors](../../examples/notebooks/08_econometrics/financial_analysts/borrower_regression.ipynb) | — |
+| `QuantileFit` | [Coefficients across quantiles with optional bootstrap intervals](../../examples/notebooks/08_econometrics/financial_analysts/borrower_regression.ipynb) | — |
+| `RobustFit` | [Huber coefficients with optional bootstrap intervals](../../examples/notebooks/08_econometrics/financial_analysts/borrower_regression.ipynb) | — |
 | `RollingFit` | [One coefficient through time with its band](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) | — |
 | `CorrelogramFit` | [Autocorrelation by lag](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) | — |
-| `DidFit` | [Effect before and after adoption](../../examples/notebooks/08_econometrics/policy_effects.ipynb) | — |
-| `GarchFit` | [Fitted variance with its forecast](../../examples/notebooks/08_econometrics/changing_exposures.ipynb) | — |
-| `RegimeFit` | [Probability of one regime](../../examples/notebooks/08_econometrics/changing_exposures.ipynb) | — |
-| `PcaFit` | [Variance share of each component](../../examples/notebooks/08_econometrics/revenue_drivers.ipynb) | [`pca_loadings`](../../examples/notebooks/08_econometrics/revenue_drivers.ipynb) |
-| `KalmanFit` | [State before and after each update](../../examples/notebooks/08_econometrics/vintage_forecast.ipynb) | — |
-| `ArimaFit` | [Mean forecast after the history](../../examples/notebooks/08_econometrics/vintage_forecast.ipynb) | — |
-| `VarFit` | [Mean forecast after the history](../../examples/notebooks/08_econometrics/vintage_forecast.ipynb) | [`impulse_response`](../../examples/notebooks/08_econometrics/vintage_forecast.ipynb), [`variance_decomposition`](../../examples/notebooks/08_econometrics/vintage_forecast.ipynb) |
-| `ForecastSummary` | [Bias, MAE and RMSE by model](../../examples/notebooks/08_econometrics/forecast_selection.ipynb) | [`quantile_calibration`](../../examples/notebooks/08_econometrics/forecast_selection.ipynb) |
-| `ForecastExplanation` | [What changed between two forecasts](../../examples/notebooks/08_econometrics/vintage_forecast.ipynb) | — |
-| `DecompositionFit` | [Technology and demand effects by sector](../../examples/notebooks/08_econometrics/sector_scenarios.ipynb) | — |
-| `SignalStudy` | [Information coefficient by date](../../examples/notebooks/08_econometrics/selection_and_rotation.ipynb) | [`quantile_returns`](../../examples/notebooks/08_econometrics/selection_and_rotation.ipynb), [`signal_decay`](../../examples/notebooks/08_econometrics/selection_and_rotation.ipynb) |
-| `SpreadStudy` | [Spread in training and holdout](../../examples/notebooks/08_econometrics/credit_relative_value.ipynb) | [`spread_zscore`](../../examples/notebooks/08_econometrics/credit_relative_value.ipynb) |
-| `RiskReplay` | [Outcomes against forecast VaR and ES](../../examples/notebooks/08_econometrics/changing_exposures.ipynb) | — |
+| `DidFit` | [Effect before and after adoption](../../examples/notebooks/08_econometrics/quantitative_researchers/policy_effects.ipynb) | — |
+| `GarchFit` | [Fitted variance with its forecast](../../examples/notebooks/08_econometrics/risk_analysts/changing_exposures.ipynb) | — |
+| `RegimeFit` | [Probability of one regime](../../examples/notebooks/08_econometrics/risk_analysts/changing_exposures.ipynb) | — |
+| `PcaFit` | [Variance share of each component](../../examples/notebooks/08_econometrics/financial_analysts/revenue_drivers.ipynb) | [`pca_loadings`](../../examples/notebooks/08_econometrics/financial_analysts/revenue_drivers.ipynb) |
+| `KalmanFit` | [State before and after each update](../../examples/notebooks/08_econometrics/macro_strategists/vintage_forecast.ipynb) | — |
+| `ArimaFit` | [Conditional mean with forecast error bands](../../examples/notebooks/08_econometrics/macro_strategists/vintage_forecast.ipynb) | — |
+| `VarFit` | [Conditional mean with forecast error bands](../../examples/notebooks/08_econometrics/macro_strategists/vintage_forecast.ipynb) | [`impulse_response`](../../examples/notebooks/08_econometrics/macro_strategists/vintage_forecast.ipynb), [`variance_decomposition`](../../examples/notebooks/08_econometrics/macro_strategists/vintage_forecast.ipynb) |
+| `ForecastSummary` | [Bias, MAE and RMSE by model](../../examples/notebooks/08_econometrics/financial_analysts/forecast_selection.ipynb) | [`quantile_calibration`](../../examples/notebooks/08_econometrics/financial_analysts/forecast_selection.ipynb) |
+| `ForecastExplanation` | [What changed between two forecasts](../../examples/notebooks/08_econometrics/macro_strategists/vintage_forecast.ipynb) | [`error_breakdown`](../../examples/notebooks/08_econometrics/financial_analysts/quarterly_borrower.ipynb) |
+| `DecompositionFit` | [Technology and demand effects by sector](../../examples/notebooks/08_econometrics/risk_analysts/sector_scenarios.ipynb) | — |
+| `SignalStudy` | [Information coefficient by date](../../examples/notebooks/08_econometrics/portfolio_managers/selection_and_rotation.ipynb) | [`quantile_returns`](../../examples/notebooks/08_econometrics/portfolio_managers/selection_and_rotation.ipynb), [`signal_decay`](../../examples/notebooks/08_econometrics/portfolio_managers/selection_and_rotation.ipynb) |
+| `SpreadStudy` | [Spread in training and holdout](../../examples/notebooks/08_econometrics/portfolio_managers/credit_relative_value.ipynb) | [`spread_zscore`](../../examples/notebooks/08_econometrics/portfolio_managers/credit_relative_value.ipynb) |
+| `RiskReplay` | [Outcomes against forecast VaR and ES](../../examples/notebooks/08_econometrics/risk_analysts/changing_exposures.ipynb) | — |
 
 #### Scenario sweeps and contract curves
 
@@ -398,7 +398,8 @@ use `sim.plot()` on the result of `econ.simulate_ardl`.
 
 | Function | Takes | Shows |
 |---|---|---|
-| [`plots.coefficients`](../../examples/notebooks/08_econometrics/instrumental_variables.ipynb) | Labelled linear fits | One term across models |
+| [`plots.coefficients`](../../examples/notebooks/08_econometrics/quantitative_researchers/instrumental_variables.ipynb) | Labelled linear fits | One term across models |
+| [`plots.forecast_fan`](../../examples/notebooks/08_econometrics/financial_analysts/quarterly_borrower.ipynb) | Forecasts with marginal variances or paired bounds | Shaded ranges by period, with whiskers for isolated intervals |
 | [`plots.metric_comparison`](../../examples/notebooks/02_pricing/pricing_across_asset_classes.ipynb) | Marks of several instruments | One reported measure by instrument |
 | [`plots.metric_history`](../../examples/notebooks/02_pricing/instrument_metrics.ipynb) | Marks of one instrument by date | One measure through time |
 | [`plots.scenario_comparison`](../../examples/notebooks/06_scenarios/scenarios_and_stress_testing.ipynb) | Levels or P&L by scenario | One value for each named scenario |
@@ -407,7 +408,7 @@ use `sim.plot()` on the result of `econ.simulate_ardl`.
 | [`plots.cs01`](../../examples/notebooks/02_pricing/credit/credit_default_swaps.ipynb) | Marks of several instruments | Value change for 1 bp wider spreads |
 | [`plots.fund_multiples`](../../examples/notebooks/02_pricing/private/private_markets.ipynb) | Fund marks by date | DPI and TVPI |
 | [`plots.property_coverage`](../../examples/notebooks/02_pricing/private/private_markets.ipynb) | Levered property marks | Minimum DSCR by financing case |
-| [`plots.metric_tests`](../../examples/notebooks/08_econometrics/manager_selection.ipynb) | `econ.metric_test` by label | Estimates with bootstrap intervals |
+| [`plots.metric_tests`](../../examples/notebooks/08_econometrics/portfolio_managers/manager_selection.ipynb) | `econ.metric_test` by label | Estimates with bootstrap intervals |
 
 ## Instrument diagnostics
 

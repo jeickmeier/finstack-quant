@@ -379,15 +379,24 @@ def test_main_hashes_extension_once_for_multiple_notebooks(
 @pytest.mark.parametrize(
     ("lesson", "table_label", "chart_cells"),
     [
-        ("empirical_methods", "SE at 2 km", ["empirical-27", "empirical-39"]),
-        ("latent_states", "filtered variance", ["1ab50e1b", "be1ae2dd"]),
-        ("time_series", "Shared trend", ["state-paths", "a6fba96d"]),
+        ("credit_analysts/borrower_credit", "loan still open", ["juniper", "two-ledgers"]),
+        ("financial_analysts/quarterly_borrower", "Draws below zero", ["driver-fans", "q4-table", "miss-waterfall"]),
+        ("financial_analysts/forecast_selection", "validation_mse", ["penalty-path", "score-paths"]),
+        ("portfolio_managers/selection_and_rotation", "Rank IC", ["rotation-fans", "walk-forward"]),
+        ("risk_analysts/changing_exposures", "Predicted at open", ["exposure", "credit-return-fan"]),
+        ("quantitative_researchers/empirical_methods", "SE at 2 km", ["empirical-27", "empirical-39"]),
+        (
+            "macro_strategists/latent_states",
+            "filtered variance",
+            ["1ab50e1b", "be1ae2dd", "factor-fans", "memory-fans"],
+        ),
+        ("quantitative_researchers/time_series", "Shared trend", ["state-paths", "a6fba96d", "bootstrap-fan"]),
     ],
 )
 def test_econ_lesson_displays_results(
     module: ModuleType, tmp_path: Path, lesson: str, table_label: str, chart_cells: list[str]
 ) -> None:
-    """Check a labelled result table and the teaching charts in each method survey."""
+    """Check a labelled table and rendered charts in lessons across all six roles."""
     source = NOTEBOOKS_DIR / "08_econometrics" / f"{lesson}.ipynb"
     notebook = tmp_path / source.name
     notebook.write_bytes(source.read_bytes())

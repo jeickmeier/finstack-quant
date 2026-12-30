@@ -13,7 +13,7 @@ apply only to their stated inputs and conventions.
 The method records give the model settings, estimands, independent sources,
 rejection cases, numerical limits and test names. The corresponding Rust
 integration tests in the parent directory use fixed inputs and targets.
-The [notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/empirical_methods.ipynb)
+The [notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/quantitative_researchers/empirical_methods.ipynb)
 uses examples supplied by the request schemas.
 
 | Milestone and inventory | Implemented operations and controls | Qualification limits and next comparison |

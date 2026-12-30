@@ -4902,8 +4902,8 @@ class ArimaFit(_FactoryOnly):
         Returns
         -------
         ArimaFitPlots
-            Callable chart helper bound to this result. The chart can include supplied
-            observations before the forecast origin.
+            Draw the conditional mean with one and two forecast error standard
+            deviations. Pass history to show observations through the forecast origin.
 
         Notes
         -----
@@ -5335,8 +5335,8 @@ class VarFit(_FactoryOnly):
         Returns
         -------
         VarFitPlots
-            Callable chart helper bound to this result. Use impulse_response or
-            variance_decomposition to examine shocks.
+            Draw the selected series with one and two forecast error standard deviations.
+            Use impulse_response or variance_decomposition to examine shocks.
 
         Notes
         -----
@@ -5693,7 +5693,8 @@ class ForecastEvaluation(_FactoryOnly):
         ForecastEvaluationPlots
             Call the helper for scored errors by fiscal period. Use
             ``plot.paths(summary=0)`` for levels by schedule ID, including
-            missing attempts, pending outcomes and superseded decisions.
+            missing attempts, pending outcomes and superseded decisions. Pass the
+            original forecasts to include submitted intervals.
 
         Notes
         -----
@@ -5959,13 +5960,13 @@ class ForecastExplanation(_FactoryOnly):
 
     @property
     def plot(self) -> ForecastExplanationPlots:
-        """Trace changes between two forecasts before publication.
+        """Trace a forecast revision or explain the miss against a published outcome.
 
         Returns
         -------
         ForecastExplanationPlots
-            Callable chart helper bound to this result. The waterfall uses the update
-            breakdown when available.
+            Call `plot()` for a pre-publication update or `plot.error_breakdown()`
+            for contributions to the original forecast minus the published actual.
 
         Notes
         -----

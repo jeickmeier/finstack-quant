@@ -301,7 +301,7 @@ observation ordinal and `available` is the first publication day since
 1970-01-01. Supply revisions as distinct releases. A missing source ID
 remains missing when a bridge interpolates or carries an indicator.
 Forecasts and impacts retain the target unit. Conditional variances use
-squared units. The [worked example](../finstack-quant-py/examples/notebooks/08_econometrics/latent_states.ipynb)
+squared units. The [worked example](../finstack-quant-py/examples/notebooks/08_econometrics/macro_strategists/latent_states.ipynb)
 compares the forecasts against the first published growth rate.
 
 Several options change the information used in a fit or forecast.

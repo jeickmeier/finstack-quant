@@ -20,9 +20,9 @@ examples/
 
 ## `notebooks/`
 
-Nine levels of notebooks, from foundations through pricing, analytics,
-statements, portfolios, scenarios, advanced methods and reporting to capstone
-workflows. Each notebook types its own inputs and builds what it needs from the
+Ten levels of notebooks cover foundations, pricing, analytics, statements,
+portfolios, scenarios, advanced methods, [econometrics by role](notebooks/08_econometrics/README.md),
+reporting and capstone workflows. Each notebook types its own inputs and builds what it needs from the
 library.
 
 It has its own documentation — see

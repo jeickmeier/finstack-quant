@@ -8,7 +8,7 @@ complete figure. The example owns the files, HTML and browser controls.
 
 ## Python plotting
 
-The [replication notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/replication.ipynb)
+The [replication notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/quantitative_researchers/replication.ipynb)
 composes the coefficient, prediction, fitted and residual charts on one
 Matplotlib figure. Each report chart returns the axes it draws on. Supply
 `ax=` to use an existing panel and `equation=` to select an outcome. The

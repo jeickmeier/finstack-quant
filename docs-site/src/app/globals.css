@@ -575,6 +575,10 @@ body {
   margin: 0;
 }
 
+.levels-group h4.section-eyebrow {
+  margin: 20px 4px 4px;
+}
+
 .level-list {
   list-style: none;
   margin: 0;

@@ -65,13 +65,11 @@ from any working directory once the extension is built.
 
 ## Reading order
 
-[`index.toml`](index.toml) lists every notebook once, by level and group, in
-reading order; [Notebooks](#notebooks) below follows it, and
-`finstack-quant-py/tests/test_notebook_index.py` keeps the two equal. The
-directories group notebooks by subject and do not set the order: the
-econometrics notebooks in `08_econometrics/` are a group of the "Advanced
-methods" level. Prerequisites are stated inside each notebook as paths
-(`01_foundations/core_types_and_money.ipynb`).
+[`index.toml`](index.toml) lists every notebook once, by level and group.
+[Notebooks](#notebooks) follows the same order. Each notebook lists any
+suggested background reading under **Before this**. For econometrics, use the
+[role guide](08_econometrics/README.md) to pick a starting point by the
+decision you need to make.
 
 ## Inputs and setup cells
 
@@ -384,7 +382,7 @@ Describe a market move once, then see what it does.
 
 ### Advanced methods
 
-Simulation, correlation, margin, capital and econometrics.
+Simulation, correlation, margin and capital.
 
 #### Monte Carlo
 
@@ -429,35 +427,62 @@ Simulation, correlation, margin, capital and econometrics.
 | [`07_advanced_quant/regulatory_capital`](07_advanced_quant/regulatory_capital.ipynb) | Size the capital and margin a trading book needs |
 | [`07_advanced_quant/frtb_from_quotes`](07_advanced_quant/frtb_from_quotes.ipynb) | Measure FRTB deltas from the quotes you trade |
 
-#### Econometrics
+### Econometrics
 
-The [econometrics guide](08_econometrics/README.md) maps every public `econ`
-operation to the notebook that uses it.
+The [econometrics guide](08_econometrics/README.md) suggests a first notebook
+for each role and shows which Python functions each example calls.
+
+#### Financial analysts
 
 | Notebook | What it answers |
 |---|---|
-| [`08_econometrics/revenue_drivers`](08_econometrics/revenue_drivers.ipynb) | Separate a borrower's revenue miss from its sector's slowdown |
-| [`08_econometrics/borrower_regression`](08_econometrics/borrower_regression.ipynb) | Estimate a borrower's default risk and its downside cash flow |
-| [`08_econometrics/issuer_fundamentals`](08_econometrics/issuer_fundamentals.ipynb) | Read a thin borrower history against its sector |
-| [`08_econometrics/borrower_credit`](08_econometrics/borrower_credit.ipynb) | Follow a loan and its borrower through refinancing and default |
-| [`08_econometrics/quarterly_borrower`](08_econometrics/quarterly_borrower.ipynb) | Check a borrower's cash-flow budget against an independent forecast |
-| [`08_econometrics/forecast_selection`](08_econometrics/forecast_selection.ipynb) | Choose a cash-flow forecast for a borrower, and know when you cannot |
-| [`08_econometrics/credit_relative_value`](08_econometrics/credit_relative_value.ipynb) | Decide whether an issuer's spread gap to its sector will close |
-| [`08_econometrics/changing_exposures`](08_econometrics/changing_exposures.ipynb) | Measure the equity risk inside a credit portfolio |
-| [`08_econometrics/manager_selection`](08_econometrics/manager_selection.ipynb) | Tell skill from luck after screening eight managers |
-| [`08_econometrics/selection_and_rotation`](08_econometrics/selection_and_rotation.ipynb) | Test whether a ranking could have been traded |
-| [`08_econometrics/vintage_forecast`](08_econometrics/vintage_forecast.ipynb) | Nowcast a monthly figure as the releases arrive |
-| [`08_econometrics/macro_releases`](08_econometrics/macro_releases.ipynb) | Read the economy from early releases, and its effect on spreads |
-| [`08_econometrics/empirical_methods`](08_econometrics/empirical_methods.ipynb) | Choose an estimator for empirical research |
-| [`08_econometrics/time_series`](08_econometrics/time_series.ipynb) | Compare a direct forecast with a structural system |
-| [`08_econometrics/latent_states`](08_econometrics/latent_states.ipynb) | Explain a change in the quarterly growth nowcast |
-| [`08_econometrics/instrumental_variables`](08_econometrics/instrumental_variables.ipynb) | Separate the effect of credit from the borrower's prospects |
-| [`08_econometrics/policy_effects`](08_econometrics/policy_effects.ipynb) | Measure a policy's effect when it starts at different times or at a cutoff |
-| [`08_econometrics/sector_scenarios`](08_econometrics/sector_scenarios.ipynb) | Trace a demand shock through a supply chain to one borrower's decision |
-| [`08_econometrics/production_networks`](08_econometrics/production_networks.ipynb) | Follow an order across borders and measure the extra emissions |
-| [`08_econometrics/monetary_policy`](08_econometrics/monetary_policy.ipynb) | Estimate a policy rule, impose a rate floor and study household saving |
-| [`08_econometrics/structural_methods`](08_econometrics/structural_methods.ipynb) | Infer persistence from a shock and assess household saving and capital forecasts |
-| [`08_econometrics/replication`](08_econometrics/replication.ipynb) | Reproduce a shipment forecast and inspect the inputs behind it |
+| [`08_econometrics/financial_analysts/revenue_drivers`](08_econometrics/financial_analysts/revenue_drivers.ipynb) | Separate a borrower's revenue miss from its sector's slowdown |
+| [`08_econometrics/financial_analysts/borrower_regression`](08_econometrics/financial_analysts/borrower_regression.ipynb) | Estimate a borrower's default risk and its downside cash flow |
+| [`08_econometrics/financial_analysts/quarterly_borrower`](08_econometrics/financial_analysts/quarterly_borrower.ipynb) | Check a borrower's cash-flow budget against an independent forecast |
+| [`08_econometrics/financial_analysts/forecast_selection`](08_econometrics/financial_analysts/forecast_selection.ipynb) | Choose a cash-flow forecast for a borrower, and know when you cannot |
+
+#### Credit analysts
+
+| Notebook | What it answers |
+|---|---|
+| [`08_econometrics/credit_analysts/issuer_fundamentals`](08_econometrics/credit_analysts/issuer_fundamentals.ipynb) | Read a thin borrower history against its sector |
+| [`08_econometrics/credit_analysts/borrower_credit`](08_econometrics/credit_analysts/borrower_credit.ipynb) | Follow a loan and its borrower through refinancing and default |
+
+#### Portfolio managers
+
+| Notebook | What it answers |
+|---|---|
+| [`08_econometrics/portfolio_managers/manager_selection`](08_econometrics/portfolio_managers/manager_selection.ipynb) | Tell skill from luck after screening eight managers |
+| [`08_econometrics/portfolio_managers/selection_and_rotation`](08_econometrics/portfolio_managers/selection_and_rotation.ipynb) | Test whether a ranking could have been traded |
+| [`08_econometrics/portfolio_managers/credit_relative_value`](08_econometrics/portfolio_managers/credit_relative_value.ipynb) | Decide whether an issuer's spread gap to its sector will close |
+
+#### Macro strategists
+
+| Notebook | What it answers |
+|---|---|
+| [`08_econometrics/macro_strategists/vintage_forecast`](08_econometrics/macro_strategists/vintage_forecast.ipynb) | Nowcast a monthly figure as the releases arrive |
+| [`08_econometrics/macro_strategists/macro_releases`](08_econometrics/macro_strategists/macro_releases.ipynb) | Read the economy from early releases, and its effect on spreads |
+| [`08_econometrics/macro_strategists/latent_states`](08_econometrics/macro_strategists/latent_states.ipynb) | Explain a change in the quarterly growth nowcast |
+| [`08_econometrics/macro_strategists/monetary_policy`](08_econometrics/macro_strategists/monetary_policy.ipynb) | Estimate a policy rule, impose a rate floor and study household saving |
+| [`08_econometrics/macro_strategists/structural_methods`](08_econometrics/macro_strategists/structural_methods.ipynb) | Infer persistence from a shock and assess household saving and capital forecasts |
+
+#### Risk analysts
+
+| Notebook | What it answers |
+|---|---|
+| [`08_econometrics/risk_analysts/changing_exposures`](08_econometrics/risk_analysts/changing_exposures.ipynb) | Measure the equity risk inside a credit portfolio |
+| [`08_econometrics/risk_analysts/sector_scenarios`](08_econometrics/risk_analysts/sector_scenarios.ipynb) | Trace a demand shock through a supply chain to one borrower's decision |
+| [`08_econometrics/risk_analysts/production_networks`](08_econometrics/risk_analysts/production_networks.ipynb) | Follow an order across borders and measure the extra emissions |
+
+#### Quantitative researchers
+
+| Notebook | What it answers |
+|---|---|
+| [`08_econometrics/quantitative_researchers/empirical_methods`](08_econometrics/quantitative_researchers/empirical_methods.ipynb) | Choose an estimator for empirical research |
+| [`08_econometrics/quantitative_researchers/time_series`](08_econometrics/quantitative_researchers/time_series.ipynb) | Compare a direct forecast with a structural system |
+| [`08_econometrics/quantitative_researchers/instrumental_variables`](08_econometrics/quantitative_researchers/instrumental_variables.ipynb) | Separate the effect of credit from the borrower's prospects |
+| [`08_econometrics/quantitative_researchers/policy_effects`](08_econometrics/quantitative_researchers/policy_effects.ipynb) | Measure a policy's effect when it starts at different times or at a cutoff |
+| [`08_econometrics/quantitative_researchers/replication`](08_econometrics/quantitative_researchers/replication.ipynb) | Reproduce a shipment forecast and inspect the inputs behind it |
 
 ### Reporting
 
