@@ -144,7 +144,7 @@
   "tolerances": {
     "npv": {
       "rel": 1e-06,
-      "tolerance_reason": "Same Heston characteristic function, different quadrature (composite Gauss-Legendre against QuantLib's adaptive Gauss-Lobatto): the 1e-6 relative bound adjudicated for the model-level Heston suite in models/tests/golden."
+      "tolerance_reason": "Same Heston characteristic function, different quadrature (composite Gauss-Legendre against QuantLib's adaptive Gauss-Lobatto): the 1e-6 relative bound adjudicated for the model-level Heston suite in goldens/data/models."
     }
   }
 }

@@ -3,8 +3,8 @@
     "description": "Strict-next SIFMA settlement search and exact-lookup limits (CORE-CONVENTIONS-010 #2, #4, #11)",
     "generator": "goldens/generators/academic/sifma_settlement_reference.py",
     "inputs": {
-      "finstack-quant/core/tests/golden/data/sifma_settlement_source.json": "12af5e395f8c0fd2c946bec83f1181fb34cb6bf314e4dda7319954ed9c44d45b",
-      "finstack-quant/core/data/sifma_settlements.provenance.json": "859dffb7c84e625e71f10f47436394a208e1d45348b6a8e5d38c9ac610cb4110"
+      "goldens/data/core/sifma_settlement_source.json": "c0f804e4e5bf0d06be169c3fb889cc7bc044016115335462986ef7413d953e4c",
+      "finstack-quant/core/data/sifma_settlements.provenance.json": "a97f08df210566460e50ad9236df864ac371d6c62ae08ecb909b4e83ccd9b41f"
     },
     "source_sha256": "17acc6bdeee26b6d59a4260980ebc2f87302deba1fe4085a7964f298efbec702"
   },

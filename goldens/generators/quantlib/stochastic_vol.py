@@ -107,7 +107,7 @@ def _build_heston_option(*, product: str, name: str, call: bool, strike: float) 
                 "tolerance_reason": (
                     "Same Heston characteristic function, different quadrature (composite Gauss-Legendre "
                     "against QuantLib's adaptive Gauss-Lobatto): the 1e-6 relative bound adjudicated for the "
-                    "model-level Heston suite in models/tests/golden."
+                    "model-level Heston suite in goldens/data/models."
                 ),
             }
         },

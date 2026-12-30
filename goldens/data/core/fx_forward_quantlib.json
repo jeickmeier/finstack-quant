@@ -11,8 +11,8 @@
     },
     "generated": {
       "at": "2026-12-28T14:35:29Z",
-      "by": "finstack-quant/core/tests/golden/generate_fx_forward_quantlib.py",
-      "command": "uv run --no-sync python finstack-quant/core/tests/golden/generate_fx_forward_quantlib.py"
+      "by": "goldens/data/core/generate_fx_forward_quantlib.py",
+      "command": "uv run --no-sync python goldens/data/core/generate_fx_forward_quantlib.py"
     },
     "status": "provisional",
     "schema_version": 1

@@ -15,8 +15,8 @@
     },
     "generated": {
       "at": "2026-12-28T00:00:00Z",
-      "by": "finstack-quant/core/tests/golden/extract_daycount_isda_30_360.py",
-      "command": "uv run --no-sync --with xlrd==2.0.1 python finstack-quant/core/tests/golden/extract_daycount_isda_30_360.py"
+      "by": "goldens/data/core/extract_daycount_isda_30_360.py",
+      "command": "uv run --no-sync --with xlrd==2.0.1 python goldens/data/core/extract_daycount_isda_30_360.py"
     },
     "status": "certified",
     "schema_version": 1

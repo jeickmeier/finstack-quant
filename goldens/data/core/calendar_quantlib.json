@@ -11,8 +11,8 @@
     },
     "generated": {
       "at": "2026-12-05T14:59:03Z",
-      "by": "finstack-quant/core/tests/golden/generate_calendar_quantlib.py",
-      "command": "uv run --no-sync python finstack-quant/core/tests/golden/generate_calendar_quantlib.py"
+      "by": "goldens/data/core/generate_calendar_quantlib.py",
+      "command": "uv run --no-sync python goldens/data/core/generate_calendar_quantlib.py"
     },
     "status": "provisional",
     "schema_version": 1

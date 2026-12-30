@@ -11,8 +11,8 @@
     },
     "generated": {
       "at": "2026-12-28T14:34:39Z",
-      "by": "finstack-quant/core/tests/golden/generate_cashflow_quantlib.py",
-      "command": "uv run --no-sync python finstack-quant/core/tests/golden/generate_cashflow_quantlib.py"
+      "by": "goldens/data/core/generate_cashflow_quantlib.py",
+      "command": "uv run --no-sync python goldens/data/core/generate_cashflow_quantlib.py"
     },
     "status": "certified",
     "schema_version": 1

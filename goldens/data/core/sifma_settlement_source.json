@@ -17,7 +17,7 @@
     ],
     "first_month": "2024-01",
     "last_month": "2027-12",
-    "generator": "finstack-quant/core/tests/golden/extract_sifma_settlements.py"
+    "generator": "goldens/data/core/extract_sifma_settlements.py"
   },
   "months": [
     {

@@ -11,8 +11,8 @@
     },
     "generated": {
       "at": "2026-12-28T15:54:18Z",
-      "by": "finstack-quant/core/tests/golden/generate_schedule_quantlib.py",
-      "command": "uv run --no-sync python finstack-quant/core/tests/golden/generate_schedule_quantlib.py"
+      "by": "goldens/data/core/generate_schedule_quantlib.py",
+      "command": "uv run --no-sync python goldens/data/core/generate_schedule_quantlib.py"
     },
     "status": "provisional",
     "schema_version": 1

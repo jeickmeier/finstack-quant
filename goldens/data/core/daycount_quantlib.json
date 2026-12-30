@@ -24,8 +24,8 @@
     },
     "generated": {
       "at": "2026-12-28T15:05:30Z",
-      "by": "finstack-quant/core/tests/golden/generate_daycount_quantlib.py",
-      "command": "uv run --no-sync python finstack-quant/core/tests/golden/generate_daycount_quantlib.py"
+      "by": "goldens/data/core/generate_daycount_quantlib.py",
+      "command": "uv run --no-sync python goldens/data/core/generate_daycount_quantlib.py"
     },
     "status": "certified",
     "schema_version": 1

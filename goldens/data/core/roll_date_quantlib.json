@@ -11,8 +11,8 @@
     },
     "generated": {
       "at": "2026-12-28T15:41:50Z",
-      "by": "finstack-quant/core/tests/golden/generate_roll_date_quantlib.py",
-      "command": "uv run --no-sync python finstack-quant/core/tests/golden/generate_roll_date_quantlib.py"
+      "by": "goldens/data/core/generate_roll_date_quantlib.py",
+      "command": "uv run --no-sync python goldens/data/core/generate_roll_date_quantlib.py"
     },
     "status": "certified",
     "schema_version": 1
