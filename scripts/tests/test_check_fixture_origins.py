@@ -197,6 +197,11 @@ def test_only_the_harness_reads_golden_data(tmp_path: Path, source: str) -> None
             "a bench builds its input in code, but this one uses `include_str!`",
         ),
         ("price.rs", "std::fs::read(path)", "a bench builds its input in code, but this one uses `fs::read`"),
+        (
+            "price.rs",
+            '#[path = "../tests/controls.rs"]\nmod controls;',
+            "a bench builds its input in code, but this one includes `../tests/controls.rs`, which uses `include_str!`",
+        ),
     ],
 )
 def test_a_converted_bench_has_no_data_file(tmp_path: Path, name: str, content: str, message: str) -> None:
@@ -205,6 +210,7 @@ def test_a_converted_bench_has_no_data_file(tmp_path: Path, name: str, content: 
     _write(tmp_path, f"{bench}/README.md", 'Notes on include_str!("a.json")')
     _write(tmp_path, f"{bench}/evidence.rs", "std::fs::write(path, report)")
     _write(tmp_path, "finstack-quant/core/tests/data/market.json")
+    _write(tmp_path, "finstack-quant/valuations/credit/tests/controls.rs", 'include_str!("a.json")')
     listed = frozenset({bench})
     assert _MODULE.bench_findings(tmp_path, unconverted=frozenset()) == []
     assert _MODULE.bench_findings(tmp_path, unconverted=listed) == [

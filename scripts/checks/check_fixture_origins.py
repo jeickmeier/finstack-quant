@@ -31,9 +31,9 @@ live under ``goldens/data/`` and nothing else does (ADR 0051). Only code under
 entry there that no longer applies is an error.
 
 Criterion benches build their input in code. A ``benches/`` directory holds only
-``.rs`` and ``.md`` files, and no bench source reads a file. ``UNCONVERTED_BENCHES``
-lists the directories that still break this, and an entry that no longer applies is
-an error.
+``.rs`` and ``.md`` files, and no bench source reads a file, itself or through a
+module it includes by ``#[path]``. ``UNCONVERTED_BENCHES`` lists the directories
+that still break this, and an entry that no longer applies is an error.
 
 The check fails when ``[unverified]`` or ``[generator]`` appears, an unknown
 section or table key is present, a listed path is non-canonical or missing, a
@@ -87,6 +87,7 @@ SOBOL_TABLES = frozenset({
 BENCH_ROOT = "finstack-quant"
 BENCH_SUFFIXES = frozenset({".md", ".rs"})
 BENCH_READ_RE = re.compile(r"\b(include_str!|include_bytes!|fs::read\w*|File::open|read_to_string)")
+BENCH_MODULE_RE = re.compile(r'#\[path\s*=\s*"([^"]+)"\]')
 # Bench directories that still hold or read data files. This list only shrinks.
 UNCONVERTED_BENCHES = frozenset({
     "finstack-quant/analytics/benches",
@@ -349,6 +350,25 @@ def reader_findings(root: Path) -> list[str]:
     return sorted(found)
 
 
+def bench_read(path: Path) -> str | None:
+    """Describe the first file read in a bench source or in a module it includes by path.
+
+    Args:
+        path: Rust source under a bench directory.
+
+    Returns:
+        The read, with the included module that makes it, or ``None``.
+    """
+    source = path.read_text(encoding="utf-8")
+    if read := BENCH_READ_RE.search(source):
+        return f"this one uses `{read[1]}`"
+    for target in BENCH_MODULE_RE.findall(source):
+        module = path.parent / target
+        if module.is_file() and (read := BENCH_READ_RE.search(module.read_text(encoding="utf-8"))):
+            return f"this one includes `{target}`, which uses `{read[1]}`"
+    return None
+
+
 def bench_findings(root: Path, *, unconverted: frozenset[str] = UNCONVERTED_BENCHES) -> list[str]:
     """Return one message per data file or file read in a converted bench directory, sorted.
 
@@ -372,8 +392,8 @@ def bench_findings(root: Path, *, unconverted: frozenset[str] = UNCONVERTED_BENC
             relative = path.relative_to(root).as_posix()
             if path.suffix not in BENCH_SUFFIXES:
                 message = f"{relative}: a bench directory holds only .rs and .md files"
-            elif path.suffix == ".rs" and (read := BENCH_READ_RE.search(path.read_text(encoding="utf-8"))):
-                message = f"{relative}: a bench builds its input in code, but this one uses `{read[1]}`"
+            elif path.suffix == ".rs" and (read := bench_read(path)):
+                message = f"{relative}: a bench builds its input in code, but {read}"
             else:
                 continue
             defective.add(directory)
