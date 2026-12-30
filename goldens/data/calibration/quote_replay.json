@@ -302,7 +302,7 @@
   },
   "expected": {
     "discount_quote_replay": {
-      "dv01": 46.40213769313414
+      "dv01": 46.40213769317779
     },
     "student_t": {
       "running_pv_usd": 0.19548526384977838
