@@ -12,7 +12,7 @@
     "last_reviewed_by": "Codex",
     "last_reviewed_on": "2026-12-16",
     "review_interval_months": 6,
-    "regen_command": "Manual SWPM transcription. Check with uv run --no-sync pytest scripts/tests/test_bloomberg_swaption.py",
+    "regen_command": "Manual SWPM transcription. Check with uv run --no-sync pytest goldens/python/test_bloomberg_swaption.py",
     "screenshots": [
       {
         "path": "screenshots/usd_swaption_1y_into_5y_payer_atm_20261216__main.png",
