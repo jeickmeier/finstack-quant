@@ -2,7 +2,7 @@
 
 The C++ engine replicates a continuous log contract. The SPX payoff also
 requires a dated close schedule and a second moment for each return. See
-docs/vendor-reconciliation/variance.md for the two independent calculations.
+goldens/reconciliation/variance.md for the two independent calculations.
 """
 
 from __future__ import annotations
@@ -144,7 +144,7 @@ def build_variance_swap() -> dict[str, Any]:
             f"QuantLib {ql.__version__} Federal Reserve calendar, {len(intervals)} close intervals, "
             "252 annualization. ACT/365F, 4% continuous, zero dividends. QuantLib Black forward "
             "premiums integrated with 128 Gauss-Legendre nodes on each side of the forward in "
-            "log strike over strikes 10 to 600. See docs/vendor-reconciliation/variance.md. "
+            "log strike over strikes 10 to 600. See goldens/reconciliation/variance.md. "
             f"Separate continuous strip control from QuantLib C++ {reference['quantlib_version']} "
             f"ReplicatingVarianceSwapEngine at step {REFERENCE_STEP}: {reference['fair_variance']!r}."
         ),

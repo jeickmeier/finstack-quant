@@ -1,5 +1,5 @@
 //! Isolate the option-free quote inversion from the callable tree.
-//! Reference preparation and error budgets are in docs/vendor-reconciliation/bond.md.
+//! Reference preparation and error budgets are in goldens/reconciliation/bond.md.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DayCount;

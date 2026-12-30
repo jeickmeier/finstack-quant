@@ -134,7 +134,7 @@ def _cutoff_trade(option: str, volatility: dict) -> dict:
     ],
 )
 def test_cutoff_optionlet_prices(cutoff_market: MarketContext, volatility: dict, call: float, put: float) -> None:
-    """Price both sides against offline Decimal controls in docs/vendor-reconciliation/cap.md."""
+    """Price both sides against offline Decimal controls in goldens/reconciliation/cap.md."""
     for option, expected in (("caplet", call), ("floorlet", put)):
         result = price_instrument(
             _cutoff_trade(option, volatility), cutoff_market, date(2026, 5, 5), model="hull_white_1f", metrics=[]

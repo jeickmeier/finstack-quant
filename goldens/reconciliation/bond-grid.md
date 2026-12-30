@@ -1,6 +1,6 @@
 # BHCCN exercise and grid diagnostics
 
-The [original observations](../../goldens/data/pricing/bloomberg/bond/RECONCILIATION.md)
+The [original observations](../data/pricing/bloomberg/bond/RECONCILIATION.md)
 and [independent price and yield controls](bond.md) remain in force. B1 and
 B2 are open. The following probes distinguish the holder comparison, date
 geometry and exercise decision. No probe supplies a new target.
@@ -119,8 +119,8 @@ warning ceilings and tolerances all remain unchanged.
 The [patch](bond-candidate.patch) applies to the [recorded source versions](bond-sources.json). Only blank context lines were normalized for storage. Applying it to a disposable copy reproduced all 12 candidate hashes, including the independent boundary fixture. Its SHA-256 is `4689cd406b0756afe2f1c97f9298c36ae989c96774fd0df4997c9c31d61e4532`. The following commands are for a disposable copy of the workspace. The last command exposes the 14 failures described above.
 
 ```sh
-git apply --check docs/vendor-reconciliation/bond-candidate.patch
-git apply docs/vendor-reconciliation/bond-candidate.patch
+git apply --check goldens/reconciliation/bond-candidate.patch
+git apply goldens/reconciliation/bond-candidate.patch
 mise run rust-test-filter -- finstack-quant-valuations-fixed-income bhccn_dates --lib
 NEXTEST_SUCCESS_OUTPUT=immediate mise run rust-test-filter -- finstack-quant-valuations bond_candidate --integration valuations
 NEXTEST_SUCCESS_OUTPUT=immediate mise run rust-test-filter -- finstack-quant-valuations bond_candidate --integration valuations --slow

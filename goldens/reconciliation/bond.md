@@ -1,7 +1,7 @@
 # Callable bond controls and remaining gaps
 
-The [original BHCCN case](../../goldens/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json)
-still has two unresolved metrics. The [independent Rust controls](../../goldens/rust/tests/valuations/vendor_bond.rs)
+The [original BHCCN case](../data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json)
+still has two unresolved metrics. The [independent Rust controls](../rust/tests/valuations/vendor_bond.rs)
 separate settlement and street yield inversion from the short-rate model.
 All numerical references below were prepared outside test execution.
 
@@ -27,7 +27,7 @@ these prices. Absolute tolerances of 1e−7 USD for invoice arithmetic and
 1e−10 decimal yield cover binary conversion and inversion error well
 inside the vendor quote resolutions.
 
-The [OAS1 display](../../goldens/data/pricing/bloomberg/bond/screenshots/bhccn_10_2032_callable__oas.png)
+The [OAS1 display](../data/pricing/bloomberg/bond/screenshots/bhccn_10_2032_callable__oas.png)
 has a USD 50 half-tick on option value. Even the endpoints of the
 displayed 8.815% yield's rounding interval imply holder values from
 −USD 19,872.38 to −USD 19,825.32 on this settlement basis.
@@ -36,7 +36,7 @@ observations. No unrounded Bloomberg straight price has been established.
 
 ## B1 and B2 · Common exact grid control
 
-The [shared case](../../goldens/data/valuations/vendor_bond.json)
+The [shared case](../data/valuations/vendor_bond.json)
 uses annual log-rate volatility 1%, BDT simple node discounting, zero
 OAS, 5% continuous ACT/365F discounting and one unconditional par call.
 Days 181 and 365 from January 7, 2025 align with both the 365- and
@@ -95,7 +95,7 @@ by weighting the two boundary cells with the same state prices.
 | 730 | −576.9296597743 | +0.4056352968 | −576.5240244773 |
 
 This isolates a method difference even with exact dates. The
-[accepted decision](../decisions/financial/valuations-bonds/04-rates-tree-exercise.md#L173)
+[accepted decision](../../docs/decisions/financial/valuations-bonds/04-rates-tree-exercise.md#L173)
 requires strict node comparisons. The boundary stress must pass
 against the strict column before certifying that behavior. The
 all-exercised control covers a distinct case and cannot certify
@@ -113,6 +113,6 @@ coupon is 163 days from settlement. An exact uniform grid requires
 2,176-day horizon.
 
 The reconstructed S23 discount factors, spread and exercise conventions
-remain unverified. The [existing reconciliation](../../goldens/data/pricing/bloomberg/bond/RECONCILIATION.md)
+remain unverified. The [existing reconciliation](../data/pricing/bloomberg/bond/RECONCILIATION.md)
 records the pricing and evidence limitations. Neither the source
 observations nor the USD 10 and 0.000005 acceptance thresholds change.

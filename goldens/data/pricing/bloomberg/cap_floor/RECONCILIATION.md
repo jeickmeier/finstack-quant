@@ -35,4 +35,4 @@ The early and later caplets require different changes to volatility. Solving sep
 
 ## Independent follow-up
 
-The [conditional Gaussian calculation](../../../../../docs/vendor-reconciliation/cap.md) quantifies nonlinear compounding and delayed payment at the recorded calibration. Both effects together move the price farther from SWPM. C1 and all 20 payment comparisons remain open.
+The [conditional Gaussian calculation](../../../../reconciliation/cap.md) quantifies nonlinear compounding and delayed payment at the recorded calibration. Both effects together move the price farther from SWPM. C1 and all 20 payment comparisons remain open.

@@ -8,10 +8,10 @@ approximation as a sufficient explanation of the observed discrepancy.
 
 ## Observations and assumptions
 
-The [trade screen](../../goldens/data/pricing/bloomberg/cap_floor/screenshots/usd_cap_5y_atm_black__main.png)
-and [payment screen](../../goldens/data/pricing/bloomberg/cap_floor/screenshots/usd_cap_5y_atm_black__cashflows.png)
+The [trade screen](../data/pricing/bloomberg/cap_floor/screenshots/usd_cap_5y_atm_black__main.png)
+and [payment screen](../data/pricing/bloomberg/cap_floor/screenshots/usd_cap_5y_atm_black__cashflows.png)
 show USD 10 million face, 3.66561% strike, trade and curve date May 2, 2026,
-valuation May 5 and PV 258,327.94. The [contract and market](../../goldens/data/pricing/bloomberg/cap_floor/usd_cap_5y_atm_black.json)
+valuation May 5 and PV 258,327.94. The [contract and market](../data/pricing/bloomberg/cap_floor/usd_cap_5y_atm_black.json)
 use 26 quotes from May 1 and a piecewise quadratic instantaneous forward
 curve. This implementation of Smooth Forward (Cont) is inferred. The
 historical short-rate parameters κ = 0.0342 and σ = 0.0102198114667328
@@ -19,7 +19,7 @@ are fixture inputs. SWPM does not establish those values.
 
 The initial Curve 490 fit through the public calibration API succeeded on all
 26 quotes. The largest absolute residual was 6.78 × 10⁻¹⁵ PV per unit notional
-on the 3Y quote against the calibration limit of 10⁻⁸. The [payment-factor check](../../goldens/rust/tests/pricing/shards.rs#L225)
+on the 3Y quote against the calibration limit of 10⁻⁸. The [payment-factor check](../rust/tests/pricing/shards.rs#L225)
 uses the existing absolute allowance of 10⁻⁶. The maximum difference was
 approximately 5.81 × 10⁻⁷. These checks qualify the input reconstruction at
 the measured points. They cannot establish the unobserved daily curve.
@@ -38,7 +38,7 @@ but shares the input bootstrap.
 ## Offline conditional Gaussian benchmark
 
 Use the [20 coupon periods](../../finstack-quant/valuations/tests/fixtures/usd_cap_5y_atm_black__hw1f.csv)
-and [observed payments](../../goldens/data/pricing/bloomberg/cap_floor/usd_cap_5y_atm_black__cashflows.csv).
+and [observed payments](../data/pricing/bloomberg/cap_floor/usd_cap_5y_atm_black__cashflows.csv).
 QuantLib 1.44.1 UnitedStates SOFR and FederalReserve calendars agreed with
 the fixing and payment calendars throughout the horizon. Use ACT/365F for
 model time, ACT/360 for coupon accrual and two payment business days of lag.
@@ -104,7 +104,7 @@ nonlinear product and its actual payment measure.
 | Archived 0.0102198114667328 | 257,834.997777 | 257,832.067901 | 257,799.239982 |
 | Historical strip diagnostic 0.00981234920418 | 247,584.024955 | 247,581.253222 | 247,550.982223 |
 
-The second row uses the [earlier strip study](../../goldens/data/pricing/bloomberg/cap_floor/RECONCILIATION.md#L16)
+The second row uses the [earlier strip study](../data/pricing/bloomberg/cap_floor/RECONCILIATION.md#L16)
 for sensitivity only. Both rows keep κ fixed. Neither fits sigma to the SWPM
 PV. At the archived sigma the nonlinear change with accrual-end measure is
 −2.93 and the additional payment-measure change is −32.83.
@@ -123,11 +123,11 @@ observed pattern in this experiment. The missing calibration and stripping
 conventions leave the vendor comparison open. Preserve the current price
 tolerance of USD 1 absolute or 0.00001 relative and the warning ceiling
 of USD 492.95. The nonlinear diagnostic does not replace the accepted
-[first-order pricing law](../decisions/financial/valuations-rates/05-cap-floor-pricing.md#L126).
+[first-order pricing law](../../docs/decisions/financial/valuations-rates/05-cap-floor-pricing.md#L126).
 
 ## Independent small-coupon controls
 
-The [Python production tests](../../goldens/python/test_bloomberg_rates.py)
+The [Python production tests](../python/test_bloomberg_rates.py)
 also use a synthetic log-linear discount curve from 1 to 0.96 in one year.
 The USD 10 million coupon runs June 3–8, 2026 with payment June 10,
 4% strike and κ = 0.03. The observation times from May 5 are 29/365 and

@@ -108,7 +108,7 @@ def test_payer_analytic_greeks() -> None:
 
 
 def test_spx_discrete_variance() -> None:
-    """Independent 251-interval control in docs/vendor-reconciliation/variance.md."""
+    """Independent 251-interval control in goldens/reconciliation/variance.md."""
     case = _ticket(SPX)
     result = _bundle(case, ["variance_notional", "variance_expected", "variance_strike_vol"], ["variance_expected"])
     assert result.metrics["variance_notional"] == 1_000_000

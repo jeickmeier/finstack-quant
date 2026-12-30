@@ -3,7 +3,7 @@
 Run ``uv run --no-sync python goldens/generators/quantlib/vendor_swaption.py``.
 Only the 25 published deposit and swap rates come from the ticket. QuantLib
 supplies the two calendars, schedule, natural spline and normal option engine.
-See docs/vendor-reconciliation/swaption.md for the calibration equations.
+See goldens/reconciliation/swaption.md for the calibration equations.
 """
 
 from __future__ import annotations
@@ -138,7 +138,7 @@ def _reference():
         "source": (
             "Independent USD-SOFR bootstrap and QuantLib 1.44.1 BachelierCalculator at the three "
             "2026-12-16 printed normal quotes. USD per 0.01 normal volatility for vega, USD per unit "
-            "forward and squared unit forward for delta and gamma. See docs/vendor-reconciliation/swaption.md."
+            "forward and squared unit forward for delta and gamma. See goldens/reconciliation/swaption.md."
         ),
         "forward": forward,
         "annuity": annuity,

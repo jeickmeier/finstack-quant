@@ -171,4 +171,4 @@ uv run --no-sync pytest -q goldens/python/test_bloomberg_swaption.py goldens/pyt
 
 ## Independent follow-up
 
-The [Curve 490 rebuild](../../../../../docs/vendor-reconciliation/swaption.md) independently verifies the analytic vega and reprices fixed normal-volatility shifts. S1 remains open because the printed vega does not identify the shock and normalization.
+The [Curve 490 rebuild](../../../../reconciliation/swaption.md) independently verifies the analytic vega and reprices fixed normal-volatility shifts. S1 remains open because the printed vega does not identify the shock and normalization.

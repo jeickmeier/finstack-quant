@@ -5,7 +5,7 @@ Run from the repository root::
     uv run --no-sync python goldens/generators/academic/vendor_bond_reference.py
 
 The market and the bond in the file are its inputs. The issuer calls at par on
-2025-07-07 in every state of the rate tree: ``docs/vendor-reconciliation/bond.md``
+2025-07-07 in every state of the rate tree: ``goldens/reconciliation/bond.md``
 bounds the lowest continuation value above the call price. The callable bond is
 therefore par plus one coupon on day 181, and the straight bond pays its two coupons
 and par on days 181 and 365, all at 5% continuous ACT/365F. The holder's option value
@@ -41,7 +41,7 @@ def main() -> None:
     fixture = json.loads(OUT.read_text(encoding="utf-8"))
     fixture["source"] = (
         "60-digit discounted cash flows from goldens/generators/academic/vendor_bond_reference.py for a par call exercised "
-        "in all states of the dated BDT tree at zero OAS. See docs/vendor-reconciliation/bond.md."
+        "in all states of the dated BDT tree at zero OAS. See goldens/reconciliation/bond.md."
     )
     fixture["expected"] = {
         "npv": float(callable_value),

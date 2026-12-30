@@ -22,6 +22,6 @@ dispositions and measurement limits.
 
 The test-suite implementation does not establish every original replacement
 or a matched time saving. The
-[vendor replay](../../vendor-reconciliation/README.md#qualification-results)
+[vendor replay](../../../goldens/reconciliation/README.md#qualification-results)
 records one later strict golden inventory, not the matched comparison
 across selectors and revisions.

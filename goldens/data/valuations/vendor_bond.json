@@ -1,5 +1,5 @@
 {
-  "source": "60-digit discounted cash flows from goldens/generators/academic/vendor_bond_reference.py for a par call exercised in all states of the dated BDT tree at zero OAS. See docs/vendor-reconciliation/bond.md.",
+  "source": "60-digit discounted cash flows from goldens/generators/academic/vendor_bond_reference.py for a par call exercised in all states of the dated BDT tree at zero OAS. See goldens/reconciliation/bond.md.",
   "valuation_date": "2025-01-07",
   "model": "tree",
   "market": {
