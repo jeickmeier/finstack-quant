@@ -2528,8 +2528,7 @@ test('dated exposure reprices the signed book and a standalone equity on the sam
   }
 });
 
-// Same deposit fixture and pinned totals as
-// finstack-quant-py/tests/test_portfolio_book_rollup_and_selective.py.
+// goldens/wasm/portfolio.test.mjs checks the values of these two deposits.
 const ROLLUP_AS_OF = '2025-01-15';
 const rollupDeposit = (index, bookId, curveId) => ({
   position_id: `POS-${index}`,
@@ -2585,8 +2584,7 @@ test('portfolio.aggregateByBook rolls child books into their parents', () => {
     const totals = assertStructured(portfolio.aggregateByBook(valuation, book), 'aggregateByBook');
     assert.deepEqual(Object.keys(totals), ['ROOT', 'CHILD']);
     assert.equal(totals.ROOT.currency, 'USD');
-    assert.ok(Math.abs(Number(totals.ROOT.amount) - 2_990_333.81142766) < 1e-6);
-    assert.ok(Math.abs(Number(totals.CHILD.amount) - 1_990_257.8711573558) < 1e-6);
+    assert.deepEqual(totals.CHILD, valuation.position_values['POS-1'].value_base);
     assert.deepEqual(portfolio.aggregateByBook(JSON.stringify(valuation), book), totals);
 
     const empty = portfolio.Portfolio.fromSpec(JSON.parse(EMPTY_SPEC));

@@ -24,6 +24,12 @@ files = [
     "goldens/data/core/daycount_formula.json",
 ]
 
+[cited_formula.deposit_book]
+script = "goldens/generators/academic/deposit_book_reference.py"
+files = [
+    "goldens/data/portfolio/book_rollup.json",
+]
+
 [cited_formula.entity_recovery]
 script = "goldens/generators/academic/entity_recovery_reference.py"
 files = [
@@ -68,6 +74,12 @@ files = [
 script = "goldens/generators/academic/realized_variance_reference.py"
 files = [
     "goldens/data/core/realized_variance.json",
+]
+
+[cited_formula.risk_budget]
+script = "goldens/generators/academic/risk_budget_reference.py"
+files = [
+    "goldens/data/models/risk_budget.json",
 ]
 
 [cited_formula.roll_date_formula_reference]
@@ -149,6 +161,12 @@ files = [
 script = "goldens/data/core/generate_schedule_quantlib.py"
 files = [
     "goldens/data/core/schedule_quantlib.json",
+]
+
+[external_generator.credit_factor]
+script = "goldens/data/models/generate_credit_factor.py"
+files = [
+    "goldens/data/models/credit_factor.json",
 ]
 
 [external_generator.curve_fit_reference]
@@ -621,6 +639,8 @@ files = [
 
 [inputs]
 files = [
+    "finstack-quant-py/tests/data/book_rollup_inputs.json",
+    "finstack-quant-py/tests/data/credit_factor_inputs.json",
     "finstack-quant/econ/tests/golden/adoption_coverage.txt",
     "finstack-quant/econ/tests/golden/archive_inputs.json",
     "finstack-quant/econ/tests/golden/julia/shared-hosts.tsv",
@@ -823,7 +843,6 @@ files = [
     "finstack-quant-py/tests/data/analyst_barrier.json",
     "finstack-quant-py/tests/data/calibration_risk_references.json",
     "finstack-quant-py/tests/data/core_independent.json",
-    "finstack-quant-py/tests/data/credit_factor_references.json",
     "finstack-quant-py/tests/data/curve_fit_controls.json",
     "finstack-quant-py/tests/data/curve_fit_wasm_parity.json",
     "finstack-quant-py/tests/data/models_credit_independent.json",
@@ -1094,7 +1113,6 @@ files = [
     "finstack-quant/models/tests/fixtures/sobol_bridge.json",
     "finstack-quant/portfolio/tests/data/linked_return_status.json",
     "finstack-quant/portfolio/tests/fixtures/allocation_cases.json",
-    "finstack-quant/portfolio/tests/fixtures/book_rollup.json",
     "finstack-quant/portfolio/tests/fixtures/cdx_payments.json",
     "finstack-quant/portfolio/tests/fixtures/fnma_payments.json",
     "finstack-quant/valuations/credit/tests/fixtures/tranche_calibration_reference.json",
