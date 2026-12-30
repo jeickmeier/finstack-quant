@@ -141,7 +141,7 @@ stay out of the main window. The generator's docstring cites the source for each
 | `sse` | `China(SSE)` | QuantLib applies the 2008 Qingming, Dragon Boat and Mid-Autumn dates to every earlier year |
 | `nse` | `India(NSE)` | QuantLib's NSE calendar lists clearing holidays, not trading holidays |
 
-## `business_day_quantlib.json` — 214 cases
+## `business_day_quantlib.json` — 216 cases
 
 Business-day adjustment, offsets and counts, driven by
 `goldens/rust/tests/core/business_day.rs` through the public `adjust`,
@@ -153,14 +153,14 @@ which runs QuantLib (1.44.1 at the last generation).
 | Operation | QuantLib | Cases |
 |-----------|----------|------:|
 | `adjust`, six conventions | `Calendar.adjust` | 168 |
-| `add_business_days`, `n != 0` | `Calendar.advance(date, n, Days)` | 21 |
+| `add_business_days`, `n != 0` | `Calendar.advance(date, n, Days)` | 22 |
 | `add_weekdays`, `n != 0` | `WeekendsOnly().advance(date, n, Days)` | 11 |
-| `count_business_days`, `[start, end)` | `Calendar.businessDaysBetween(start, end, True, False)` | 14 |
+| `count_business_days`, `[start, end)` | `Calendar.businessDaysBetween(start, end, True, False)` | 15 |
 
 A case names a registered calendar paired with QuantLib as in
 `calendar_quantlib.json` (`target2`, `gblo`, `usny`, `nyse`, and
-`weekends_only` with `WeekendsOnly()`), a joint `gblo+target2` or `gblo+nyse`
-(QuantLib `JoinHolidays`), or lists the closed ranges of a custom calendar that
+`weekends_only` with `WeekendsOnly()`), a joint `gblo+target2`, `gblo+nyse` or
+`usny+target2+jpto` (QuantLib `JoinHolidays`), or lists the closed ranges of a custom calendar that
 also closes weekends (a QuantLib `BespokeCalendar`): a Nearest tie, a
 four-month closure, a fully closed June and a year-end closure. Every
 registered or joint case runs again on the calendar restored from a
@@ -289,9 +289,9 @@ CORE-CONVENTIONS-010. It probes the first of each maintained month, the days
 around each settlement, equality and the month end, the month before each
 class's coverage, and lookups and searches at the -9999..9999 year limits.
 
-## Numerics — `binomial_pmf.json`, `gauss_legendre_grid.json`, `correlation_factor.json`, `interpolation.json`
+## Numerics — `binomial_pmf.json`, `gauss_legendre_grid.json`, `gauss_hermite.json`, `correlation_factor.json`, `nearest_correlation.json`, `interpolation.json`
 
-Four fixtures from Python `decimal` and NumPy, driven by
+Six fixtures from Python `decimal` and NumPy, driven by
 `goldens/rust/tests/core/numerics.rs`. The Python and WASM suites repeat the
 correlation factor and the CPI curve, the two that they expose. Regenerate them
 with `uv run --no-sync python goldens/data/core/generate_numerics.py`. Its
@@ -301,11 +301,16 @@ docstring gives each method.
 |------|--------|-------|
 | `binomial_pmf.json` | Every cell for (25, 1%), (125, 20%), (1000, 50%), (125, 1e-8) and (125, 1 − 1e-8) | 1e-12 relative, with a floor of 1e-300 |
 | `gauss_legendre_grid.json` | Points and weights of orders 8 and 16 on 1 and 8 panels of [0, 4] | 1e-14 for a point, 1e-15 for a weight |
+| `gauss_hermite.json` | Points and weights of orders 5, 7, 10, 15 and 20 for the weight exp(-x^2) | 1e-13 for a point, 1e-14 for a weight |
 | `correlation_factor.json` | A 32 by 32 correlation matrix of rank 16: rank and every entry | 1e-12 |
+| `nearest_correlation.json` | The closest correlation matrix to an indefinite one, for 8 and 32 variables | 1e-9 |
 | `interpolation.json` | A log-linear CPI curve between knots, and a linear curve left of its first knot | 2e-13 relative |
 
-The references are exact to binary64 rounding, so the bounds allow only the
-engine's own accumulated rounding. The tail cells need a relative bound because an
+The references are exact to binary64 rounding, so most bounds allow only the
+engine's own accumulated rounding. The nearest correlation also allows for its
+stopping rule, a relative change of 1e-10 in the whole matrix. Its eigenvalues
+are kept at 1e-8 or above, as the engine documents; that floor moves entries by
+several 1e-9, so a projection without it fails the bound. The tail cells need a relative bound because an
 absolute one accepts any value near zero. The floor covers cells too small for
 binary64 to hold with full precision. The correlation matrix has 32 variables
 because the factorization takes a different path above 16.

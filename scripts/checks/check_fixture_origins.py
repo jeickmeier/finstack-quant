@@ -93,8 +93,6 @@ UNCONVERTED_BENCHES = frozenset({
     "finstack-quant/analytics/benches",
     "finstack-quant/calibration/benches",
     "finstack-quant/cashflows/benches",
-    "finstack-quant/core/benches",
-    "finstack-quant/curve_fit/benches",
     "finstack-quant/econ/benches",
     "finstack-quant/factor/benches",
     "finstack-quant/features/benches",

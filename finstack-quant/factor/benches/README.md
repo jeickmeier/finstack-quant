@@ -37,9 +37,7 @@ success path and the measurement is not an early-return.
 | `factor_model.rs` | yes | All six groups above |
 | `support/bench_utils.rs` | no | `bench_iter(group, id, f)`, pulled in via `#[path = "support/bench_utils.rs"] mod bench_utils;` — a helper module, not a target |
 
-`bench_iter` only wraps `group.bench_function(id, |b| b.iter(f))`. The file duplicates
-the same-named helper in [`../../core/benches/support/`](../../core/benches/support);
-they are independent copies, and core's additionally carries `bench_with_criterion`.
+`bench_iter` only wraps `group.bench_function(id, |b| b.iter(f))`.
 
 ## Run
 

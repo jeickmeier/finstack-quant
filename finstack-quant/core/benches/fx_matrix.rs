@@ -1,5 +1,5 @@
-//! Checked FX lookups with isolated global, scoped, cold and warm quote states.
-//! Fixture construction is untimed. The cold cross uses a fresh matrix for
+//! Benchmarks for FX lookups with isolated global, scoped, cold and warm quote states.
+//! Matrix construction is untimed. The cold cross uses a fresh matrix for
 //! every lookup; the warm cross retains its provider-observed result.
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
@@ -39,11 +39,8 @@ fn rate(matrix: &FxMatrix, from: Currency, to: Currency) -> FxRateResult {
         .expect("valid benchmark FX lookup must succeed")
 }
 
-// USD/EUR and EUR/GBP quoted to binary64 by an offline 40-digit Decimal worksheet.
-fn check_rate(result: &FxRateResult, expected: f64, triangulated: bool) {
+fn require_rate(result: &FxRateResult) {
     assert!(result.rate.is_finite() && result.rate > 0.0);
-    assert!((result.rate - expected).abs() <= 1e-14);
-    assert_eq!(result.triangulated, triangulated);
 }
 
 fn bench_fx_matrix_rate(c: &mut Criterion) {
@@ -51,7 +48,7 @@ fn bench_fx_matrix_rate(c: &mut Criterion) {
 
     group.bench_with_input(BenchmarkId::new("direct", "eur_usd"), &(), |b, _| {
         let matrix = seeded_matrix();
-        check_rate(&rate(&matrix, Currency::EUR, Currency::USD), 1.10, false);
+        require_rate(&rate(&matrix, Currency::EUR, Currency::USD));
         b.iter(|| {
             black_box(rate(
                 &matrix,
@@ -63,11 +60,7 @@ fn bench_fx_matrix_rate(c: &mut Criterion) {
 
     group.bench_with_input(BenchmarkId::new("reciprocal", "usd_eur"), &(), |b, _| {
         let matrix = seeded_matrix();
-        check_rate(
-            &rate(&matrix, Currency::USD, Currency::EUR),
-            0.9090909090909091,
-            false,
-        );
+        require_rate(&rate(&matrix, Currency::USD, Currency::EUR));
         b.iter(|| {
             black_box(rate(
                 &matrix,
@@ -82,11 +75,8 @@ fn bench_fx_matrix_rate(c: &mut Criterion) {
         &(),
         |b, _| {
             let matrix = seeded_matrix();
-            let first = rate(&matrix, Currency::EUR, Currency::GBP);
-            let warm = rate(&matrix, Currency::EUR, Currency::GBP);
-            check_rate(&first, 0.8661417322834646, true);
-            check_rate(&warm, 0.8661417322834646, true);
-            assert_eq!(first.rate.to_bits(), warm.rate.to_bits());
+            // One lookup warms the matrix.
+            require_rate(&rate(&matrix, Currency::EUR, Currency::GBP));
             b.iter(|| {
                 black_box(rate(
                     &matrix,
@@ -106,11 +96,7 @@ fn bench_fx_matrix_rate(c: &mut Criterion) {
             assert_eq!(state.quotes.len(), 2);
             assert!(state.pinned_quotes.is_empty());
             assert!(state.provider_quotes.is_empty());
-            check_rate(
-                &rate(&matrix, Currency::EUR, Currency::GBP),
-                0.8661417322834646,
-                true,
-            );
+            require_rate(&rate(&matrix, Currency::EUR, Currency::GBP));
             // Setup and matrix destruction are outside the measured lookup.
             // Bound live setup matrices rather than scaling their count with
             // Criterion's estimate of this short operation's iteration count.
@@ -150,18 +136,7 @@ fn bench_fx_matrix_rate(c: &mut Criterion) {
             on,
             FxConversionPolicy::CashflowDate,
         );
-        check_rate(&matrix.rate(query).expect("pinned lookup"), 1.11, false);
-        assert!(
-            matrix
-                .rate(FxQuery::new(
-                    Currency::EUR,
-                    Currency::USD,
-                    on.next_day().expect("next date"),
-                    FxConversionPolicy::CashflowDate,
-                ))
-                .is_err(),
-            "the fixing must remain date-scoped"
-        );
+        require_rate(&matrix.rate(query).expect("pinned lookup"));
         b.iter(|| {
             black_box(
                 matrix

@@ -2089,6 +2089,8 @@ fn fa7_t1_vol_surface_and_scalar_time_series_operations() -> Res {
         tl.get_value_exact(d0)? == 100.0
             && tl.get_value(dt(2025, 2, 1))? == 110.0
             && ts.get_value(dm)? == 100.0
+            && ts.get_value(dt(2025, 1, 10))? == 100.0
+            && ts.get_value(d1)? == 110.0
     );
     near(tl.get_value(dm)?, 105.0, 1e-14);
     assert!(

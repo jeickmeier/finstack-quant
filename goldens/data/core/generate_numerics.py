@@ -4,18 +4,24 @@ Run from the repository root::
 
     uv run --no-sync python goldens/data/core/generate_numerics.py
 
-It writes four suites beside this script:
+It writes six suites beside this script:
 
 - ``binomial_pmf.json``: every cell of five binomial distributions, from
   ``math.comb`` and 100-digit ``Decimal`` powers of the binary64 probability.
 - ``gauss_legendre_grid.json``: composite Gauss-Legendre points and weights on
   [0, 4], from ``numpy.polynomial.legendre.leggauss`` mapped to equal panels.
+- ``gauss_hermite.json``: points and weights for the weight ``exp(-x**2)``, from
+  ``numpy.polynomial.hermite.hermgauss``, for the orders that the engine tabulates.
 - ``correlation_factor.json``: the pivoted Cholesky factor of a 32 by 32
   correlation matrix of rank 16. The pivot at each step is the variable with the
   largest conditional variance given those already chosen, from
   ``numpy.linalg.solve``, and the lowest index wins a tie. LAPACK then factors
   the chosen block, and the remaining rows solve against it. Rows and columns are
   in input order: the column of each pivot keeps that variable's index.
+- ``nearest_correlation.json``: the closest matrix with a unit diagonal and
+  eigenvalues of at least 1e-8, the floor that the engine documents. Dykstra's
+  alternating projections use ``numpy.linalg.eigh`` and run until no entry moves by
+  1e-15.
 - ``interpolation.json``: a log-linear CPI curve between its knots and a linear
   curve extended to the left of its first knot. Both have a closed form,
   evaluated in 50-digit ``Decimal``.
@@ -37,7 +43,9 @@ HERE = Path(__file__).resolve().parent
 COMMAND = "uv run --no-sync python goldens/data/core/generate_numerics.py"
 BINOMIAL = [(25, 0.01), (125, 0.2), (1000, 0.5), (125, 1e-8), (125, 0.99999999)]
 GRIDS = [(8, 1), (8, 8), (16, 1), (16, 8)]
+HERMITE_ORDERS = [5, 7, 10, 15, 20]
 DIMENSION, RANK, SEED = 32, 16, 20261230
+EIGENVALUE_FLOOR = 1e-8
 
 
 def binomial_case(trials: int, probability: float) -> dict[str, Any]:
@@ -60,6 +68,12 @@ def legendre_case(order: int, panels: int) -> dict[str, Any]:
         for node, weight in zip(nodes, weights, strict=True)
     ]
     return {"id": f"order_{order}_panels_{panels}", "a": low, "b": high, "order": order, "panels": panels, "grid": grid}
+
+
+def hermite_case(order: int) -> dict[str, Any]:
+    """Gauss-Hermite rule of ``order`` nodes for the weight ``exp(-x**2)``."""
+    nodes, weights = np.polynomial.hermite.hermgauss(order)
+    return {"id": f"order_{order}", "order": order, "points": nodes.tolist(), "weights": weights.tolist()}
 
 
 def correlation_case() -> dict[str, Any]:
@@ -92,6 +106,30 @@ def correlation_case() -> dict[str, Any]:
         "matrix": matrix.ravel().tolist(),
         "factor": factor.ravel().tolist(),
     }
+
+
+def nearest_case(n: int) -> dict[str, Any]:
+    """Closest correlation matrix to a noisy one with negative eigenvalues."""
+    rng = np.random.default_rng(SEED + n)
+    loadings = rng.standard_normal((n, 3))
+    loadings /= np.linalg.norm(loadings, axis=1, keepdims=True)
+    noise = rng.uniform(-0.15, 0.15, (n, n))
+    matrix = np.clip(loadings @ loadings.T + (noise + noise.T) / 2, -0.95, 0.95)
+    matrix = (matrix + matrix.T) / 2
+    np.fill_diagonal(matrix, 1.0)
+
+    current, correction, change = matrix.copy(), np.zeros((n, n)), 1.0
+    while change > 1e-15:
+        shifted = current - correction
+        values, vectors = np.linalg.eigh(shifted)
+        projected = (vectors * np.maximum(values, EIGENVALUE_FLOOR)) @ vectors.T
+        projected = (projected + projected.T) / 2
+        correction = projected - shifted
+        following = projected.copy()
+        np.fill_diagonal(following, 1.0)
+        change = float(np.abs(following - current).max())
+        current = following
+    return {"id": f"n{n}", "n": n, "matrix": matrix.ravel().tolist(), "nearest": current.ravel().tolist()}
 
 
 def interpolation_cases() -> list[dict[str, Any]]:
@@ -143,7 +181,7 @@ def write(name: str, description: str, method: str, tolerance: dict[str, float],
 
 
 def main() -> None:
-    """Write the four fixtures."""
+    """Write the six fixtures."""
     write(
         "binomial_pmf",
         "Every cell of five binomial distributions, including cells near the smallest double",
@@ -159,11 +197,25 @@ def main() -> None:
         [legendre_case(*case) for case in GRIDS],
     )
     write(
+        "gauss_hermite",
+        "Gauss-Hermite points and weights for the weight exp(-x^2)",
+        "NumPy hermgauss",
+        {"point": 1e-13, "weight": 1e-14},
+        [hermite_case(order) for order in HERMITE_ORDERS],
+    )
+    write(
         "correlation_factor",
         "Pivoted Cholesky factor of a rank-deficient correlation matrix, rows and columns in input order",
         "NumPy LAPACK Cholesky and solve",
         {"absolute": 1e-12},
         [correlation_case()],
+    )
+    write(
+        "nearest_correlation",
+        "Closest correlation matrix with eigenvalues of at least 1e-8 to an indefinite one",
+        "Dykstra projections with NumPy eigh",
+        {"absolute": 1e-9},
+        [nearest_case(n) for n in (8, 32)],
     )
     write(
         "interpolation",

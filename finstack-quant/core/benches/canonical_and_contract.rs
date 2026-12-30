@@ -1,8 +1,7 @@
-//! Checked benchmarks for canonical JSON serialization, content hashing, JSON contract checking/parsing, IDs, rates, and wire enum codecs.
+//! Benchmarks for canonical JSON serialization, content hashing, JSON contract checking/parsing, IDs, rates, and wire enum codecs.
 //!
-//! Fixture construction and independent preflight checks (including fixed
-//! SHA-256 verification and strict limit rejection checks) run inside each
-//! selected Criterion case closure before timing.
+//! Market payloads hold 2, 16 or 128 discount curves of 40 knots. Each selected
+//! case builds its input before timing.
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_core::FxHashMap;
@@ -22,6 +21,17 @@ use std::hint::black_box;
 use std::str::FromStr;
 use time::Month;
 
+#[path = "support/curves.rs"]
+mod curves;
+use curves::flat_discount_knots;
+
+/// Name, discount curves and scalar prices of each market payload.
+const MARKETS: [(&str, usize, usize); 3] = [
+    ("small_market_2_curves", 2, 1),
+    ("medium_market_16_curves", 16, 4),
+    ("large_market_128_curves", 128, 16),
+];
+
 fn base_date() -> Date {
     Date::from_calendar_date(2025, Month::January, 15).expect("valid fixture date")
 }
@@ -37,17 +47,15 @@ fn small_clock() -> VolatilityClock {
 
 fn build_market_state(n_curves: usize, n_prices: usize) -> MarketContextState {
     let mut ctx = MarketContext::new();
-    let grids: Vec<Vec<(f64, f64)>> =
-        serde_json::from_str(include_str!("data/canonical_inputs.json")).expect("discount grids");
-    assert_eq!(grids.len(), 20);
-    for (c, knots) in grids.into_iter().cycle().take(n_curves).enumerate() {
-        assert_eq!(knots.len(), 40);
+    for c in 0..n_curves {
+        // Twenty rate levels from 3%, 5 bp apart.
+        let rate = 0.03 + 0.0005 * (c % 20) as f64;
         let curve = DiscountCurve::builder(format!("CURVE_{c:03}"))
             .base_date(base_date())
             .day_count(DayCount::Act365F)
             .interp(InterpStyle::LogLinear)
             .extrapolation(ExtrapolationPolicy::Extend)
-            .knots(knots)
+            .knots(flat_discount_knots(rate, 40))
             .build()
             .expect("valid curve");
         ctx.insert_mut(curve).expect("insert curve");
@@ -61,56 +69,23 @@ fn build_market_state(n_curves: usize, n_prices: usize) -> MarketContextState {
     MarketContextState::try_from(&ctx).expect("state snapshot")
 }
 
-// Independent Python compact sorted JSON, schema v1 and SHA-256 in the c2 domain.
-fn market_control(n_curves: usize) -> (usize, &'static str) {
-    match n_curves {
-        16 => (
-            19366,
-            "sha256:f56ab608ab7cc4bfd9920cfb347f312538e0eec117affcbcae42240ce2a6ba3e",
-        ),
-        128 => (
-            153164,
-            "sha256:34e43b58a502cf3857f36972f1dc5464335a4d05c4f0d8e2665e4e7d0497ca25",
-        ),
-        _ => panic!("unknown market workload"),
-    }
-}
-
 fn bench_canonical_bytes(c: &mut Criterion) {
     let mut group = c.benchmark_group("canonical_bytes");
 
     group.bench_function("small_struct", |b| {
         let clock = small_clock();
-        let bytes = to_canonical_bytes(&clock).expect("canonical small");
-        let bytes2 = to_canonical_bytes(&clock).expect("canonical small repeat");
-        assert_eq!(bytes, bytes2);
-        assert_eq!(bytes, br#"{"context":{"bus_basis":null,"calendar_id":null,"coupon_period":null,"end_is_termination_date":null,"frequency":null},"day_count":"act_365f","reference_date":"2025-01-15"}"#);
-        let parsed: VolatilityClock = serde_json::from_slice(&bytes).expect("roundtrip clock");
-        assert_eq!(parsed.get_reference_date(), clock.get_reference_date());
-        drop((bytes, bytes2));
         b.iter(|| black_box(to_canonical_bytes(black_box(&clock)).expect("canonical small")));
     });
 
-    for (name, n_curves, n_prices, min_bytes) in [
-        ("medium_market_16_curves", 16usize, 4usize, 10_000usize),
-        ("large_market_128_curves", 128, 16, 100_000),
-    ] {
+    for (name, n_curves, n_prices) in MARKETS {
         group.bench_function(name, |b| {
             let state = build_market_state(n_curves, n_prices);
             let bytes = to_canonical_bytes(&state).expect("canonical state");
-            let bytes2 = to_canonical_bytes(&state).expect("canonical state repeat");
-            assert_eq!(bytes, bytes2);
-            assert_eq!(bytes.len(), market_control(n_curves).0);
-            assert!(
-                bytes.len() > min_bytes,
-                "{name}: expected > {min_bytes} bytes, got {}",
-                bytes.len()
-            );
             let roundtrip: MarketContextState =
                 serde_json::from_slice(&bytes).expect("roundtrip state");
             assert_eq!(roundtrip.curves.len(), n_curves);
             assert_eq!(roundtrip.prices.len(), n_prices);
-            drop((bytes, bytes2, roundtrip));
+            drop((bytes, roundtrip));
             b.iter(|| black_box(to_canonical_bytes(black_box(&state)).expect("canonical state")));
         });
     }
@@ -123,31 +98,12 @@ fn bench_canonical_content_hash(c: &mut Criterion) {
 
     group.bench_function("small_struct", |b| {
         let clock = small_clock();
-        let hash = content_hash(&clock).expect("hash small");
-        assert_eq!(hash.len(), 71);
-        assert!(hash.starts_with("sha256:"));
-        assert!(hash[7..].bytes().all(|ch| ch.is_ascii_hexdigit()));
-        assert_eq!(
-            hash,
-            "sha256:6b82279cc54ec64142f6959aaa80deee98ad3231a8766daf617061082ad1596d"
-        );
-        drop(hash);
         b.iter(|| black_box(content_hash(black_box(&clock)).expect("hash small")));
     });
 
-    for (name, n_curves, n_prices) in [
-        ("medium_market_16_curves", 16usize, 4usize),
-        ("large_market_128_curves", 128, 16),
-    ] {
+    for (name, n_curves, n_prices) in MARKETS {
         group.bench_function(name, |b| {
             let state = build_market_state(n_curves, n_prices);
-            let hash = content_hash(&state).expect("hash state");
-            let bytes = to_canonical_bytes(&state).expect("canonical bytes");
-            assert_eq!(hash.len(), 71);
-            let (size, expected) = market_control(n_curves);
-            assert_eq!(bytes.len(), size);
-            assert_eq!(hash, expected);
-            drop((hash, bytes));
             b.iter(|| black_box(content_hash(black_box(&state)).expect("hash state")));
         });
     }
@@ -158,20 +114,11 @@ fn bench_canonical_content_hash(c: &mut Criterion) {
 fn bench_contract_json_limits(c: &mut Criterion) {
     let mut group = c.benchmark_group("contract_json_limits");
 
-    for (name, n_curves, n_prices) in [
-        ("medium_market_16_curves", 16usize, 4usize),
-        ("large_market_128_curves", 128, 16),
-    ] {
+    for (name, n_curves, n_prices) in MARKETS {
         group.bench_function(name, |b| {
             let state = build_market_state(n_curves, n_prices);
             let bytes = to_canonical_bytes(&state).expect("canonical bytes");
             let limits = LoadLimits::default();
-            check_json_limits(&bytes, &limits).expect("limits pass");
-            let tight = limits.with_max_bytes(market_control(n_curves).0 - 1);
-            assert!(
-                check_json_limits(&bytes, &tight).is_err(),
-                "tight byte limit must reject"
-            );
             b.iter(|| {
                 check_json_limits(black_box(bytes.as_slice()), black_box(&limits))
                     .expect("limits pass");
@@ -186,10 +133,7 @@ fn bench_contract_json_limits(c: &mut Criterion) {
 fn bench_contract_parse_json_value(c: &mut Criterion) {
     let mut group = c.benchmark_group("contract_parse_json_value");
 
-    for (name, n_curves, n_prices) in [
-        ("medium_market_16_curves", 16usize, 4usize),
-        ("large_market_128_curves", 128, 16),
-    ] {
+    for (name, n_curves, n_prices) in MARKETS {
         group.bench_function(name, |b| {
             let state = build_market_state(n_curves, n_prices);
             let bytes = to_canonical_bytes(&state).expect("canonical bytes");
@@ -220,9 +164,6 @@ fn bench_id_ops(c: &mut Criterion) {
     let mut group = c.benchmark_group("id_ops");
 
     group.bench_function("curve_id_from_str", |b| {
-        let id = CurveId::from("USD-SOFR-OIS-10Y");
-        assert_eq!(id.as_str(), "USD-SOFR-OIS-10Y");
-        drop(id);
         b.iter(|| black_box(CurveId::from(black_box("USD-SOFR-OIS-10Y"))));
     });
 
@@ -234,8 +175,6 @@ fn bench_id_ops(c: &mut Criterion) {
                 0.01 + i as f64 * 0.001,
             );
         }
-        let expected = 0.052000000000000005;
-        assert_eq!(map.get("CURVE_042").copied(), Some(expected));
         b.iter(|| black_box(black_box(&map).get(black_box("CURVE_042")).copied()));
     });
 
@@ -248,8 +187,6 @@ fn bench_id_ops(c: &mut Criterion) {
             );
         }
         let target = CurveId::from("CURVE_042");
-        let expected = 0.052000000000000005;
-        assert_eq!(map.get(&target).copied(), Some(expected));
         b.iter(|| black_box(black_box(&map).get(black_box(&target)).copied()));
     });
 
@@ -259,14 +196,12 @@ fn bench_id_ops(c: &mut Criterion) {
 fn bench_rate_from_str(c: &mut Criterion) {
     let mut group = c.benchmark_group("rate_from_str");
 
-    for (name, input, expected) in [
-        ("percent_5_25", "5.25%", 0.0525_f64),
-        ("bp_25", "25bp", 0.0025_f64),
-        ("decimal_0_05", "0.05", 0.05_f64),
+    for (name, input) in [
+        ("percent_5_25", "5.25%"),
+        ("bp_25", "25bp"),
+        ("decimal_0_05", "0.05"),
     ] {
         group.bench_function(name, |b| {
-            let parsed = Rate::from_str(input).expect("rate parse");
-            assert!((parsed.as_decimal() - expected).abs() <= 1e-15);
             b.iter(|| black_box(Rate::from_str(black_box(input)).expect("rate parse")));
         });
     }
@@ -280,8 +215,6 @@ fn bench_wire_enum_codec(c: &mut Criterion) {
     group.bench_function("daycount_display_buf", |b| {
         let dc = DayCount::ThirtyE360Isda;
         let mut buf = String::with_capacity(32);
-        write!(&mut buf, "{dc}").expect("dc display");
-        assert_eq!(buf, "30e_360_isda");
         b.iter(|| {
             buf.clear();
             write!(&mut buf, "{}", black_box(dc)).expect("dc display");
@@ -290,16 +223,12 @@ fn bench_wire_enum_codec(c: &mut Criterion) {
     });
 
     group.bench_function("daycount_from_str", |b| {
-        let parsed = DayCount::from_str("30e_360_isda").expect("dc parse");
-        assert_eq!(parsed, DayCount::ThirtyE360Isda);
         b.iter(|| black_box(DayCount::from_str(black_box("30e_360_isda")).expect("dc parse")));
     });
 
     group.bench_function("bdc_display_buf", |b| {
         let bdc = BusinessDayConvention::ModifiedFollowing;
         let mut buf = String::with_capacity(32);
-        write!(&mut buf, "{bdc}").expect("bdc display");
-        assert_eq!(buf, "modified_following");
         b.iter(|| {
             buf.clear();
             write!(&mut buf, "{}", black_box(bdc)).expect("bdc display");
@@ -308,8 +237,6 @@ fn bench_wire_enum_codec(c: &mut Criterion) {
     });
 
     group.bench_function("bdc_from_str", |b| {
-        let parsed = BusinessDayConvention::from_str("modified_following").expect("bdc parse");
-        assert_eq!(parsed, BusinessDayConvention::ModifiedFollowing);
         b.iter(|| {
             black_box(
                 BusinessDayConvention::from_str(black_box("modified_following"))
@@ -320,15 +247,10 @@ fn bench_wire_enum_codec(c: &mut Criterion) {
 
     group.bench_function("serde_label_daycount", |b| {
         let dc = DayCount::ActActIsma;
-        let label = serde_label(&dc).expect("serde_label");
-        assert_eq!(label, "act_act_isma");
-        drop(label);
         b.iter(|| black_box(serde_label(black_box(&dc)).expect("serde_label")));
     });
 
     group.bench_function("serde_parse_daycount", |b| {
-        let parsed: DayCount = serde_parse("act_act_isma").expect("serde_parse");
-        assert_eq!(parsed, DayCount::ActActIsma);
         b.iter(|| black_box(serde_parse::<DayCount>(black_box("act_act_isma")).expect("parse")));
     });
 

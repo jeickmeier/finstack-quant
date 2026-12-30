@@ -384,6 +384,16 @@ fn convert_at_rate_preserves_decimal_amount_precision() {
         usd.amount_decimal(),
         rust_decimal::Decimal::from_str("20000000000000000.2").expect("valid decimal")
     );
+
+    // The rate enters as the decimal 1.0825, not as its nearest double.
+    let usd = Money::from_decimal_str("1000000.50", Currency::EUR)
+        .expect("valid amount")
+        .convert_at_rate_f64(Currency::USD, 1.0825)
+        .expect("valid conversion");
+    assert_eq!(
+        usd.amount_decimal(),
+        rust_decimal::Decimal::from_str("1082500.54125").expect("valid decimal")
+    );
 }
 
 fn hash_of(money: Money) -> u64 {

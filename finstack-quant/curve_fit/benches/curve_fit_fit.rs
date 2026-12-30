@@ -23,7 +23,6 @@
 //! mise run rust-bench-crate -- finstack-quant-curve_fit curve_fit_fit
 //! ```
 
-#![allow(clippy::unwrap_used)]
 #![allow(clippy::expect_used)]
 
 use std::hint::black_box;
@@ -231,90 +230,16 @@ fn cohort_rows(cohorts: usize, rows_each: usize) -> TableEnvelope {
     ])
 }
 
-// Independent SciPy natural splines and NumPy penalized normal equations
-// with Kish weights, full currency ridge and the five-step burn-in MAD.
-// Ordered solutions use nonnegative least squares on the dual problem.
-// The Huber stopping criterion is relative at 1e-8 on ~100 bp coefficients.
-// Allow 20 micro-bp for the remaining steps to the independent fixed point.
-#[derive(serde::Deserialize)]
-struct Reference {
-    first: f64,
-    last: f64,
-    base: f64,
-    jpy: Option<f64>,
-    cohorts: usize,
-    order: Option<Order>,
-}
-#[derive(serde::Deserialize)]
-struct Order {
-    slacks: Vec<Vec<f64>>,
-    first_binding: bool,
-}
-
-fn close(actual: f64, expected: f64) {
-    assert!((actual - expected).abs() <= 2e-5, "{actual} vs {expected}");
-}
-fn checked_fit(spec: &ModelSpec, data: &TableEnvelope, case: &str) -> FittedModel {
-    let references: BTreeMap<String, Reference> =
-        serde_json::from_str(include_str!("data/fit.json")).unwrap();
-    let r = &references[case];
+/// Fit `spec` to `data` and check that the fit is the workload it stands for:
+/// every cohort converged and every constraint held.
+fn converged(spec: &ModelSpec, data: &TableEnvelope) -> FittedModel {
     let model = fit(spec, data).expect("fit");
     let diagnostics = model.get_diagnostics();
-    assert_eq!(diagnostics.cohorts.len(), r.cohorts, "{case}");
     for cohort in &diagnostics.cohorts {
-        assert_eq!(
-            cohort.outcome,
-            Outcome::Converged {},
-            "{case} {}",
-            cohort.cohort
-        );
+        assert_eq!(cohort.outcome, Outcome::Converged {}, "{}", cohort.cohort);
     }
-    let values = model.predict(data).expect("fit predictions");
-    close(values[0], r.first);
-    close(*values.last().unwrap(), r.last);
-    if case.starts_with("ordered_") {
-        let order = r.order.as_ref().expect("ordered fixture");
-        assert_eq!(order.slacks.len(), r.cohorts - 1);
-        assert_eq!(diagnostics.constraints.len(), order.slacks.len());
-        for (summary, expected) in diagnostics.constraints.iter().zip(&order.slacks) {
-            assert_eq!(summary.outcome, ConstraintOutcome::Enforced {});
-            assert_eq!(summary.rows.len(), expected.len());
-            for (row, slack) in summary.rows.iter().zip(expected) {
-                assert!(row.slack >= -1e-9);
-                close(row.slack, *slack);
-            }
-        }
-        // Binding classifies the computed slack at 1e-9 bp. In a large
-        // rank-deficient system a feasible numerical solution can sit
-        // slightly inside an ideal active bound. Compare the first grid
-        // point's flag and every continuous slack to the independent QP.
-        assert_eq!(
-            diagnostics.constraints[0].rows[0].binding,
-            order.first_binding
-        );
-    } else {
-        assert!(r.order.is_none());
-        assert!(diagnostics.constraints.is_empty());
-    }
-    let curve = model.publish(parse_iso_date("2026-12-12").unwrap());
-    let mut query = CurveQuery {
-        cohort: if r.cohorts == 1 {
-            "ALL".into()
-        } else {
-            format!("C{:02}", r.cohorts - 1)
-        },
-        x: 7.3,
-        levels: BTreeMap::new(),
-    };
-    close(curve.value(&query).expect("base"), r.base);
-    if r.cohorts > 1 {
-        let jpy = r.jpy.expect("cohort fixture includes currency");
-        query
-            .levels
-            .insert("currency".to_string(), "JPY".to_string());
-        close(curve.value(&query).expect("JPY"), jpy);
-    } else {
-        assert!(r.jpy.is_none());
+    for constraint in &diagnostics.constraints {
+        assert_eq!(constraint.outcome, ConstraintOutcome::Enforced {});
     }
     model
 }
@@ -324,7 +249,7 @@ fn bench_coefficients(c: &mut Criterion) {
     let data = pooled_rows(2_000, 0);
     for knot_count in [4_usize, 8, 16, 32, 64] {
         let spec = pooled(knot_count);
-        checked_fit(&spec, &data, &format!("knots_{knot_count}"));
+        converged(&spec, &data);
         group.bench_with_input(BenchmarkId::from_parameter(knot_count), &spec, |b, spec| {
             b.iter(|| black_box(fit(spec, &data).expect("fit")));
         });
@@ -338,7 +263,7 @@ fn bench_rows(c: &mut Criterion) {
         let spec = pooled_with(8, loss(huber), 1e-8, BUDGET);
         for rows in [250_usize, 1_000, 4_000, 16_000] {
             let data = pooled_rows(rows, if huber { 25 } else { 0 });
-            checked_fit(&spec, &data, &format!("{name}_{rows}"));
+            converged(&spec, &data);
             group.throughput(Throughput::Elements(rows as u64));
             group.bench_with_input(BenchmarkId::from_parameter(rows), &data, |b, data| {
                 b.iter(|| black_box(fit(&spec, data).expect("fit")));
@@ -353,7 +278,7 @@ fn bench_cohorts(c: &mut Criterion) {
     let data = cohort_rows(20, 500);
     for (name, huber) in [("squared", false), ("huber", true)] {
         let spec = by_cohort(20, huber);
-        checked_fit(&spec, &data, &format!("independent_{name}_20"));
+        converged(&spec, &data);
         group.bench_function(name, |b| {
             b.iter(|| black_box(fit(&spec, &data).expect("fit")));
         });
@@ -379,7 +304,7 @@ fn bench_joint(c: &mut Criterion) {
         ];
         for (name, mode, scope, huber) in cases {
             let spec = by_cohort_in(mode, scope, cohorts, huber);
-            checked_fit(&spec, &data, &format!("{name}_{cohorts}"));
+            converged(&spec, &data);
             group.bench_with_input(BenchmarkId::new(name, cohorts), &data, |b, data| {
                 b.iter(|| black_box(fit(&spec, data).expect("fit")));
             });
@@ -398,7 +323,7 @@ fn bench_constrained(c: &mut Criterion) {
         let data = cohort_rows(cohorts, 500);
         for (name, huber) in [("ordered_squared", false), ("ordered_huber", true)] {
             let spec = ordered(cohorts, huber);
-            checked_fit(&spec, &data, &format!("{name}_{cohorts}"));
+            converged(&spec, &data);
             group.bench_with_input(BenchmarkId::new(name, cohorts), &data, |b, data| {
                 b.iter(|| black_box(fit(&spec, data).expect("fit")));
             });
@@ -409,17 +334,11 @@ fn bench_constrained(c: &mut Criterion) {
 
 fn bench_predict(c: &mut Criterion) {
     let mut group = c.benchmark_group("predict_rows");
-    let model = checked_fit(
-        &by_cohort(20, false),
-        &cohort_rows(20, 500),
-        "independent_squared_20",
-    );
+    let model = converged(&by_cohort(20, false), &cohort_rows(20, 500));
     for rows_each in [50_usize, 500, 5_000] {
         let data = cohort_rows(20, rows_each);
         let values = model.predict(&data).expect("preflight");
         assert_eq!(values.len(), 20 * rows_each);
-        // Each requested table begins with the same C00 USD query.
-        close(values[0], 92.6533406160606);
         group.throughput(Throughput::Elements((20 * rows_each) as u64));
         group.bench_with_input(
             BenchmarkId::from_parameter(20 * rows_each),
@@ -445,8 +364,7 @@ fn bench_value_nodes(c: &mut Criterion) {
         levels: BTreeMap::new(),
     };
     for knot_count in [4_usize, 8, 16, 32, 64] {
-        let published =
-            checked_fit(&pooled(knot_count), &data, &format!("knots_{knot_count}")).publish(as_of);
+        let published = converged(&pooled(knot_count), &data).publish(as_of);
         let nodes = published.cohorts[0]
             .curve
             .as_ref()
@@ -469,12 +387,7 @@ fn bench_value_nodes(c: &mut Criterion) {
 fn bench_value_cohorts(c: &mut Criterion) {
     let mut group = c.benchmark_group("value_20_cohorts");
     let as_of = parse_iso_date("2026-12-12").expect("a date");
-    let published = checked_fit(
-        &by_cohort(20, false),
-        &cohort_rows(20, 500),
-        "independent_squared_20",
-    )
-    .publish(as_of);
+    let published = converged(&by_cohort(20, false), &cohort_rows(20, 500)).publish(as_of);
     let base = CurveQuery {
         cohort: "C19".to_string(),
         x: 7.3,
@@ -499,15 +412,8 @@ const REPORT_BUDGET: u32 = 100_000;
 /// Reweighted solves a pooled Huber fit of `rows` rows takes to `tolerance`.
 fn iterations(rows: usize, knot_count: usize, outlier_every: usize, tolerance: f64) -> u32 {
     let spec = pooled_with(knot_count, loss(true), tolerance, REPORT_BUDGET);
-    let model = fit(&spec, &pooled_rows(rows, outlier_every)).expect("fit");
-    let cohort = &model.get_diagnostics().cohorts[0];
-    assert_eq!(cohort.outcome, Outcome::Converged {});
-    // The five-step weighted MAD is unchanged by the stopping tolerance.
-    let scales: BTreeMap<String, f64> =
-        serde_json::from_str(include_str!("data/scale.json")).unwrap();
-    let key = format!("{rows}_{knot_count}_{outlier_every}");
-    close(cohort.scale.unwrap(), scales[&key]);
-    cohort.iterations
+    let model = converged(&spec, &pooled_rows(rows, outlier_every));
+    model.get_diagnostics().cohorts[0].iterations
 }
 
 /// Print how many reweighted solves small Huber cohorts take.
@@ -533,11 +439,7 @@ fn report_iterations() {
                 }
                 println!(
                     "report: {rows:>5} {knot_count:>6} {:>9} {count:>11}",
-                    if outlier_every == 0 {
-                        0
-                    } else {
-                        rows / outlier_every
-                    },
+                    rows.checked_div(outlier_every).unwrap_or(0),
                 );
             }
         }
@@ -563,17 +465,8 @@ fn report_constrained() {
     for cohorts in [5_usize, 20] {
         let data = cohort_rows(cohorts, 500);
         for huber in [false, true] {
-            let loss = if huber { "huber" } else { "squared" };
-            let free = checked_fit(
-                &by_cohort_in("joint", "shared", cohorts, huber),
-                &data,
-                &format!("joint_{loss}_{cohorts}"),
-            );
-            let held = checked_fit(
-                &ordered(cohorts, huber),
-                &data,
-                &format!("ordered_{loss}_{cohorts}"),
-            );
+            let free = converged(&by_cohort_in("joint", "shared", cohorts, huber), &data);
+            let held = converged(&ordered(cohorts, huber), &data);
             let diagnostics = held.get_diagnostics();
             let summary = &diagnostics.cohorts[0];
             let rows: usize = diagnostics
@@ -592,14 +485,14 @@ fn report_constrained() {
     }
 }
 
-// Hold the knots, rows, clipping and stopping criteria fixed. Both independent
-// scale controls come from the same five-step reference as report_iterations.
+/// The same small pooled Huber fit on clean rows and with one row in four
+/// moved off the curve, so that only the number of reweighted solves differs.
 fn bench_conditioning(c: &mut Criterion) {
     let mut group = c.benchmark_group("fit_huber_conditioning");
     let spec = pooled_with(8, loss(true), 1e-8, REPORT_BUDGET);
     for (name, outlier_every) in [("clean", 0), ("outliers", 4)] {
         let data = pooled_rows(40, outlier_every);
-        iterations(40, 8, outlier_every, 1e-8);
+        converged(&spec, &data);
         group.bench_function(name, |b| {
             b.iter(|| fit(black_box(&spec), black_box(&data)).expect("pooled Huber fit"))
         });

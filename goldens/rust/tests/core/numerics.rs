@@ -1,15 +1,17 @@
 //! Core numerics against Python `decimal` and NumPy.
 //!
-//! `generate_numerics.py`, beside the data, writes the four fixtures.
+//! `generate_numerics.py`, beside the data, writes the six fixtures.
 
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::term_structures::InflationCurve;
 use finstack_quant_core::math::distributions::binomial_pmf_all_into;
-use finstack_quant_core::math::integration::gauss_legendre_grid;
+use finstack_quant_core::math::integration::{GaussHermiteQuadrature, gauss_legendre_grid};
 use finstack_quant_core::math::interp::{
     ExtrapolationPolicy, InterpStyle, Interpolator, LinearStrategy,
 };
-use finstack_quant_core::math::linalg::cholesky_correlation;
+use finstack_quant_core::math::linalg::{
+    NearestCorrelationOpts, cholesky_correlation, nearest_correlation,
+};
 use finstack_quant_goldens::data_path;
 use finstack_quant_goldens::suite::{GoldenSuite, load_suite_from_path};
 use serde::Deserialize;
@@ -90,6 +92,33 @@ fn gauss_legendre_grid_matches_numpy() {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Hermite {
+    id: String,
+    order: usize,
+    points: Vec<f64>,
+    weights: Vec<f64>,
+}
+
+#[test]
+fn gauss_hermite_rules_match_numpy() {
+    let suite = load::<Hermite>("gauss_hermite", 5);
+    for case in &suite.cases {
+        let rule = GaussHermiteQuadrature::new(case.order).expect("supported order");
+        for (key, actual, expected) in [
+            ("point", rule.get_points(), &case.points),
+            ("weight", rule.get_weights(), &case.weights),
+        ] {
+            assert_eq!(actual.len(), expected.len(), "{} {key}", case.id);
+            for (i, (&value, &reference)) in actual.iter().zip(expected).enumerate() {
+                let label = format!("{} {key} {i}", case.id);
+                assert_within(value, reference, tolerance(&suite, key), &label);
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Factor {
     id: String,
     n: usize,
@@ -119,6 +148,29 @@ fn rank_deficient_correlation_factor_matches_numpy() {
         assert_eq!(columns, case.rank, "{}", case.id);
         for (i, (&value, &expected)) in actual.iter().zip(&case.factor).enumerate() {
             let label = format!("{} entry {i}", case.id);
+            assert_within(value, expected, tolerance(&suite, "absolute"), &label);
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Nearest {
+    id: String,
+    n: usize,
+    matrix: Vec<f64>,
+    nearest: Vec<f64>,
+}
+
+#[test]
+fn nearest_correlation_matches_numpy_projections() {
+    let suite = load::<Nearest>("nearest_correlation", 2);
+    for case in &suite.cases {
+        let actual = nearest_correlation(&case.matrix, case.n, NearestCorrelationOpts::default())
+            .expect("nearest correlation");
+        assert_eq!(actual.len(), case.nearest.len(), "{}", case.id);
+        for (i, (&value, &expected)) in actual.iter().zip(&case.nearest).enumerate() {
+            let label = format!("{} row {} column {}", case.id, i / case.n, i % case.n);
             assert_within(value, expected, tolerance(&suite, "absolute"), &label);
         }
     }

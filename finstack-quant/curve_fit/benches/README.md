@@ -13,6 +13,10 @@ Before timing, the run prints how many reweighted solves small Huber cohorts
 take, and what the constrained fits come to: their rows, how many bind and
 how many solves they take. `--filter report` prints those tables alone.
 
+Every input is built in the bench. Before timing, a case checks only that each
+cohort converged and each constraint was enforced. The fitted values are checked
+in the crate's tests and in [`goldens/`](../../../goldens/README.md).
+
 ## Groups
 
 | Group | Sizes | Measures |
@@ -20,6 +24,7 @@ how many solves they take. `--filter report` prints those tables alone.
 | `fit_coefficients` | 4 / 8 / 16 / 32 / 64 knots at 2,000 rows, squared loss | Growth in the coefficient count: assembly is `O(n p^2)` and the dense factor `O(p^3)` |
 | `fit_rows_squared` | 250 / 1,000 / 4,000 / 16,000 rows at 8 knots | One assembly and one solve; ns per row should stay flat |
 | `fit_rows_huber` | The same rows, with one row in 25 moved off the curve | The reweighting loop; ns per row should stay flat |
+| `fit_huber_conditioning` | 40 rows at 8 knots, clean and with one row in four moved off the curve | The reweighting loop where only the number of solves differs |
 | `fit_20_cohorts` | 20 cohorts of 500 rows, an 8-knot spline plus a 4-level categorical (11 coefficients a cohort) | The serial multi-cohort fit, under squared and Huber loss |
 | `fit_joint_cohorts` | 5 / 20 / 40 cohorts of 500 rows with the same terms, fitted independently and jointly with the categorical shared (`8 * cohorts + 3` coefficients in one system) | The dense joint system against one system of eleven per cohort, under squared and Huber loss |
 | `fit_constrained_cohorts` | The joint fits of 5 / 20 cohorts held to an order across their cohorts: an ordered ladder at the average currency mix, on a union grid of both ends of the range, every knot and every whole `x` (112 / 532 rows) | One constrained solve on top of the joint fit under squared loss, and one per reweighting under Huber loss |

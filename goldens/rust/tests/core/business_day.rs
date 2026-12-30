@@ -195,7 +195,7 @@ fn business_days_match_quantlib() {
         load_suite_from_path(data_path("core/business_day_quantlib.json"))
             .expect("failed to load business-day suite");
     assert_eq!(suite.meta.suite_id, "business_day_quantlib_parity");
-    assert_eq!(suite.cases.len(), 214);
+    assert_eq!(suite.cases.len(), 216);
 
     let failures: Vec<String> = suite
         .cases

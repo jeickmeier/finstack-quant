@@ -15,7 +15,7 @@ Most bench files check results against prepared data before timing. Those
 in-tree script regenerates them. The ledger tags them `regression_pin`, though
 their READMEs describe an independent basis. Examples are
 [models/benches/support](../../../finstack-quant/models/benches/support/README.md)
-and [core/benches/data](../../../finstack-quant/core/benches/data/README.md).
+and `core/benches/data`, which slice 2 removed.
 
 ### Rules
 
@@ -143,7 +143,7 @@ precondition, which rule 2 allows.
 
 | Crate | Reproduce | Pin | Covered | Delete | Stays |
 | --- | --: | --: | --: | --: | --: |
-| core | 7 | 6 | 97 | 25 | 27 |
+| core | 8 | 6 | 96 | 25 | 27 |
 | curve_fit | 0 | 0 | 4 | 1 | 2 |
 | cashflows | 1 | 1 | 57 | 1 | 18 |
 | analytics | 4 | 0 | 16 | 1 | 16 |
@@ -163,7 +163,7 @@ precondition, which rule 2 allows.
 | portfolio | 3 | 1 | 63 | 0 | 17 |
 | scenarios | 0 | 0 | 13 | 1 | 6 |
 | statements | 0 | 0 | 14 | 0 | 1 |
-| **Total** | **36** | **16** | **566** | **141** | **219** |
+| **Total** | **37** | **16** | **565** | **141** | **219** |
 
 ### Notes for the conversion slices
 
@@ -188,6 +188,25 @@ precondition, which rule 2 allows.
   valuations credit, fixed-income, rates and structured-credit, scenarios,
   statements and attribution. For them, only this audit shows what remains.
   Attribution benches assert nothing.
+
+**Old checks that already fail**
+
+- No gate runs a bench, so an old check can be stale. Run each target with
+  `--test` before converting it, and explain any failure before removing the
+  check. A panic also stops the checks after it: run those with `--filter`. In
+  core, one of 21 targets failed (nearest correlation).
+
+**Covered rows need the second comparison**
+
+- Slice 2 compared core's covered rows with their tests again. Of 101, one had no
+  test at the bench's precision (nearest correlation, now a golden) and ten were
+  weak. Tests were added for nine of them: the step series query, the three
+  joint-calendar rows, erf, the Gauss-Hermite nodes, the low digits of the Sobol
+  scrambling, the one-segment integral and the conversion at an f64 rate.
+- The tenth stays as it is. The pivoted factor product is held at 1e-13, not bit
+  for bit as in the bench, because no contract promises its order of summation.
+- The usual causes were a looser bound, a smaller input that misses a branch, and
+  a test that compares the engine with itself.
 
 **Data files that tests also read**
 
@@ -267,11 +286,12 @@ scenarios, which existed before this slice.
 | Class | Bench | Lines | Control | Basis or test to write |
 | --- | --- | --- | --- | --- |
 | Reproduce | core/binomial_pmf.rs | 26 | whole PMF at relative 1e-12, down to 1e-300 cells | Listed tests hold PMF tables only to absolute 1e-10 or 1e-13, and three tiny cells exactly, so relative accuracy across the tail is unguarded. Python: exact math.comb with 100-digit Decimal powers for the five (n, p) cases; assert relative 1e-12 with floor 1e-300. Nearest existing tests: binomial_pmf_all_matches_independent_probability_tables, fa6_t1_binomial_pmf_special_functions_and_distributions, binomial_recurrence_preserves_modes_and_representable_tails. |
-| Reproduce | core/calendar_lookup.rs | 28, 32, 34, 38, 46, 51 | 2025 holiday and business-day flags of five exchange calendars | Only the ASX and Japan exchange flags for 2025. NYSE, SSE and BSE have published-list tests, but these two rest on builtin_holiday_tables_match_the_pinned_digest, which is an engine digest. data/README.md names QuantLib ASX and Japan for weekday closures and the Cabinet Office list for weekends. Add the 2025 window to goldens/data/core/generate_calendar_quantlib.py with the exchange closures that QuantLib lacks. |
+| Reproduce | core/calendar_lookup.rs | 28, 32, 34, 38, 46, 51 | 2025 holiday and business-day flags of five exchange calendars | Only the ASX flags for 2025. NYSE, SSE and BSE have published-list tests, and japan_matches_cabinet_office_holidays_1970_through_2027 compares every JPX year, 2025 included. ASX rested on builtin_holiday_tables_match_the_pinned_digest, which is an engine digest. goldens/data/core/generate_calendar_quantlib.py now has an ASX window for 2012 to 2025. |
 | Reproduce | core/curve_operations.rs | 72 | CPI level between knots | Line 72 is the shared assert_close() and is listed here because this is its only uncovered control. The tests read cpi() only at knots, or compare a curve with its own copy. data/README.md gives the input as 300 growing at 2.5% effective, so 300 \* 1.025^t in Python (Decimal) holds a log-linear off-knot query. Nearest existing tests: checked_queries_and_subnormals_behave_per_adr, shocks_follow_gross_annual_growth_and_extreme_domain_identities. |
 | Reproduce | core/dates_extended.rs | 50, 55, 80 | full-year 2151 holiday, business-day flags and counts | The listed test holds a handful of 2151 dates; the pinned digest stops at 2040 and the QuantLib golden at 2050, so rule-generated dates past 2150 are otherwise unguarded. QuantLib 1.43 calendars per data/README.md for weekday holidays; weekend dates on TARGET and USNY use the unshifted rule and are not QuantLib output. Add a 2151 window to goldens/data/core/generate_calendar_quantlib.py. Nearest existing tests: fa1_t1_calendars_warm_2151_joint_and_bdc_adjust. |
 | Reproduce | core/interpolation.rs | 37 | linear strategy extended to the left of the first knot | Line 37 is the shared assert_close() and is listed here because this is its only uncovered control. Tests only require the left value to exceed 1. NumPy per data/README.md: extend the first secant to t=-1. Nearest existing tests: extend_extrapolation_at_both_ends. |
 | Reproduce | core/linalg_operations.rs | 43, 157 | correlation factor of rank n/2, n 8 to 64 | The rank-deficient tests stop at 3x3; above n=16 the elimination uses a cached column update, reached by tests at full rank only. data/README.md names NumPy LAPACK Cholesky with the pivot order from independent conditional variances (ties to the lowest index): one n=32, rank-16 case, holding rank and entries at 1e-12. Line 43 is the shared check_entries() and is listed here because this is its only uncovered control. Nearest existing tests: pivoted_cholesky_rank_deficient_3x3, a_pivoted_factor_reports_a_singular_matrix_by_rank_and_an_indefinite_one_by_error. |
+| Reproduce | core/linalg_operations.rs | 247 | nearest correlation entries | Moved from covered during slice 2: the tests hold entries only to 1e-6 on a 3x3 matrix. The bench check had been failing since 2026-12-20, when the engine gained an eigenvalue floor of 1e-8 that moves entries by several 1e-9; its reference had no floor. nearest_correlation.json applies the floor. |
 | Reproduce | core/quadrature.rs | 27 | Gauss-Legendre grid nodes and weights, orders 8 and 16 | gauss_legendre_grid is called by tests only for its length and errors; its nodes are seen only through composite integrals, which are built on it. NumPy leggauss, named in the bench comment, mapped to each panel: hold points at 1e-14 and weights at 1e-15. Line 27 is the shared assert_close() and is listed here because this is its only uncovered control. Nearest existing tests: gauss_legendre_rules_share_orientation_and_zero_width_semantics, gauss_legendre_adaptive_counts_work_and_reuses_child_estimates, fa6_t1_interpolators_compounding_piecewise_rounding_quadrature. |
 | Reproduce | cashflows/cashflow_scaling.rs | shared | BUS/252 monthly fractions and coupons, 360 periods | QuantLib 1.43 Business252 on the UnitedStates FederalReserve calendar (named in data/README.md): business days between the 15ths, divided by 252, times 1m at 6%. Tests check BUS/252 on usny only for single hand-built accrual periods, not for built coupons. Values are compared through close() at cashflow_scaling.rs lines 538 and 539. goldens/fixtures.toml lists monthly.json as a regression pin, so recompute it rather than copy it. |
 | Reproduce | analytics/analytics_hot_paths.rs | shared | three-factor regression alpha, betas, R squared, residual volatility | Decimal normal equations (README method; seeds 23 to 25 on 26, 2,500 rows, 2,496 degrees of freedom), or NumPy lstsq in extended precision. The existing test with two or more factors has only a 1e-6 tolerance. Uses compare() at line 23. |
@@ -400,7 +420,6 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | linalg_operations.rs | 63 | Cholesky factor and solve entries, zero upper triangle | Covered | `cholesky_solve_many_agrees_with_one_solve_per_column`, `fa6_t1_linalg_cholesky_eigen_factor_nearest_and_shrinkage`, `the_pivots_do_not_increase_and_the_factor_matches_the_reordered_reference` |
 | linalg_operations.rs | 131 | full-rank dense correlation factor, n 8 to 64 | Covered | `the_pivots_do_not_increase_and_the_factor_matches_the_reordered_reference`, `the_pivoted_factor_in_input_order_is_the_correlation_factor_bit_for_bit` |
 | linalg_operations.rs | 203–204, 242 | symmetric eigenvalues, eigenvectors and smallest eigenvalue | Covered | `fa6_t1_linalg_cholesky_eigen_factor_nearest_and_shrinkage`, `t4_multi_asset_risk_matrix_repair_shrinkage_and_shock_generation` |
-| linalg_operations.rs | 247 | nearest correlation entries and unit diagonal | Covered | `t4_multi_asset_risk_matrix_repair_shrinkage_and_shock_generation`, `nearest_corr_scales_past_forty_dimensions`, `fa6_t1_linalg_cholesky_eigen_factor_nearest_and_shrinkage` |
 | linalg_operations.rs | 282 | Ledoit-Wolf intensity and shrunk covariance | Covered | `t4_multi_asset_risk_matrix_repair_shrinkage_and_shock_generation`, `t3_fa6_fa5_ledoit_wolf_plus_cholesky_correlation_factor_roundtrip` |
 | linalg_operations.rs | 310–311, 323–324, 334, 351–352 | quadratic form variance and exact shares | Covered | `scaled_quadratic_form_preserves_effective_scores_and_exact_signed_shares`, `symmetric_quadratic_form_preserves_cancellation_extreme_scales_and_zeros`, `scaled_quadratic_form_retains_low_terms_and_rejects_unsafe_shifts` |
 | linalg_operations.rs | 358 | quadratic form rejects an unsafe exponent spread | Covered | `scaled_quadratic_form_retains_low_terms_and_rejects_unsafe_shifts` |
