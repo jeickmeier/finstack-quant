@@ -126,7 +126,7 @@ def test_manual_screenshot_paths_must_stay_under_screenshots_directory() -> None
 
 
 def test_pricing_validation_rejects_inconsistent_swaption_underlying_tenor() -> None:
-    path = DATA_ROOTS["pricing"] / "pricing/regression_goldens/swaption/usd_swaption_normal_vol_self_test.json"
+    path = DATA_ROOTS["pricing"] / "pricing/quantlib/swaption/usd_black_1y1y_payer_swaption_quantlib.json"
     fixture = GoldenFixture.from_path(path)
     fixture.body = deepcopy(fixture.body)
     spec = fixture.body["instrument"]["instrument"]["spec"]

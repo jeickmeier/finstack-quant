@@ -568,7 +568,7 @@ mod tests {
         "pricing/quantlib/cds/cds_quantlib_flat_hazard_decomposition.json";
     const DEPOSIT_FIXTURE: &str = "pricing/quantlib/deposit/usd_deposit_3m.json";
     const SWAPTION_FIXTURE: &str =
-        "pricing/regression_goldens/swaption/usd_swaption_normal_vol_self_test.json";
+        "pricing/quantlib/swaption/usd_black_1y1y_payer_swaption_quantlib.json";
 
     #[test]
     fn pricing_body_rejects_invalid_metric_models() {
@@ -630,13 +630,12 @@ mod tests {
     }
 
     #[test]
-    fn regression_credit_pricing_body_requires_canonical_cs01() {
-        let mut fixture = load_fixture("pricing/regression_goldens/cds/usd_5y_cds_self_test.json");
-        fixture.expected.remove("cs01");
-        fixture.tolerances.remove("cs01");
+    fn formula_credit_pricing_body_requires_canonical_cs01() {
+        let mut fixture = load_fixture(FLAT_HAZARD_CDS_FIXTURE);
+        fixture.metadata.source = "formula".to_string();
 
         let err = validate_pricing_body(&fixture)
-            .expect_err("regression credit fixtures must assert canonical CS01");
+            .expect_err("formula credit fixtures must assert canonical CS01");
 
         assert!(err.contains("canonical cs01"), "unexpected error: {err}");
     }

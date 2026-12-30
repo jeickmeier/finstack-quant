@@ -36,16 +36,10 @@ This pattern covers two distinct test shapes with one runner:
      — flat 1% hazard / flat 2% discount, prices each CDS leg, expected
      values from QuantLib `IsdaCdsEngine`.
 
-2. **Round-trip regression** — `expected` is captured from Finstack's own
-   calibrate-then-price pipeline rather than from a vendor, and pinned at a
-   tolerance tight enough (typically `abs: 1e-6`) that any change in the
-   bootstrap moves it. These are `formula`-source and live under
-   `regression_goldens/`; they assert stability, not a par value, so
-   `expected.npv` is generally not zero.
-   - Example: [`pricing/regression_goldens/cds/usd_5y_cds_self_test.json`](../pricing/regression_goldens/cds/usd_5y_cds_self_test.json)
-     — five CDS par-spread quotes (1Y–10Y) bootstrap the `ACME-HZD` hazard
-     curve against a SOFR-bootstrapped discount curve; the priced 100 bp
-     contract's NPV, DV01, and CS01 are pinned to 1e-6.
+2. **Round-trip regression** — a value captured from Finstack's own
+   calibrate-then-price pipeline is a [regression pin](../../../data/pins/README.md),
+   not a golden. It asserts stability at a tolerance tight enough that any change in
+   the bootstrap moves it.
 
 ## When would a calibration-specific runner make sense?
 

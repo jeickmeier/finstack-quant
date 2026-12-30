@@ -329,7 +329,7 @@ Both slow-suite failures were the same reference price,
 `aapl_equity_vol_self_test`: NPV 1,865.0990 against 1,865.1133. The nightly run
 on `master` at `84d6980d` failed on it with the same value. The reference was
 out of date. `e3ea7142` replaces it with values from an
-[independent calculation](../../../valuations/tests/golden/generate_aapl_equity_vol.py),
+[independent calculation](../../../valuations/tests/data/pins/equity_option/generate_aapl_equity_vol.py),
 and the case then passes in Rust and Python. The rest of the slow suites was
 not run again.
 

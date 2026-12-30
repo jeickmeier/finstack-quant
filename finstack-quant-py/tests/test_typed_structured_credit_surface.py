@@ -52,10 +52,8 @@ GOLDEN = (
     / "finstack-quant"
     / "valuations"
     / "tests"
-    / "golden"
     / "data"
-    / "pricing"
-    / "regression_goldens"
+    / "pins"
     / "structured_credit"
     / "clo_mezzanine_base_case.json"
 )

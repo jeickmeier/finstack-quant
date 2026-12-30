@@ -13,7 +13,7 @@ option formulas, not the curve.
 Run from the repository root:
 
     uv run --no-project --with scipy --with mpmath python \
-        finstack-quant/valuations/tests/golden/generate_aapl_equity_vol.py
+        finstack-quant/valuations/tests/data/pins/equity_option/generate_aapl_equity_vol.py
 """
 
 import json

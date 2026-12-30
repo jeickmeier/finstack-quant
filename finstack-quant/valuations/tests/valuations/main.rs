@@ -20,6 +20,8 @@ mod metrics;
 #[path = "../performance/context_bump.rs"]
 mod performance_context_bump;
 mod phase2_strictness;
+#[path = "../pins/mod.rs"]
+mod pins;
 mod production_audit;
 mod production_barrier_ndf_audit;
 mod production_inflation_audit;
