@@ -95,7 +95,7 @@ var_models <- function() {
 }
 
 panel <- function() {
-    x <- jsonlite::read_json(file.path(golden, "panel_var.json"), simplifyVector = TRUE)
+    x <- jsonlite::read_json("finstack-quant/econ/tests/data/panel_var.json", simplifyVector = TRUE)
     d <- data.frame(id = x$entities, period = x$periods, a = x$values[, 1], b = x$values[, 2])
     fit <- pvargmm(
         dependent_vars = c("a", "b"), lags = 1L, transformation = "fd",

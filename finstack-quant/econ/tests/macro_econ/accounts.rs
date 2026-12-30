@@ -1,5 +1,5 @@
 //! From the two-region CSV to final sales, emissions and competitive real output.
-//! Independent targets and units in tests/golden/2026-12-29-production.md.
+//! Independent targets and units in tests/reference/2026-12-29-production.md.
 use finstack_quant_core::Result;
 use finstack_quant_econ::{
     FinalUse, FootprintSpec, IncidenceSpec, IoFormat, IoLayout, IoMetadata, IoReadSpec, IoSector,

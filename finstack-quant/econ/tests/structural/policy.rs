@@ -1,6 +1,6 @@
 //! Policy solution tests cover mixed forward and backward equations and changes in state
 //! order.
-//! Independent generalized Schur and analytic benchmarks in tests/golden/policy.md.
+//! Independent generalized Schur and analytic benchmarks in tests/reference/policy.md.
 #[path = "../data/structural_controls.rs"]
 mod controls;
 pub(super) use controls::new_keynesian;

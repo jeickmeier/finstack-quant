@@ -887,7 +887,7 @@ test('econ: robustTable keeps coefficient order and optional bootstrap summaries
 });
 
 test('econ: quantileTable pairs bootstrap standard errors with terms', () => {
-  // Independent grouped quantiles and NumPy PCG64 draws in golden/2026-12-30-shared.md.
+  // Independent grouped quantiles and NumPy PCG64 draws in reference/2026-12-30-shared.md.
   const fit = econ.quantile([0, 1, 0, 1, 0, 1, 0, 1, 0, 1], [0, 2, 1, 4, 2, 8, 3, 15, 4, 19], {
     names: ['x'],
     intercept: true,

@@ -71,7 +71,7 @@ for (method in c("fixed", "fitted", "lags", "adjust")) {
 # is required from the Rust runner.
 set.seed(81229)
 draws <- replicate(512, paste0(rbinom(384, 1, .5), collapse = ""))
-stopifnot(identical(draws, readLines(file.path(dir, "adoption_coverage.txt"))))
+stopifnot(identical(draws, readLines("finstack-quant/econ/tests/data/adoption_coverage.txt")))
 print(qbinom(c(.00005, .99995), 512, .95))
 
 # Exhaustive joint signed score distribution, independent of PCG. The same

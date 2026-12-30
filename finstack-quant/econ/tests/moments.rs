@@ -1,6 +1,6 @@
 //! Moment estimation checks distinguish exactly identified fits from models with testable
 //! excess restrictions.
-//! External references, analytical checks and callback contracts. See golden/moments.md.
+//! External references, analytical checks and callback contracts. See reference/moments.md.
 
 use finstack_quant_core::{Error, Result};
 use finstack_quant_econ::{
@@ -87,7 +87,7 @@ fn overidentified_mds_pilot_matches_published_gmm_spec_test() -> Result<()> {
     // Original ordered R sample and preformed observation-level design columns.
     let mut observed = Vec::new();
     let mut design = Vec::new();
-    for line in include_str!("golden/moments.csv").lines().skip(1) {
+    for line in include_str!("data/moments.csv").lines().skip(1) {
         let row: Vec<_> = line.split(',').map(|s| s.parse::<f64>().unwrap()).collect();
         observed.push(vec![row[0], row[4], row[5]]);
         design.push(Matrix3x2::new(1., row[1], row[2], row[6], row[3], row[7]));

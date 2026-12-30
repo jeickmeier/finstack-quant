@@ -1,6 +1,6 @@
 //! Archive tests check reconstruction of predictions from stored regression inputs and
 //! replay of compressed studies.
-//! Independent wire bytes, analytical controls and corruption cases in golden/archive.md.
+//! Independent wire bytes, analytical controls and corruption cases in reference/archive.md.
 use finstack_quant_core::Result;
 use finstack_quant_econ::{
     BvarSpec, Covariance, LinearSpec, ReportModel, ReportOptions, ReportSpec, StudyArchiveSpec,
@@ -399,7 +399,7 @@ fn archive_rejects_excessive_dimensions_and_incomplete_rows_before_replay() {
 }
 
 fn fitted_inputs() -> Vec<StudyEntry> {
-    serde_json::from_str(include_str!("../golden/archive_inputs.json")).unwrap()
+    serde_json::from_str(include_str!("../data/archive_inputs.json")).unwrap()
 }
 
 #[test]

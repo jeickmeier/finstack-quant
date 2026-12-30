@@ -1,6 +1,6 @@
 //! Resistant estimation checks compare location and scale roots and reject unidentified
 //! scale.
-//! Fixed reference values from golden/resistant.R. See golden/resistant.md.
+//! Fixed reference values from reference/resistant.R. See reference/resistant.md.
 use finstack_quant_econ::{
     BootstrapSpec, QuantileInference, QuantileInferenceSpec, QuantileSolver, ResistantMethod,
     ResistantSpec, quantile_inference, resistant,

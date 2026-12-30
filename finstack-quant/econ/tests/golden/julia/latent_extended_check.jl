@@ -89,7 +89,7 @@ end
 
     # Quant also supports this short record. Julia requires 20 observations.
     @test_throws ArgumentError M.estimate_sv([0.1, -0.4, 0., 0.95, -0.8]; seed=19)
-    returns = parse.(Float64, readlines(joinpath(@__DIR__, "..", "conditional_variance_returns.txt")))
+    returns = parse.(Float64, readlines("finstack-quant/econ/tests/data/conditional_variance_returns.txt"))
     @test length(returns) == 400
     for (dist, leverage) in ((:normal, false), (:normal, true), (:student_t, false))
         opts = (dist=dist, leverage=leverage, n_draws=24, burnin=8, seed=19)

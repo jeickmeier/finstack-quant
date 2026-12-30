@@ -214,7 +214,7 @@ mod tests {
         grades.default_risk = request.borrower.clone();
         grades.x.resize(3, vec![]);
         let rating = crate::predict_migration(&grades)?;
-        // tests/golden/facility.R, project() for ages 2..4, columns
+        // tests/reference/facility.R, project() for ages 2..4, columns
         // open, default, maturity, refinancing and prepayment.
         let first = [0.54, 0.10, 0., 0.225, 0.135];
         let second = [0.2592, 0.208, 0., 0.333, 0.1998];
@@ -341,7 +341,7 @@ mod tests {
     // Frozen negative control from the 240-name 2025 Q3 pre-remediation
     // example. BoxCo had a two-quarter-old loan in step one. This is a
     // deliberate comparison of the old independent marginal fits, not
-    // the Q2-origin linked study. See tests/golden/facility.R.
+    // the Q2-origin linked study. See tests/reference/facility.R.
     #[test]
     fn boxco_independent_hazard_exceeds_borrower_pd_but_joint_path_cannot() -> Result<()> {
         let mut spec = facility_path_example();
@@ -351,7 +351,7 @@ mod tests {
         spec.maturity_age = 16;
         spec.borrower.as_of = 8102;
         spec.conditional.as_of = 8102;
-        // Quarterly paths evaluated by tests/golden/facility.R.
+        // Quarterly paths evaluated by tests/reference/facility.R.
         spec.borrower.curve = vec![
             SurvivalPoint {
                 quarter: 1,

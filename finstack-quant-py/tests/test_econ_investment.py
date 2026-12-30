@@ -11,7 +11,7 @@ import pytest
 
 from finstack_quant import econ
 
-_GOLDEN = Path(__file__).resolve().parents[2] / "finstack-quant/econ/tests/golden"
+_DATA = Path(__file__).resolve().parents[2] / "finstack-quant/econ/tests/data"
 
 
 class _Case(TypedDict):
@@ -22,7 +22,7 @@ class _Case(TypedDict):
     output_index: int
 
 
-_METHODS: list[_Case] = json.loads((_GOLDEN / "investment_methods.json").read_text())
+_METHODS: list[_Case] = json.loads((_DATA / "investment/investment_methods.json").read_text())
 
 
 type _Json = dict[str, _Json] | list[_Json] | str | int | float | bool | None
@@ -66,14 +66,14 @@ def test_investment_contract(case: _Case) -> None:
 @pytest.mark.parametrize("name", ["breaks", "bvar", "competing_risks"])
 def test_investment_estimates(name: str) -> None:
     """Independent partition, evidence and likelihood controls shared with WASM."""
-    controls = json.loads((_GOLDEN.parent / "data/investment_fit_controls.json").read_text())
+    controls = json.loads((_DATA / "investment_fit_controls.json").read_text())
     spec = json.loads(econ.schema.get(f"{name}_spec.schema.json"))["examples"][0]
     result = getattr(econ, name)(spec)
     for field, expected in controls[name].items():
         _compare(result[field], expected)
 
 
-# plm::pgmm, vcovHC and mtest from econ/tests/golden/dynamic_panel.R.
+# plm::pgmm, vcovHC and mtest from econ/tests/reference/dynamic_panel.R.
 # Allow absolute 1e-10 for differences between the linear algebra backends.
 @pytest.mark.parametrize(
     ("two_step", "max_lag", "expected", "error", "ar1", "ar2"),

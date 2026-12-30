@@ -15,7 +15,7 @@ fn close(actual: f64, expected: f64) {
     );
 }
 
-// Reference values from tests/golden/structural_change.R. Base R 4.6.1
+// Reference values from tests/reference/structural_change.R. Base R 4.6.1
 // explicitly enumerates all one- and two-change partitions.
 #[test]
 fn segmented_means_and_first_detection_match_exhaustive_r() {

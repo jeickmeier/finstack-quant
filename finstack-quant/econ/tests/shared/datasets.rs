@@ -1,6 +1,6 @@
 //! Dataset tests check catalogue vintage gaps and import of balanced synthetic accounts
 //! through the public reader.
-//! Authored offline examples and SHA-256 controls in tests/golden/datasets.md.
+//! Authored offline examples and SHA-256 controls in tests/reference/datasets.md.
 use finstack_quant_core::Error;
 use finstack_quant_econ::{
     DatasetFile, DatasetFrequency, DatasetKey, DatasetSpec, DatasetVariable, dataset, leontief,

@@ -1,4 +1,4 @@
-//! Numerical references in tests/golden/survival.R, survival 3.8.6 and nnet 7.3.20.
+//! Numerical references in tests/reference/survival.R, survival 3.8.6 and nnet 7.3.20.
 //!
 //! Keep age, calendar quarter and forecast horizon distinct in the fixtures.
 //! Scoring cases also exercise dependent facilities, censoring at a tied
@@ -192,7 +192,7 @@ fn with_predictor() -> CompetingRisksSpec {
 #[test]
 fn grouped_hazards_agree_with_penalized_newton_after_translation_and_rescaling() -> Result<()> {
     // Independent grouped likelihood, default probabilities and two-step
-    // cumulative incidence from golden/survival.R.
+    // cumulative incidence from reference/survival.R.
     // Raw intercepts and slopes tabulated offline from survival.R using
     // x_new = shift + unit*x and the equivalent squared-slope penalty.
     // Raw intercept uncertainty includes the translated slope uncertainty. Path checks constrain cancellation

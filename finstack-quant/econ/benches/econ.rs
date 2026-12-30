@@ -206,7 +206,7 @@ fn forecast_kernels(c: &mut Criterion) {
     let macro_history = panel.history;
     assert_eq!(macro_history.len(), 62);
     assert_eq!(panel.fcf.len(), 62);
-    // Expanding QR bridge mean for output at cutoff 20360 (tests/golden/bridge.R,
+    // Expanding QR bridge mean for output at cutoff 20360 (tests/reference/bridge.R,
     // cross-checked to 1e-16 against 60-digit Python Decimal OLS on n=61 rows).
     assert!((bridge_fit.means[0].unwrap() - 0.02172721031300204).abs() < 1e-11);
     let var_spec = ConditionalVarSpec {

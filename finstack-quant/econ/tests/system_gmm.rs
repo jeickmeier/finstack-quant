@@ -1,6 +1,6 @@
 //! Dynamic panel tests distinguish zero instruments from unavailable lags and check joint
 //! weighting by issuer.
-//! Fixed reference estimates and conventions in golden/system_gmm.R and golden/system_gmm.md.
+//! Fixed reference estimates and conventions in reference/system_gmm.R and reference/system_gmm.md.
 
 use finstack_quant_core::Result;
 use finstack_quant_econ::{DynamicPanelSpec, SystemGmmSpec, system_gmm};
@@ -183,7 +183,7 @@ fn rejects_unsupported_lags_weighting_and_reduction() {
 
 #[test]
 fn collapsed_difference_controls_match_archived_plm_pgmm() -> Result<()> {
-    // Six-period public input for the archived plm 2.6-7 run in golden/dynamic_panel.R.
+    // Six-period public input for the archived plm 2.6-7 run in reference/dynamic_panel.R.
     let schema: serde_json::Value = serde_json::from_str(include_str!(
         "../schemas/econ/1/dynamic_panel_spec.schema.json"
     ))

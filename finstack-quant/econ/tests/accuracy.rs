@@ -1,6 +1,6 @@
 //! Forecast accuracy checks separate scale information available before cutoff from
 //! realized losses and nested model comparisons.
-//! Fixed R controls in golden/accuracy.R. All releases are explicit.
+//! Fixed R controls in reference/accuracy.R. All releases are explicit.
 use finstack_quant_econ::{
     AccuracySpec, Combination, CombinationHistory, CombinationMethod, CombinationSpec,
     ForecastActual, ForecastEvaluationSpec, ForecastLoss, ForecastPoint, ForecastSchedule,

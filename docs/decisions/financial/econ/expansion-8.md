@@ -95,9 +95,9 @@ stability counts, coverage and log scores.
 ## Reproduction
 
 Run the independent R scripts from the repository root with
-`Rscript --vanilla`. [correlation.R](../../../../finstack-quant/econ/tests/golden/correlation.R)
+`Rscript --vanilla`. [correlation.R](../../../../finstack-quant/econ/tests/reference/correlation.R)
 uses simplex optimization and a bivariate density check at absolute
-tolerance 1e−5. [bayesian.R](../../../../finstack-quant/econ/tests/golden/bayesian.R)
+tolerance 1e−5. [bayesian.R](../../../../finstack-quant/econ/tests/reference/bayesian.R)
 uses sequential Student t scores and rank-one updates at 2e−10.
 The Bayesian simulation check compares 2,048 seeded draws with analytical
 posterior moments and first-period interval coverage within five Monte

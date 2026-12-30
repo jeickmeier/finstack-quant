@@ -102,11 +102,11 @@ without parameter uncertainty.
 
 ## Numerical evidence
 
-[Base R 4.6.1](../../../../finstack-quant/econ/tests/golden/switching.R)
+[Base R 4.6.1](../../../../finstack-quant/econ/tests/reference/switching.R)
 independently evaluates a switching autoregression, enumerates threshold
 splits and conditions the joint Gaussian response distribution. The test
 targets a training log likelihood of −8.42955049 and SETAR delay two with
-cutoff 1.8 on its synthetic series. [The error-correction reference](../../../../finstack-quant/econ/tests/golden/correction.R)
+cutoff 1.8 on its synthetic series. [The error-correction reference](../../../../finstack-quant/econ/tests/reference/correction.R)
 uses two linear regressions and `urca` 1.3-4 on a 48-date synthetic pair.
 The first conditional forecast is 820.66473 at hedge level 397. The joint
 model instead projects levels 822.34756 and 399.39369. These checks concern

@@ -1,6 +1,6 @@
 //! Seasonal ARIMA tests track uncertainty from the initial state and future shocks under
 //! fixed parameters.
-//! Numerical references and assumptions in golden/seasonal_arima.md.
+//! Numerical references and assumptions in reference/seasonal_arima.md.
 use finstack_quant_econ::{
     SarimaCriterion, SarimaFixed, SarimaMethod, SarimaOrder, SarimaSearch, SarimaSpec, SarimaTerm,
     sarima,

@@ -1,6 +1,6 @@
 //! Vector error correction checks cover deterministic terms, cointegration spaces and the
 //! effect of changing normalization.
-//! Fixed dense R and archived urca results. See golden/equilibrium.md.
+//! Fixed dense R and archived urca results. See reference/equilibrium.md.
 
 use finstack_quant_core::Result;
 use finstack_quant_econ::{
@@ -117,7 +117,7 @@ fn projector_product_and_direct_change_forecasts_do_not_depend_on_pivot() -> Res
 
 #[test]
 fn archived_urca_sample_selects_one_relation_and_matches_external_forecasts() -> Result<()> {
-    // Original explicit study levels from tests/golden/correction.R.
+    // Original explicit study levels from tests/reference/correction.R.
     let levels = vec![
         vec![274., 123.],
         vec![325., 149.],

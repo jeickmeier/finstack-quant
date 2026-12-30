@@ -69,7 +69,7 @@ use finstack_quant_econ::{
     EstimationMethod, ModelKernel, ModelSampler, SamplingSpec, estimate_model,
 };
 
-// Independently evaluated direct joint Gaussian controls in golden/estimation.md.
+// Independently evaluated direct joint Gaussian controls in reference/estimation.md.
 fn close(actual: f64, expected: f64, tolerance: f64) {
     assert!(
         (actual - expected).abs() < tolerance,

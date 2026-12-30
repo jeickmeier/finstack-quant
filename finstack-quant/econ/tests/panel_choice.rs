@@ -1,6 +1,6 @@
 //! Binary panel checks compare pooled probabilities and the sample retained after
 //! conditioning out entity effects.
-//! Independent panel and attention controls documented in golden/panel_choice.md.
+//! Independent panel and attention controls documented in reference/panel_choice.md.
 use finstack_quant_econ::{
     AttentionEnvironment, AttentionLogitSpec, AttentionSpec, PanelChoiceModel, PanelChoiceSpec,
     PanelLink, attention, attention_logit, panel_choice,

@@ -427,7 +427,7 @@ mod tests {
                 value: Some(f64::from(period % 5 - 2) / 1000.),
             });
         }
-        // tests/golden/signal_evaluation.R, independent lm and calendar Parzen matrix.
+        // tests/reference/signal_evaluation.R, independent lm and calendar Parzen matrix.
         let expected = [
             (
                 0.002005774961746682,

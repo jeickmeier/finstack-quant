@@ -70,7 +70,7 @@ def test_covariance_rejects_invalid_named_matrices() -> None:
 
 
 def test_simulation_replays_all_innovations_across_reentrant_calls() -> None:
-    # The additive location experiment in econ/tests/golden/moments.md.
+    # The additive location experiment in econ/tests/reference/moments.md.
     calls = 0
 
     def simulate(parameters: list[float], innovations: list[float]) -> list[list[float]]:
@@ -127,8 +127,8 @@ def test_moment_estimators_reject_short_wide_and_nonfinite_batches() -> None:
 
 
 def test_overidentified_gmm_matches_the_independent_r_reference() -> None:
-    # Observed columns and model loadings are fixed in golden/moments.csv.
-    path = Path(__file__).resolve().parents[2] / "finstack-quant/econ/tests/golden/moments.csv"
+    # Observed columns and model loadings are fixed in data/moments.csv.
+    path = Path(__file__).resolve().parents[2] / "finstack-quant/econ/tests/data/moments.csv"
     with path.open(encoding="utf-8", newline="") as stream:
         reader = csv.reader(stream)
         assert next(reader) == ["y", "x", "z1", "z2", "yz1", "yz2", "xz1", "xz2"]

@@ -1,6 +1,6 @@
 //! Network incidence tests distinguish marginal responses to tiny shocks from changes in
 //! finite scenarios.
-//! Independent closed forms and tolerances in tests/golden/incidence.md.
+//! Independent closed forms and tolerances in tests/reference/incidence.md.
 use finstack_quant_econ::{
     IncidenceSpec, IoSpec, NetworkAdjustment, NetworkFactors, NetworkSpec, incidence,
 };
@@ -278,7 +278,7 @@ fn reciprocal_ces_network_matches_independent_relative_price_solution() {
         close(fit.harberger, 0.011712304939537394, 1e-11);
     }
     // 90-digit decimal bisection on the relative price, independent of
-    // the sparse production solver. See tests/golden/incidence.md.
+    // the sparse production solver. See tests/reference/incidence.md.
     let reference = [
         [
             0.06709183743139557,

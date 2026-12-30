@@ -59,10 +59,8 @@ pub(super) fn studies(c: &mut Criterion) {
     );
 
     let panel = econ::StaticPanelSpec {
-        data: serde_json::from_str(include_str!(
-            "../../tests/golden/static_panel_grunfeld.json"
-        ))
-        .unwrap(),
+        data: serde_json::from_str(include_str!("../../tests/data/static_panel_grunfeld.json"))
+            .unwrap(),
         method: econ::StaticPanelMethod::Random,
         level: 0.95,
         covariance: None,

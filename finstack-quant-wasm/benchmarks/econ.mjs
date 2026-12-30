@@ -425,7 +425,7 @@ const cases = {
   },
   panel_var() {
     return empirical(
-      // Same two instrument lags as golden/panel_var.R and Criterion.
+      // Same two instrument lags as reference/panel_var.R and Criterion.
       [golden('panel_var_study')],
       econ.panelVar,
       (fit) => fit.covariance[0][0],

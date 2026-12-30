@@ -1,6 +1,6 @@
 //! State estimation checks keep masked placeholders out of the update and track correlated
 //! noise through the transition.
-//! Independent controls in golden/linear_states.md and its base R worksheet.
+//! Independent controls in reference/linear_states.md and its base R worksheet.
 use finstack_quant_core::Error;
 use finstack_quant_econ::{
     KalmanSpec, LinearStateSpec, RiccatiSpec, StateInitialization, linear_states, riccati,

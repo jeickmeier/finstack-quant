@@ -1,6 +1,6 @@
 //! Spectrum tests cover power normalization, phase direction and the absence of a phase
 //! estimate at zero power.
-//! Fixed controls and source conventions are in ../golden/spectrum.md.
+//! Fixed controls and source conventions are in ../reference/spectrum.md.
 use finstack_quant_core::Error;
 use finstack_quant_econ::{SpectrumSpec, spectrum};
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI};

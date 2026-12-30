@@ -1,6 +1,6 @@
 //! Model exhibit checks keep bootstrap bounds in quantile order and align fitted values
 //! with responses.
-//! Direct views of estimated models. Independent targets in golden/exhibits.md.
+//! Direct views of estimated models. Independent targets in reference/exhibits.md.
 use super::spec;
 use finstack_quant_core::Result;
 use finstack_quant_econ::{

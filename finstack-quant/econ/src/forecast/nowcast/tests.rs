@@ -491,7 +491,7 @@ fn juniper_nowcast_uncertainty_tracks_the_current_monthly_outage() -> Result<()>
     let partial = nowcast(&spec)?;
     spec.monthly.retain(|r| r.period != 8102);
     let sparse = nowcast(&spec)?;
-    // Independent expanding QR fits for output from tests/golden/bridge.R.
+    // Independent expanding QR fits for output from tests/reference/bridge.R.
     for (fit, mean, variance) in [
         (&full, 0.021727210313002, 2.6344948356637e-5),
         (&partial, 0.019005422294573, 3.1614544168328e-5),

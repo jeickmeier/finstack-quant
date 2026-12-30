@@ -1,4 +1,4 @@
-// Quarterly controls from econ/tests/golden/dated_systems.R.
+// Quarterly controls from econ/tests/reference/dated_systems.R.
 // Run against the web build in both hosts. Warm once, allow at most
 // 16 additional WASM pages for eight more equal-size simulation batches.
 export function boundedDraws(econ, memory) {

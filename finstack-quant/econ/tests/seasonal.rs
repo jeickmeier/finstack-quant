@@ -1,6 +1,6 @@
 //! Seasonal adjustment tests check reconstruction on the requested scale after accounting
 //! for calendar effects.
-//! Independent R and Gregorian calendar controls documented in golden/seasonal.md.
+//! Independent R and Gregorian calendar controls documented in reference/seasonal.md.
 
 use finstack_quant_econ::{
     SarimaCriterion, SarimaDifferencing, SarimaFixed, SarimaMethod, SarimaOrder, SarimaSearch,
@@ -115,7 +115,7 @@ fn log_filters_and_transformation_comparison_include_the_jacobian() {
     let fit = seasonal_adjustment(&s).unwrap();
     let c = fit.components.unwrap();
     assert_eq!(c.scale, SeasonalScale::Multiplicative);
-    // Corrected D12 and D13 in golden/seasonal.R and Census X-13.
+    // Corrected D12 and D13 in reference/seasonal.R and Census X-13.
     close(c.trend[0], 13.730_382_137_344_9, 2e-12);
     close(c.trend[23], 23.73668232156196, 2e-12);
     close(c.seasonal[8], 0.861502244776816, 2e-12);

@@ -61,7 +61,7 @@ function check_ledger(rows)
     pending = Dict(r.id => r.lead for r in rows)
     leads = Set(values(pending))
     cited = 0
-    for line in eachline(joinpath(GOLDEN, "INVENTORY.md"))
+    for line in eachline(joinpath(ROOT, "finstack-quant/econ/tests/reference/INVENTORY.md"))
         startswith(line, "| S") || continue
         columns = strip.(split(line, '|'))
         lead = first(split(columns[2]))
@@ -253,7 +253,7 @@ end
 function host_links()
     hosts = Dict{String, String}()
     wasm = read(joinpath(ROOT, "finstack-quant-wasm/tests/facade/econ_workflow.mjs"), String)
-    for line in readlines(joinpath(@__DIR__, "shared-hosts.tsv"))[2:end]
+    for line in readlines(joinpath(ROOT, "finstack-quant/econ/tests/data/julia_shared_hosts.tsv"))[2:end]
         case, operation, relation, rust, python, js, limits = split(line, '\t')
         @assert !haskey(hosts, case) && !isempty(limits)
         @assert relation in ("control", "related", "difference", "unsupported")
@@ -261,7 +261,7 @@ function host_links()
         @assert (rust == python == js == "-") == (relation == "unsupported")
         if rust != "-"
             file, name = split(rust, ':')
-            path = joinpath(GOLDEN, "..", contains(file, '/') ? file : "shared/$file") * ".rs"
+            path = joinpath(ROOT, "finstack-quant/econ/tests", contains(file, '/') ? file : "shared/$file") * ".rs"
             @assert occursin("fn $name(", read(path, String)) rust
         end
         if python != "-"

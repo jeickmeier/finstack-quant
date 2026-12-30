@@ -1,6 +1,6 @@
 //! Life-cycle checks cover survival, terminal consumption and convergence after payroll
 //! reform.
-//! Independent controls and tolerances in tests/golden/generations.md.
+//! Independent controls and tolerances in tests/reference/generations.md.
 use finstack_quant_core::Result;
 use finstack_quant_econ::{
     CohortFit, CohortSpec, ContinuousMarket, ContinuousSpec, IlliquidGrid, LifeCycleSpec,

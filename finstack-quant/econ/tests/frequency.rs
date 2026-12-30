@@ -1,6 +1,6 @@
 //! Frequency-domain checks cover complex transfer responses and undefined phase at zero
 //! gain.
-//! Independent R controls and analytic references in golden/frequency.md.
+//! Independent R controls and analytic references in reference/frequency.md.
 use finstack_quant_core::Error;
 use finstack_quant_econ::{
     ArSpectrumSpec, BurgSpectrumSpec, FilterResponseSpec, FourierFilterSpec, HacKernel,
@@ -325,7 +325,7 @@ fn zero_bandwidth_returns_raw_moments_and_prewhitening_requires_stability() {
 
 #[test]
 fn all_four_windows_use_actual_calendar_distance() {
-    // Archived R controls in golden/series.json and golden/hac_windows.R.
+    // Archived R controls in golden/series.json and reference/hac_windows.R.
     for (kernel, target) in [
         (
             HacKernel::Bartlett,

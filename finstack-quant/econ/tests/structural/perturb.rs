@@ -1,6 +1,6 @@
 //! Perturbation tests check linear responses at both orders and multiplicities of repeated
 //! indices in cubic terms.
-//! Independent scalar benchmarks and tolerances in golden/perturb.md.
+//! Independent scalar benchmarks and tolerances in reference/perturb.md.
 
 use finstack_quant_core::Result;
 use finstack_quant_econ::{

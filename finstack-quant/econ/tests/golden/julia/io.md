@@ -52,7 +52,7 @@ The following definitions affect interpretation.
   to labor, 40 to other primary inputs and five jobs support production.
   Normalized household expenditure in Julia gives closed output 2.5
   and employment 0.125 per demand unit. Spending half of wages in the
-  [Quant study](../national.md) gives 5/3 and 1/12. With only one
+  [Quant study](../../reference/national.md) gives 5/3 and 1/12. With only one
   primary row in the two-industry example, closing all income removes
   every leakage. Julia raises a singular matrix exception.
 - The four extraction checks remove the one industry's purchases, sales,
@@ -98,7 +98,7 @@ These fixtures cover delimited text only. They do not establish
 coverage of provider vintages, live acquisition or workbook and archive
 extensions.
 
-The [sparse study](../sparse_io.md) supplies the four-industry
+The [sparse study](../../reference/sparse_io.md) supplies the four-industry
 LAPACK reference. Julia's ordinary IO calls reproduce the entire inverse
 and unit demand and price responses for D. These are numerical controls
 for the forward and transpose paths in Quant. The pinned public Julia
@@ -145,10 +145,10 @@ are all zero.
   and profit share 0.5. With two equal producers using separate
   factors, a unit log increase in the first endowment raises log output
   by 0.56185961 at household elasticity two. The [factor-market
-  derivation](../incidence.md) also gives the composite producer's
+  derivation](../../reference/incidence.md) also gives the composite producer's
   response to cheaper intermediate inputs. Its first-order, directional
   second-order and exact effects are 0.25, 0.09375 and 0.28611904.
-- The two-factor [joint R solve](../network_equilibrium.R) supplies
+- The two-factor [joint R solve](../../reference/network_equilibrium.R) supplies
   prices, wages, quantities, real GDP and profits for simultaneous
   productivity, endowment and markup changes. The runner uses fixed log
   changes from industry quantities relative to 100 and 50 and real GDP

@@ -1,6 +1,6 @@
 //! Instrumental variables tests cover fixed k-class limits and estimated choices of the k
 //! parameter.
-//! Offline R and orthogonal-contrast references in golden/instruments.md.
+//! Offline R and orthogonal-contrast references in reference/instruments.md.
 use finstack_quant_econ::{
     AndersonRubinSetSpec, Covariance, IvSpec, KClassMethod, KClassSpec, PanelIndex, TestLaw,
     anderson_rubin_set, k_class,
@@ -225,7 +225,7 @@ fn bounded_analytic_inversion_and_robust_candidate_tests() {
 
 #[test]
 fn exactly_identified_liml_partials_controls_in_both_stages() {
-    // Orthogonal contrasts and a level shift. See golden/instruments.md.
+    // Orthogonal contrasts and a level shift. See reference/instruments.md.
     let spec = KClassSpec {
         y: vec![39.5, 41.5, 4.5, 6.5, 8.5, 10.5, 51.5, 53.5],
         controls: vec![1., 1., -1., -1., -1., -1., 1., 1.],

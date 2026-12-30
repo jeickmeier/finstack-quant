@@ -1,6 +1,6 @@
 //! Staggered adoption tests check event-time support and restrict later adopters to control
 //! periods before treatment.
-//! D031/D032. Reference methods and tolerances in golden/adoption.md.
+//! D031/D032. Reference methods and tolerances in reference/adoption.md.
 use finstack_quant_core::Error;
 use finstack_quant_econ::{
     AdoptionMethod, AdoptionSpec, BaconSpec, CleanProjection, DidSpec, ExposureRule, TrendBounds,
@@ -317,7 +317,7 @@ fn whole_path_coverage_on_independent_bernoulli_panels() {
     s.draws = Some(199);
     let mut covered = 0;
     let mut count = 0;
-    for (i, values) in include_str!("golden/adoption_coverage.txt")
+    for (i, values) in include_str!("data/adoption_coverage.txt")
         .lines()
         .enumerate()
     {

@@ -1,6 +1,6 @@
 //! Structural shock tests cover impact normalization, horizon-specific variance shares and
 //! dated historical contributions.
-//! Fixed controls from golden/shocks.R and the Stage 9.6 two-variable example.
+//! Fixed controls from reference/shocks.R and the Stage 9.6 two-variable example.
 use finstack_quant_core::{Error, Result};
 use finstack_quant_econ::{
     IdentificationMethod, ShockHistory, ShockInference, ShockResampling, ShockRestriction,
@@ -394,7 +394,7 @@ fn bootstrap(resampling: ShockResampling, draws: usize, kilian: Option<usize>) -
 
 #[test]
 fn resampled_cumulative_percentiles_match_exhaustive_finite_sample_laws() -> Result<()> {
-    // Absolute thresholds are fixed by exhaustive enumeration in golden/shocks.R.
+    // Absolute thresholds are fixed by exhaustive enumeration in reference/shocks.R.
     // All reported quantiles are interior to jumps of the corresponding discrete CDF.
     let mut spec = fixed();
     spec.spec.names = vec!["balance".into()];

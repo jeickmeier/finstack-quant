@@ -302,7 +302,7 @@ check("bounded half-squared loss", limited.result.loss_opp, 0.5)
 
 # Require the register to cover the entire pinned public constructor surface.
 function check_presets()
-    register = read(joinpath(@__DIR__, "..", "structural_presets.md"), String)
+    register = read("finstack-quant/econ/tests/reference/structural_presets.md", String)
     listed = [Symbol(row.captures[1]) for row in eachmatch(r"(?m)^\| `([a-z0-9_]+)` \|", register)]
     published = [n for n in names(M.Presets) if getproperty(M.Presets,n) isa Function]
     @assert sort(listed) == sort(published)

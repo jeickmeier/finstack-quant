@@ -1,4 +1,4 @@
-"""Draw live model reports against the controls in econ/tests/golden/reporting.md."""
+"""Draw live model reports against the controls in econ/tests/reference/reporting.md."""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def test_report_charts_preserve_full_precision_and_use_existing_axes() -> None:
 
 
 def test_equation_and_term_selectors_preserve_quantile_axes_and_percentile_bounds() -> None:
-    """Independent quantiles and cluster bootstrap controls in golden/2026-12-30-shared.md."""
+    """Independent quantiles and cluster bootstrap controls in reference/2026-12-30-shared.md."""
     fit = econ.quantile(
         [[0], [1], [0], [1], [0], [1], [0], [1], [0], [1]],
         [0, 2, 1, 4, 2, 8, 3, 15, 4, 19],

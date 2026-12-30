@@ -1,6 +1,6 @@
 //! Particle filtering tests keep missing dates in the transition path and check nonlinear
 //! propagation.
-//! Independent Gaussian and discrete-prior references in golden/particles.md.
+//! Independent Gaussian and discrete-prior references in reference/particles.md.
 
 use finstack_quant_econ::{
     ModelEquation, ModelOp, ModelSpec, ModelVariable, ParticleModel, ParticleSpec, PolicySpec,

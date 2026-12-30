@@ -1,6 +1,6 @@
 //! Panel preparation tests preserve permutations, labels and missing periods across vintage
 //! selection and interpolation.
-//! Independent R and algebraic controls are recorded in tests/golden/preparation.md.
+//! Independent R and algebraic controls are recorded in tests/reference/preparation.md.
 use finstack_quant_core::table::{TableColumnData, TableEnvelope};
 use finstack_quant_econ::{
     PreparationFit, PreparationMissing, PreparationSpec, PreparationValues, RestorationPath,

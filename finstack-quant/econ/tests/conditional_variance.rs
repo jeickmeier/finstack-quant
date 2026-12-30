@@ -1,6 +1,6 @@
 //! Conditional variance tests follow the state recursion from initialization through
 //! replacement news and multi-step forecasts.
-//! Offline R and arch controls in tests/golden/conditional_variance.md.
+//! Offline R and arch controls in tests/reference/conditional_variance.md.
 use finstack_quant_econ::{
     ConditionalVarianceSpec, GarchModel, GarchSpec, VarianceEstimation, VarianceLaw as Law,
     VarianceModel as Model, VolatilityDistribution, conditional_variance,
@@ -572,7 +572,7 @@ fn r_asymmetric_and_fractional_parameter_fits() {
 #[test]
 fn r_permanent_and_transitory_variance_fits() {
     let input = ConditionalVarianceSpec {
-        y: include_str!("golden/conditional_variance_returns.txt")
+        y: include_str!("data/conditional_variance_returns.txt")
             .lines()
             .map(|x| x.parse().unwrap())
             .collect(),

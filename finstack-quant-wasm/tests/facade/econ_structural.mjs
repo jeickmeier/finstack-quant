@@ -1,4 +1,4 @@
-// Fixed controls from finstack-quant/econ/tests/golden, including structural_r.md,
+// Fixed controls from finstack-quant/econ/tests/reference, including structural_r.md,
 // estimation.md and matching.md. Tolerances are absolute. Small direct systems use
 // 1e-11 or tighter. Iterated systems allow for their specified stopping thresholds.
 const model = {
@@ -42,7 +42,7 @@ const particles = {
   seed: 1729,
 };
 
-// R's exact finite-prior calculation in econ/tests/golden/particles.md.
+// R's exact finite-prior calculation in econ/tests/reference/particles.md.
 // The first and third measurements carry information. The middle date only advances the state.
 const mixture = {
   ...particles,

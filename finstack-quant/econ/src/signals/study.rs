@@ -194,7 +194,7 @@ fn inference(
         // W contains exact-period kernel weights. Under independent scores,
         // demeaning reduces E[x'Wx] by a fraction d = 1'W1 / N². Use 1/d
         // as an approximate number of blocks for a finite-sample t reference.
-        // The simulation in tests/golden/signal_evaluation.R checks its size.
+        // The simulation in tests/reference/signal_evaluation.R checks its size.
         let mut mass = n;
         for (i, &t) in dates.iter().enumerate() {
             for &later in &dates[i + 1..] {
@@ -758,7 +758,7 @@ mod tests {
     #[ignore = "2,000 held-out monthly panels with four overlapping horizons"]
     fn signal_spread_null_size_and_power() -> Result<()> {
         // Keep this independent of the Python audit seed. The full 64-cell
-        // calibration family is in tests/golden/signal_evaluation.R --slow.
+        // calibration family is in tests/reference/signal_evaluation.R --slow.
         use crate::{ForwardSpec, ReturnRelease, SignalRelease, forward_returns};
         let mut request = ForwardSpec {
             names: vec!["score".into()],

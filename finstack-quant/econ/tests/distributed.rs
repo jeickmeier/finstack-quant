@@ -1,6 +1,6 @@
 //! Distributed lag checks compare deterministic specifications and the correspondence
 //! between level and error correction predictions.
-//! R references and hand checks in golden/distributed.md.
+//! R references and hand checks in reference/distributed.md.
 
 use finstack_quant_econ::{
     ArdlBoundsSpec, ArdlCase, ArdlCriterion, ArdlDecision, ArdlReference, DistributedOrder,

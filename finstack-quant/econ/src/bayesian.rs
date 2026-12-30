@@ -735,7 +735,7 @@ mod tests {
 
     #[test]
     fn independent_sequential_student_reference() {
-        // Rscript --vanilla finstack-quant/econ/tests/golden/bayesian.R
+        // Rscript --vanilla finstack-quant/econ/tests/reference/bayesian.R
         let fit = bvar(&bvar_example()).unwrap();
         assert_eq!((fit.df, fit.nobs), (10, 6));
         close(&fit.log_evidence, &[-50.63398304626109, -47.97320478611844]);
@@ -779,7 +779,7 @@ mod tests {
         spec.draws = 2048;
         spec.retain_draws = true;
         let fit = bvar(&spec).unwrap();
-        // Sequential Gaussian conditioning in tests/golden/bayesian.R with
+        // Sequential Gaussian conditioning in tests/reference/bayesian.R with
         // lambda=0.5. Five inverse-Wishart and matrix-normal Monte Carlo SEs
         // for 2,048 draws. The central Student t (9 df) interval has 80% mass.
         use finstack_quant_core::math::stats::mean;
@@ -845,7 +845,7 @@ mod tests {
     #[test]
     fn simulated_mean_is_as_precise_as_independent_draws() {
         // Predictive mean and 1.96 standard errors of 100,000 independent
-        // draws from tests/golden/bayesian.R. More than 5 of 20 correct
+        // draws from tests/reference/bayesian.R. More than 5 of 20 correct
         // intervals miss with probability 3.3e-4.
         let (center, band) = (0.3636363636363636, 0.01173669177768154);
         let mut spec = BvarSpec {

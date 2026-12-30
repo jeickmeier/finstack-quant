@@ -193,7 +193,7 @@ Node also checks an oversized draw request.
 The page then runs the same numeric and failure
 cases as [the Node suite](facade/econ.test.mjs) through the public JS
 facade. The [input-output study](facade/econ_io.mjs) fetches synthetic ZIP,
-XLSX and XLS files from `finstack-quant/econ/tests/golden/`. It checks each
+XLSX and XLS files from `finstack-quant/econ/tests/data/`. It checks each
 file's SHA-256 and follows the same table through trade, emissions and
 a productivity shock. The [structural cases](facade/econ_structural.mjs)
 exercise the model solvers with the same fixed controls in Node, the

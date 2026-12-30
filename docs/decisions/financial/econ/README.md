@@ -16,7 +16,7 @@ pending, except for [004](04-adoption.md), [019](19-forecast-tests.md) and
 **Implementation status** — Observed in the public Rust paths below.
 The [component contracts](../../../CONTRACTS.md#econometric-inputs-and-results)
 describe data exchange. The records describe the calculation selected by
-each call. The [time-series case map](../../../../finstack-quant/econ/tests/golden/2026-12-29-stage9.md)
+each call. The [time-series case map](../../../../finstack-quant/econ/tests/reference/2026-12-29-stage9.md)
 adds method notes for the December 29 extensions. Their numerical controls
 do not imply approval of a methodology decision.
 
@@ -89,7 +89,7 @@ implying that a gate passed or a business acceptance threshold was met.
 The [Juniper study](../../../../finstack-quant/econ/examples/investment/README.md)
 joins forecasts to subsequent credit and investment outcomes. These method
 records describe the estimator conventions and their numerical checks.
-The [verification record](../../../../finstack-quant/econ/tests/golden/INVESTMENT.md)
+The [verification record](../../../../finstack-quant/econ/tests/reference/INVESTMENT.md)
 links each review item to its controls and reports measured costs.
 Business qualification requires independent held-out data.
 

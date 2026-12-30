@@ -109,7 +109,7 @@ export const econCases = {
     rejects('validation', () => econ.hp({ ...spec, periods: [1, 2, 3, 5, 6] }), /consecutive/);
   },
   'ordered Schur swap recovers planted shocks across coupled SVARMA blocks'(econ) {
-    // Fixed real root and complex pair from econ/tests/golden/svarma.R.
+    // Fixed real root and complex pair from econ/tests/reference/svarma.R.
     const coupled = econ.svarma({
       y: [
         [0, 1, -1],
@@ -245,7 +245,7 @@ export const econCases = {
         )
       );
     }
-    // NumPy PCG64 schedule and R CR1 controls in golden/2026-12-29-inference.md and golden/generators.md.
+    // NumPy PCG64 schedule and R CR1 controls in reference/2026-12-29-inference.md and reference/generators.md.
     for (const [replications, exceedances] of [
       [31, [3, 1, 24, 15, 3]],
       [2000, [88, 70, 1686, 954, 110]],

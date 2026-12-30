@@ -3,7 +3,7 @@
 From the workspace root run `mise run econ-julia-test --stage 12`.
 The [runner](run.sh) verifies the API inventory, starts the
 [structural study](structural_check.jl), then runs the
-[Bellman study](bellman_check.jl) and [preset controls](../structural_presets.md)
+[Bellman study](bellman_check.jl) and [preset controls](../../reference/structural_presets.md)
 in fresh processes. The reference is
 [MacroEconometricModels.jl 2.1.0](https://github.com/FriedmanJP/MacroEconometricModels.jl/tree/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/structural)
 on Julia 1.13.5. Quant has no runtime dependency on either.
@@ -12,7 +12,7 @@ The structural study passed 68 numerical comparisons. The absolute
 tolerance was 1e−12 except for the iterated employment distribution,
 which uses 1e−11. Its maximum error was 3.59e−12 or less. All other
 structural errors were below 3.56e−15. Four grid-policy trials also
-passed. Each run checks that the [preset register](../structural_presets.md)
+passed. Each run checks that the [preset register](../../reference/structural_presets.md)
 covers every public constructor and verifies default return types.
 No upstream implementations or fitted output arrays supply expected
 values. The numerical controls are original hand calculations and

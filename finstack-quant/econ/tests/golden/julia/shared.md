@@ -74,7 +74,7 @@ share the inputs of the [Python](../../../../../finstack-quant-py/tests/test_eco
 and [WASM](../../../../../finstack-quant-wasm/tests/facade/econ_workflow.mjs)
 reports. Counts (0, 1, 2, 5) over four exposures of two give unit
 rate, log rate zero, standard error 0.3535533905932738 from information
-eight and two expected events per row. The [two-group order statistics](../2026-12-30-shared.md#quantile-bootstrap-table-reference)
+eight and two expected events per row. The [two-group order statistics](../../reference/2026-12-30-shared.md#quantile-bootstrap-table-reference)
 give intercepts (1, 3), slopes (3, 12) and predictions (1, 3) at zero
 and (4, 15) at one. Columns in the Julia fit index the two probabilities.
 The 1e−10 absolute bound matches the host controls for iterative fits
@@ -97,7 +97,7 @@ an interval (−4, 4), the map at (0.25, 0, 0, 0) has diagonal
 derivatives (1, 1, −1, 2) and log absolute determinant log 2.
 An AR coefficient of 0.5 gives stationary variance 4 at innovation
 variance 3. With unit innovation variance, spectral density at zero
-and π is 2/π and 2/(9π). The [vector design](../generators_vector.md)
+and π is 2/π and 2/(9π). The [vector design](../../reference/generators_vector.md)
 supplies the correlated VAR's independent moving-average covariance,
 impulses, variance shares and historical shock contributions. The
 Julia axes are horizon, response and innovation. The historical array

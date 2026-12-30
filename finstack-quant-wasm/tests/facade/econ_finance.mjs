@@ -211,7 +211,7 @@ export const financeCases = {
     equal(fit.history[20].period, 21);
     equal(fit.history.length, 21);
     equal(fit.forecasts[0].period, 22);
-    // Raw second moments and corrected profile from tests/golden/conditional_covariance.R.
+    // Raw second moments and corrected profile from tests/reference/conditional_covariance.R.
     close(fit.history[0].covariance[0], 0.0007);
     close(fit.history[0].covariance[3], 0.00052380952380952);
     equal(Math.abs(fit.target[1] - 0.29182806782554) <= 1e-5, true);

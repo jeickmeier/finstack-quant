@@ -4,28 +4,28 @@ These studies use the public API of
 [MacroEconometricModels.jl 2.1.0](https://github.com/FriedmanJP/MacroEconometricModels.jl/tree/6df1a43128650bef96b84d5391a6262bd93b30b9)
 as an external reference. The Rust crate, wheel and WASM package have no
 Julia dependency. Inputs use original synthetic studies and documented public presets.
-The comparisons use [common targets](../EVIDENCE.md) such as the R and
+The comparisons use [common targets](../../reference/EVIDENCE.md) such as the R and
 Python fixtures and hand calculations tested in Rust. Passing a study
 includes reproducing documented differences.
 
 ## Expanded studies · 2026-12-29 and 2026-12-30
 
-Julia 1.13.5 completed 16 studies on 29 December. The [30 December run](../2026-12-30-shared.md)
+Julia 1.13.5 completed 16 studies on 29 December. The [30 December run](../../reference/2026-12-30-shared.md)
 completed all 19, including the optional regression exchange. The
-[combined evidence](../2026-12-29-stage8-10.md) includes the corresponding
+[combined evidence](../../reference/2026-12-29-stage8-10.md) includes the corresponding
 R, Python and WASM runs. The counts below include checks of documented
 differences. Read the reported convergence and comparison flags alongside
 the assertions.
 
 | Stage | Study | Reference notes |
 | --- | --- | --- |
-| 8 | [Wild bootstrap and grid inversion](wild_check.jl) | [56 checks](../2026-12-29-inference.md#julia-enumeration-and-inversion) |
+| 8 | [Wild bootstrap and grid inversion](wild_check.jl) | [56 checks](../../reference/2026-12-29-inference.md#julia-enumeration-and-inversion) |
 | 8 | [Regression, IV, systems, panels, count models, selection and cutoff designs](empirical_check.jl) | [137 checks](empirical.md) |
 | 9 | [Filters, roots, cointegration, VAR, VECM, shocks and accuracy](series_check.jl) | [100 checks](series.md) |
 | 10 | [Filtering, memory, X-11, thresholds, volatility, Bayesian VAR, factors and bridge vintages](latent_extended_check.jl) | [123 checks](latent_extended.md) |
 | 11 | [Input-output accounts, trade and production networks](io_check.jl) | [180 checks in the separate Stage 11 run](io.md) |
-| 12 | [Structural models and policy](structural_check.jl), [grid decisions](bellman_check.jl) and [preset controls](structural_presets_check.jl) | [68 numerical checks and four Bellman runs](structural.md), [67 checks across 40 presets](../structural_presets.md) |
-| 13 | [Public API](coverage_check.jl) and [shared workflows](shared_check.jl) | [Dispatch inventory](../2026-12-30-coverage.md), [180 assertions and optional JLD2 exchange](shared.md) and [separate optional solver comparison](optional/README.md) |
+| 12 | [Structural models and policy](structural_check.jl), [grid decisions](bellman_check.jl) and [preset controls](structural_presets_check.jl) | [68 numerical checks and four Bellman runs](structural.md), [67 checks across 40 presets](../../reference/structural_presets.md) |
+| 13 | [Public API](coverage_check.jl) and [shared workflows](shared_check.jl) | [Dispatch inventory](../../reference/2026-12-30-coverage.md), [180 assertions and optional JLD2 exchange](shared.md) and [separate optional solver comparison](optional/README.md) |
 
 ## Results for policy studies
 
@@ -139,14 +139,14 @@ endpoints in the example above. Quant counts positive kernel support.
 
 These are observations on specified samples. They cannot establish general
 properties of an external implementation. Structural policy solvers, other
-model variants and the [remaining inventory](../INVENTORY.md) still
+model variants and the [remaining inventory](../../reference/INVENTORY.md) still
 require separate comparisons.
 
 ## Reproduction
 
 From the workspace root, list studies or run a single stage with the
 [runner](run.sh). Omitting the stage runs all 19 studies, including the
-[API reconciliation](../2026-12-30-coverage.md) and shared study. Every run checks the API
+[API reconciliation](../../reference/2026-12-30-coverage.md) and shared study. Every run checks the API
 inventory first. A failed assertion or missing prerequisite stops the run.
 
 ```sh
@@ -185,7 +185,7 @@ VAR study. Listing needs neither runtime. The
 [manual CI workflow](../../../../../.github/workflows/econ-julia.yml)
 provisions the tools and accepts the same stage choices. Choosing `13`
 or `all` also builds the native Rust example and runs the
-JLD2 exchange against it. The [replay instructions](../2026-12-30-replay.md#timing-and-reproduction)
+JLD2 exchange against it. The [replay instructions](../../reference/2026-12-30-replay.md#timing-and-reproduction)
 include the matching Rust, R, Python and WASM checks.
 
 The runner instantiates the project once per invocation. It uses

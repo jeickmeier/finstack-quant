@@ -2032,7 +2032,7 @@ def test_order_selection_and_factor_structure() -> None:
 
 
 def test_regime_forecasts_condition_on_future_inputs() -> None:
-    # R predict.lm and joint nls trajectories, see golden/regimes.R.
+    # R predict.lm and joint nls trajectories, see reference/regimes.R.
     threshold = LATENT_CASES["threshold_test"][0]
     model = {
         **threshold["model"],

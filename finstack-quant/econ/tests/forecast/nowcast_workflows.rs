@@ -156,7 +156,7 @@ fn december_filtered_benchmark_preserves_each_monthly_slot() -> Result<()> {
     Ok(())
 }
 
-// Same eleven decisions and first-release labels as tests/golden/bridge.R.
+// Same eleven decisions and first-release labels as tests/reference/bridge.R.
 // Feed monthly quarter-on-quarter changes to the factor system. Keep the
 // arithmetic quarterly output growth in its published units for both fits.
 #[test]

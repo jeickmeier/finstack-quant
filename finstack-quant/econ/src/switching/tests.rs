@@ -41,7 +41,7 @@ fn real_time_filter_uses_frozen_training_parameters() -> Result<()> {
 
 #[test]
 fn switching_ar_matches_independent_likelihood() -> Result<()> {
-    // Independent estimates in tests/golden/switching.R
+    // Independent estimates in tests/reference/switching.R
     let mut spec = regime_example();
     spec.lags = 1;
     let fit = regime(&spec)?;

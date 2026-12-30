@@ -1,6 +1,6 @@
 //! Variable selection checks track mandatory terms, candidate scores and influence across
 //! search directions.
-//! Fixed R and analytic controls documented in golden/model_search.md.
+//! Fixed R and analytic controls documented in reference/model_search.md.
 
 use finstack_quant_econ::{
     Covariance, ModelSearchSpec, PenaltyPathSpec, SearchCriterion, SearchMethod, model_search,
@@ -8,11 +8,11 @@ use finstack_quant_econ::{
 };
 
 fn search_spec() -> ModelSearchSpec {
-    serde_json::from_str(include_str!("golden/model_search.json")).unwrap()
+    serde_json::from_str(include_str!("data/model_search.json")).unwrap()
 }
 
 fn path_spec() -> PenaltyPathSpec {
-    serde_json::from_str(include_str!("golden/penalty_path.json")).unwrap()
+    serde_json::from_str(include_str!("data/penalty_path.json")).unwrap()
 }
 
 fn close(value: f64, expected: f64) {

@@ -1,6 +1,6 @@
 //! Household and bank equilibrium tests compare monetary rules and the effect of a binding
 //! policy floor.
-//! Independent controls from the SciPy simultaneous solve in tests/golden/hank.md.
+//! Independent controls from the SciPy simultaneous solve in tests/reference/hank.md.
 use finstack_quant_core::Result;
 use finstack_quant_econ::{HankBank, HankRule, HankShock, HankSpec, HouseholdSpec, hank};
 fn experiment() -> HankSpec {

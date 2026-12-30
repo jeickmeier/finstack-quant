@@ -73,7 +73,7 @@ their category.
 | File | Category | Reason |
 | --- | --- | --- |
 | `registry_snapshot.json`, `schema_parity.golden.json` | `regression_pin` | Snapshots of this repository's own registries |
-| `econ/tests/golden/investment_cases.json` | `regression_pin` | Study output, not an independent reference |
+| `econ/tests/data/investment/investment_cases.json` | `regression_pin` | Study output, not an independent reference |
 | `vol_models_quantlib.json`, `merton_reference.json` | `external_generator` | In-tree QuantLib generators |
 | `entity_recovery.json` | `cited_formula` | Its script implements the cited rules |
 | `sabr_derivative_references.json` | `regression_pin` | High-precision data for a unit test of private items |

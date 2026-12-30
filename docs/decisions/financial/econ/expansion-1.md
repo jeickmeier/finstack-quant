@@ -41,7 +41,7 @@ residual against the centered solve. The tolerance is 10⁻¹⁰ times the
 maximum absolute centered response. Reject fits that cannot be expressed
 in the published units. With four copies each of 0.1 + 0.2 and 0.3 as a
 predictor, labels zero then one and λ = 0.01, every prediction is 0.5.
-A resolved signal of order 10⁻²⁰ retains its variation. The [R reference](../../../../finstack-quant/econ/tests/golden/regularization.R)
+A resolved signal of order 10⁻²⁰ retains its variation. The [R reference](../../../../finstack-quant/econ/tests/reference/regularization.R)
 checks active sets and matches the penalty convention to glmnet.
 
 ## Compare the same forecasts
@@ -67,7 +67,7 @@ both factors' radii through the product. Count contrasts unresolved at
 zero as ties before normalizing. If all rounding intervals for a predictor
 or loss contrast overlap, a constant is compatible with the sample.
 Withhold tests that require variation in that contrast. The independent
-rational checks in [calibration.py](../../../../finstack-quant/econ/tests/golden/calibration.py)
+rational checks in [calibration.py](../../../../finstack-quant/econ/tests/reference/calibration.py)
 verify one-cent ties and small resolved differences across unit changes.
 
 - [Encompassing](../../../../finstack-quant/econ/src/calibration/comparison.rs) estimates
@@ -113,8 +113,8 @@ pinball losses are in percentage points of quarterly output growth.
 
 Neither case improved coverage or pinball loss. Keep recalibration opt-in.
 Shared training histories and a small evaluation sample preclude a general
-coverage claim. [R](../../../../finstack-quant/econ/tests/golden/calibration.R)
+coverage claim. [R](../../../../finstack-quant/econ/tests/reference/calibration.R)
 reproduces the dense HAC regression and expanding-window QR replay.
-[Python](../../../../finstack-quant/econ/tests/golden/calibration.py) independently
+[Python](../../../../finstack-quant/econ/tests/reference/calibration.py) independently
 computes the moving-block example from the shared seed. The [Rust checks](../../../../finstack-quant/econ/src/calibration/tests.rs)
 compare the resulting estimates and exercise unavailable cases.

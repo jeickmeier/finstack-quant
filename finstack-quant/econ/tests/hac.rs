@@ -34,7 +34,7 @@ fn null() -> WaldSpec {
 
 #[test]
 fn dense_calendar_windows_match_the_gapped_ols_sandwich() -> Result<()> {
-    // Fixed slope variances from golden/hac_windows.R, including the HC0 limit.
+    // Fixed slope variances from reference/hac_windows.R, including the HC0 limit.
     for (kernel, expected) in [
         (HacKernel::TukeyHanning, 0.00860349749782756),
         (HacKernel::QuadraticSpectral, 0.007111914623317875),

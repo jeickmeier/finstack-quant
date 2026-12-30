@@ -182,7 +182,7 @@ end
         panel <- jsonlite::read_json(commandArgs(TRUE)[1], simplifyVector=TRUE)
         cat(panel$entities, "\n", panel$periods, "\n", panel$values[,1], "\n", panel$values[,2])
     """
-    fixture = joinpath(@__DIR__, "..", "panel_var.json")
+    fixture = "finstack-quant/econ/tests/data/panel_var.json"
     data = readchomp(Cmd(["Rscript", "--vanilla", "-e", reader, fixture]))
     unit, date, a, b = [parse.(Int, split(line)) for line in split(data, '\n')]
     pd = M.xtset(DataFrame(; unit, date, a, b), :unit, :date)

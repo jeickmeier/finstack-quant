@@ -1,6 +1,6 @@
 //! SEATS decomposition checks distinguish endpoint weights for persistent and transitory
 //! roots.
-//! Direct controls from independent quadrature and stacked equations in golden/seasonal_seats.R.
+//! Direct controls from independent quadrature and stacked equations in reference/seasonal_seats.R.
 use finstack_quant_econ::{
     SarimaCriterion, SarimaFixed, SarimaMethod, SarimaOrder, SarimaSearch, SarimaTerm,
     SeasonalMethod, SeasonalSpec, SeasonalTransform, seasonal_adjustment,

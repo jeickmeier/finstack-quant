@@ -222,7 +222,7 @@ def test_fixed_innovations_and_observation_mask() -> None:
 
 
 def test_indexed_generator_preserves_full_seed_and_burn_in() -> None:
-    """Independent NumPy PCG64 controls from econ/tests/golden/generators.md."""
+    """Independent NumPy PCG64 controls from econ/tests/reference/generators.md."""
     result = econ.generate_sample({
         "design": {"family": "hac", "parameters": {"rho": 0.5}},
         "observations": 2,
@@ -240,7 +240,7 @@ def test_indexed_generator_preserves_full_seed_and_burn_in() -> None:
 
 
 def test_generator_batch_keeps_absolute_streams_and_partial_chunks() -> None:
-    """Use the independent PCG64 control in golden/generators.md with a final short chunk."""
+    """Use the independent PCG64 control in reference/generators.md with a final short chunk."""
     sample: wire.GeneratorSpec = {
         "design": {"family": "hac", "parameters": {"rho": 0.5}},
         "observations": 2,
@@ -346,7 +346,7 @@ def test_poisson_report_and_exhibit_keep_the_exposure_scale() -> None:
 
 
 def test_quantile_report_and_exhibit_keep_the_cluster_bootstrap_intervals() -> None:
-    """Independent order statistics and NumPy bootstrap controls in golden/2026-12-30-shared.md."""
+    """Independent order statistics and NumPy bootstrap controls in reference/2026-12-30-shared.md."""
     fit = econ.quantile(
         [[0], [1], [0], [1], [0], [1], [0], [1], [0], [1]],
         [0, 2, 1, 4, 2, 8, 3, 15, 4, 19],

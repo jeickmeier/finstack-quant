@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     fn native_exchange_preserves_bytes_and_forecasts() -> Result<()> {
-        // The one-lag series in tests/golden/archive.md has slope 1/2.
+        // The one-lag series in tests/reference/archive.md has slope 1/2.
         for compress in [false, true] {
             let packed = series(compress)?;
             let file = StudyContainer::encode(&packed)?;

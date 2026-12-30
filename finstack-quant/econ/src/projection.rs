@@ -1121,7 +1121,7 @@ mod tests {
     use crate::schema::causal::{local_projection_example, panel_projection_example};
     use finstack_quant_core::math::random::path_stream;
 
-    // R 4.6.1, see tests/golden/projection.R. Independent QR with explicit
+    // R 4.6.1, see tests/reference/projection.R. Independent QR with explicit
     // issuer dummies and a dense date-pair kernel, including IV residuals.
     fn check(value: Option<f64>, expected: f64) {
         let actual = value.expect("supported statistic");
@@ -1437,7 +1437,7 @@ mod tests {
         Ok(())
     }
 
-    // Prespecified simultaneous 99% exact-binomial ranges. See golden/projection.R.
+    // Prespecified simultaneous 99% exact-binomial ranges. See reference/projection.R.
     #[test]
     #[ignore = "2,000 histories per OLS/IV design with 399 shared bootstrap draws"]
     fn projection_qualification() -> Result<()> {

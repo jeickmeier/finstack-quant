@@ -560,7 +560,7 @@ mod tests {
 
     #[test]
     fn latent_driver_weights_the_pre_rotation_covariance() {
-        // Dense Gaussian conditioning in tests/golden/separation.R.
+        // Dense Gaussian conditioning in tests/reference/separation.R.
         let spec = VarianceShiftSpec {
             names: vec!["x".into(), "y".into()],
             innovations: vec![

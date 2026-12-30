@@ -324,7 +324,7 @@ export const investmentCases = {
   },
   'investment methods accept typed records and return their registered fit shapes'(econ) {
     const cases = new URL(
-      '../../../finstack-quant/econ/tests/golden/investment_methods.json',
+      '../../../finstack-quant/econ/tests/data/investment/investment_methods.json',
       import.meta.url
     );
     for (const { name, input, input_index, output, output_index } of JSON.parse(
@@ -369,7 +369,7 @@ export const investmentCases = {
     spec.x = [0, 0, 1, 1, 1, 1, ...Array(66).fill(0)];
     spec.y[1] = spec.y[0];
     // plm::pgmm, vcovHC and mtest on the isolated issuer design in
-    // econ/tests/golden/dynamic_panel.R. Allow 1e-10 for solver roundoff.
+    // econ/tests/reference/dynamic_panel.R. Allow 1e-10 for solver roundoff.
     for (const [two_step, max_lag, coefficient, se, ar1, ar2] of [
       [false, 2, 0.3125, 0.4742017579247805, -1.08418306882644, 0.1246779854256282],
       [true, 3, 0.3119050218508013, 0.4276558630062606, -1.156651589592382, 0.09142025812537949],

@@ -1,4 +1,4 @@
-//! Inversion and one-sided projections. See tests/golden/dynamics.md.
+//! Inversion and one-sided projections. See tests/reference/dynamics.md.
 use super::structural_dynamics::ar;
 use finstack_quant_econ::{PolicySpec, RecoverySpec, recoverability};
 fn spec() -> RecoverySpec {

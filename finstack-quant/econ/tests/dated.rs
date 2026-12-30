@@ -1,4 +1,4 @@
-//! Base R controls in golden/dated_systems.R. Period zero is 2000Q1.
+//! Base R controls in reference/dated_systems.R. Period zero is 2000Q1.
 use finstack_quant_econ as econ;
 
 #[test]

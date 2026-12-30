@@ -5,7 +5,7 @@ Julia suite](../README.md#reproduction). Stage 13.3 compares the separate Julia 
 [positive root](../../../structural/model.rs) and [constrained
 problems](../../../structural/constraints.rs) already exercised through
 Quant 0.11.0. No Julia package enters a Quant build. The numerical
-[solver choices](../../numerics.md) still differ, including in the browser.
+[solver choices](../../../reference/numerics.md) still differ, including in the browser.
 
 On 30 December 2026, the initial installation run and an offline
 replay each passed **54 of 58 assertions**. Both returned a nonzero exit code. The four failures

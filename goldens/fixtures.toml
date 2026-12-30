@@ -294,18 +294,6 @@ files = [
     "finstack-quant/econ/tests/golden/conditional.json",
 ]
 
-[external_generator.econ_conditional_covariance]
-script = "finstack-quant/econ/tests/golden/conditional_covariance.R"
-files = [
-    "finstack-quant/econ/tests/golden/conditional_covariance.json",
-]
-
-[external_generator.econ_conditional_variance]
-script = "finstack-quant/econ/tests/golden/conditional_variance.R"
-files = [
-    "finstack-quant/econ/tests/golden/conditional_variance_returns.txt",
-]
-
 [external_generator.econ_factor_var]
 script = "finstack-quant/econ/tests/golden/factor_var.R"
 files = [
@@ -690,19 +678,21 @@ files = [
     "finstack-quant/valuations/tests/fixtures/variance_observations_inputs.json",
     "finstack-quant-py/tests/data/book_rollup_inputs.json",
     "finstack-quant-py/tests/data/credit_factor_inputs.json",
-    "finstack-quant/econ/tests/golden/adoption_coverage.txt",
-    "finstack-quant/econ/tests/golden/archive_inputs.json",
-    "finstack-quant/econ/tests/golden/julia/shared-hosts.tsv",
-    "finstack-quant/econ/tests/golden/model_search.json",
-    "finstack-quant/econ/tests/golden/moments.csv",
-    "finstack-quant/econ/tests/golden/panel_roots.csv",
-    "finstack-quant/econ/tests/golden/panel_var.json",
+    "finstack-quant/econ/tests/data/adoption_coverage.txt",
+    "finstack-quant/econ/tests/data/archive_inputs.json",
+    "finstack-quant/econ/tests/data/conditional_covariance.json",
+    "finstack-quant/econ/tests/data/conditional_variance_returns.txt",
+    "finstack-quant/econ/tests/data/julia_shared_hosts.tsv",
+    "finstack-quant/econ/tests/data/model_search.json",
+    "finstack-quant/econ/tests/data/moments.csv",
+    "finstack-quant/econ/tests/data/panel_roots.csv",
+    "finstack-quant/econ/tests/data/panel_var.json",
     # panel_var_spec.schema.json examples[0] at b7e9837892, before the documentation lag change.
-    "finstack-quant/econ/tests/golden/panel_var_study.json",
-    "finstack-quant/econ/tests/golden/penalty_path.json",
-    "finstack-quant/econ/tests/golden/roots.csv",
-    "finstack-quant/econ/tests/golden/stability_null.json",
-    "finstack-quant/econ/tests/golden/static_panel_grunfeld.json",
+    "finstack-quant/econ/tests/data/panel_var_study.json",
+    "finstack-quant/econ/tests/data/penalty_path.json",
+    "finstack-quant/econ/tests/data/roots.csv",
+    "finstack-quant/econ/tests/data/stability_null.json",
+    "finstack-quant/econ/tests/data/static_panel_grunfeld.json",
     "finstack-quant/analytics/tests/data/price_returns.csv",
     "finstack-quant/analytics/tests/data/w60_inputs.csv",
     "finstack-quant/models/benches/support/quadratic500.json",
@@ -761,8 +751,8 @@ files = [
     "finstack-quant/curve_fit/tests/data/model_spec.json",
     "finstack-quant/curve_fit/tests/data/pooled_rows.json",
     "finstack-quant/econ/tests/data/quarterly_mixed_panel.json",
-    "finstack-quant/econ/tests/golden/host_rejections.json",
-    "finstack-quant/econ/tests/golden/investment_methods.json",
+    "finstack-quant/econ/tests/data/host_rejections.json",
+    "finstack-quant/econ/tests/data/investment/investment_methods.json",
     "finstack-quant/factor/benches/support/covariance_lags.json",
     "finstack-quant/factor/benches/support/credit_panel.json",
     "finstack-quant/factor/benches/support/credit_t1.json",
@@ -1043,7 +1033,7 @@ files = [
     "finstack-quant/econ/tests/data/quarterly_factor_releases.json",
     "finstack-quant/econ/tests/data/quarterly_forecasts.json",
     "finstack-quant/econ/tests/data/quarterly_lag_archive.json",
-    "finstack-quant/econ/tests/golden/investment_cases.json",
+    "finstack-quant/econ/tests/data/investment/investment_cases.json",
     "finstack-quant/factor/benches/support/credit_controls/distinct_off50.json",
     "finstack-quant/factor/benches/support/credit_controls/distinct_off500.json",
     "finstack-quant/factor/benches/support/credit_controls/distinct_off500_internal.json",
@@ -1254,7 +1244,7 @@ files = [
     "finstack-quant-wasm/tests/facade/valuations_parity.golden.json",
     "finstack-quant/analytics/tests/data/api_invariants_data.json",
     "finstack-quant/analytics/tests/data/fiscal_buckets.json",
-    "finstack-quant/econ/tests/golden/crossed_medians.json",
+    "finstack-quant/econ/tests/data/investment/crossed_medians.json",
     "finstack-quant/portfolio/tests/fixtures/host_parity.json",
     "finstack-quant/statements-analytics/tests/checks/golden/three_statement_report.json",
     "finstack-quant/tests/fixtures/credit_review.json",

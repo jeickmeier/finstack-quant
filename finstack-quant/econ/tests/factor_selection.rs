@@ -1,6 +1,6 @@
 //! Factor selection tests check when a rolling pilot can use observations and how the
 //! numerical rank constrains selection.
-//! Independent R controls and tabulation in golden/factor_selection.md.
+//! Independent R controls and tabulation in reference/factor_selection.md.
 use finstack_quant_core::Result;
 use finstack_quant_econ::{DynamicRankSpec, GeneralizedFactorsSpec, generalized_factors};
 

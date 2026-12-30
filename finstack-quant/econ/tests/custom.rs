@@ -1,4 +1,4 @@
-//! Fit-local covariance callbacks with independent R stats references in golden/custom.md.
+//! Fit-local covariance callbacks with independent R stats references in reference/custom.md.
 use finstack_quant_core::{Error, Result};
 use finstack_quant_econ::{CovarianceOutput, CustomCovarianceSpec, custom_covariance};
 

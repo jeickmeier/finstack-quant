@@ -2,6 +2,7 @@
 # Run from the workspace root. Installation is opt-in, including on CI.
 set -euo pipefail
 golden=finstack-quant/econ/tests/golden
+worksheets=finstack-quant/econ/tests/reference
 stage=${1:-all}
 case "$stage" in
   8|9|10|11|12|13) stages=("$stage") ;;
@@ -45,10 +46,10 @@ for stage in "${stages[@]}"; do
     Rscript --vanilla "$golden/stage${stage}_packages.R" || failures+=("$stage")
     continue
   fi
-  uv run --no-sync python "$golden/fractional_check.py" |
-    Rscript --vanilla "$golden/fractional_check.R" || failures+=(10/fractional)
-  uv run --no-sync python "$golden/x13.py" published || failures+=(10/published)
-  uv run --no-sync python "$golden/x13.py" controls || failures+=(10/controls)
+  uv run --no-sync python "$worksheets/fractional_check.py" |
+    Rscript --vanilla "$worksheets/fractional_check.R" || failures+=(10/fractional)
+  uv run --no-sync python "$worksheets/x13.py" published || failures+=(10/published)
+  uv run --no-sync python "$worksheets/x13.py" controls || failures+=(10/controls)
   if ! binary=$(Rscript --vanilla -e 'cat(file.path(x13binary::x13path(), "x13ashtml"))'); then
     failures+=(10/x13binary)
     continue
@@ -59,8 +60,8 @@ for stage in "${stages[@]}"; do
   fi
   reference="$capture/tables"
   echo "Census capture: $reference"
-  if uv run --no-sync python "$golden/x13.py" capture "$reference" --binary "$binary"; then
-    uv run --no-sync python "$golden/x13.py" verify "$reference" || failures+=(10/verify)
+  if uv run --no-sync python "$worksheets/x13.py" capture "$reference" --binary "$binary"; then
+    uv run --no-sync python "$worksheets/x13.py" verify "$reference" || failures+=(10/verify)
   else
     failures+=(10/capture)
   fi

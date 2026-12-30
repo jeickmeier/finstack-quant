@@ -27,5 +27,5 @@ check(
   solve(rbind(c(5, -2), c(-1, 4)), c(0.1823215567939546, 0.1823215567939546)),
   c(0.06077385226465153, 0.06077385226465153)
 )
-source("finstack-quant/econ/tests/golden/perturb.R", local = TRUE)
+source("finstack-quant/econ/tests/reference/perturb.R", local = TRUE)
 message("Stage 12 passed eleven independent controls and the perturbation study with ", R.version.string)

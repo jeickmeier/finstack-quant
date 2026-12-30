@@ -70,7 +70,7 @@ covariance for its pending quarters.
 
 ## Synthetic replay
 
-The [independent R calculation](../../../../finstack-quant/econ/tests/golden/bridge.R)
+The [independent R calculation](../../../../finstack-quant/econ/tests/reference/bridge.R)
 uses Juniper output at horizon zero. The first 52 quarters through 2022
 supply development history. At each subsequent close through 2025 Q3,
 vary which current feeds arrive. The lag-two case also delays the most

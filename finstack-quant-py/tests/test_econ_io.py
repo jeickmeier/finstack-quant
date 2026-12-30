@@ -466,7 +466,7 @@ def test_workbook_zero_substitution_reports_absolute_coordinates() -> None:
 
 
 def test_returning_value_and_repeated_border_crossings() -> None:
-    # Dense independent R reference from golden/value_chain.md, including both double-counting terms.
+    # Dense independent R reference from reference/value_chain.md, including both double-counting terms.
     result = econ.value_chain({
         "table": {
             "sectors": [

@@ -87,8 +87,6 @@ PENDING_MOVES: frozenset[str] = frozenset({
     "finstack-quant/econ/tests/golden/choice.json",
     "finstack-quant/econ/tests/golden/comparisons.json",
     "finstack-quant/econ/tests/golden/conditional.json",
-    "finstack-quant/econ/tests/golden/conditional_covariance.json",
-    "finstack-quant/econ/tests/golden/conditional_variance_returns.txt",
     "finstack-quant/econ/tests/golden/did.json",
     "finstack-quant/econ/tests/golden/factor_var.json",
     "finstack-quant/econ/tests/golden/finance.json",

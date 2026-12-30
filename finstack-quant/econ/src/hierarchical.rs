@@ -743,7 +743,7 @@ mod tests {
         };
         for _ in 0..2 {
             let r = mixed_effects(&spec)?.random;
-            // tests/golden/hierarchical.R, objective(small$minimum, TRUE)
+            // tests/reference/hierarchical.R, objective(small$minimum, TRUE)
             // with the two minima optimized separately on the dense REML profile.
             assert!((r.residual_variance - 1.0751012317296895).abs() < 1e-7);
             assert!((r.issuer_variance - 0.01256730417381962).abs() < 1e-7);
@@ -804,7 +804,7 @@ mod tests {
 
     #[test]
     fn unbalanced_reference_includes_a_singleton() -> Result<()> {
-        // nlme 3.1-169, tests/golden/hierarchical.R. Variance-component
+        // nlme 3.1-169, tests/reference/hierarchical.R. Variance-component
         // optimizers differ at the eighth decimal place of the profile optimum.
         let rows = "AAABBCCCCDDDE"
             .chars()

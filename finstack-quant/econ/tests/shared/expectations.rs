@@ -1,5 +1,5 @@
 //! Raw Gaussian moments, a lognormal level and a uniform integral.
-//! Fixed analytical references are recorded in tests/golden/expectations.md.
+//! Fixed analytical references are recorded in tests/reference/expectations.md.
 use finstack_quant_econ::{ExpectationSpec, ForecastLaw, ForecastMoment, expectation};
 fn example() -> ExpectationSpec {
     ExpectationSpec {

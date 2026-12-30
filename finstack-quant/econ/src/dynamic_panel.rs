@@ -652,7 +652,7 @@ mod tests {
 
     #[test]
     fn matches_plm_pgmm_and_windmeijer() -> Result<()> {
-        // Run tests/golden/dynamic_panel.R with R 4.6.1 and plm 2.6-7.
+        // Run tests/reference/dynamic_panel.R with R 4.6.1 and plm 2.6-7.
         let mut s = dynamic_panel_example();
         let fit = dynamic_panel(&s)?;
         assert_eq!(fit.instrument_rows, vec![48, 36, 24, 48]);

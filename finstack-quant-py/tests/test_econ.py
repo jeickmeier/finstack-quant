@@ -1739,7 +1739,7 @@ def test_bellman_uses_feasible_actions_and_zero_based_policy(method: wire.Bellma
     ],
 )
 def test_unsupported_estimates_raise_mapped_errors(name: str, reason: str) -> None:
-    source = Path(__file__).parents[2] / "finstack-quant/econ/tests/golden/host_rejections.json"
+    source = Path(__file__).parents[2] / "finstack-quant/econ/tests/data/host_rejections.json"
     args = json.loads(source.read_text())[name]
     error = RuntimeError if name == "bellman" else ValueError
     with pytest.raises(error, match=reason):
@@ -1769,7 +1769,7 @@ def test_wild_cluster_fixed_and_enumerated_cr1() -> None:
 
 @pytest.mark.parametrize(("draws", "exceedances"), [(31, [3, 1, 24, 15, 3]), (2000, [88, 70, 1686, 954, 110])])
 def test_wild_cluster_seeded_webb(draws: int, exceedances: list[int]) -> None:
-    # NumPy PCG64 schedule and R CR1 controls in golden/2026-12-29-inference.md and golden/generators.md.
+    # NumPy PCG64 schedule and R CR1 controls in reference/2026-12-29-inference.md and reference/generators.md.
     fit = econ.wild_cluster(
         [[1.0], [2.0], [3.0], [4.0], [5.0], [6.0], [7.0], [8.0]],
         [1, 4, 3, 8, 9, 8, 10, 13],
@@ -1838,7 +1838,7 @@ def test_cross_spectrum_direction_and_missing_phase() -> None:
 
 
 def test_welch_odd_segments_and_circular_daniell() -> None:
-    # Independent R mvfft and Daniell controls in tests/golden/spectrum.R.
+    # Independent R mvfft and Daniell controls in tests/reference/spectrum.R.
     fit = econ.spectrum({
         "y": [2.0, -1.0, 0.0, 5.0, 2.0, 3.0, -2.0, 3.0, 0.0, 1.0, -1.0, 0.0, 3.0],
         "other": [-1.0, 2.0, 1.0, 0.0, 0.0, 5.0, 2.0, 1.0, -2.0, 3.0, 4.0, 3.0, 2.0],

@@ -63,7 +63,7 @@ test('econ: custom covariance validates both labels and matrix before returning'
 });
 
 test('econ: simulated moments replay the entire innovation path through reentrant calls', () => {
-  // Additive location experiment in econ/tests/golden/moments.md.
+  // Additive location experiment in econ/tests/reference/moments.md.
   let calls = 0;
   const fit = econ.smm(simulation, ({ parameters, innovations }) => {
     if (!calls) {
@@ -135,8 +135,8 @@ test('econ: malformed or nonfinite moment batches fail validation', () => {
 });
 
 test('econ: overidentified GMM matches the independent R reference', () => {
-  // Fixed observed columns and model loadings, documented in golden/moments.md.
-  const fixture = new URL('../../../finstack-quant/econ/tests/golden/moments.csv', import.meta.url);
+  // Fixed observed columns and model loadings, documented in reference/moments.md.
+  const fixture = new URL('../../../finstack-quant/econ/tests/data/moments.csv', import.meta.url);
   const [header, ...lines] = readFileSync(fixture, 'utf8').trim().split(/\r?\n/);
   assert.equal(header, 'y,x,z1,z2,yz1,yz2,xz1,xz2');
   const rows = lines.map((line) => line.split(',').map(Number));

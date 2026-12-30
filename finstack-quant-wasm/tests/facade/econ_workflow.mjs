@@ -307,7 +307,7 @@ export const workflowCases = {
   },
 
   'asymmetric distributed lags keep signed impact responses and driver labels'(econ) {
-    // R signed partial sums from golden/distributed.md, with the negative driver first.
+    // R signed partial sums from reference/distributed.md, with the negative driver first.
     const spec = econ.schema.get('ardl_bounds_spec.schema.json').examples[0];
     const fit = econ.ardlBounds({ ...spec, asymmetric: ['x'], reference: { kind: 'asymptotic' } });
     const chart = econ.exhibit({
@@ -490,7 +490,7 @@ export const workflowCases = {
   },
 
   'quantile reports and exhibits retain the cluster bootstrap endpoints'(econ) {
-    // Independent grouped quantiles and NumPy PCG64 draws in golden/2026-12-30-shared.md.
+    // Independent grouped quantiles and NumPy PCG64 draws in reference/2026-12-30-shared.md.
     const fit = econ.quantile([0, 1, 0, 1, 0, 1, 0, 1, 0, 1], [0, 2, 1, 4, 2, 8, 3, 15, 4, 19], {
       names: ['x'],
       intercept: true,
@@ -794,7 +794,7 @@ export const workflowCases = {
       1e-12
     );
     rejects('validation', () => econ.generateSample({ ...spec, observations: 0 }));
-    // Independent NumPy PCG64 control in golden/generators.md, including the burn-in draw.
+    // Independent NumPy PCG64 control in reference/generators.md, including the burn-in draw.
     // The decimal seed preserves every bit above the JS safe integer limit.
     const seed = '18446744073709551615';
     const source = { kind: 'seeded', seed, replicate: 1234567 };

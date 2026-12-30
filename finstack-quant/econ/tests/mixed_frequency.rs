@@ -1,6 +1,6 @@
 //! Mixed-frequency VAR tests check that observed releases constrain every path and later
 //! revisions leave earlier vintages unchanged.
-//! Closed-form and independent quadrature controls in golden/mixed_frequency.md.
+//! Closed-form and independent quadrature controls in reference/mixed_frequency.md.
 
 use finstack_quant_core::Result;
 use finstack_quant_econ::{
@@ -429,7 +429,7 @@ fn invalid_restrictions_dynamics_and_budgets_are_rejected() {
     assert!(mixed_var(&spec).is_err());
 }
 
-// Offline scalar posterior integration in golden/mixed_frequency.R. Each
+// Offline scalar posterior integration in reference/mixed_frequency.R. Each
 // quarterly row gives the mean, variance, and 5th, 50th and 95th percentiles.
 struct VintageForecasts {
     cutoff: i32,
