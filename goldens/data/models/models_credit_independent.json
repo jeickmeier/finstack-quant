@@ -49,22 +49,6 @@
     "abs_tol": 1e-12,
     "expected": 70
   },
-  "merton.simulate_paths": {
-    "source": "NumPy PCG64 seed 7, stream zero, Box-Muller normals and exact quarterly lognormal transitions with antithetic pair. Allow accumulated binary64 path error.",
-    "abs_tol": 1e-10,
-    "expected": [
-      100.0,
-      104.47500656048219,
-      97.35290598039487,
-      96.1590712571567,
-      94.90238477603306,
-      100.0,
-      96.61823590120598,
-      104.66322240624433,
-      106.96070879949406,
-      109.397882838453
-    ]
-  },
   "merton.from_equity": {
     "source": "QuantLib 1.43 BlackCalculator fixed point for equity 30 with volatility 60%. Tolerance covers nonlinear solver termination.",
     "abs_tol": 1e-07,
@@ -129,15 +113,6 @@
       true
     ]
   },
-  "rating_factors": {
-    "source": "models/data/credit/credit_assumptions.v1.json Moody’s B2 and Baa3 mapped to B and BBB- plus table default.",
-    "abs_tol": 1e-12,
-    "expected": [
-      2720,
-      610,
-      3650
-    ]
-  },
   "liability_management.exchange_offer": {
     "source": "Tender components USD 75, 2 and 3. The USD 20 gain equals the hurdle and does not exceed it.",
     "abs_tol": 1e-12,
@@ -170,70 +145,32 @@
       0.7513953742698183
     ]
   },
-  "lgd.beta_recovery_samples": {
-    "source": "Marsaglia-Tsang gamma ratios with shapes 2 and 3, NumPy PCG64 seed 42 stream zero and Box-Muller draws.",
-    "abs_tol": 1e-12,
-    "expected": [
-      [
-        0.22479072311600917,
-        0.5308857221210044,
-        0.3803967507584886,
-        0.32755129776244973
-      ],
-      [
-        0.22479072311600917,
-        0.5308857221210044,
-        0.3803967507584886,
-        0.32755129776244973
-      ]
-    ]
-  },
-  "lgd.seniority_calibration_ids": {
-    "source": "models/data/credit/credit_assumptions.v1.json published recovery tables.",
-    "abs_tol": 1e-12,
-    "expected": [
-      "moodys_recovery_1982_2023",
-      "sp_recovery_historical"
-    ]
-  },
-  "lgd.seniority_recovery_stats": {
-    "source": "models/data/credit/credit_assumptions.v1.json Moody’s senior unsecured mean and deviation and S&P senior secured mean.",
-    "abs_tol": 1e-12,
-    "expected": [
-      0.37,
-      0.24,
-      0.53
-    ]
-  },
   "lgd.workout": {
     "source": "Two-year 5% annual PV of collateral net of USD 80,000 fees with and without USD 50,000 cash. Binary64 allowance on dollar amounts.",
     "abs_tol": 1e-09,
-    "expected": [
-      {
+    "expected": {
+      "0": {
         "lgd": 0.5192743764172336,
         "net_recovery": 480725.62358276645,
         "recovery_rate": 0.48072562358276644
       },
-      480725.62358276645,
-      {
+      "1": 480725.62358276645,
+      "2": {
         "lgd": 0.564625850340136,
         "net_recovery": 435374.1496598639,
         "recovery_rate": 0.43537414965986393
-      },
-      0.08
-    ]
+      }
+    }
   },
   "lgd.downturn": {
     "source": "NormalDist 99.9% systematic shock to 35% LGD, sensitivity 0.30 and asset correlation 0.15. Regulatory floors from models/data/credit/credit_assumptions.v1.json.",
     "abs_tol": 1e-12,
-    "expected": [
-      0.5212571503246161,
-      0.43,
-      0.5212571503246161,
-      0.43,
-      0.28,
-      0.25
-    ]
+    "expected": {
+      "0": 0.5212571503246161,
+      "1": 0.43,
+      "2": 0.5212571503246161,
+      "3": 0.43
+    }
   },
   "lgd.ead": {
     "source": "USD 600 drawn and 400 undrawn, 75% and 40% conversions. Observed exposure USD 800 and fully drawn USD 500 loans.",
@@ -261,22 +198,20 @@
   "pd.master_scale": {
     "source": "Contract bands at 1%, 10% and 100% with eight grades per models/data/credit/credit_assumptions.v1.json.",
     "abs_tol": 1e-12,
-    "expected": [
-      {
+    "expected": {
+      "0": {
         "input_pd": 0.02,
         "grade": "B",
         "grade_index": 1,
         "central_pd": 0.04
       },
-      [
+      "1": [
         "C",
         "A",
         "B"
       ],
-      "C",
-      8,
-      8
-    ]
+      "2": "C"
+    }
   },
   "scoring": {
     "source": "Offline Altman discriminants (EM adds 3.25), Ohlson 1980 logistic and Zmijewski 1984 probit for the stated ratios.",
@@ -436,31 +371,6 @@
       ]
     }
   },
-  "migration.scale": {
-    "source": "Agency rating scales, WARF 2720 from models/data/credit/credit_assumptions.v1.json and A/B/D custom scale.",
-    "abs_tol": 1e-12,
-    "expected": [
-      10,
-      22,
-      [
-        "AAA",
-        "AA",
-        "A",
-        "BBB",
-        "BB",
-        "B",
-        "CCC",
-        "CC",
-        "C",
-        "NR",
-        "D"
-      ],
-      3,
-      2720,
-      "BBB",
-      2
-    ]
-  },
   "migration.transition_matrix": {
     "source": "A/B/D transition rows and two-year NumPy matrix product.",
     "abs_tol": 1e-12,
@@ -538,31 +448,6 @@
       ]
     ]
   },
-  "migration.simulate": {
-    "source": "Gillespie exponential holding times on A/B/D using NumPy PCG64 seed 7, 50 A paths and 200 per row over five years.",
-    "abs_tol": 1e-12,
-    "expected": {
-      "0": 0.14,
-      "1": 50,
-      "4": [
-        [
-          0.69,
-          0.2,
-          0.11
-        ],
-        [
-          0.285,
-          0.4,
-          0.315
-        ],
-        [
-          0.0,
-          0.0,
-          1.0
-        ]
-      ]
-    }
-  },
   "correlation.recovery": {
     "source": "96-node Gauss-Hermite integration of logit-normal recovery at 40% location, 25% dispersion, 40% market loading and fixed sample shocks.",
     "abs_tol": 1e-12,
@@ -600,34 +485,31 @@
   "correlation.latent": {
     "source": "NumPy Cholesky decompositions at -30% and 50% correlation with stated marginal volatilities and standard RMBS/CLO parameters.",
     "abs_tol": 1e-12,
-    "expected": [
-      [
+    "expected": {
+      "0": [
         1,
         -0.3,
         -0.3,
         1
       ],
-      [
+      "1": [
         0.2,
         0.25
       ],
-      0.11924240017711821,
-      "Single Factor Model",
-      0.9539392014169457,
-      -0.2,
-      -0.3,
-      0.25,
-      [
+      "2": 0.11924240017711821,
+      "6": -0.3,
+      "7": 0.25,
+      "8": [
         0.2,
         -0.10980762113533157
       ],
-      [
+      "9": [
         1,
         0,
         0,
         1
       ]
-    ]
+    }
   },
   "correlation.cholesky_correlation": {
     "source": "NumPy lower Cholesky factor of correlation matrix at 50%, as rows.",
@@ -640,22 +522,6 @@
       [
         0.5,
         0.8660254037844386
-      ]
-    ]
-  },
-  "correlation.simulate_portfolio_loss": {
-    "source": "Random123 Philox4x32-10 known-answer replay, seed 42 and FNV-1a role streams. Gaussian defaults with fixed and logistic recoveries, nearest rank 1980 and mean of worst 20 of 2000 paths. Binary64 path allowance.",
-    "abs_tol": 1e-10,
-    "expected": [
-      [
-        10.414,
-        131.0,
-        131.2
-      ],
-      [
-        10.656704712204391,
-        136.5663103814021,
-        160.39582230141548
       ]
     ]
   },
@@ -675,14 +541,6 @@
       }
     ]
   },
-  "factor.forecast_years": {
-    "source": "First quarter of the annual sample variance in factor/tests/data/canonical/credit_factor_model.json, no idiosyncratic variance for ISSUER-A.",
-    "abs_tol": 1e-12,
-    "expected": [
-      0.36778081608066515,
-      0
-    ]
-  },
   "factor.covariance_matrix": {
     "source": "Two-factor input covariance, annual standard deviations 20% and 30%.",
     "abs_tol": 1e-12,
@@ -699,35 +557,6 @@
           0.01,
           0.09
         ]
-      ]
-    ]
-  },
-  "factor.credit_factor_model": {
-    "source": "Model metadata from factor/tests/data/canonical/credit_factor_model.json.",
-    "abs_tol": 1e-12,
-    "expected": [
-      "2024-03-31",
-      [
-        "2022-04-30",
-        "2024-03-31"
-      ],
-      "dynamic",
-      "monthly",
-      "dts",
-      2,
-      6,
-      9,
-      [
-        "rating",
-        "region"
-      ],
-      [
-        "ISSUER-A",
-        "ISSUER-B",
-        "ISSUER-C",
-        "ISSUER-D",
-        "ISSUER-E",
-        "ISSUER-F"
       ]
     ]
   },

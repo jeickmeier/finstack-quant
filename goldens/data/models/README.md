@@ -12,6 +12,7 @@ are in [goldens/rust/tests/models/](../../rust/tests/models/); run them with
 | `merton_reference.json` | `merton.rs`; `mc_bond` in `../valuations/merton_mc.rs` | `gen_merton_golden.py` |
 | `production_lr_quantlib.json` | `binomial_tree.rs`, and the WASM valuations goldens | `generators/quantlib/lr_quantlib_reference.py` |
 | `sabr/*.json` | `sabr.rs`, and the Python SABR goldens | `generators/academic/sabr_smile_reference.py` |
+| `models_independent.json`, `models_credit_independent.json` | WASM `models_independent.test.mjs` | `generate_models_independent.py`, `generate_models_credit.py` |
 | `entity_recovery.json` | `entity_recovery.rs` | `generators/academic/entity_recovery_reference.py` |
 
 ## Suites

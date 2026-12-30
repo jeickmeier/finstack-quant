@@ -100,7 +100,10 @@ it.
 **Pins:** `tranche_performance_reference.json` and `ois_reference.json` record
 engine behavior. `monte_carlo_references.json`, `analyst_barrier.json` and the
 two sections above, now in `random_path_pins.json`, replay the engine's random
-streams.
+streams. `models_pins.json` holds the sections of the two models files that do
+the same (`monte_carlo.*`, `merton.simulate_paths`, `lgd.beta_recovery_samples`,
+`migration.simulate` and `correlation.simulate_portfolio_loss`), and their values
+that restate a registry or a named preset of this repository.
 
 ## Verification
 

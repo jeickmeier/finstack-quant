@@ -181,6 +181,18 @@ files = [
     "goldens/data/models/credit_factor.json",
 ]
 
+[external_generator.models_credit_independent]
+script = "goldens/data/models/generate_models_credit.py"
+files = [
+    "goldens/data/models/models_credit_independent.json",
+]
+
+[external_generator.models_independent]
+script = "goldens/data/models/generate_models_independent.py"
+files = [
+    "goldens/data/models/models_independent.json",
+]
+
 [external_generator.curve_fit_reference]
 script = "goldens/data/curve_fit/generate.R"
 files = [
@@ -871,8 +883,8 @@ files = [
     "finstack-quant-py/tests/data/core_independent.json",
     "finstack-quant-py/tests/data/curve_fit_controls.json",
     "finstack-quant-py/tests/data/curve_fit_wasm_parity.json",
-    "finstack-quant-py/tests/data/models_credit_independent.json",
-    "finstack-quant-py/tests/data/models_independent.json",
+    # Seeded paths and registry values of the models parity cases.
+    "finstack-quant-py/tests/data/models_pins.json",
     "finstack-quant-py/tests/data/monte_carlo_references.json",
     "finstack-quant-py/tests/fixtures/lookback_default.json",
     "finstack-quant-py/tests/fixtures/merton_report_parity_expected.json",
