@@ -31,7 +31,6 @@ mod metrics_based_fx;
 mod metrics_based_windows;
 mod no_model;
 mod overnight;
-mod quantlib_parity;
 mod rate_move_basis;
 mod realized_period_cash;
 mod return_contribution;

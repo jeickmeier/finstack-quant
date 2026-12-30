@@ -70,7 +70,7 @@ scenarios:
 - **pricing** — `finstack_quant.golden/1` fixtures under
   `goldens/data/pricing/quantlib/`.
 - **attribution** — T0/T1 plus expected-attribution JSON under
-  `finstack-quant/valuations/tests/data/quantlib_parity/`.
+  `goldens/data/valuations/quantlib_parity/`.
 
 Product builders are split by asset class: `basis.py`, `bond_analytics.py`, `bonds.py`,
 `carry.py`, `cds_option.py`, `cms.py`, `cms_spread.py`, `commodity.py`,

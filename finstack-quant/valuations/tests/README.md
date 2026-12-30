@@ -43,7 +43,7 @@ Multi-file module trees:
 | `cashflows` | `CashflowProvider` contract compliance and the instrument-to-`finstack_quant_cashflows` bridge. |
 | `integration` | End-to-end workflows, metrics strict mode, JSON round-trips, schema parity, TypeScript export. |
 | `pins` | Recorded engine values, one file per trade. See [`data/pins/README.md`](data/pins/README.md). |
-| `sanity_invariants` | Internal consistency checks (par-rate self-consistency, pay/receive symmetry, DV01 magnitude bands, cross-implementation parity) and `test_quantlib_external_parity.rs` against `data/quantlib_parity/`. |
+| `sanity_invariants` | Internal consistency checks (par-rate self-consistency, pay/receive symmetry, DV01 magnitude bands, cross-implementation parity). |
 
 Single-file modules:
 
@@ -86,7 +86,6 @@ tests/
 │
 └── data/
     ├── canonical/          # instrument + calibration canonical bytes and SHA-256
-    ├── quantlib_parity/    # T0/T1 fixtures shared with finstack-quant-attribution
     └── registry_snapshot.json
 ```
 
@@ -226,5 +225,5 @@ evidence is mandatory for `bloomberg-screen` and `intex` sources.
 
 New vendor references belong in [`goldens/`](../../../goldens/README.md), where the fixture schema forces
 provenance metadata; internal-consistency checks belong in `sanity_invariants/`.
-The pre-existing `sanity_invariants/test_quantlib_external_parity.rs` and the
-`quantlib_parity.rs` modules under instrument directories predate that split.
+The `quantlib_parity.rs` modules under instrument directories hold inline cited
+values and predate that split.

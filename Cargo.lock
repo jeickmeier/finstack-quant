@@ -1184,13 +1184,16 @@ dependencies = [
 name = "finstack-quant-goldens"
 version = "0.11.0"
 dependencies = [
+ "finstack-quant-attribution",
  "finstack-quant-calibration",
+ "finstack-quant-cashflows",
  "finstack-quant-core",
  "finstack-quant-curve_fit",
  "finstack-quant-models",
  "finstack-quant-test-utils",
  "finstack-quant-valuations",
  "finstack-quant-valuations-core",
+ "finstack-quant-valuations-test-support",
  "indexmap",
  "rust_decimal",
  "serde",

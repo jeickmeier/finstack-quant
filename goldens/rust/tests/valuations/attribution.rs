@@ -1,8 +1,6 @@
 //! QuantLib parity for **attribution decomposition** (not base valuation).
 //!
-//! Base-valuation parity (`Bond::value()` and central-difference DV01 vs
-//! QuantLib) lives in
-//! `finstack-quant/valuations/tests/sanity_invariants/test_bond_quantlib_external_parity.rs`.
+//! Base-valuation parity (value and DV01) is in `quantlib_parity.rs`.
 //! This file consumes the same shared fixtures and asserts that
 //! `attribute_pnl_metrics_based`'s factor decomposition agrees with the
 //! QuantLib-derived expected attribution:
@@ -21,9 +19,9 @@
 //! attribution path against instrument-specific fixtures.
 
 use serde::Deserialize;
-use std::path::PathBuf;
 use std::sync::Arc;
 
+use super::quantlib_parity::{load_fixture, parse_iso_date, payer_swap};
 use finstack_quant_attribution::attribute_pnl_metrics_based;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -34,28 +32,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations::metrics::MetricId;
-
-/// Shared fixtures live with the base valuation parity tests in valuations;
-/// reach across the workspace via `CARGO_MANIFEST_DIR/../valuations/...`.
-fn fixture_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("valuations")
-        .join("tests")
-        .join("data")
-        .join("quantlib_parity")
-}
-
-fn load_fixture<T: for<'de> Deserialize<'de>>(name: &str) -> T {
-    let path = fixture_dir().join(name);
-    let text =
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read fixture {path:?}: {e}"));
-    serde_json::from_str(&text).unwrap_or_else(|e| panic!("parse fixture {path:?}: {e}"))
-}
-
-fn parse_iso_date(s: &str) -> Date {
-    finstack_quant_core::dates::parse_iso_date(s).expect("ISO date")
-}
 
 fn flat_discount_curve(id: &str, base: Date, rate: f64) -> DiscountCurve {
     let mut knots: Vec<(f64, f64)> = vec![(0.0_f64, 1.0_f64)];
@@ -299,69 +275,6 @@ fn irs_market(as_of: Date, rate: f64) -> MarketContext {
         .expect("insert market curve")
 }
 
-/// Build a vanilla USD payer IRS matching the QL fixture spec. Inlined here
-/// (rather than re-using `valuations::tests::support::test_utils::usd_irs_swap`)
-/// because `finstack-quant-attribution`'s dev-dependencies do not include the
-/// valuations test crate.
-fn build_irs(
-    notional: f64,
-    fixed_rate: f64,
-    start: Date,
-    end: Date,
-) -> finstack_quant_valuations::instruments::rates::irs::InterestRateSwap {
-    use finstack_quant_cashflows::builder::FloatingLegCompounding;
-    use finstack_quant_core::dates::{BusinessDayConvention, DayCount as DC, StubKind, Tenor};
-    use finstack_quant_core::decimal::f64_to_decimal;
-    use finstack_quant_core::types::{CurveId, InstrumentId};
-    use finstack_quant_valuations::instruments::PayReceive;
-    use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
-    use finstack_quant_valuations::instruments::rates::{FixedLegSpec, FloatLegSpec};
-    use rust_decimal::Decimal;
-
-    let fixed = FixedLegSpec {
-        discount_curve_id: CurveId::new("USD-OIS"),
-        rate: f64_to_decimal(fixed_rate).expect("fixed rate decimal"),
-        frequency: Tenor::semi_annual(),
-        day_count: DC::Thirty360,
-        business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: Some("usny".into()),
-        stub: StubKind::None,
-        start,
-        end,
-
-        payment_lag_days: 0,
-        end_of_month: false,
-    };
-    let float = FloatLegSpec {
-        discount_curve_id: CurveId::new("USD-OIS"),
-        index_id: "USD-SOFR-3M".into(),
-        forward_curve_id: CurveId::new("USD-SOFR-3M"),
-        spread_bp: Decimal::ZERO,
-        frequency: Tenor::quarterly(),
-        day_count: DC::Act360,
-        business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: Some("usny".into()),
-        stub: StubKind::None,
-        reset_lag_days: 0,
-        fixing_calendar_id: None,
-        start,
-        end,
-        compounding: FloatingLegCompounding::Simple,
-        payment_lag_days: 0,
-        end_of_month: false,
-    };
-    let swap = InterestRateSwap::builder()
-        .id(InstrumentId::new("QL-PARITY-IRS"))
-        .notional(Money::new(notional, Currency::USD).expect("valid money fixture"))
-        .side(PayReceive::Pay)
-        .fixed_leg(fixed)
-        .float_leg(float)
-        .build()
-        .expect("InterestRateSwap::builder");
-    swap.validate().expect("IRS validate");
-    swap
-}
-
 /// First-order QuantLib comparison. Keep the existing component budgets
 /// for day-count and holiday differences. Carry has no monetary floor,
 /// and the rates budget permits up to USD 250 on this five-year leg.
@@ -383,7 +296,7 @@ fn quantlib_parity_metrics_based_irs_attribution() {
     let settlement = parse_iso_date(&fixture.spec.settlement_date);
     let end = parse_iso_date(&fixture.spec.maturity_date);
 
-    let swap = build_irs(
+    let swap = payer_swap(
         fixture.spec.notional,
         fixture.spec.fixed_rate,
         settlement,

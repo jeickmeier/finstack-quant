@@ -93,7 +93,7 @@ from .variance import VARIANCE_BUILDERS
 
 WORKSPACE_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_PRICING_ROOT = WORKSPACE_ROOT / "goldens/data/pricing/quantlib"
-DEFAULT_ATTRIBUTION_ROOT = WORKSPACE_ROOT / "finstack-quant/valuations/tests/data/quantlib_parity"
+DEFAULT_ATTRIBUTION_ROOT = WORKSPACE_ROOT / "goldens/data/valuations/quantlib_parity"
 
 PRODUCTS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
     "deposit": ("deposit/usd_deposit_3m.json", build_deposit),

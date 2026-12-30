@@ -1,6 +1,6 @@
 //! External QuantLib parity for vanilla bond, IRS, and FX-forward pricing.
 //!
-//! Loads `data/quantlib_parity/bond_5pct_10y_usd.json` (generated offline by
+//! Loads `valuations/quantlib_parity/bond_5pct_10y_usd.json` (written by
 //! `uv run python -m goldens.generators.quantlib.generate --family attribution --product all`) and asserts:
 //!
 //! - finstack `Bond::value()` matches QL `bond.NPV()` at T₀ and T₁ within $0.05
@@ -14,14 +14,12 @@
 //!
 //! Companion attribution parity (carry + rates + residual via
 //! `attribute_pnl_metrics_based`) lives in
-//! `finstack-quant/attribution/tests/attribution/quantlib_parity.rs`; both tests
+//! `attribution.rs`; both tests
 //! consume the same shared fixture so the underlying scenario stays in sync.
 
 use serde::Deserialize;
-use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::instruments::test_support::rates as rates_support;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -33,23 +31,18 @@ use finstack_quant_core::math::{
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::fx::fx_forward::FxForward;
 use finstack_quant_valuations::metrics::MetricId;
 
-fn fixture_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/quantlib_parity")
-}
-
-fn load_fixture<T: for<'de> Deserialize<'de>>(name: &str) -> T {
-    let path = fixture_dir().join(name);
+pub(super) fn load_fixture<T: for<'de> Deserialize<'de>>(name: &str) -> T {
+    let path = finstack_quant_goldens::data_path(&format!("valuations/quantlib_parity/{name}"));
     let text =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read fixture {path:?}: {e}"));
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("parse fixture {path:?}: {e}"))
 }
 
-fn parse_iso_date(s: &str) -> Date {
+pub(super) fn parse_iso_date(s: &str) -> Date {
     finstack_quant_core::dates::parse_iso_date(s).expect("ISO date")
 }
 
@@ -254,11 +247,71 @@ fn irs_market(as_of: Date, rate: f64) -> MarketContext {
         .expect("insert market curve")
 }
 
+/// Build a vanilla USD payer IRS matching the QL fixture spec.
+pub(super) fn payer_swap(
+    notional: f64,
+    fixed_rate: f64,
+    start: Date,
+    end: Date,
+) -> finstack_quant_valuations::instruments::rates::irs::InterestRateSwap {
+    use finstack_quant_cashflows::builder::FloatingLegCompounding;
+    use finstack_quant_core::dates::{BusinessDayConvention, DayCount as DC, StubKind, Tenor};
+    use finstack_quant_core::decimal::f64_to_decimal;
+    use finstack_quant_core::types::{CurveId, InstrumentId};
+    use finstack_quant_valuations::instruments::PayReceive;
+    use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
+    use finstack_quant_valuations::instruments::rates::{FixedLegSpec, FloatLegSpec};
+    use rust_decimal::Decimal;
+
+    let fixed = FixedLegSpec {
+        discount_curve_id: CurveId::new("USD-OIS"),
+        rate: f64_to_decimal(fixed_rate).expect("fixed rate decimal"),
+        frequency: Tenor::semi_annual(),
+        day_count: DC::Thirty360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: Some("usny".into()),
+        stub: StubKind::None,
+        start,
+        end,
+
+        payment_lag_days: 0,
+        end_of_month: false,
+    };
+    let float = FloatLegSpec {
+        discount_curve_id: CurveId::new("USD-OIS"),
+        index_id: "USD-SOFR-3M".into(),
+        forward_curve_id: CurveId::new("USD-SOFR-3M"),
+        spread_bp: Decimal::ZERO,
+        frequency: Tenor::quarterly(),
+        day_count: DC::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: Some("usny".into()),
+        stub: StubKind::None,
+        reset_lag_days: 0,
+        fixing_calendar_id: None,
+        start,
+        end,
+        compounding: FloatingLegCompounding::Simple,
+        payment_lag_days: 0,
+        end_of_month: false,
+    };
+    let swap = InterestRateSwap::builder()
+        .id(InstrumentId::new("QL-PARITY-IRS"))
+        .notional(Money::new(notional, Currency::USD).expect("valid money fixture"))
+        .side(PayReceive::Pay)
+        .fixed_leg(fixed)
+        .float_leg(float)
+        .build()
+        .expect("InterestRateSwap::builder");
+    swap.validate().expect("IRS validate");
+    swap
+}
+
 /// IRS NPV tolerance (USD on a $10M notional, ≈0.15% of notional).
 ///
 /// QL `MakeVanillaSwap` uses `Backward` date generation with a short front
 /// stub by default and `USDLibor3M` fixings (Act/360, 2-day fixing lag);
-/// finstack-quant's `usd_irs_swap` helper uses `StubKind::None` and projects the
+/// `payer_swap` uses `StubKind::None` and projects the
 /// float leg purely from the `USD-SOFR-3M` forward curve. Even at matching
 /// effective/maturity dates, the schedule's first coupon length differs
 /// slightly, and the projected float rate at each coupon shows a small offset
@@ -285,15 +338,12 @@ fn external_quantlib_parity_vanilla_irs_npv_and_dv01() {
     let settlement = parse_iso_date(&fixture.spec.settlement_date);
     let end = parse_iso_date(&fixture.spec.maturity_date);
 
-    let swap = rates_support::usd_irs_swap(
-        "QL-PARITY-IRS",
-        Money::new(fixture.spec.notional, Currency::USD).expect("valid money fixture"),
+    let swap = payer_swap(
+        fixture.spec.notional,
         fixture.spec.fixed_rate,
         settlement,
         end,
-        PayReceive::Pay,
-    )
-    .expect("usd_irs_swap");
+    );
     let instrument: Arc<dyn Instrument> = Arc::new(swap);
 
     let market_t0 = irs_market(t0, fixture.scenario.rate_t0);

@@ -109,11 +109,6 @@ PENDING_MOVES: frozenset[str] = frozenset({
     "finstack-quant/econ/tests/golden/vintages.json",
     "finstack-quant/econ/tests/golden/volatility.json",
     "finstack-quant/econ/tests/golden/wild.json",
-    "finstack-quant/valuations/exotics/tests/barrier_option/data/barrier_boundary_quantlib.json",
-    "finstack-quant/valuations/fx/tests/fx_barrier_option/data/fx_barrier_boundary_quantlib.json",
-    "finstack-quant/valuations/tests/data/quantlib_parity/bond_5pct_10y_usd.json",
-    "finstack-quant/valuations/tests/data/quantlib_parity/fx_forward_1y_eurusd.json",
-    "finstack-quant/valuations/tests/data/quantlib_parity/irs_5y_usd.json",
 })
 
 

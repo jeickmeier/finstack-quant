@@ -17,10 +17,13 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+finstack-quant-attribution = { path = "../../finstack-quant/attribution", version = "0.11.0" }
+finstack-quant-cashflows = { path = "../../finstack-quant/cashflows", version = "0.11.0" }
 finstack-quant-curve_fit = { path = "../../finstack-quant/curve_fit", version = "0.11.0" }
 finstack-quant-models = { path = "../../finstack-quant/models", version = "0.11.0" }
 finstack-quant-test-utils = { path = "../../finstack-quant/test-utils", version = "0.11.0" }
 finstack-quant-valuations-core = { path = "../../finstack-quant/valuations/core", version = "0.11.0" }
+finstack-quant-valuations-test-support = { path = "../../finstack-quant/valuations/test-support", version = "0.11.0" }
 indexmap = { workspace = true }
 rust_decimal = { workspace = true }
 time = { workspace = true, features = ["macros"] }

@@ -6,7 +6,7 @@ Two generator families share ``generate.py``:
   ``goldens/data/pricing/quantlib/``
   (``uv run python -m goldens.generators.quantlib.generate --family pricing --product all [--check]``)
 - **attribution** — T0/T1 + expected attribution JSON under
-  ``valuations/tests/data/quantlib_parity/``
+  ``goldens/data/valuations/quantlib_parity/``
   (``uv run python -m goldens.generators.quantlib.generate --family attribution --product all [--check]``)
 
 Single-purpose QuantLib-engine scripts live beside it:

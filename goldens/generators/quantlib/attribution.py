@@ -2,8 +2,8 @@
 
 Emits JSON consumed by:
 
-- ``finstack-quant/valuations/tests/sanity_invariants/test_quantlib_external_parity.rs``
-- ``finstack-quant/attribution/tests/attribution/quantlib_parity.rs``
+- ``goldens/rust/tests/valuations/quantlib_parity.rs``
+- ``goldens/rust/tests/valuations/attribution.rs``
 
 This is a separate generator family from pricing goldens
 (``finstack_quant.golden/1``). Scenarios, schemas, and output paths differ on

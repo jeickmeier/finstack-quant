@@ -366,7 +366,7 @@ Owners: [core diff and inline tests](../../../../finstack-quant/core/src/market_
 [Python attribution](../../../../finstack-quant-py/src/bindings/attribution/entry.rs)
 and [WASM attribution](../../../../finstack-quant-wasm/src/api/attribution/mod.rs).
 Existing [metric attribution tests](../../../../finstack-quant/attribution/src/metrics_based/tests.rs)
-and [stored QuantLib parity fixtures](../../../../finstack-quant/attribution/tests/attribution/quantlib_parity.rs)
+and [stored QuantLib parity fixtures](../../../../goldens/rust/tests/valuations/attribution.rs)
 were inspected or located, not executed or independently regenerated.
 
 [QuantLib's implied-term-structure API](https://raw.githubusercontent.com/lballabio/QuantLib/master/ql/termstructures/yield/impliedtermstructure.hpp)

@@ -1,6 +1,6 @@
 //! CORE-CONVENTIONS-020 boundary rows at the FX barrier and FX touch consumers.
 //!
-//! Every value comes from `data/fx_barrier_boundary_quantlib.json`, generated
+//! Every value comes from `valuations/fx_barrier_boundary_quantlib.json`, generated
 //! by QuantLib (`generate_fx_barrier_boundary_quantlib.py`). Spot sits on the
 //! barrier (an inclusive hit), beyond it (a legitimate hit-side observation)
 //! or one binary64 step short of it (no hit, no epsilon). Seasoned rows open
@@ -21,12 +21,11 @@ use finstack_quant_core::types::{
     Attributes, BarrierDirection, BarrierType, CurveId, InstrumentId, PayoutTiming,
 };
 use finstack_quant_models::types::OptionType;
-use finstack_quant_valuations_core::instruments::{Instrument, Monitoring};
-use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey, PricerKey};
-use finstack_quant_valuations_core::results::ValuationDetails;
-use finstack_quant_valuations_fx::FX;
-use finstack_quant_valuations_fx::fx_barrier_option::FxBarrierOption;
-use finstack_quant_valuations_fx::fx_touch_option::{FxTouchOption, TouchType};
+use finstack_quant_valuations::instruments::fx::fx_barrier_option::FxBarrierOption;
+use finstack_quant_valuations::instruments::fx::fx_touch_option::{FxTouchOption, TouchType};
+use finstack_quant_valuations::instruments::{Instrument, Monitoring};
+use finstack_quant_valuations::pricer::{InstrumentType, ModelKey, PricerKey, STANDARD};
+use finstack_quant_valuations::results::ValuationDetails;
 use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use finstack_quant_valuations_test_support::volatility::flat_vol_surface;
 use serde::Deserialize;
@@ -64,7 +63,7 @@ struct BarrierCase {
     abs_tolerance: f64,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 struct TouchCase {
     id: String,
     touch_type: TouchType,
@@ -86,8 +85,10 @@ const SPOT_ID: &str = "EURUSD-SPOT";
 const MC_STANDARD_ERRORS: f64 = 3.9;
 
 fn suite() -> Suite {
-    serde_json::from_str(include_str!("data/fx_barrier_boundary_quantlib.json"))
-        .expect("FX barrier boundary fixture parses")
+    serde_json::from_str(include_str!(
+        "../../../data/valuations/fx_barrier_boundary_quantlib.json"
+    ))
+    .expect("FX barrier boundary fixture parses")
 }
 
 fn market(suite: &Suite, spot: f64) -> MarketContext {
@@ -180,7 +181,7 @@ fn price(
     option: &FxBarrierOption,
     market: &MarketContext,
 ) -> Result<(f64, Option<f64>), String> {
-    let registry = FX.pricers();
+    let registry = STANDARD.pricers();
     let pricer = registry
         .get_pricer(PricerKey::new(InstrumentType::FxBarrierOption, model))
         .expect("FX barrier pricer is registered");
@@ -287,90 +288,4 @@ fn fx_touch_matches_quantlib_on_beyond_and_adjacent_to_the_barrier() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
-#[test]
-fn seasoned_window_without_recorded_history_is_rejected() {
-    let suite = suite();
-    let barrier_case = suite
-        .barrier_cases
-        .iter()
-        .find(|case| case.id == "up_and_in_call_seasoned_hit_at_expiry")
-        .expect("seasoned barrier row");
-    let mut barrier = barrier_option(&suite, barrier_case);
-    barrier.observed_barrier_breached = None;
-    let market = market(&suite, barrier_case.spot);
-    for model in [ModelKey::FxBarrierBSContinuous, ModelKey::MonteCarloGBM] {
-        let error = price(model, &barrier, &market).expect_err("history is required");
-        assert!(
-            error.contains("observed_barrier_breached"),
-            "{model:?}: {error}"
-        );
-    }
-
-    let touch_case = suite
-        .touch_cases
-        .iter()
-        .find(|case| case.id == "one_touch_up_seasoned_hit_at_expiry")
-        .expect("seasoned touch row");
-    let mut touch = touch_option(&suite, touch_case).expect("FX touch option");
-    touch.observed_barrier_breached = None;
-    let error = touch
-        .value(&market, AS_OF)
-        .expect_err("history is required");
-    assert!(
-        error.to_string().contains("observed_barrier_breached"),
-        "{error}"
-    );
-}
-
-#[test]
-fn analytic_fx_barrier_rejects_a_window_that_opens_after_the_valuation_date() {
-    let suite = suite();
-    let case = suite
-        .barrier_cases
-        .iter()
-        .find(|case| case.id == "up_and_out_call_beyond_at_hit")
-        .expect("beyond row");
-    let mut option = barrier_option(&suite, case);
-    option.monitoring_start_date = Some(date!(2026 - 06 - 30));
-    let error = price(
-        ModelKey::FxBarrierBSContinuous,
-        &option,
-        &market(&suite, case.spot),
-    )
-    .expect_err("a spot beyond the barrier before the window opens is not a hit");
-    assert!(error.contains("monitoring_start_date"), "{error}");
-}
-
-#[test]
-fn no_touch_paid_at_hit_and_nonfinite_barriers_are_owner_validation_errors() {
-    let suite = suite();
-    let no_touch = suite
-        .touch_cases
-        .iter()
-        .find(|case| case.id == "no_touch_up_equal_at_expiry")
-        .expect("no-touch row");
-    let rejected = TouchCase {
-        id: "no_touch_at_hit".to_string(),
-        payout_timing: PayoutTiming::AtHit,
-        ..no_touch.clone()
-    };
-    let error = touch_option(&suite, &rejected).expect_err("no-touch cannot pay at the hit");
-    assert!(error.to_string().contains("at_expiry"), "{error}");
-
-    for barrier in [f64::NAN, f64::INFINITY] {
-        let touch = TouchCase {
-            id: "nonfinite_touch".to_string(),
-            barrier,
-            ..no_touch.clone()
-        };
-        assert!(
-            touch_option(&suite, &touch).is_err(),
-            "touch barrier {barrier}"
-        );
-        let mut option = barrier_option(&suite, &suite.barrier_cases[0]);
-        option.barrier = barrier;
-        assert!(option.validate_invariants().is_err(), "barrier {barrier}");
-    }
 }

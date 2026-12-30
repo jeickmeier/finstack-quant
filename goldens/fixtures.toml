@@ -362,15 +362,15 @@ files = [
 ]
 
 [external_generator.exotics_barrier_boundary_quantlib]
-script = "finstack-quant/valuations/exotics/tests/barrier_option/generate_barrier_boundary_quantlib.py"
+script = "goldens/data/valuations/generate_barrier_boundary_quantlib.py"
 files = [
-    "finstack-quant/valuations/exotics/tests/barrier_option/data/barrier_boundary_quantlib.json",
+    "goldens/data/valuations/barrier_boundary_quantlib.json",
 ]
 
 [external_generator.fx_barrier_boundary_quantlib]
-script = "finstack-quant/valuations/fx/tests/fx_barrier_option/generate_fx_barrier_boundary_quantlib.py"
+script = "goldens/data/valuations/generate_fx_barrier_boundary_quantlib.py"
 files = [
-    "finstack-quant/valuations/fx/tests/fx_barrier_option/data/fx_barrier_boundary_quantlib.json",
+    "goldens/data/valuations/fx_barrier_boundary_quantlib.json",
 ]
 
 [external_generator.lr_quantlib]
@@ -388,9 +388,9 @@ files = [
 [external_generator.quantlib]
 script = "goldens/generators/quantlib/generate.py"
 files = [
-    "finstack-quant/valuations/tests/data/quantlib_parity/bond_5pct_10y_usd.json",
-    "finstack-quant/valuations/tests/data/quantlib_parity/fx_forward_1y_eurusd.json",
-    "finstack-quant/valuations/tests/data/quantlib_parity/irs_5y_usd.json",
+    "goldens/data/valuations/quantlib_parity/bond_5pct_10y_usd.json",
+    "goldens/data/valuations/quantlib_parity/fx_forward_1y_eurusd.json",
+    "goldens/data/valuations/quantlib_parity/irs_5y_usd.json",
     "goldens/data/pricing/quantlib/asian_option/spx_arithmetic_asian_call_1y_monte_carlo_quantlib.json",
     "goldens/data/pricing/quantlib/asian_option/spx_arithmetic_asian_call_1y_quantlib.json",
     "goldens/data/pricing/quantlib/asian_option/spx_geometric_asian_call_1y_monte_carlo_quantlib.json",

@@ -1,8 +1,8 @@
-"""Regenerate ``data/fx_barrier_boundary_quantlib.json`` by running QuantLib.
+"""Regenerate ``fx_barrier_boundary_quantlib.json`` by running QuantLib.
 
 Run from the repository root::
 
-    uv run --no-sync python finstack-quant/valuations/fx/tests/fx_barrier_option/generate_fx_barrier_boundary_quantlib.py
+    uv run --no-sync python goldens/data/valuations/generate_fx_barrier_boundary_quantlib.py
 
 Record CORE-CONVENTIONS-020 boundary rows at the FX barrier and FX touch
 consumers. One Garman-Kohlhagen market (flat continuous Actual/365F domestic USD
@@ -42,8 +42,8 @@ from pathlib import Path
 
 import QuantLib as ql  # noqa: N813
 
-OUT = Path(__file__).resolve().parent / "data" / "fx_barrier_boundary_quantlib.json"
-SCRIPT = "finstack-quant/valuations/fx/tests/fx_barrier_option/generate_fx_barrier_boundary_quantlib.py"
+OUT = Path(__file__).resolve().parent / "fx_barrier_boundary_quantlib.json"
+SCRIPT = "goldens/data/valuations/generate_fx_barrier_boundary_quantlib.py"
 COMMAND = f"uv run --no-sync python {SCRIPT}"
 
 AS_OF = ql.Date(30, 4, 2026)
@@ -258,7 +258,6 @@ def main() -> None:
         "barrier_cases": barrier_cases,
         "touch_cases": touch_cases,
     }
-    OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(json.dumps(suite, indent=2) + "\n")
 
 
