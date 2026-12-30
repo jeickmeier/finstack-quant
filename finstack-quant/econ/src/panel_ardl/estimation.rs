@@ -264,6 +264,7 @@ impl PanelArdlSpec {
     pub(super) fn unit_sample(&self, entity: i32, indices: Vec<usize>) -> Result<Sample> {
         let ArdlOrder { p, q } = self.order;
         let window = p.max(q);
+        let lags = vec![q; self.names.len()];
         let at = |t: usize| &self.rows[indices[t]];
         let mut sample = Sample {
             entity,
@@ -280,14 +281,13 @@ impl PanelArdlSpec {
             sample.rows.push(index);
             sample.dy.push(at(t).y - at(t - 1).y);
             let x = &mut sample.design;
-            x.push(at(t - 1).y);
-            x.extend_from_slice(&at(t - usize::from(q > 0)).x);
-            for j in 1..p {
-                x.push(at(t - j).y - at(t - j - 1).y);
-            }
-            for j in 0..q {
-                x.extend(at(t - j).x.iter().zip(&at(t - j - 1).x).map(|(a, b)| a - b));
-            }
+            crate::distributed::lags::ecm_row(
+                x,
+                p,
+                &lags,
+                |lag| at(t - lag).y,
+                |lag| &at(t - lag).x,
+            );
             if self.trend == PanelArdlTrend::Linear {
                 x.push(f64::from(at(t).period) - f64::from(at(0).period));
             }

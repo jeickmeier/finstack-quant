@@ -1,0 +1,881 @@
+{
+  "$defs": {
+    "GrangerTest": {
+      "additionalProperties": false,
+      "description": "Classical conditional Granger exclusion test in a single equation.\nThe null excludes all lags of the named cause given the other regressors.",
+      "properties": {
+        "cause": {
+          "description": "Zero-based series index whose lags are jointly tested.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "df_den": {
+          "description": "Unrestricted residual degrees of freedom in the response equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "df_num": {
+          "description": "Numerator degrees of freedom, equal to the lag order.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Upper-tail F reference probability. Interpret cautiously for unstable systems.",
+          "format": "double",
+          "type": "number"
+        },
+        "response": {
+          "description": "Zero-based series index of the response equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "statistic": {
+          "description": "Homoskedastic Wald F statistic for the joint exclusion.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cause",
+        "response",
+        "statistic",
+        "df_num",
+        "df_den",
+        "p_value"
+      ],
+      "type": "object"
+    },
+    "LagScore": {
+      "additionalProperties": false,
+      "description": "Gaussian system information criteria on a fixed estimation window.",
+      "properties": {
+        "aic": {
+          "description": "Akaike criterion per observation, with smaller values preferred.",
+          "format": "double",
+          "type": "number"
+        },
+        "bic": {
+          "description": "Schwarz Bayesian criterion per observation, with smaller values preferred.",
+          "format": "double",
+          "type": "number"
+        },
+        "hq": {
+          "description": "Hannan–Quinn criterion per observation, with smaller values preferred.",
+          "format": "double",
+          "type": "number"
+        },
+        "lags": {
+          "description": "Number of lags in each equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "lags",
+        "aic",
+        "hq",
+        "bic"
+      ],
+      "type": "object"
+    },
+    "LagSelection": {
+      "additionalProperties": false,
+      "description": "Lag orders minimizing each criterion. Exact ties favour the lower order.",
+      "properties": {
+        "aic": {
+          "description": "Order with minimum Akaike criterion.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bic": {
+          "description": "Order with minimum Schwarz Bayesian criterion.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hq": {
+          "description": "Order with minimum Hannan–Quinn criterion.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_obs": {
+          "description": "Number of observations used by every candidate after maximum lag trimming.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scores": {
+          "description": "Scores in increasing lag order starting at one.",
+          "items": {
+            "$ref": "#/$defs/LagScore"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "n_obs",
+        "aic",
+        "hq",
+        "bic",
+        "scores"
+      ],
+      "type": "object"
+    },
+    "SimulationSpec": {
+      "additionalProperties": false,
+      "description": "Fixed-parameter forecast simulation with independent macro and borrower streams.",
+      "properties": {
+        "replications": {
+          "description": "Requested number of joint paths, at least two. No failed draws are replaced.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retain_draws": {
+          "default": false,
+          "description": "Include complete simulated values in replication order for each reported target.\nDefaults to false. Summaries do not depend on this choice.",
+          "type": "boolean"
+        },
+        "seed": {
+          "description": "Unsigned seed shared across paired scenarios with the same axes and training sample.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed",
+        "replications"
+      ],
+      "type": "object"
+    },
+    "VarBootstrap": {
+      "additionalProperties": false,
+      "description": "Pointwise forecast intervals with parameter and future innovation uncertainty.",
+      "properties": {
+        "accepted": {
+          "description": "Number of complete paths used for the summaries.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bias": {
+          "description": "Estimated coefficient bias, equation first in the same order as the VAR coefficients.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "coefficients": {
+          "description": "Bias-corrected coefficients used for second-stage data generation.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "draws": {
+          "description": "Successful paths in attempted order, each flattened by step then series, if requested.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "lower": {
+          "description": "Equal-tail lower R7 empirical quantile, step then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "mean": {
+          "description": "Simulation average in original units, step then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "pilot_accepted": {
+          "description": "Number of nonsingular pilot refits entering the bias estimate.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "point": {
+          "description": "Forecast under the corrected coefficients and zero future innovations, step then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "spec": {
+          "$ref": "#/$defs/VarBootstrapSpec",
+          "description": "Settings including both attempted draw counts and the joint seed."
+        },
+        "unstable_refits": {
+          "description": "Unstable second-stage fits retained for finite-horizon forecasts without adjustment.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "upper": {
+          "description": "Equal-tail upper R7 empirical quantile, step then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "spec",
+        "pilot_accepted",
+        "accepted",
+        "unstable_refits",
+        "bias",
+        "coefficients",
+        "point",
+        "mean",
+        "lower",
+        "upper"
+      ],
+      "type": "object"
+    },
+    "VarBootstrapSpec": {
+      "additionalProperties": false,
+      "description": "Controls for two-stage predictive residual resampling.",
+      "properties": {
+        "level": {
+          "description": "Central interval coverage as a fraction strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        },
+        "pilot": {
+          "description": "First-stage refits for estimating coefficient bias, at least two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "simulation": {
+          "$ref": "#/$defs/SimulationSpec",
+          "description": "Seed, second-stage attempts and optional retention of complete predictions."
+        }
+      },
+      "required": [
+        "pilot",
+        "level",
+        "simulation"
+      ],
+      "type": "object"
+    },
+    "VarConditionalPath": {
+      "additionalProperties": false,
+      "description": "Gaussian conditioning results, with simulation moments for range constraints.",
+      "properties": {
+        "accepted": {
+          "description": "Proposals satisfying every restriction.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "attempted": {
+          "description": "Gaussian proposals attempted, zero for an analytic-only request.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "covariance": {
+          "description": "Full covariance on two stacked step-series axes, row-major.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "draws": {
+          "description": "Accepted paths in proposal order, if requested. Each path uses the mean's layout.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "hard_rank": {
+          "description": "Number of linearly independent hard restrictions.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mean": {
+          "description": "Forecast means, step one through H then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "residuals": {
+          "description": "Mean combination minus its nearest admissible value, zero inside a range.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "simulated_moments": {
+          "description": "True for accepted-draw moments. Pure equality constraints give analytic moments.",
+          "type": "boolean"
+        },
+        "values": {
+          "description": "Restricted linear combinations of the forecast mean, in input order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "mean",
+        "covariance",
+        "values",
+        "residuals",
+        "hard_rank",
+        "simulated_moments",
+        "attempted",
+        "accepted"
+      ],
+      "type": "object"
+    },
+    "VarDiagnostic": {
+      "additionalProperties": false,
+      "description": "Upper-tail chi-squared diagnostic for the full system.",
+      "properties": {
+        "df": {
+          "description": "Reference degrees of freedom.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Nominal asymptotic upper-tail probability.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Observed nonnegative statistic.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "statistic",
+        "df",
+        "p_value"
+      ],
+      "type": "object"
+    },
+    "VarFit": {
+      "additionalProperties": false,
+      "description": "A fitted VAR. All arrays are flat in row-major order, with the last axis\nvarying fastest. Let k be the number of series, p the lag order and H\nthe requested horizon. Response and shock axes follow the series names.",
+      "properties": {
+        "coefficients": {
+          "description": "One row per response. Each row contains the optional intercept first,\nthen k slopes for lag one, k for lag two, and so on through lag p.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "k × k innovation cross-products divided by n_obs, in squared or\ncross-series units. No residual degrees-of-freedom correction is applied.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "deterministic": {
+          "description": "Contributions of the equation constants, n_obs × k. Zero without intercepts.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fevd": {
+          "description": "Forecast error variance shares, H × k × k in step, response, shock\norder. Step h uses squared responses from impact through h − 1.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fitted": {
+          "description": "In-sample one-step predictions, n_obs × k, starting at input row p.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_covariance": {
+          "description": "Unconditional forecast error covariance, H × k × k starting at step\none. Accounts for future innovations with fitted coefficients held fixed.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecasts": {
+          "description": "Recursive conditional means in series units, H × k for steps 1 through H.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "granger": {
+          "description": "Exclusion tests for distinct ordered pairs, cause first then response.\nEmpty for a univariate model. Predictive content does not establish causality.",
+          "items": {
+            "$ref": "#/$defs/GrangerTest"
+          },
+          "type": "array"
+        },
+        "history": {
+          "description": "Contributions of past and current shocks, n_obs × k × k in date, response,\nshock order. Sum over shocks and add initial and deterministic terms\nto recover each observation beginning at row p.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "initial": {
+          "description": "Contributions of the first p observations to each response, n_obs × k.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "innovations": {
+          "description": "Observed minus fitted in original series units, n_obs × k.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "irf": {
+          "description": "Orthogonalized impulse responses, (H + 1) × k × k in time, response,\nshock order. Impact is the lower Cholesky factor of the ML covariance.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "n_obs": {
+          "description": "Estimation sample size after excluding the first p observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shocks": {
+          "description": "Standardized shocks in Cholesky order, n_obs × k beginning at row p.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "spec": {
+          "$ref": "#/$defs/VarSpec",
+          "description": "Series order, lag count, deterministic term and forecast horizon."
+        },
+        "spectral_radius": {
+          "description": "Largest absolute eigenvalue of the fitted companion matrix.",
+          "format": "double",
+          "type": "number"
+        },
+        "stable": {
+          "description": "True when the estimated spectral radius is below 1 − 64 × machine epsilon.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "spec",
+        "n_obs",
+        "coefficients",
+        "fitted",
+        "innovations",
+        "covariance",
+        "spectral_radius",
+        "stable",
+        "forecasts",
+        "forecast_covariance",
+        "irf",
+        "fevd",
+        "shocks",
+        "initial",
+        "deterministic",
+        "history",
+        "granger"
+      ],
+      "type": "object"
+    },
+    "VarSpec": {
+      "additionalProperties": false,
+      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "properties": {
+        "horizon": {
+          "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "intercept": {
+          "description": "Include a separate unrestricted constant in each equation when true.",
+          "type": "boolean"
+        },
+        "lags": {
+          "description": "Positive number of consecutive past periods used by every equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Nonempty, unique series labels in observation and Cholesky shock order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "intercept",
+        "horizon"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/var_analysis_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "OLS fit and common-window lag scores, Gaussian likelihood, corrected innovation covariance, companion roots, residual diagnostics and requested paths. Bootstrap uses centered joint innovations and bias-corrected refits. Conditions use fixed fitted coefficients and Gaussian shocks. Paths follow step then series order and report accepted simulations. Infeasible targets and exhausted simulation budgets raise errors.",
+  "examples": [
+    {
+      "bootstrap": null,
+      "candidate_log_likelihoods": [
+        -3.7140956268
+      ],
+      "companion": [
+        0.5
+      ],
+      "conditional": {
+        "accepted": 0,
+        "attempted": 0,
+        "covariance": [
+          0.0,
+          0.0,
+          0.0,
+          0.375
+        ],
+        "draws": null,
+        "hard_rank": 1,
+        "mean": [
+          2.0,
+          1.0
+        ],
+        "residuals": [
+          0.0
+        ],
+        "simulated_moments": false,
+        "values": [
+          2.0
+        ]
+      },
+      "corrected_covariance": [
+        0.5
+      ],
+      "design": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "diagnostic_lags": 2,
+      "fit": {
+        "coefficients": [
+          0.5
+        ],
+        "covariance": [
+          0.375
+        ],
+        "deterministic": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "fevd": [
+          1.0,
+          1.0
+        ],
+        "fitted": [
+          0.5,
+          0.5,
+          0.0,
+          0.0
+        ],
+        "forecast_covariance": [
+          0.375,
+          0.46875
+        ],
+        "forecasts": [
+          0.5,
+          0.25
+        ],
+        "granger": [],
+        "history": [
+          0.5,
+          -0.25,
+          -0.125,
+          0.9375
+        ],
+        "initial": [
+          0.5,
+          0.25,
+          0.125,
+          0.0625
+        ],
+        "innovations": [
+          0.5,
+          -0.5,
+          0.0,
+          1.0
+        ],
+        "irf": [
+          0.612372435696,
+          0.306186217848,
+          0.153093108924
+        ],
+        "n_obs": 4,
+        "shocks": [
+          0.816496580928,
+          -0.816496580928,
+          0.0,
+          1.63299316186
+        ],
+        "spec": {
+          "horizon": 2,
+          "intercept": false,
+          "lags": 1,
+          "names": [
+            "y"
+          ]
+        },
+        "spectral_radius": 0.5,
+        "stable": true
+      },
+      "long_run_multiplier": [
+        2.0
+      ],
+      "normality": {
+        "df": 2,
+        "p_value": 0.619777298319,
+        "statistic": 0.956790123457
+      },
+      "portmanteau": {
+        "df": 1,
+        "p_value": 0.308511581339,
+        "statistic": 1.03703703704
+      },
+      "residual_df": 3,
+      "retained_rows": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "roots": [
+        [
+          0.5,
+          0.0
+        ]
+      ],
+      "selection": {
+        "aic": 1,
+        "bic": 1,
+        "hq": 1,
+        "n_obs": 4,
+        "scores": [
+          {
+            "aic": -0.480829253012,
+            "bic": -0.634255662732,
+            "hq": -0.817512123023,
+            "lags": 1
+          }
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "bootstrap": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VarBootstrap"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Requested residual-bootstrap predictions with parameter uncertainty."
+    },
+    "candidate_log_likelihoods": {
+      "description": "One system Gaussian log likelihood per candidate order on the common sample.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "companion": {
+      "description": "Companion transition in original units, most recent lag first, without deterministic terms.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "conditional": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VarConditionalPath"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Requested conditional forecast with fixed coefficients."
+    },
+    "corrected_covariance": {
+      "description": "Innovation cross-products divided by residual degrees of freedom, in squared series units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "design": {
+      "description": "Shared regression rows, constant first if included, then lag and series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "diagnostic_lags": {
+      "description": "Last innovation lag included in the dependence test.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "fit": {
+      "$ref": "#/$defs/VarFit",
+      "description": "Fixed-order equations, innovations, ML covariance, forecasts, stability and Granger tests."
+    },
+    "long_run_multiplier": {
+      "description": "Sum of reduced-form responses, response by innovation, absent for unstable systems.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "normality": {
+      "$ref": "#/$defs/VarDiagnostic",
+      "description": "Joint Jarque–Bera test of Gaussian shocks in the specified Cholesky order."
+    },
+    "portmanteau": {
+      "$ref": "#/$defs/VarDiagnostic",
+      "description": "Adjusted multivariate portmanteau test of no residual autocorrelation."
+    },
+    "residual_df": {
+      "description": "Per-equation observations less regressors, including any constant.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "retained_rows": {
+      "description": "Zero-based original observation indices for fitted rows, innovations and design.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "roots": {
+      "description": "Real and imaginary parts of each companion eigenvalue, descending by modulus.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "selection": {
+      "$ref": "#/$defs/LagSelection",
+      "description": "Common-window information criteria up to the fixed fitted order."
+    }
+  },
+  "required": [
+    "fit",
+    "selection",
+    "candidate_log_likelihoods",
+    "residual_df",
+    "corrected_covariance",
+    "retained_rows",
+    "design",
+    "companion",
+    "roots",
+    "diagnostic_lags",
+    "portmanteau",
+    "normality"
+  ],
+  "title": "VarAnalysisFit",
+  "type": "object"
+}

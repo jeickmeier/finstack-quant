@@ -249,7 +249,7 @@ function quarterly(replay) {
   };
 }
 
-// Match the eight Criterion workloads in benches/econ/research.rs. Build
+// Match the Criterion workloads in benches/econ/research.rs. Build
 // the panel and retrieve the schema before measuring host conversion and fit.
 function research(spec, estimate, validate, snapshot) {
   return {
@@ -293,6 +293,81 @@ function empirical(args, estimate, field, target, tolerance) {
 }
 
 const cases = {
+  ar_spectrum() {
+    return empirical(
+      [example('ar_spectrum')],
+      econ.arSpectrum,
+      (fit) => fit.variance,
+      0.375,
+      1e-12
+    );
+  },
+  ardl_bounds() {
+    return empirical(
+      [example('ardl_bounds')],
+      econ.ardlBounds,
+      (fit) => fit.long_run[0],
+      1.1209689517368582,
+      1e-9
+    );
+  },
+  var_analysis() {
+    return empirical(
+      [example('var_analysis')],
+      econ.varAnalysis,
+      (fit) => fit.corrected_covariance[0],
+      0.5,
+      1e-12
+    );
+  },
+  separate() {
+    return empirical([example('separation')], econ.separate, (fit) => fit.impact[0][0], 1.0, 1e-9);
+  },
+  panel_var() {
+    return empirical(
+      [example('panel_var')],
+      econ.panelVar,
+      (fit) => fit.covariance[0][0],
+      12.315977336987542,
+      1e-8
+    );
+  },
+  forecast_accuracy() {
+    return empirical(
+      [example('accuracy')],
+      econ.forecastAccuracy,
+      (fit) => fit.evaluation.matched,
+      1,
+      0
+    );
+  },
+  bubble_scan() {
+    return empirical(
+      [example('bubble')],
+      econ.bubbleScan,
+      (fit) => fit.gsadf,
+      26.90552294084268,
+      1e-8
+    );
+  },
+  svec() {
+    return empirical(
+      [example('svec')],
+      econ.svec,
+      (fit) => fit.long_run[0][0],
+      0.9300241688482257,
+      1e-8
+    );
+  },
+  shocks() {
+    return empirical(
+      [example('shock')],
+      econ.shocks,
+      (fit) => fit.fevd[4],
+      0.9920634920634921,
+      1e-10
+    );
+  },
   panel_iv() {
     const { controls, y, treatment, instruments, spec } = golden('iv').cases.at(-1);
     return empirical(

@@ -1,0 +1,175 @@
+{
+  "$defs": {
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        },
+        {
+          "const": "tukey_hanning",
+          "description": "Raised cosine with zero weight for u ≥ 1. This window can give indefinite matrices.",
+          "type": "string"
+        },
+        {
+          "const": "quadratic_spectral",
+          "description": "Andrews quadratic spectral weights over all observed calendar distances.\nPositive bandwidth b sets the scale to b + 1. Zero selects only lag zero.",
+          "type": "string"
+        }
+      ]
+    },
+    "LongRunDivisor": {
+      "description": "Divisor applied to the complete weighted sum of lag products.",
+      "oneOf": [
+        {
+          "const": "rows",
+          "description": "Divide by the number of rows entering the lag calculation.",
+          "type": "string"
+        },
+        {
+          "const": "rows_minus_one",
+          "description": "Divide by the effective row count minus one, regardless of lag.",
+          "type": "string"
+        },
+        {
+          "const": "sum",
+          "description": "Return unnormalized lag sums, for example for linearized coefficient influences.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/long_run_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The symmetric covariance matrix in name order, effective row count and applied divisor, optional equation-by-lag coefficient matrix and companion radius. Prewhitening drops one leading row and restores the long-run response after weighting the residuals. Gaps otherwise use exact calendar offsets. No positive semidefinite projection is applied.",
+  "examples": [
+    {
+      "bandwidth": 0,
+      "coefficients": [
+        [
+          0.5
+        ]
+      ],
+      "covariance": [
+        [
+          1.5
+        ]
+      ],
+      "demean": false,
+      "denominator": 4.0,
+      "divisor": "rows",
+      "kernel": "bartlett",
+      "n_obs": 4,
+      "names": [
+        "score"
+      ],
+      "periods": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "spectral_radius": 0.5
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Requested bandwidth in periods.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "coefficients": {
+      "description": "Fitted VAR(1) slopes by equation then lagged series, absent without prewhitening.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "covariance": {
+      "description": "Score covariance after any recoloring, in product units. No eigenvalue projection.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "demean": {
+      "description": "Whether centering was applied before any prewhitening.",
+      "type": "boolean"
+    },
+    "denominator": {
+      "description": "Denominator applied to the weighted sum, one for unnormalized output.",
+      "format": "double",
+      "type": "number"
+    },
+    "divisor": {
+      "$ref": "#/$defs/LongRunDivisor",
+      "description": "Denominator policy applied to every weighted lag product."
+    },
+    "kernel": {
+      "$ref": "#/$defs/HacKernel",
+      "description": "Lag window used for the covariance calculation."
+    },
+    "n_obs": {
+      "description": "Number of lag-product observations after losing one row if prewhitened.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Series labels for rows and columns of both matrices.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "periods": {
+      "description": "Retained score dates in chronological order. Omitted dates use the original zero-based row indexes.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "spectral_radius": {
+      "description": "Largest modulus of a VAR(1) root, absent without prewhitening.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "names",
+    "n_obs",
+    "periods",
+    "divisor",
+    "denominator",
+    "demean",
+    "kernel",
+    "bandwidth",
+    "covariance"
+  ],
+  "title": "LongRunFit",
+  "type": "object"
+}

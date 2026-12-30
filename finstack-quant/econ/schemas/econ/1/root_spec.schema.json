@@ -1,0 +1,307 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootLagSearch": {
+      "description": "Common-sample lag search criterion, minimized over orders zero through lags.",
+      "oneOf": [
+        {
+          "const": "aic",
+          "description": "Akaike information criterion.",
+          "type": "string"
+        },
+        {
+          "const": "bic",
+          "description": "Schwarz information criterion.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootMethod": {
+      "description": "Choice of statistic, deterministic regressors and null process.",
+      "oneOf": [
+        {
+          "const": "adf",
+          "description": "Augmented Dickey–Fuller lagged-level t statistic.",
+          "type": "string"
+        },
+        {
+          "const": "kpss",
+          "description": "Stationary-null KPSS with a Bartlett long-run variance.",
+          "type": "string"
+        },
+        {
+          "const": "phillips_perron",
+          "description": "Phillips–Perron corrected t and normalized coefficient statistics.",
+          "type": "string"
+        },
+        {
+          "const": "df_gls",
+          "description": "Dickey–Fuller t statistic after local-to-unity GLS detrending.",
+          "type": "string"
+        },
+        {
+          "const": "ers",
+          "description": "Elliott–Rothenberg–Stock feasible point-optimal statistic.",
+          "type": "string"
+        },
+        {
+          "const": "ng_perron",
+          "description": "Ng–Perron MZ-alpha, MZ-t, MSB and modified point-optimal statistics.",
+          "type": "string"
+        },
+        {
+          "const": "hegy",
+          "description": "HEGY root tests at zero, seasonal and Nyquist frequencies when present.",
+          "type": "string"
+        },
+        {
+          "const": "zivot_andrews",
+          "description": "Minimum ADF t statistic over one unknown deterministic break.",
+          "type": "string"
+        },
+        {
+          "const": "two_break_adf",
+          "description": "Minimum ADF t statistic over two ordered unknown deterministic breaks.",
+          "type": "string"
+        },
+        {
+          "const": "minimum_lm",
+          "description": "Minimum LM t statistic with zero, one or two shifts in the deterministic terms.",
+          "type": "string"
+        },
+        {
+          "const": "fourier_adf",
+          "description": "Augmented Dickey–Fuller regression including one Fourier sine–cosine pair.",
+          "type": "string"
+        },
+        {
+          "const": "fourier_kpss",
+          "description": "Stationary-null KPSS after removing one Fourier sine–cosine pair.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootShift": {
+      "description": "Deterministic changes permitted at each break date.",
+      "oneOf": [
+        {
+          "const": "level",
+          "description": "A step in the intercept.",
+          "type": "string"
+        },
+        {
+          "const": "slope",
+          "description": "Change in trend slope with a continuous linear spline.",
+          "type": "string"
+        },
+        {
+          "const": "both",
+          "description": "Both an intercept step and a change in slope.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/root_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Test level or trend stationarity, ordinary and seasonal unit roots, or roots with unknown breaks using reproducible finite-sample simulation.",
+  "examples": [
+    {
+      "bandwidth": 2,
+      "breaks": null,
+      "frequency": null,
+      "lag_search": null,
+      "lags": 0,
+      "level": 0.05,
+      "max_frequency": null,
+      "method": "phillips_perron",
+      "periods": null,
+      "regression": "constant",
+      "season": null,
+      "seasonal_dummies": null,
+      "seed": 107,
+      "shift": null,
+      "simulations": 39,
+      "trim": null,
+      "y": [
+        2.0,
+        1.0,
+        3.0,
+        2.0,
+        4.0,
+        5.0,
+        3.0,
+        4.0,
+        2.0,
+        5.0,
+        4.0,
+        7.0
+      ]
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Largest Bartlett lag in periods, required only for PP and KPSS variants.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "breaks": {
+      "description": "Number of unknown breaks, required only for minimum LM and limited to two.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "frequency": {
+      "description": "Fixed positive integer cycles per sample below the Nyquist frequency for Fourier tests.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "lag_search": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RootLagSearch"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional information criterion. Omit for a fixed lag order."
+    },
+    "lags": {
+      "description": "Fixed augmentation order or largest candidate when searching. Zero for PP and KPSS.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "level": {
+      "description": "Marginal rejection probability strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    },
+    "max_frequency": {
+      "description": "Alternative to frequency. Search integer frequencies one through this limit by RSS.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "method": {
+      "$ref": "#/$defs/RootMethod",
+      "description": "Test family defining the null process, statistics and permitted options."
+    },
+    "periods": {
+      "description": "Consecutive signed period codes in row order. Defaults to zero-based row indices.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "regression": {
+      "$ref": "#/$defs/AdfRegression",
+      "description": "None, intercept or intercept and time trend, subject to the family's restrictions."
+    },
+    "season": {
+      "description": "HEGY cycle length in observations, from two through twelve.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "seasonal_dummies": {
+      "description": "Include season-specific intercepts in HEGY. Defaults to false.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "seed": {
+      "description": "Unsigned PCG seed for the independent innovation sequence.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "shift": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RootShift"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Type of change at each unknown break, required only for positive break counts."
+    },
+    "simulations": {
+      "description": "Number of independent Gaussian null samples replaying the complete specification.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "trim": {
+      "description": "Minimum segment length as a positive sample fraction. Defaults to 0.15 for break scans.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "y": {
+      "description": "Finite levels in common units, oldest observation first.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "method",
+    "regression",
+    "lags",
+    "simulations",
+    "seed",
+    "level"
+  ],
+  "title": "RootSpec",
+  "type": "object"
+}

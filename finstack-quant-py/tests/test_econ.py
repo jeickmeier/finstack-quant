@@ -257,6 +257,22 @@ def test_forecasting_kernels_compose_and_validate_schemas() -> None:
     assert blend["quantiles"] is not None
 
 
+def test_constrained_forecast_combination() -> None:
+    # Orthogonal training errors with variances 1 and 4 give the simplex optimum.
+    result = econ.combine_forecasts({
+        "combination": {"models": ["a", "b"], "method": "granger_ramanathan", "window": 2},
+        "history": [
+            {"decision": 1, "actual": 10.0, "forecasts": [11.0, 12.0]},
+            {"decision": 2, "actual": 10.0, "forecasts": [11.0, 8.0]},
+        ],
+        "current": [12.0, 7.0],
+        "draws": None,
+        "probabilities": None,
+    })
+    assert result["fit"]["weights"] == pytest.approx([0.8, 0.2], abs=1e-9)
+    assert result["point"] == pytest.approx(11.0, abs=1e-8)
+
+
 def test_forecasting_kernels_reject_invalid_inputs() -> None:
     ardl_spec: wire.ArdlSpec = {"names": ["x"], "orders": [{"p": 0, "q": 0}], "seasonal": False}
     x = [[float(t)] for t in range(1, 7)]

@@ -19,6 +19,12 @@ maps every public operation to a runnable Jupyter example. Start with
 for loan exits and rating changes or
 [selection and rotation](../../finstack-quant-py/examples/notebooks/08_econometrics/selection_and_rotation.ipynb)
 for investable returns.
+For a quarterly comparison of recursive and direct forecasts, see
+[time series and structural shocks](../../finstack-quant-py/examples/notebooks/08_econometrics/time_series.ipynb).
+The [case map](tests/golden/2026-12-29-stage9.md) gives independent checks,
+sample restrictions and interpretation by family. See the
+[contract table](../../docs/CONTRACTS.md#time-series-structural-shocks-and-forecast-accuracy)
+for the corresponding Python, Rust and WASM calls.
 For an economic scenario and its effect on an issuer, start with
 [quarterly borrower forecasts](#quarterly-borrower-forecasts).
 The [credit review notebook](../../finstack-quant-py/examples/notebooks/10_capstone/credit_review.ipynb)
@@ -500,7 +506,8 @@ releases, monthly indicators and scheduled decisions:
   borrower innovations, returning per-step `p10`, `p50`, `p90` and
   `distribution` diagnostics.
 - [`combine_forecasts`](src/forecast/combination.rs) (`combineForecasts` in
-  JavaScript) estimates equal or inverse-MSE weights over matched decisions
+  JavaScript) estimates equal, inverse-MSE or constrained Granger–Ramanathan
+  weights over matched decisions
   and evaluates combined `point` or empirical mixture quantiles.
 
 Keep one series name per measure, unit and accounting basis. The example

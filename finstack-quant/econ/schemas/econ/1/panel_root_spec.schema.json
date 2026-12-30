@@ -1,0 +1,234 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelRootMethod": {
+      "description": "Test used to pool evidence across a balanced panel.",
+      "oneOf": [
+        {
+          "const": "llc",
+          "description": "Levin–Lin–Chu pooled t after partialling out deterministic terms and lags.",
+          "type": "string"
+        },
+        {
+          "const": "ips",
+          "description": "Im–Pesaran–Shin average ADF t statistic.",
+          "type": "string"
+        },
+        {
+          "const": "breitung",
+          "description": "Breitung weighted score, with forward orthogonal deviations under a trend.",
+          "type": "string"
+        },
+        {
+          "const": "fisher",
+          "description": "Fisher combination of individual MacKinnon ADF probabilities.",
+          "type": "string"
+        },
+        {
+          "const": "hadri",
+          "description": "Hadri average of heteroskedasticity-robust unit KPSS statistics.",
+          "type": "string"
+        },
+        {
+          "const": "cips",
+          "description": "Pesaran cross-sectionally augmented IPS average, without truncation.",
+          "type": "string"
+        },
+        {
+          "const": "moon_perron",
+          "description": "Moon–Perron Model B defactored pooled t-b with an incidental intercept.",
+          "type": "string"
+        },
+        {
+          "const": "panic",
+          "description": "Bai–Ng PANIC standardized Fisher combination on recumulated idiosyncratic errors.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_root_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Test unit roots or stationarity across a balanced panel with finite-sample simulation.",
+  "examples": [
+    {
+      "factors": 0,
+      "lags": 0,
+      "levels": [
+        [
+          1.0,
+          3.0,
+          2.0,
+          4.0,
+          7.0,
+          8.0,
+          6.0,
+          5.0,
+          9.0,
+          7.0,
+          8.0,
+          12.0
+        ],
+        [
+          5.0,
+          6.0,
+          2.0,
+          4.0,
+          3.0,
+          1.0,
+          8.0,
+          7.0,
+          5.0,
+          9.0,
+          10.0,
+          7.0
+        ],
+        [
+          9.0,
+          8.0,
+          6.0,
+          2.0,
+          1.0,
+          3.0,
+          5.0,
+          7.0,
+          6.0,
+          4.0,
+          6.0,
+          1.0
+        ],
+        [
+          2.0,
+          3.0,
+          1.0,
+          4.0,
+          7.0,
+          9.0,
+          6.0,
+          8.0,
+          4.0,
+          3.0,
+          7.0,
+          8.0
+        ]
+      ],
+      "method": "ips",
+      "names": [
+        "a",
+        "b",
+        "c",
+        "d"
+      ],
+      "periods": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "regression": "constant",
+      "replications": 39,
+      "seed": 123
+    }
+  ],
+  "properties": {
+    "factors": {
+      "description": "Positive retained loading rank for Moon–Perron and PANIC, zero otherwise.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lags": {
+      "description": "Fixed lagged differences. For Hadri and Moon–Perron this is instead the\nmaximum Bartlett lag. No data-dependent lag search is performed.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "levels": {
+      "description": "Finite levels by unit then period, in comparable units for averages or factor extraction.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/PanelRootMethod",
+      "description": "Statistic to compute and calibrate."
+    },
+    "names": {
+      "description": "Unique nonempty unit labels in the row order of `levels`.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "periods": {
+      "description": "Common, consecutive, strictly increasing integer date ordinals.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "regression": {
+      "$ref": "#/$defs/AdfRegression",
+      "description": "Individual intercepts, intercepts with trends, or no deterministic terms.\nHadri and CIPS require intercepts. Factor tests require intercepts without trend."
+    },
+    "replications": {
+      "description": "Number of null panels simulated, at least 19 for a 5% rank cutoff.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "seed": {
+      "description": "Seed of the PCG64 null simulation on stream zero.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "names",
+    "periods",
+    "levels",
+    "method",
+    "regression",
+    "lags",
+    "factors",
+    "replications",
+    "seed"
+  ],
+  "title": "PanelRootSpec",
+  "type": "object"
+}

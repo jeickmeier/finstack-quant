@@ -3182,6 +3182,15 @@ each implementation. The sources below describe the underlying methods.
   by averaging segment periodograms. The [spectral controls](../finstack-quant/econ/tests/golden/spectrum.md)
   compare tapering and frequency conventions with [R stats](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/spec.pgram.html).
 
+- The [time-series case map](../finstack-quant/econ/tests/golden/2026-12-29-stage9.md)
+  links the statistical references and software versions used to check filters,
+  root tests, distributed lags, multivariate systems and structural identification.
+- [Hyndman and Koehler](https://p5g.robjhyndman.com/publications/another-look-at-measures-of-forecast-accuracy/)
+  motivate scaling by training errors. [Clark and West](https://www.nber.org/papers/t0326)
+  derive the adjusted nested-model comparison. The
+  [forecast controls](../finstack-quant/econ/tests/golden/accuracy.md)
+  specify release matching, loss direction and lag depth.
+
 <a id="econ-metric-test"></a>
 
 ### Custom performance statistics

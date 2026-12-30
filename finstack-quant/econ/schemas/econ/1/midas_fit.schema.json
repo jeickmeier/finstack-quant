@@ -1,0 +1,337 @@
+{
+  "$defs": {
+    "MidasLagFit": {
+      "additionalProperties": false,
+      "description": "Estimated shape and lag response for one named driver.",
+      "properties": {
+        "coefficients": {
+          "description": "Outcome response per driver unit at each lag, newest first.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Driver label from the request.",
+          "type": "string"
+        },
+        "parameters": {
+          "description": "Polynomial coefficients by increasing power, beta shape pair with\noptional additive shift, or empty for unrestricted weights.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "publication_days": {
+          "description": "Selected publication day by equation or forecast row, then by lag.",
+          "items": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "scale": {
+          "description": "Fitted scale multiplying normalized weights, absent for linear families.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "std_errors": {
+          "description": "Classical local-linear standard errors of those lag responses.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "weight": {
+          "$ref": "#/$defs/MidasWeight",
+          "description": "Fitted family."
+        },
+        "weights": {
+          "description": "Unit-sum weight vector for nonlinear families, absent otherwise.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "weight",
+        "parameters",
+        "coefficients",
+        "std_errors",
+        "publication_days"
+      ],
+      "type": "object"
+    },
+    "MidasWeight": {
+      "description": "Lag-weight restrictions, applied independently to each driver.",
+      "oneOf": [
+        {
+          "const": "unrestricted",
+          "description": "One unconstrained slope per high-frequency observation.",
+          "type": "string"
+        },
+        {
+          "const": "almon",
+          "description": "Polynomial in lag divided by last lag, including degree zero.",
+          "type": "string"
+        },
+        {
+          "const": "exponential_almon",
+          "description": "Unit-sum exponential of a polynomial without a constant.",
+          "type": "string"
+        },
+        {
+          "const": "beta",
+          "description": "Unit-sum beta kernel at interior grid points (lag+1)/(lags+1).",
+          "type": "string"
+        },
+        {
+          "const": "beta3",
+          "description": "Beta kernel with a common additive shift and unit-sum renormalization.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/midas_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimated intercept, autoregressive coefficients, driver lag coefficients from newest to oldest, shape parameters, selected release days, residuals and recursive conditional forecasts in original outcome units. Unsupported lags, rank failures and gaps in the visible calendar fail the fit. Pointwise normal prediction intervals include linearized parameter and independent innovation uncertainty.",
+  "examples": [
+    {
+      "autoregressive": [],
+      "drivers": [
+        {
+          "coefficients": [
+            1.02040816327,
+            -0.183673469388
+          ],
+          "name": "x",
+          "parameters": [],
+          "publication_days": [
+            [
+              2,
+              1
+            ],
+            [
+              4,
+              3
+            ],
+            [
+              6,
+              5
+            ],
+            [
+              8,
+              7
+            ],
+            [
+              10,
+              9
+            ],
+            [
+              12,
+              11
+            ],
+            [
+              14,
+              13
+            ]
+          ],
+          "scale": null,
+          "std_errors": [
+            0.230892010183,
+            0.270744880845
+          ],
+          "weight": "unrestricted",
+          "weights": null
+        }
+      ],
+      "forecast_periods": [
+        7
+      ],
+      "forecast_std_errors": [
+        1.76614151913
+      ],
+      "forecasts": [
+        2.0612244898
+      ],
+      "intercept": -0.551020408163,
+      "iterations": 0,
+      "lead": 1,
+      "level": 0.95,
+      "lower": [
+        -1.40034927931
+      ],
+      "n_obs": 6,
+      "periods": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "rank": 3,
+      "residuals": [
+        0.673469387755,
+        -1.16326530612,
+        -0.0612244897959,
+        1.18367346939,
+        -0.224489795918,
+        -0.408163265306
+      ],
+      "rss": 3.42857142857,
+      "upper": [
+        5.5227982589
+      ]
+    }
+  ],
+  "properties": {
+    "autoregressive": {
+      "description": "Coefficients on past low-frequency outcomes, most recent first.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "drivers": {
+      "description": "Fitted high-frequency responses in requested series order.",
+      "items": {
+        "$ref": "#/$defs/MidasLagFit"
+      },
+      "type": "array"
+    },
+    "forecast_periods": {
+      "description": "Future or unpublished low-frequency period ordinals.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "forecast_std_errors": {
+      "description": "Prediction standard errors including independent innovations and local parameter uncertainty.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "forecasts": {
+      "description": "Conditional means in outcome units, recursively using previous forecasts.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "intercept": {
+      "description": "Constant in low-frequency outcome units.",
+      "format": "double",
+      "type": "number"
+    },
+    "iterations": {
+      "description": "Accepted BFGS iterations, zero for a linear model.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lead": {
+      "description": "First included low-frequency outcome lag.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "level": {
+      "description": "Requested pointwise prediction coverage.",
+      "format": "double",
+      "type": "number"
+    },
+    "lower": {
+      "description": "Lower Gaussian prediction limits in forecast-period order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Estimation rows after conditioning on the initial outcome history.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "periods": {
+      "description": "Low-frequency estimation period ordinals.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "rank": {
+      "description": "Number of estimated parameters, including all nonlinear shape parameters.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "residuals": {
+      "description": "Observed minus fitted levels on the estimation rows.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "rss": {
+      "description": "Residual sum of squares in squared outcome units.",
+      "format": "double",
+      "type": "number"
+    },
+    "upper": {
+      "description": "Upper Gaussian prediction limits in forecast-period order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "n_obs",
+    "rank",
+    "intercept",
+    "autoregressive",
+    "drivers",
+    "periods",
+    "residuals",
+    "rss",
+    "iterations",
+    "forecast_periods",
+    "forecasts",
+    "lead",
+    "level",
+    "forecast_std_errors",
+    "lower",
+    "upper"
+  ],
+  "title": "MidasFit",
+  "type": "object"
+}

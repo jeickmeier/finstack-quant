@@ -8,6 +8,8 @@ mod empirical;
 mod estimators;
 mod evaluation;
 mod fundamentals;
+mod time_series;
+
 mod moments;
 
 mod input;
@@ -91,6 +93,47 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(models::leontief, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::linear, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::wild_cluster, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::ar_spectrum, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::ardl_bounds, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::baxter_king, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::beveridge_nelson, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::boosted_hp, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::bubble_scan, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::burg_spectrum, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::calendar_sample, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::cointegrating_regression, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::correlated_components, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::filter_response, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::forecast_accuracy, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::fourier_filter, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::fundamentalness, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::hamilton, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::identify, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::long_run_covariance, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::midas, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::panel_causality, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::panel_cointegration, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::panel_roots, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::panel_var, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::periodogram_test, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::projections, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::quantile_var, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::residual_cointegration, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::separate, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::shock_tests, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::shocks, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::stability, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::structural_projection, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::summarize_shocks, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::svarma, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::svec, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::transfer, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::unit_root, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::var_analysis, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::variance_shifts, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::variance_tests, &m)?)?;
+    m.add_function(wrap_pyfunction!(time_series::vecm_system, &m)?)?;
+
     m.add_function(wrap_pyfunction!(empirical::adoption, &m)?)?;
     m.add_function(wrap_pyfunction!(empirical::anderson_rubin_set, &m)?)?;
     m.add_function(wrap_pyfunction!(empirical::attention, &m)?)?;
@@ -377,6 +420,46 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "volatility_forecast",
             "wald_test",
             "wild_cluster",
+            "ar_spectrum",
+            "ardl_bounds",
+            "baxter_king",
+            "beveridge_nelson",
+            "boosted_hp",
+            "bubble_scan",
+            "burg_spectrum",
+            "calendar_sample",
+            "cointegrating_regression",
+            "correlated_components",
+            "filter_response",
+            "forecast_accuracy",
+            "fourier_filter",
+            "fundamentalness",
+            "hamilton",
+            "identify",
+            "long_run_covariance",
+            "midas",
+            "panel_causality",
+            "panel_cointegration",
+            "panel_roots",
+            "panel_var",
+            "periodogram_test",
+            "projections",
+            "quantile_var",
+            "residual_cointegration",
+            "separate",
+            "shock_tests",
+            "shocks",
+            "stability",
+            "structural_projection",
+            "summarize_shocks",
+            "svarma",
+            "svec",
+            "transfer",
+            "unit_root",
+            "var_analysis",
+            "variance_shifts",
+            "variance_tests",
+            "vecm_system",
             "adoption",
             "anderson_rubin_set",
             "attention",

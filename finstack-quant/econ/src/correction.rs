@@ -214,7 +214,11 @@ pub struct VecmFit {
 
 // Stack beta' y_t and p−1 consecutive changes. This removes exactly the
 // k−r imposed common trends before testing the transitory companion.
-fn transitory_radius(beta: &[Vec<f64>], rows: &[Vec<f64>], scales: &[f64]) -> Result<f64> {
+pub(crate) fn transitory_radius(
+    beta: &[Vec<f64>],
+    rows: &[Vec<f64>],
+    scales: &[f64],
+) -> Result<f64> {
     let k = rows.len();
     let r = beta.len();
     let width = rows[0].len();
@@ -356,7 +360,7 @@ fn append_vecm_row(
     Ok(())
 }
 
-fn vecm_covariance(residuals: &[f64], k: usize) -> Result<(Vec<f64>, Vec<f64>)> {
+pub(crate) fn vecm_covariance(residuals: &[f64], k: usize) -> Result<(Vec<f64>, Vec<f64>)> {
     let mut residual_scales = vec![0.0_f64; k];
     for (j, scale) in residual_scales.iter_mut().enumerate() {
         *scale = residuals

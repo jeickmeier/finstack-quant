@@ -1,0 +1,173 @@
+{
+  "$defs": {
+    "TransferFit": {
+      "additionalProperties": false,
+      "description": "Complex frequency response and implied power density, in frequency order.",
+      "properties": {
+        "density": {
+          "description": "Two-sided density in squared output units per cycle per observation, evaluated on the nonnegative grid.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "frequency": {
+          "description": "Supplied cycles per observation.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "gain": {
+          "description": "Amplitude response in output units per input unit.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "imaginary": {
+          "description": "Quadrature part under the negative Fourier exponent, in output units per input unit.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "phase": {
+          "description": "Signed response angle in radians from −π through π. Absent at unresolved transfer zeros.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "real": {
+          "description": "In-phase part of the transfer function, in output units per input unit.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "spectral_radius": {
+          "description": "Largest modulus of a feedback companion root, zero without feedback.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "frequency",
+        "real",
+        "imaginary",
+        "gain",
+        "phase",
+        "density",
+        "spectral_radius"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/burg_spectrum_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Selected lag order, autoregressive coefficients, innovation variance, AIC differences and the innovation response with two-sided spectral density per cycle per observation.",
+  "examples": [
+    {
+      "aic_difference": [
+        0.999942917647,
+        2.89570932081,
+        0.97247535792,
+        0.0,
+        0.09945359297
+      ],
+      "ar": [
+        -0.105252721287,
+        -0.461516572386,
+        -0.468413082225
+      ],
+      "order": 3,
+      "response": {
+        "density": [
+          0.23483789629,
+          2.30577512109,
+          1.2339424278
+        ],
+        "frequency": [
+          0.0,
+          0.25,
+          0.5
+        ],
+        "gain": [
+          0.491356456229,
+          1.53964661218,
+          1.12631540689
+        ],
+        "imaginary": [
+          0.0,
+          -0.860875881092,
+          0.0
+        ],
+        "phase": [
+          0.0,
+          -0.593346468699,
+          0.0
+        ],
+        "real": [
+          0.491356456229,
+          1.27648126024,
+          1.12631540689
+        ],
+        "spectral_radius": 0.876754339894
+      },
+      "variance": 0.972690887976
+    }
+  ],
+  "properties": {
+    "aic_difference": {
+      "description": "AIC less the smallest AIC across all orders starting at zero.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "ar": {
+      "description": "Feedback coefficients starting at lag one.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "order": {
+      "description": "Selected lag count.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "response": {
+      "$ref": "#/$defs/TransferFit",
+      "description": "Innovation response and two-sided spectral density."
+    },
+    "variance": {
+      "description": "Recursively updated innovation variance in squared observation units.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "order",
+    "ar",
+    "variance",
+    "aic_difference",
+    "response"
+  ],
+  "title": "BurgSpectrumFit",
+  "type": "object"
+}

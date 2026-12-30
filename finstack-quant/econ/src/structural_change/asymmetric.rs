@@ -114,7 +114,7 @@ pub(crate) fn signed_sums(x: &Matrix, start: i32, end: i32) -> Result<Matrix> {
 
 // A permanent step enters every distributed lag once it reaches that lag.
 // Multipliers for decreases carry the negative sign of the unit shock.
-fn step(ar: &[f64], changes: &[f64], horizon: usize) -> Result<Vec<f64>> {
+pub(crate) fn step(ar: &[f64], changes: &[f64], horizon: usize) -> Result<Vec<f64>> {
     let mut effects = Vec::with_capacity(horizon + 1);
     let mut cumulative = NeumaierAccumulator::new();
     for t in 0..=horizon {

@@ -76,6 +76,11 @@
           "const": "inverse_mse",
           "description": "Normalize inverse MSEs, splitting all weight between exact fits if any.",
           "type": "string"
+        },
+        {
+          "const": "granger_ramanathan",
+          "description": "Fit nonnegative, sum-to-one Granger–Ramanathan least-squares weights without intercept.",
+          "type": "string"
         }
       ]
     }

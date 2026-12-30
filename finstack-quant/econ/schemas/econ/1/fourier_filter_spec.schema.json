@@ -1,0 +1,62 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/fourier_filter_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Reconstruct a historical band of a regularly sampled series by Fourier projection.",
+  "examples": [
+    {
+      "high": 0.25,
+      "low": 0.25,
+      "periods": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "y": [
+        2.0,
+        3.0,
+        2.0,
+        1.0
+      ]
+    }
+  ],
+  "properties": {
+    "high": {
+      "description": "Upper cutoff through 0.5 cycles per observation.",
+      "format": "double",
+      "type": "number"
+    },
+    "low": {
+      "description": "Lower cutoff from zero through high, in cycles per observation.",
+      "format": "double",
+      "type": "number"
+    },
+    "periods": {
+      "description": "Consecutive integer periods. Omit for regularly spaced rows.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "y": {
+      "description": "At least three finite observations in increasing time order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "low",
+    "high"
+  ],
+  "title": "FourierFilterSpec",
+  "type": "object"
+}

@@ -1,0 +1,699 @@
+{
+  "$defs": {
+    "PanelVarCriterion": {
+      "description": "Andrews–Lu moment and model selection rule, minimized across candidates.",
+      "oneOf": [
+        {
+          "const": "aic",
+          "description": "Subtract twice the degrees of overidentification.",
+          "type": "string"
+        },
+        {
+          "const": "bic",
+          "description": "Multiply degrees of overidentification by log of the entity count.",
+          "type": "string"
+        },
+        {
+          "const": "hq",
+          "description": "Use 2.01 times log log of the entity count.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelVarData": {
+      "additionalProperties": false,
+      "description": "A panel of jointly endogenous series, with gaps represented by absent dates.",
+      "properties": {
+        "entities": {
+          "description": "Entity identifiers aligned with observations.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "names": {
+          "description": "Distinct series labels in equation and shock order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Integer calendar periods, unique within entity.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "values": {
+          "description": "Observation by series, in finite original units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "entities",
+        "periods",
+        "values"
+      ],
+      "type": "object"
+    },
+    "PanelVarModel": {
+      "additionalProperties": false,
+      "description": "A candidate lag order and moment window.",
+      "properties": {
+        "lags": {
+          "description": "Positive number of lags per endogenous series.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_lag": {
+          "description": "Deepest level instrument lag, inclusive.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "min_lag": {
+          "description": "Earliest level instrument, at least two periods back.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "lags",
+        "min_lag",
+        "max_lag"
+      ],
+      "type": "object"
+    },
+    "PanelVarTransform": {
+      "description": "Transformation removing time-invariant entity effects.",
+      "oneOf": [
+        {
+          "const": "fd",
+          "description": "First differences with initial noise covariance DD′.",
+          "type": "string"
+        },
+        {
+          "const": "fod",
+          "description": "Forward orthogonal deviations dated at the following period.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_var_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate a panel vector autoregression using equation-wise dynamic GMM.",
+  "examples": [
+    {
+      "bootstrap": [],
+      "collapse": true,
+      "horizon": 3,
+      "models": [
+        {
+          "lags": 1,
+          "max_lag": 3,
+          "min_lag": 2
+        }
+      ],
+      "panel": {
+        "entities": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8
+        ],
+        "names": [
+          "a",
+          "b"
+        ],
+        "periods": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "values": [
+          [
+            -5.0,
+            0.0
+          ],
+          [
+            -1.0,
+            5.0
+          ],
+          [
+            4.0,
+            -3.0
+          ],
+          [
+            -5.0,
+            3.0
+          ],
+          [
+            0.0,
+            4.0
+          ],
+          [
+            5.0,
+            2.0
+          ],
+          [
+            3.0,
+            4.0
+          ],
+          [
+            6.0,
+            4.0
+          ],
+          [
+            -3.0,
+            -4.0
+          ],
+          [
+            0.0,
+            6.0
+          ],
+          [
+            -3.0,
+            0.0
+          ],
+          [
+            -3.0,
+            -5.0
+          ],
+          [
+            -5.0,
+            1.0
+          ],
+          [
+            -1.0,
+            2.0
+          ],
+          [
+            -5.0,
+            6.0
+          ],
+          [
+            -4.0,
+            3.0
+          ],
+          [
+            -3.0,
+            0.0
+          ],
+          [
+            -2.0,
+            6.0
+          ],
+          [
+            -2.0,
+            4.0
+          ],
+          [
+            -1.0,
+            6.0
+          ],
+          [
+            -1.0,
+            3.0
+          ],
+          [
+            6.0,
+            -1.0
+          ],
+          [
+            -4.0,
+            -4.0
+          ],
+          [
+            3.0,
+            -1.0
+          ],
+          [
+            -4.0,
+            6.0
+          ],
+          [
+            -3.0,
+            3.0
+          ],
+          [
+            6.0,
+            0.0
+          ],
+          [
+            5.0,
+            -1.0
+          ],
+          [
+            0.0,
+            4.0
+          ],
+          [
+            6.0,
+            5.0
+          ],
+          [
+            5.0,
+            1.0
+          ],
+          [
+            5.0,
+            2.0
+          ],
+          [
+            -4.0,
+            0.0
+          ],
+          [
+            0.0,
+            7.0
+          ],
+          [
+            6.0,
+            5.0
+          ],
+          [
+            7.0,
+            -2.0
+          ],
+          [
+            1.0,
+            -3.0
+          ],
+          [
+            -3.0,
+            5.0
+          ],
+          [
+            4.0,
+            2.0
+          ],
+          [
+            7.0,
+            -1.0
+          ],
+          [
+            -2.0,
+            0.0
+          ],
+          [
+            -2.0,
+            0.0
+          ],
+          [
+            4.0,
+            1.0
+          ],
+          [
+            2.0,
+            2.0
+          ],
+          [
+            -5.0,
+            -3.0
+          ],
+          [
+            6.0,
+            -2.0
+          ],
+          [
+            -4.0,
+            6.0
+          ],
+          [
+            6.0,
+            1.0
+          ],
+          [
+            0.0,
+            -3.0
+          ],
+          [
+            -1.0,
+            -4.0
+          ],
+          [
+            -4.0,
+            0.0
+          ],
+          [
+            4.0,
+            4.0
+          ],
+          [
+            1.0,
+            -5.0
+          ],
+          [
+            -4.0,
+            6.0
+          ],
+          [
+            4.0,
+            -2.0
+          ],
+          [
+            6.0,
+            1.0
+          ],
+          [
+            5.0,
+            -5.0
+          ],
+          [
+            2.0,
+            1.0
+          ],
+          [
+            -1.0,
+            1.0
+          ],
+          [
+            6.0,
+            -4.0
+          ],
+          [
+            4.0,
+            5.0
+          ],
+          [
+            1.0,
+            -2.0
+          ],
+          [
+            -2.0,
+            4.0
+          ],
+          [
+            -3.0,
+            7.0
+          ],
+          [
+            -2.0,
+            -5.0
+          ],
+          [
+            2.0,
+            2.0
+          ],
+          [
+            -1.0,
+            2.0
+          ],
+          [
+            3.0,
+            5.0
+          ],
+          [
+            -2.0,
+            -2.0
+          ],
+          [
+            5.0,
+            -4.0
+          ],
+          [
+            0.0,
+            6.0
+          ],
+          [
+            3.0,
+            -1.0
+          ],
+          [
+            -2.0,
+            -2.0
+          ],
+          [
+            2.0,
+            2.0
+          ],
+          [
+            -1.0,
+            -1.0
+          ],
+          [
+            -4.0,
+            0.0
+          ],
+          [
+            3.0,
+            -4.0
+          ],
+          [
+            -3.0,
+            -5.0
+          ],
+          [
+            -3.0,
+            2.0
+          ],
+          [
+            7.0,
+            7.0
+          ]
+        ]
+      },
+      "selection": "bic",
+      "system": true,
+      "transform": "fd",
+      "two_step": true,
+      "windmeijer": true
+    }
+  ],
+  "properties": {
+    "bootstrap": {
+      "description": "Draw by sampled entity ID, one ID per original entity with replacement.\nEach copy is a separate entity. Empty disables resampling.",
+      "items": {
+        "items": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "collapse": {
+      "description": "Pool transformed and level moments separately across dates for each lag.",
+      "type": "boolean"
+    },
+    "horizon": {
+      "description": "Positive final response horizon, measured in calendar periods.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "models": {
+      "description": "Nonempty candidate list. Comparing multiple models requires two steps.",
+      "items": {
+        "$ref": "#/$defs/PanelVarModel"
+      },
+      "type": "array"
+    },
+    "panel": {
+      "$ref": "#/$defs/PanelVarData",
+      "description": "Endogenous series, panel keys and recursive identification order."
+    },
+    "selection": {
+      "$ref": "#/$defs/PanelVarCriterion",
+      "description": "Criterion minimized across models on a common retained date sample."
+    },
+    "system": {
+      "description": "Add level equations using one-period lagged changes as instruments.",
+      "type": "boolean"
+    },
+    "transform": {
+      "$ref": "#/$defs/PanelVarTransform",
+      "description": "First differences or forward orthogonal deviations."
+    },
+    "two_step": {
+      "description": "Estimate efficient issuer weights after one-step estimation.",
+      "type": "boolean"
+    },
+    "windmeijer": {
+      "description": "Correct two-step uncertainty for weight estimation.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "panel",
+    "transform",
+    "system",
+    "collapse",
+    "two_step",
+    "windmeijer",
+    "models",
+    "selection",
+    "horizon",
+    "bootstrap"
+  ],
+  "title": "PanelVarSpec",
+  "type": "object"
+}

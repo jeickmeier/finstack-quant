@@ -1,0 +1,235 @@
+{
+  "$defs": {
+    "JohansenCase": {
+      "description": "Position of deterministic terms in a Gaussian error-correction system.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "I. No deterministic terms.",
+          "type": "string"
+        },
+        {
+          "const": "restricted_constant",
+          "description": "II. An intercept inside each equilibrium relation.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "III. An unrestricted constant in each change equation.",
+          "type": "string"
+        },
+        {
+          "const": "restricted_trend",
+          "description": "IV. A trend inside each relation and unrestricted equation constants.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "V. Unrestricted equation intercepts and trends.",
+          "type": "string"
+        }
+      ]
+    },
+    "VecmRank": {
+      "description": "Number of cointegrating relations used for conditional estimation.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Use a specified rank even if sequential tests disagree.",
+          "properties": {
+            "fixed": {
+              "additionalProperties": false,
+              "properties": {
+                "rank": {
+                  "description": "Number of relations, from zero through the series count.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "rank"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "fixed"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "trace",
+          "description": "First null rank retained by the sequential five-percent trace tests.",
+          "type": "string"
+        },
+        {
+          "const": "max_eigen",
+          "description": "First null rank retained by the sequential five-percent largest-root tests.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/vecm_system_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit a Gaussian Johansen system with rank selection, subspace restrictions and forecasts.",
+  "examples": [
+    {
+      "alpha_basis": null,
+      "beta_basis": null,
+      "case": "constant",
+      "horizon": 2,
+      "lags": 2,
+      "levels": [
+        [
+          1.0,
+          3.0
+        ],
+        [
+          3.0,
+          2.0
+        ],
+        [
+          2.0,
+          4.0
+        ],
+        [
+          2.0,
+          2.0
+        ],
+        [
+          5.0,
+          3.0
+        ],
+        [
+          7.0,
+          6.0
+        ],
+        [
+          6.0,
+          7.0
+        ],
+        [
+          8.0,
+          7.0
+        ],
+        [
+          6.0,
+          6.0
+        ],
+        [
+          5.0,
+          4.0
+        ],
+        [
+          7.0,
+          5.0
+        ],
+        [
+          9.0,
+          8.0
+        ]
+      ],
+      "names": [
+        "y",
+        "x"
+      ],
+      "normalization": [
+        "y"
+      ],
+      "rank": {
+        "fixed": {
+          "rank": 1
+        }
+      }
+    }
+  ],
+  "properties": {
+    "alpha_basis": {
+      "description": "Full-column-rank basis A in alpha = A phi, one row per equation.\nOmit for unrestricted adjustment. A zero row imposes weak exogeneity.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "beta_basis": {
+      "description": "Full-column-rank basis H in beta = H psi, one row per series followed\nby the restricted deterministic term, if any. Omit for unrestricted beta.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "case": {
+      "$ref": "#/$defs/JohansenCase",
+      "description": "Deterministic terms and critical value family."
+    },
+    "horizon": {
+      "description": "Number of future dates, zero for estimation only.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lags": {
+      "description": "Positive autoregressive order in levels, one more than the number of lagged changes.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "levels": {
+      "description": "Complete equally spaced levels, oldest date first, one row per date.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Distinct column labels for two to twelve series, up to eleven in cases II and IV.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "normalization": {
+      "default": [],
+      "description": "Ordered labels of the rows of beta to set to identity, empty for automatic pivoting.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "rank": {
+      "$ref": "#/$defs/VecmRank",
+      "description": "Fixed rank or a sequential rule applied before any restrictions."
+    }
+  },
+  "required": [
+    "levels",
+    "names",
+    "lags",
+    "case",
+    "rank",
+    "horizon"
+  ],
+  "title": "VecmSystemSpec",
+  "type": "object"
+}

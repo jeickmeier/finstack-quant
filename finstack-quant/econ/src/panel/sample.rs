@@ -57,6 +57,8 @@ pub enum SampleReason {
     OutsidePeers,
     /// The period ends after the data cutoff.
     AfterDataCutoff,
+    /// The selected fiscal period would exceed the forecast origin.
+    AfterOrigin,
     /// The release was unavailable as of the decision day.
     NotReleased,
     /// A later release was eligible for the same entity and period.
@@ -149,6 +151,10 @@ pub struct Sample {
 /// are rejected. Returns a computation error for an unrepresentable change.
 /// A valid sample can be empty when every row is excluded.
 pub fn sample(spec: &SampleSpec) -> Result<Sample> {
+    sample_through(spec, i32::MAX)
+}
+
+pub(crate) fn sample_through(spec: &SampleSpec, origin: i32) -> Result<Sample> {
     let peers = validate(spec)?;
     let mut order: Vec<_> = (0..spec.rows.len()).collect();
     order.sort_unstable_by_key(|&i| {
@@ -166,6 +172,8 @@ pub fn sample(spec: &SampleSpec) -> Result<Sample> {
         previous = Some(row);
         reasons[i] = if !peers.contains(row.entity.as_str()) {
             Some(SampleReason::OutsidePeers)
+        } else if row.period > origin {
+            Some(SampleReason::AfterOrigin)
         } else if row.period_end > spec.data_cutoff {
             Some(SampleReason::AfterDataCutoff)
         } else if row.available > spec.as_of {

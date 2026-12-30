@@ -11,9 +11,11 @@
       try {
         const { default: init, econ } = await import('../../index.js');
         const { econCases } = await import('../facade/econ_cases.mjs');
+        const { boundedDraws } = await import('../facade/econ_dated.mjs');
         const { financeCases } = await import('../facade/econ_finance.mjs');
-        await init();
-        results.textContent = '';
+        const { memory } = await init();
+        boundedDraws(econ, memory);
+        results.textContent = 'Draw batch memory check passed\n';
         for (const [name, check] of Object.entries({ ...econCases, ...financeCases })) {
           results.textContent += `${name} … `;
           check(econ);

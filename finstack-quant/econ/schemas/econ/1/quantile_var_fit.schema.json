@@ -1,0 +1,496 @@
+{
+  "$defs": {
+    "BootstrapFit": {
+      "additionalProperties": false,
+      "description": "Bootstrap inference for every coefficient, flattened in quantile then coefficient order.\n\nUncertainty is absent if fewer than two draws succeed or more than 5% fail.\nIntervals are pointwise. They do not provide simultaneous coverage across terms.",
+      "properties": {
+        "cluster_count": {
+          "description": "Distinct resampling groups, absent for independent rows.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "failed": {
+          "description": "Number of failed fits omitted from every coefficient's distribution.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "level": {
+          "description": "Requested central coverage probability.",
+          "format": "double",
+          "type": "number"
+        },
+        "lower": {
+          "description": "Lower interpolated percentiles in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "replications": {
+          "description": "Number of attempted draws, including failures.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Initial seed used for all requested terms.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "std_errors": {
+          "description": "Sample deviations of successful estimates, in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Upper interpolated percentiles in coefficient units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "warnings": {
+          "description": "Limitations from small group counts, failed draws or suppressed inference.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "seed",
+        "replications",
+        "level",
+        "failed",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "QuantileFit": {
+      "additionalProperties": false,
+      "description": "Results ordered by increasing requested probability. Fits are unconstrained across quantiles.",
+      "properties": {
+        "coefficients": {
+          "description": "Coefficients in original units, by quantile then term.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "crossings": {
+          "description": "Total adjacent quantile inversions over the fitted observations, excluding numerical ties.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "duality_gaps": {
+          "description": "Absolute difference between the realized loss and its dual bound, in response units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "feasibility": {
+          "description": "Largest normalized constraint violation per quantile, including the residual decomposition.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fitted": {
+          "description": "Conditional quantiles in response units, by quantile then training observation.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "intercept": {
+          "description": "Whether each coefficient vector includes a leading constant.",
+          "type": "boolean"
+        },
+        "iterations": {
+          "description": "Interior point iterations in quantile order, zero for exact intercept-only fits.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "n_obs": {
+          "description": "Number of observations used for every fit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Coefficient labels, starting with \"intercept\" when a constant was fitted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "objectives": {
+          "description": "Summed asymmetric absolute losses in original response units, one per quantile.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "quantiles": {
+          "description": "Probability associated with each row of coefficients and fitted values.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "residuals": {
+          "description": "Observed minus fitted responses, by quantile then training observation.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "uncertainty": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BootstrapFit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional bootstrap summaries flattened in quantile-major, then coefficient order."
+        }
+      },
+      "required": [
+        "names",
+        "intercept",
+        "quantiles",
+        "coefficients",
+        "fitted",
+        "residuals",
+        "n_obs",
+        "crossings",
+        "objectives",
+        "iterations",
+        "duality_gaps",
+        "feasibility"
+      ],
+      "type": "object"
+    },
+    "QuantileVarPath": {
+      "additionalProperties": false,
+      "description": "Structural shock propagation at a fixed conditional probability level.",
+      "properties": {
+        "coefficients": {
+          "description": "Reduced coefficients by response then constant and lag-major series.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "forecasts": {
+          "description": "Recursive plug-in path by step then response, in original units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "irf": {
+          "description": "Unit structural shock responses by horizon from zero, response and shock.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "quantile": {
+          "description": "Common probability for the conditional equations.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "quantile",
+        "coefficients",
+        "forecasts",
+        "irf"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_var_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Equation-wise quantile regressions, crossing diagnostics and one path per quantile. Forecasts are recursive plug-in paths in outcome units. Responses are indexed by horizon from zero, response and one-unit structural shock in supplied order.",
+  "examples": [
+    {
+      "crossings": 0,
+      "equations": [
+        {
+          "coefficients": [
+            [
+              0.190476190476,
+              0.238095238095,
+              0.809523809524
+            ]
+          ],
+          "crossings": 0,
+          "duality_gaps": [
+            7.44959649523e-14
+          ],
+          "feasibility": [
+            4.4408920985e-16
+          ],
+          "fitted": [
+            [
+              -1.0,
+              4.0,
+              -1.28571428571,
+              1.42857142857,
+              3.42857142857,
+              3.0,
+              4.14285714286,
+              4.85714285714,
+              -3.7619047619
+            ]
+          ],
+          "intercept": true,
+          "iterations": [
+            7
+          ],
+          "n_obs": 9,
+          "names": [
+            "intercept",
+            "lag_1::a",
+            "lag_1::b"
+          ],
+          "objectives": [
+            10.0952380952
+          ],
+          "quantiles": [
+            0.5
+          ],
+          "residuals": [
+            [
+              -4.01900734914e-14,
+              -8.881784197e-16,
+              -3.71428571429,
+              -1.42857142857,
+              1.57142857143,
+              6.2172489379e-15,
+              1.85714285714,
+              -7.85714285714,
+              3.7619047619
+            ]
+          ],
+          "uncertainty": null
+        },
+        {
+          "coefficients": [
+            [
+              4.55315315315,
+              -0.250450450451,
+              -1.15855855856,
+              0.805405405405
+            ]
+          ],
+          "crossings": 0,
+          "duality_gaps": [
+            1.32449606838e-12
+          ],
+          "feasibility": [
+            7.27097337567e-16
+          ],
+          "fitted": [
+            [
+              5.0,
+              2.23243243243,
+              3.0,
+              2.32972972973,
+              3.94594594594,
+              3.4,
+              4.0,
+              -4.0,
+              9.93873873874
+            ]
+          ],
+          "intercept": true,
+          "iterations": [
+            7
+          ],
+          "n_obs": 9,
+          "names": [
+            "intercept",
+            "lag_1::a",
+            "lag_1::b",
+            "current::a"
+          ],
+          "objectives": [
+            6.69369369369
+          ],
+          "quantiles": [
+            0.5
+          ],
+          "residuals": [
+            [
+              2.21156426505e-13,
+              -5.23243243243,
+              1.39444011893e-13,
+              1.67027027027,
+              -1.94594594594,
+              0.600000000002,
+              2.49400500252e-12,
+              -2.39275266267e-12,
+              -3.93873873874
+            ]
+          ],
+          "uncertainty": null
+        }
+      ],
+      "n_obs": 9,
+      "names": [
+        "a",
+        "b"
+      ],
+      "paths": [
+        {
+          "coefficients": [
+            [
+              0.190476190476,
+              0.238095238095,
+              0.809523809524
+            ],
+            [
+              4.70656370656,
+              -0.0586872586875,
+              -0.506563706564
+            ]
+          ],
+          "forecasts": [
+            [
+              5.04761904762,
+              1.66718146718
+            ],
+            [
+              2.74191334191,
+              3.56579915823
+            ],
+            [
+              3.72991201902,
+              2.73934389051
+            ]
+          ],
+          "irf": [
+            1.0,
+            0.0,
+            0.805405405405,
+            1.0,
+            0.89009009009,
+            0.809523809524,
+            -0.466676406136,
+            -0.506563706564,
+            -0.165859450184,
+            -0.217331617332,
+            0.184164382686,
+            0.209098055584,
+            0.109595107368,
+            0.117524231346,
+            -0.0835571558516,
+            -0.0931668892247
+          ],
+          "quantile": 0.5
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "crossings": {
+      "description": "Total training inversions across all conditional equations, excluding numerical ties.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "equations": {
+      "description": "Conditional regressions with lagged terms followed by earlier current series.",
+      "items": {
+        "$ref": "#/$defs/QuantileFit"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Number of common fitted dates after lagging.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Series and structural shock order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "paths": {
+      "description": "Reduced laws, forecasts and structural unit responses in quantile order.",
+      "items": {
+        "$ref": "#/$defs/QuantileVarPath"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "n_obs",
+    "equations",
+    "crossings",
+    "paths"
+  ],
+  "title": "QuantileVarFit",
+  "type": "object"
+}

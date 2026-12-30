@@ -15,6 +15,14 @@ are exactly zero, split all mass evenly across those components.
 The resulting weights reflect marginal past performance and omit
 cross-model error covariance.
 
+`granger_ramanathan` takes the same window and jointly minimizes the
+mean squared error of the blend over nonnegative weights that sum to
+one. This variant has no intercept. The unit sum allows fitting directly
+to the paired component errors. A zero error matrix gives equal weights.
+Multiple solutions can attain the same objective with collinear errors.
+The [independent controls](../../../../finstack-quant/econ/tests/golden/accuracy.md)
+include an interior optimum and a binding nonnegativity constraint.
+
 Combination matching groups
 archived and newly issued forecasts by issuer, target, unit, scenario,
 update slot, fiscal horizon and whether the decision followed period close.

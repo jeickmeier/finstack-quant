@@ -8,7 +8,9 @@ identify relevant scope. The [Julia comparisons](julia/README.md) record
 public calls, matching cases and observed differences. The [inventory
 reconciliation](INVENTORY.md) accounts for all 338 source rows. All rows
 remain partial against the [roadmap](../../../../docs/plans/todo/ECON-2026-12-13-PARITY.md).
-The original controls use synthetic inputs. The [empirical extension](2026-12-29-empirical.md) also uses public reference data. See the [method records](../../../../docs/decisions/financial/econ/README.md)
+The original controls use synthetic inputs. The [empirical extension](2026-12-29-empirical.md) also uses public reference data. The [time-series evidence](2026-12-29-stage9.md)
+connects all nine milestones to independent controls and two held-out comparisons.
+See the [method records](../../../../docs/decisions/financial/econ/README.md)
 and [published references](../../../../docs/REFERENCES.md#econometrics).
 
 The [time-series extension](2026-12-29-time-series.md) records exact-date

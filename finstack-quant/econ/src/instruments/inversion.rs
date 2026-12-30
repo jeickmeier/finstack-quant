@@ -64,7 +64,7 @@ pub struct AndersonRubinSetFit {
     pub panel: Option<PanelSummary>,
 }
 
-fn runs(grid: &[f64], accepted: &[bool]) -> Vec<AndersonRubinComponent> {
+pub(crate) fn runs(grid: &[f64], accepted: &[bool]) -> Vec<AndersonRubinComponent> {
     let mut result = Vec::new();
     let mut i = 0;
     while i < grid.len() {
@@ -89,7 +89,7 @@ fn runs(grid: &[f64], accepted: &[bool]) -> Vec<AndersonRubinComponent> {
 
 // Solve a b² + 2 h b + c <= 0. The product of roots avoids cancellation
 // in the smaller root when the two endpoint magnitudes differ sharply.
-fn quadratic(a: f64, h: f64, c: f64, scale: f64) -> Result<Vec<AndersonRubinComponent>> {
+pub(crate) fn quadratic(a: f64, h: f64, c: f64, scale: f64) -> Result<Vec<AndersonRubinComponent>> {
     let interval = |lower, upper| AndersonRubinComponent {
         lower,
         upper,

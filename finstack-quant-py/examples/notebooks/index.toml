@@ -286,6 +286,7 @@ notebooks = [
   "08_econometrics/vintage_forecast",
   "08_econometrics/macro_releases",
   "08_econometrics/empirical_methods",
+  "08_econometrics/time_series",
   "08_econometrics/instrumental_variables",
   "08_econometrics/policy_effects",
   "08_econometrics/sector_scenarios",

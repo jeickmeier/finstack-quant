@@ -1,0 +1,110 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/quantile_var_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit recursive conditional quantile systems and trace structural unit shocks.",
+  "examples": [
+    {
+      "horizon": 3,
+      "lags": 1,
+      "names": [
+        "a",
+        "b"
+      ],
+      "quantiles": [
+        0.5
+      ],
+      "values": [
+        [
+          -5.0,
+          0.0
+        ],
+        [
+          -1.0,
+          5.0
+        ],
+        [
+          4.0,
+          -3.0
+        ],
+        [
+          -5.0,
+          3.0
+        ],
+        [
+          0.0,
+          4.0
+        ],
+        [
+          5.0,
+          2.0
+        ],
+        [
+          3.0,
+          4.0
+        ],
+        [
+          6.0,
+          4.0
+        ],
+        [
+          -3.0,
+          -4.0
+        ],
+        [
+          0.0,
+          6.0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "horizon": {
+      "description": "Positive number of forecast periods. Responses also include impact.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lags": {
+      "description": "Positive common lag count for all equations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Distinct labels defining both series and recursive shock order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "quantiles": {
+      "description": "Strictly increasing probability levels between zero and one.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "values": {
+      "description": "Equally spaced observations, oldest first, then series in original units.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "values",
+    "lags",
+    "quantiles",
+    "horizon"
+  ],
+  "title": "QuantileVarSpec",
+  "type": "object"
+}

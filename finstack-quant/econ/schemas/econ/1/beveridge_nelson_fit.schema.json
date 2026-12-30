@@ -1,0 +1,290 @@
+{
+  "$defs": {
+    "ArimaFit": {
+      "additionalProperties": false,
+      "description": "Conditional estimates for the differenced equation and forecasts in levels.",
+      "properties": {
+        "aic": {
+          "description": "Conditional Gaussian AIC, counting the variance as a fitted parameter.",
+          "format": "double",
+          "type": "number"
+        },
+        "ar_radius": {
+          "description": "Largest inverse root modulus of the stationary AR polynomial, zero for p = 0.",
+          "format": "double",
+          "type": "number"
+        },
+        "bic": {
+          "description": "Conditional Gaussian BIC on the same sample and parameter count as AIC.",
+          "format": "double",
+          "type": "number"
+        },
+        "bic_by_order": {
+          "description": "Unrestricted BIC by candidate AR order, including unstable candidates.\nEmpty when selection is disabled. An unidentified candidate fails the search.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "coefficients": {
+          "description": "Optional constant in differenced units, followed by dimensionless AR\nand positive-sign MA coefficients, each block in increasing lag order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecast_variance": {
+          "description": "Forecast error variances in squared original units, conditional on fixed\ncoefficients and past innovations. Parameter uncertainty is excluded.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecasts": {
+          "description": "Conditional means for steps one through horizon in original series units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "innovations": {
+          "description": "One-step residuals from zero-based input row d + requested p onward.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Attempted damped steps of the retained nonlinear fit, zero for linear fits.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ma_radius": {
+          "description": "Largest inverse root modulus of the invertible MA polynomial, zero for q = 0.",
+          "format": "double",
+          "type": "number"
+        },
+        "n_obs": {
+          "description": "Number of innovations scored, equal to input length minus d and requested p.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p": {
+          "description": "Selected AR order. Equal to the requested order for a fixed fit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/ArimaSpec",
+          "description": "Requested orders, deterministic term, selection policy and horizon."
+        },
+        "variance": {
+          "description": "Conditional innovation sum of squares divided by n_obs, in squared units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "spec",
+        "p",
+        "n_obs",
+        "coefficients",
+        "innovations",
+        "variance",
+        "ar_radius",
+        "ma_radius",
+        "aic",
+        "bic",
+        "bic_by_order",
+        "iterations",
+        "forecasts",
+        "forecast_variance"
+      ],
+      "type": "object"
+    },
+    "ArimaSpec": {
+      "additionalProperties": false,
+      "description": "Non-seasonal model for x, the series after d ordinary differences.\nThe equation is `x[t] = c + Σ φ[j] x[t−j] + e[t] + Σ θ[j] e[t−j]`.",
+      "properties": {
+        "d": {
+          "description": "Ordinary differencing order, zero, one or two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "horizon": {
+          "description": "Positive number of future periods to forecast in original levels.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "intercept": {
+          "description": "Estimate an additive constant c in the differenced equation. With\none difference the long-run drift per period is c divided by 1 − Σ φ.",
+          "type": "boolean"
+        },
+        "p": {
+          "description": "AR order, or the largest candidate AR order when selecting by BIC.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Moving-average order. Zero uses linear least squares.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "select_p": {
+          "description": "Compare orders zero through p on identical response rows, choosing the\nstationary AR fit with lowest BIC. Requires q equal to zero.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "p",
+        "d",
+        "q",
+        "intercept",
+        "select_p",
+        "horizon"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/beveridge_nelson_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Long-horizon trend and transitory cycle in level units from the first scored innovation, periods, leading loss, drift per period, ARIMA estimates and long-run innovation loading. Coefficients use the full history and presample innovations are zero.",
+  "examples": [
+    {
+      "cycle": [
+        0.0376242945445,
+        0.181066917495,
+        0.324509540446,
+        -0.67958882021,
+        -0.392703574308,
+        0.611394786348
+      ],
+      "drift": 0.737704918033,
+      "loading": 0.856557377049,
+      "lost_start": 2,
+      "model": {
+        "aic": 36.1946396641,
+        "ar_radius": 0.167464114833,
+        "bic": 35.5699180717,
+        "bic_by_order": [],
+        "coefficients": [
+          0.861244019139,
+          -0.167464114833
+        ],
+        "forecast_variance": [
+          8.97607655502
+        ],
+        "forecasts": [
+          7.02392344498
+        ],
+        "innovations": [
+          0.306220095694,
+          1.30622009569,
+          2.47368421053,
+          -4.35885167464,
+          -3.53110047847,
+          3.8038277512
+        ],
+        "iterations": 0,
+        "ma_radius": 0.0,
+        "n_obs": 6,
+        "p": 1,
+        "spec": {
+          "d": 1,
+          "horizon": 1,
+          "intercept": true,
+          "p": 1,
+          "q": 0,
+          "select_p": false
+        },
+        "variance": 8.97607655502
+      },
+      "periods": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "trend": [
+        2.96237570546,
+        4.8189330825,
+        7.67549045955,
+        4.67958882021,
+        2.39270357431,
+        6.38860521365
+      ]
+    }
+  ],
+  "properties": {
+    "cycle": {
+      "description": "Observed levels less the permanent component.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "drift": {
+      "description": "Long-run expected level increment per period.",
+      "format": "double",
+      "type": "number"
+    },
+    "loading": {
+      "description": "Eventual permanent level response to one unit of innovation.",
+      "format": "double",
+      "type": "number"
+    },
+    "lost_start": {
+      "description": "Number of levels consumed by differencing and AR conditioning.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "model": {
+      "$ref": "#/$defs/ArimaFit",
+      "description": "Full-sample conditional fit, including its one-step level forecast."
+    },
+    "periods": {
+      "description": "Dates beginning at the first scored innovation.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "trend": {
+      "description": "Long-horizon conditional levels after removing future drift.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "periods",
+    "lost_start",
+    "drift",
+    "loading",
+    "trend",
+    "cycle",
+    "model"
+  ],
+  "title": "BeveridgeNelsonFit",
+  "type": "object"
+}

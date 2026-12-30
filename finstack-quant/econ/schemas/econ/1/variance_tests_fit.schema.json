@@ -1,0 +1,471 @@
+{
+  "$defs": {
+    "SimulatedTail": {
+      "additionalProperties": false,
+      "description": "A simulated upper-tail test on the signed statistic or its absolute value.",
+      "properties": {
+        "critical": {
+          "description": "Upper order statistic at ceil(level × (replications + 1)).",
+          "format": "double",
+          "type": "number"
+        },
+        "exceedances": {
+          "description": "Number of draws at least as extreme as the observed statistic.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Inclusive add-one probability, with resolution 1 / (replications + 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "reject": {
+          "description": "The statistic exceeds the critical value, counting numerical ties against rejection.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "critical",
+        "exceedances",
+        "p_value",
+        "reject"
+      ],
+      "type": "object"
+    },
+    "VarianceHorizon": {
+      "additionalProperties": false,
+      "description": "Variance-scaling evidence for one horizon.",
+      "properties": {
+        "first_response": {
+          "description": "Date of the first usable difference at this horizon.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "horizon": {
+          "description": "Periods per overlapping difference.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Two-sided normal probability for the homoskedastic statistic.",
+          "format": "double",
+          "type": "number"
+        },
+        "ratio": {
+          "description": "Debiased sample variance ratio of q-period to one-period changes.",
+          "format": "double",
+          "type": "number"
+        },
+        "robust_p_value": {
+          "description": "Unadjusted two-sided normal probability for the robust statistic.",
+          "format": "double",
+          "type": "number"
+        },
+        "robust_statistic": {
+          "description": "Heteroskedasticity-robust Lo–MacKinlay statistic.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Homoskedastic Lo–MacKinlay statistic.",
+          "format": "double",
+          "type": "number"
+        },
+        "wild_test": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SimulatedTail"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional simulated absolute robust statistic test with drift refitted in each draw."
+        },
+        "wright": {
+          "description": "Wright tests in R1, R2, S1, S2 order.",
+          "items": {
+            "$ref": "#/$defs/WrightRatio"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "horizon",
+        "first_response",
+        "ratio",
+        "statistic",
+        "p_value",
+        "robust_statistic",
+        "robust_p_value",
+        "wright"
+      ],
+      "type": "object"
+    },
+    "VarianceWild": {
+      "description": "Independent Kim wild-bootstrap multiplier for each demeaned increment.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Independent standard normal draws.",
+          "type": "string"
+        },
+        {
+          "const": "rademacher",
+          "description": "Independent equiprobable signs.",
+          "type": "string"
+        }
+      ]
+    },
+    "WrightRatio": {
+      "additionalProperties": false,
+      "description": "One of the four rank or sign tests at a specified horizon.",
+      "properties": {
+        "ratio": {
+          "description": "Sum of squared overlapping score sums divided by q times the score sum of squares.",
+          "format": "double",
+          "type": "number"
+        },
+        "score": {
+          "$ref": "#/$defs/WrightScore",
+          "description": "Score type and critical-value source."
+        },
+        "statistic": {
+          "description": "Signed standardized departure of the score ratio from one.",
+          "format": "double",
+          "type": "number"
+        },
+        "test": {
+          "$ref": "#/$defs/SimulatedTail",
+          "description": "Conditional permutation or random-sign inference on the absolute statistic."
+        }
+      },
+      "required": [
+        "score",
+        "ratio",
+        "statistic",
+        "test"
+      ],
+      "type": "object"
+    },
+    "WrightScore": {
+      "description": "Wright score transformation and its null randomization.",
+      "oneOf": [
+        {
+          "const": "r1",
+          "description": "Centered pooled midranks, permuted under exchangeability.",
+          "type": "string"
+        },
+        {
+          "const": "r2",
+          "description": "Centered inverse normal scores at midrank / (n+1), permuted under exchangeability.",
+          "type": "string"
+        },
+        {
+          "const": "s1",
+          "description": "Positive versus nonpositive increments, simulated under independent fair signs.",
+          "type": "string"
+        },
+        {
+          "const": "s2",
+          "description": "Above versus at or below the sample mean, permuted under exchangeability.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/variance_tests_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Ordered overlapping debiased variance ratios with homoskedastic and robust two-sided normal tests, both Chow–Denning maximum absolute tests with Sidak calibration, and Wright rank, normal-score and sign tests. Simulated absolute-statistic probabilities use inclusive add-one tails. Rank permutations condition on observed ties. Optional wild results include joint and horizon-specific tests.",
+  "examples": [
+    {
+      "chow_denning": 2.21940320549,
+      "chow_denning_p_value": 0.0522185167027,
+      "critical_source": "normal_and_infinite_df_studentized_maximum_modulus",
+      "deterministic": "estimated_constant_drift",
+      "first": 20,
+      "joint_critical": 2.23647664456,
+      "joint_wild_test": {
+        "critical": 5.09503896559,
+        "exceedances": 10,
+        "p_value": 0.275,
+        "reject": false
+      },
+      "lag_selection": "fixed_horizons",
+      "last": 30,
+      "level": 0.95,
+      "n_obs": 11,
+      "normal_critical": 1.95996398454,
+      "null": "random_walk_variance_scaling",
+      "replications": 39,
+      "robust_chow_denning": 2.19620130031,
+      "robust_chow_denning_p_value": 0.0553667285477,
+      "seed": 901,
+      "tail": "two_sided",
+      "tests": [
+        {
+          "first_response": 22,
+          "horizon": 2,
+          "p_value": 0.0264593057826,
+          "ratio": 0.298163082437,
+          "robust_p_value": 0.0280775383539,
+          "robust_statistic": -2.19620130031,
+          "statistic": -2.21940320549,
+          "wild_test": {
+            "critical": 4.104786411,
+            "exceedances": 7,
+            "p_value": 0.2,
+            "reject": false
+          },
+          "wright": [
+            {
+              "ratio": 0.193251533742,
+              "score": "r1",
+              "statistic": -2.55116265222,
+              "test": {
+                "critical": 2.46871062734,
+                "exceedances": 1,
+                "p_value": 0.05,
+                "reject": true
+              }
+            },
+            {
+              "ratio": 0.20877677815,
+              "score": "r2",
+              "statistic": -2.50206751866,
+              "test": {
+                "critical": 2.35380197369,
+                "exceedances": 1,
+                "p_value": 0.05,
+                "reject": true
+              }
+            },
+            {
+              "ratio": 0.2,
+              "score": "s1",
+              "statistic": -2.52982212813,
+              "test": {
+                "critical": 1.8973665961,
+                "exceedances": 1,
+                "p_value": 0.05,
+                "reject": true
+              }
+            },
+            {
+              "ratio": 0.2,
+              "score": "s2",
+              "statistic": -2.52982212813,
+              "test": {
+                "critical": 2.52982212813,
+                "exceedances": 2,
+                "p_value": 0.075,
+                "reject": false
+              }
+            }
+          ]
+        },
+        {
+          "first_response": 23,
+          "horizon": 3,
+          "p_value": 0.128072754273,
+          "ratio": 0.282642089094,
+          "robust_p_value": 0.107286849216,
+          "robust_statistic": -1.61050869308,
+          "statistic": -1.52174593002,
+          "wild_test": {
+            "critical": 5.09503896559,
+            "exceedances": 13,
+            "p_value": 0.35,
+            "reject": false
+          },
+          "wright": [
+            {
+              "ratio": 0.131901840491,
+              "score": "r1",
+              "statistic": -1.84151428597,
+              "test": {
+                "critical": 1.7807811882,
+                "exceedances": 0,
+                "p_value": 0.025,
+                "reject": true
+              }
+            },
+            {
+              "ratio": 0.13933627827,
+              "score": "r2",
+              "statistic": -1.82574346187,
+              "test": {
+                "critical": 1.78860258731,
+                "exceedances": 0,
+                "p_value": 0.025,
+                "reject": true
+              }
+            },
+            {
+              "ratio": 0.266666666667,
+              "score": "s1",
+              "statistic": -1.55563491861,
+              "test": {
+                "critical": 1.55563491861,
+                "exceedances": 6,
+                "p_value": 0.175,
+                "reject": false
+              }
+            },
+            {
+              "ratio": 0.266666666667,
+              "score": "s2",
+              "statistic": -1.55563491861,
+              "test": {
+                "critical": 1.55563491861,
+                "exceedances": 8,
+                "p_value": 0.225,
+                "reject": false
+              }
+            }
+          ]
+        }
+      ],
+      "wild": "normal"
+    }
+  ],
+  "properties": {
+    "chow_denning": {
+      "description": "Maximum absolute homoskedastic test across supplied horizons.",
+      "format": "double",
+      "type": "number"
+    },
+    "chow_denning_p_value": {
+      "description": "Asymptotic joint probability from the studentized maximum modulus bound.",
+      "format": "double",
+      "type": "number"
+    },
+    "critical_source": {
+      "description": "Asymptotic reference distributions for individual and joint tests.",
+      "type": "string"
+    },
+    "deterministic": {
+      "description": "Drift convention for variance ratios.",
+      "type": "string"
+    },
+    "first": {
+      "description": "Date of the first level.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "joint_critical": {
+      "description": "Shared Šidák critical value for both maximum tests.",
+      "format": "double",
+      "type": "number"
+    },
+    "joint_wild_test": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SimulatedTail"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional wild calibration of the maximum absolute robust statistic."
+    },
+    "lag_selection": {
+      "description": "Horizon selection convention.",
+      "type": "string"
+    },
+    "last": {
+      "description": "Last level and common final response date.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "level": {
+      "description": "Critical probability for individual and joint thresholds.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_obs": {
+      "description": "Original level count, one greater than the number of increments.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "normal_critical": {
+      "description": "Critical absolute statistic for each individual Lo–MacKinlay test.",
+      "format": "double",
+      "type": "number"
+    },
+    "null": {
+      "description": "Variance-scaling null. Wright tests make additional exchangeability or sign assumptions.",
+      "type": "string"
+    },
+    "replications": {
+      "description": "Number of replications per simulated null.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "robust_chow_denning": {
+      "description": "Maximum absolute robust test across supplied horizons.",
+      "format": "double",
+      "type": "number"
+    },
+    "robust_chow_denning_p_value": {
+      "description": "Corresponding asymptotic joint probability for the robust statistic.",
+      "format": "double",
+      "type": "number"
+    },
+    "seed": {
+      "description": "Seed for rank permutations, signs and wild multipliers on independent PCG64 streams.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "tail": {
+      "description": "Two-sided tests at each horizon, maximum absolute statistics for joint tests.",
+      "type": "string"
+    },
+    "tests": {
+      "description": "Horizon results in supplied order.",
+      "items": {
+        "$ref": "#/$defs/VarianceHorizon"
+      },
+      "type": "array"
+    },
+    "wild": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VarianceWild"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional Kim multiplier distribution."
+    }
+  },
+  "required": [
+    "n_obs",
+    "first",
+    "last",
+    "null",
+    "tail",
+    "deterministic",
+    "lag_selection",
+    "critical_source",
+    "level",
+    "replications",
+    "seed",
+    "normal_critical",
+    "chow_denning",
+    "chow_denning_p_value",
+    "robust_chow_denning",
+    "robust_chow_denning_p_value",
+    "joint_critical",
+    "tests"
+  ],
+  "title": "VarianceTestsFit",
+  "type": "object"
+}

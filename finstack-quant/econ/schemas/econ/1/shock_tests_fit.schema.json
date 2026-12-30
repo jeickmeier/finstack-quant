@@ -1,0 +1,234 @@
+{
+  "$defs": {
+    "NormalityTest": {
+      "additionalProperties": false,
+      "description": "Dimensionless normality statistic with its nominal asymptotic probability.",
+      "properties": {
+        "df": {
+          "description": "Degrees of freedom for chi-squared tests, absent for other laws.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "p_value": {
+          "description": "Upper-tail probability, two-sided for Mardia kurtosis.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Test statistic on the indicated reference scale.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "statistic",
+        "p_value"
+      ],
+      "type": "object"
+    },
+    "ShockPair": {
+      "additionalProperties": false,
+      "description": "Pairwise dependence diagnostics on marginally standardized shocks.",
+      "properties": {
+        "cramer_von_mises": {
+          "description": "Mean squared joint versus product empirical CDF discrepancy.",
+          "format": "double",
+          "type": "number"
+        },
+        "distance_covariance": {
+          "description": "Biased squared distance covariance.",
+          "format": "double",
+          "type": "number"
+        },
+        "first": {
+          "description": "First zero-based column.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hsic": {
+          "description": "Biased Gaussian-kernel Hilbert–Schmidt independence criterion.",
+          "format": "double",
+          "type": "number"
+        },
+        "second": {
+          "description": "Second zero-based column.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "first",
+        "second",
+        "distance_covariance",
+        "hsic",
+        "cramer_von_mises"
+      ],
+      "type": "object"
+    },
+    "ShockStatistic": {
+      "additionalProperties": false,
+      "description": "Permutation reference conditional on the supplied component observations.",
+      "properties": {
+        "exceedances": {
+          "description": "Permuted draws at least as extreme as the observed statistic.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Plus-one upper-tail probability including ties.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Sample dependence measure, zero under exact empirical independence.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "statistic",
+        "exceedances",
+        "p_value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/shock_tests_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Joint permutation tests for distance covariance, Gaussian-kernel independence and empirical distribution discrepancies, pairwise statistics, marginal Jarque–Bera tests and number of Gaussian nulls retained by Holm correction. Diagnostics condition on the supplied shocks without refitting the identification step.",
+  "examples": [
+    {
+      "cramer_von_mises": {
+        "exceedances": 31,
+        "p_value": 1.0,
+        "statistic": 0.0
+      },
+      "distance_covariance": {
+        "exceedances": 31,
+        "p_value": 1.0,
+        "statistic": 0.0
+      },
+      "gaussian_count": 2,
+      "hsic": {
+        "exceedances": 31,
+        "p_value": 1.0,
+        "statistic": 0.0
+      },
+      "n_obs": 8,
+      "names": [
+        "a",
+        "b"
+      ],
+      "normality": [
+        {
+          "df": 2,
+          "p_value": 0.513417119033,
+          "statistic": 1.33333333333
+        },
+        {
+          "df": 2,
+          "p_value": 0.846481724891,
+          "statistic": 0.333333333333
+        }
+      ],
+      "pairs": [
+        {
+          "cramer_von_mises": 0.0,
+          "distance_covariance": 0.0,
+          "first": 0,
+          "hsic": 0.0,
+          "second": 1
+        }
+      ],
+      "permutations": 31,
+      "retained": [
+        0,
+        1
+      ]
+    }
+  ],
+  "properties": {
+    "cramer_von_mises": {
+      "$ref": "#/$defs/ShockStatistic",
+      "description": "Empirical CDF discrepancy integrated over the joint empirical measure."
+    },
+    "distance_covariance": {
+      "$ref": "#/$defs/ShockStatistic",
+      "description": "Sum of squared distance covariances against all later columns as a block."
+    },
+    "gaussian_count": {
+      "description": "Number of nonrejections, a screening diagnostic rather than a structural rank estimate.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "hsic": {
+      "$ref": "#/$defs/ShockStatistic",
+      "description": "Joint dHSIC using a unit-bandwidth Gaussian kernel on each standardized component."
+    },
+    "n_obs": {
+      "description": "Number of complete dates.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Component order used throughout the diagnostics.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "normality": {
+      "description": "Asymptotic Jarque–Bera tests in shock order.",
+      "items": {
+        "$ref": "#/$defs/NormalityTest"
+      },
+      "type": "array"
+    },
+    "pairs": {
+      "description": "Pairwise statistics in lexicographic order.",
+      "items": {
+        "$ref": "#/$defs/ShockPair"
+      },
+      "type": "array"
+    },
+    "permutations": {
+      "description": "Simulated reference sample size per test.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "retained": {
+      "description": "Zero-based component indices whose marginal Gaussian null survives Holm correction.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "n_obs",
+    "names",
+    "permutations",
+    "distance_covariance",
+    "hsic",
+    "cramer_von_mises",
+    "pairs",
+    "normality",
+    "retained",
+    "gaussian_count"
+  ],
+  "title": "ShockTestsFit",
+  "type": "object"
+}

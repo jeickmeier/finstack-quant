@@ -1,0 +1,47 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/periodogram_test_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Test a dominant periodic component and cumulative spectral departures from Gaussian white noise.",
+  "examples": [
+    {
+      "periods": null,
+      "y": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        -1.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  ],
+  "properties": {
+    "periods": {
+      "description": "Optional consecutive increasing dates. Omit for regularly spaced rows.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "y": {
+      "description": "Five or more finite measurements from oldest to newest.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y"
+  ],
+  "title": "PeriodogramTestSpec",
+  "type": "object"
+}

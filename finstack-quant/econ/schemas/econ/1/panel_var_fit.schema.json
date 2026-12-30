@@ -1,0 +1,1978 @@
+{
+  "$defs": {
+    "DynamicPanelFit": {
+      "additionalProperties": false,
+      "description": "Dynamic panel GMM estimates and serial-correlation and overidentification diagnostics.",
+      "properties": {
+        "ar1": {
+          "$ref": "#/$defs/SerialMomentTest",
+          "description": "First-order serial correlation, normally expected after differencing."
+        },
+        "ar2": {
+          "$ref": "#/$defs/SerialMomentTest",
+          "description": "Second-order serial correlation, which can invalidate lagged instruments."
+        },
+        "coefficients": {
+          "description": "Level equation slopes in original outcome units per input unit.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Raw issuer-robust covariance in coefficient order, even for unsupported terms.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "df": {
+          "description": "Instrument count minus parameter count.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "entities": {
+          "description": "Number of distinct issuers contributing moments.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hansen_j": {
+          "description": "Efficient quadratic form of summed issuer moments for overidentified two-step fits.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "instrument_rows": {
+          "description": "Available equations per instrument including observed zeros. For principal\ncomponents this counts rows supporting at least one resolved loading.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "instruments": {
+          "description": "Retained instruments in estimation order, with control instruments last.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "names": {
+          "description": "Lagged outcome first, then contemporaneous controls.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "p_value": {
+          "description": "Upper-tail chi-square probability for Hansen's test.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "residuals": {
+          "description": "Observed minus fitted first differences in retained row order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "description": "Zero-based source indices of retained equation dates, sorted by entity and period.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "std_errors": {
+          "description": "Robust standard errors. Null for unresolved variance or a slope\nunidentified after deleting a single issuer.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "two_step": {
+          "description": "Whether the efficient second step was used.",
+          "type": "boolean"
+        },
+        "unavailable": {
+          "description": "Reason for withholding the overidentification test.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uncertainty_unavailable": {
+          "description": "Why one or more standard errors are unavailable.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "names",
+        "instruments",
+        "instrument_rows",
+        "rows",
+        "entities",
+        "two_step",
+        "coefficients",
+        "covariance",
+        "std_errors",
+        "residuals",
+        "ar1",
+        "ar2",
+        "df"
+      ],
+      "type": "object"
+    },
+    "PanelVarModel": {
+      "additionalProperties": false,
+      "description": "A candidate lag order and moment window.",
+      "properties": {
+        "lags": {
+          "description": "Positive number of lags per endogenous series.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_lag": {
+          "description": "Deepest level instrument lag, inclusive.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "min_lag": {
+          "description": "Earliest level instrument, at least two periods back.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "lags",
+        "min_lag",
+        "max_lag"
+      ],
+      "type": "object"
+    },
+    "PanelVarScore": {
+      "additionalProperties": false,
+      "description": "Equation-wise overidentification scores summed over responses.",
+      "properties": {
+        "aic": {
+          "description": "Andrews–Lu AIC, absent for one step.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bic": {
+          "description": "Andrews–Lu BIC, absent for one step.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "df": {
+          "description": "Total overidentifying restrictions across equations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hq": {
+          "description": "Andrews–Lu HQ, absent for one step.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "instruments": {
+          "description": "Number of moment columns in each equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "model": {
+          "$ref": "#/$defs/PanelVarModel",
+          "description": "Candidate specification in input order."
+        },
+        "objective": {
+          "description": "Summed efficient criteria, null for one step. This is a selection\nobjective with correlated equations, without a joint chi-square claim.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "model",
+        "instruments",
+        "df"
+      ],
+      "type": "object"
+    },
+    "PanelVarWald": {
+      "additionalProperties": false,
+      "description": "Robust conditional exclusion test on all lags of one series.",
+      "properties": {
+        "cause": {
+          "description": "Label of the predictor being excluded.",
+          "type": "string"
+        },
+        "df": {
+          "description": "Number of lag restrictions.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Upper-tail chi-square probability when estimable.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "response": {
+          "description": "Label of the response equation.",
+          "type": "string"
+        },
+        "statistic": {
+          "description": "Wald statistic, absent for unsupported or singular restrictions.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cause",
+        "response",
+        "df"
+      ],
+      "type": "object"
+    },
+    "SerialMomentTest": {
+      "additionalProperties": false,
+      "description": "Arellano–Bond serial dependence test on fitted first-difference residuals.",
+      "properties": {
+        "p_value": {
+          "description": "Asymptotic two-sided normal probability.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "pairs": {
+          "description": "Number of within-issuer residual pairs separated by the requested number of periods.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "statistic": {
+          "description": "Signed normal statistic for zero autocorrelation.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Why the moment could not be tested, if applicable.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "pairs"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_var_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Selected zero-based candidate index, scores, equation fits, instrument matrix, stability and Wald tests, Cholesky responses through the requested horizon and variance shares by step, response and shock. Bootstrap draws refit the selected model using complete issuers. Singular resamples fail the request.",
+  "examples": [
+    {
+      "bootstrap_fevd": [],
+      "bootstrap_irf": [],
+      "covariance": [
+        [
+          12.315977337,
+          -2.34489850424
+        ],
+        [
+          -2.34489850424,
+          10.726251247
+        ]
+      ],
+      "equations": [
+        {
+          "ar1": {
+            "p_value": 0.0744603881085,
+            "pairs": 56,
+            "statistic": -1.78377404866,
+            "unavailable": null
+          },
+          "ar2": {
+            "p_value": 0.543856197269,
+            "pairs": 48,
+            "statistic": -0.606992036167,
+            "unavailable": null
+          },
+          "coefficients": [
+            -0.134474707505,
+            0.148472480857
+          ],
+          "covariance": [
+            [
+              0.0378886165174,
+              0.0356634435339
+            ],
+            [
+              0.0356634435339,
+              0.0925187598444
+            ]
+          ],
+          "df": 4,
+          "entities": 8,
+          "hansen_j": 6.71388729883,
+          "instrument_rows": [
+            64,
+            64,
+            56,
+            56,
+            64,
+            64
+          ],
+          "instruments": [
+            "level_2::a",
+            "level_2::b",
+            "level_3::a",
+            "level_3::b",
+            "difference_1::a",
+            "difference_1::b"
+          ],
+          "names": [
+            "lag_1::a",
+            "lag_1::b"
+          ],
+          "p_value": 0.151802820214,
+          "residuals": [
+            4.79553642574,
+            -7.13984661562,
+            2.89889274731,
+            5.52390105667,
+            -1.03068150076,
+            2.43410562328,
+            -8.59657587748,
+            2.9775074793,
+            -1.25763759572,
+            2.84021569985,
+            -3.61057365084,
+            -0.131788753447,
+            1.57989215007,
+            1.57989215007,
+            -0.756360177634,
+            1.29694496171,
+            -8.46478712404,
+            6.10067036752,
+            -6.50409449003,
+            -0.980630318533,
+            9.57989215007,
+            0.655689810117,
+            -4.98600222665,
+            4.58526405819,
+            -9.14847248086,
+            3.08667259417,
+            5.49859146403,
+            2.10379320674,
+            -4.8262179265,
+            -4.65837576418,
+            5.27432132313,
+            4.38674039511,
+            6.0,
+            -1.34162423582,
+            -7.41742189587,
+            10.8010394517,
+            -8.6692506983,
+            7.46747307809,
+            -3.91289052066,
+            -1.21295832161,
+            -2.51809226338,
+            -4.06717179481,
+            5.69442917305,
+            4.26357750689,
+            -1.17646802756,
+            -2.24363982237,
+            -4.29425900766,
+            6.59657587748,
+            -2.36411675652,
+            -2.29425900766,
+            0.420107849925,
+            5.91614447778,
+            -3.50140853597,
+            3.59657587748,
+            -4.90751861255,
+            7.36693382847,
+            -3.55726851149,
+            3.47609894333,
+            -3.05599109341,
+            -2.95800667995,
+            6.44810339663,
+            -4.46478712404,
+            -0.658375764175,
+            8.960692634
+          ],
+          "rows": [
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            52,
+            53,
+            54,
+            55,
+            56,
+            57,
+            58,
+            59,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            72,
+            73,
+            74,
+            75,
+            76,
+            77,
+            78,
+            79
+          ],
+          "std_errors": [
+            0.194649984632,
+            0.304168965946
+          ],
+          "two_step": true,
+          "unavailable": null,
+          "uncertainty_unavailable": null
+        },
+        {
+          "ar1": {
+            "p_value": 0.059216869495,
+            "pairs": 56,
+            "statistic": -1.88657977271,
+            "unavailable": null
+          },
+          "ar2": {
+            "p_value": 0.249953719067,
+            "pairs": 48,
+            "statistic": -1.15046179994,
+            "unavailable": null
+          },
+          "coefficients": [
+            -0.291321345156,
+            -0.167228290401
+          ],
+          "covariance": [
+            [
+              0.0258052573821,
+              0.0087624930607
+            ],
+            [
+              0.0087624930607,
+              0.0169939991426
+            ]
+          ],
+          "df": 4,
+          "entities": 8,
+          "hansen_j": 2.55882723709,
+          "instrument_rows": [
+            64,
+            64,
+            56,
+            56,
+            64,
+            64
+          ],
+          "instruments": [
+            "level_2::a",
+            "level_2::b",
+            "level_3::a",
+            "level_3::b",
+            "difference_1::a",
+            "difference_1::b"
+          ],
+          "names": [
+            "lag_1::a",
+            "lag_1::b"
+          ],
+          "p_value": 0.634133744384,
+          "residuals": [
+            -5.99857316737,
+            6.11878040258,
+            -0.618522364003,
+            -0.376164983817,
+            3.12215014498,
+            -0.248186109511,
+            -7.12603596453,
+            6.04028157039,
+            5.163858548,
+            1.42072705209,
+            5.33251367103,
+            -3.49637221902,
+            -3.21036352605,
+            5.78963647395,
+            -0.705308912439,
+            1.6655434192,
+            -1.62966374551,
+            -0.414898322766,
+            9.5409342873,
+            -3.86865138329,
+            -3.21036352605,
+            1.12020723521,
+            4.54145036444,
+            0.379534726222,
+            -1.8327717096,
+            4.04365131279,
+            0.335883413431,
+            -5.58652850986,
+            -1.87927668765,
+            6.08484363866,
+            -2.82745905742,
+            -1.46243545511,
+            1.0,
+            2.91515636134,
+            -5.41541439991,
+            -1.8753908681,
+            11.3717630871,
+            -6.57538712836,
+            -1.92292800044,
+            -3.41684123254,
+            -6.00051607715,
+            8.62098135092,
+            -7.61709553137,
+            3.99274443804,
+            -4.91567243848,
+            4.70530891244,
+            0.129405706935,
+            -5.87396403547,
+            3.95543793173,
+            3.12940570694,
+            -11.789636474,
+            5.28458186035,
+            2.33588341343,
+            2.12603596453,
+            -5.33302974817,
+            -4.62720475859,
+            -1.29663399734,
+            2.37616498382,
+            -1.16580145777,
+            -0.375648906671,
+            -4.70673574507,
+            0.370336254492,
+            5.08484363866,
+            6.17059803281
+          ],
+          "rows": [
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            52,
+            53,
+            54,
+            55,
+            56,
+            57,
+            58,
+            59,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            72,
+            73,
+            74,
+            75,
+            76,
+            77,
+            78,
+            79
+          ],
+          "std_errors": [
+            0.160640148724,
+            0.130361033835
+          ],
+          "two_step": true,
+          "unavailable": null,
+          "uncertainty_unavailable": null
+        }
+      ],
+      "fevd": [
+        1.0,
+        0.0,
+        0.0416227962117,
+        0.958377203788,
+        0.982390823541,
+        0.0176091764585,
+        0.107718052912,
+        0.892281947088,
+        0.980823772835,
+        0.0191762271651,
+        0.115280729216,
+        0.884719270784
+      ],
+      "generalized": [
+        3.50941267693,
+        -0.715978641334,
+        -0.668174056491,
+        3.27509560883,
+        -0.571132703056,
+        0.582542588458,
+        -0.910629216595,
+        -0.339108778666,
+        -0.058400475738,
+        -0.128685565841,
+        0.318666114397,
+        -0.112998509164,
+        0.0551665354625,
+        0.00052778483793,
+        -0.0362766843695,
+        0.0563853996484
+      ],
+      "granger": [
+        {
+          "cause": "b",
+          "df": 1,
+          "p_value": 0.625461293991,
+          "response": "a",
+          "statistic": 0.238266029601
+        },
+        {
+          "cause": "a",
+          "df": 1,
+          "p_value": 0.0697543209073,
+          "response": "b",
+          "statistic": 3.28879208167
+        }
+      ],
+      "instrument_matrix": [
+        [
+          -5.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          -1.0,
+          5.0,
+          -5.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          4.0,
+          -3.0,
+          -1.0,
+          5.0,
+          0.0,
+          0.0
+        ],
+        [
+          -5.0,
+          3.0,
+          4.0,
+          -3.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          4.0,
+          -5.0,
+          3.0,
+          0.0,
+          0.0
+        ],
+        [
+          5.0,
+          2.0,
+          0.0,
+          4.0,
+          0.0,
+          0.0
+        ],
+        [
+          3.0,
+          4.0,
+          5.0,
+          2.0,
+          0.0,
+          0.0
+        ],
+        [
+          6.0,
+          4.0,
+          3.0,
+          4.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          4.0,
+          5.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          5.0,
+          -8.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -9.0,
+          6.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          5.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          5.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -2.0,
+          2.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          3.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -9.0,
+          -8.0
+        ],
+        [
+          -3.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          -3.0,
+          -5.0,
+          -3.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          -5.0,
+          1.0,
+          -3.0,
+          -5.0,
+          0.0,
+          0.0
+        ],
+        [
+          -1.0,
+          2.0,
+          -5.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          -5.0,
+          6.0,
+          -1.0,
+          2.0,
+          0.0,
+          0.0
+        ],
+        [
+          -4.0,
+          3.0,
+          -5.0,
+          6.0,
+          0.0,
+          0.0
+        ],
+        [
+          -3.0,
+          0.0,
+          -4.0,
+          3.0,
+          0.0,
+          0.0
+        ],
+        [
+          -2.0,
+          6.0,
+          -3.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -5.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -2.0,
+          6.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          4.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -4.0,
+          4.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          -3.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          -3.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          6.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -2.0
+        ],
+        [
+          -1.0,
+          3.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          6.0,
+          -1.0,
+          -1.0,
+          3.0,
+          0.0,
+          0.0
+        ],
+        [
+          -4.0,
+          -4.0,
+          6.0,
+          -1.0,
+          0.0,
+          0.0
+        ],
+        [
+          3.0,
+          -1.0,
+          -4.0,
+          -4.0,
+          0.0,
+          0.0
+        ],
+        [
+          -4.0,
+          6.0,
+          3.0,
+          -1.0,
+          0.0,
+          0.0
+        ],
+        [
+          -3.0,
+          3.0,
+          -4.0,
+          6.0,
+          0.0,
+          0.0
+        ],
+        [
+          6.0,
+          0.0,
+          -3.0,
+          3.0,
+          0.0,
+          0.0
+        ],
+        [
+          5.0,
+          -1.0,
+          6.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          7.0,
+          -4.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -10.0,
+          -3.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          7.0,
+          3.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -7.0,
+          7.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          -3.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          9.0,
+          -3.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -1.0,
+          -1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -5.0,
+          5.0
+        ],
+        [
+          5.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          5.0,
+          2.0,
+          5.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          -4.0,
+          0.0,
+          5.0,
+          2.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          7.0,
+          -4.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          6.0,
+          5.0,
+          0.0,
+          7.0,
+          0.0,
+          0.0
+        ],
+        [
+          7.0,
+          -2.0,
+          6.0,
+          5.0,
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          -3.0,
+          7.0,
+          -2.0,
+          0.0,
+          0.0
+        ],
+        [
+          -3.0,
+          5.0,
+          1.0,
+          -3.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -9.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          4.0,
+          7.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          6.0,
+          -2.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          -7.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -6.0,
+          -1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -4.0,
+          8.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          7.0,
+          -3.0
+        ],
+        [
+          -2.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          -2.0,
+          0.0,
+          -2.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          4.0,
+          1.0,
+          -2.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          2.0,
+          2.0,
+          4.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          -5.0,
+          -3.0,
+          2.0,
+          2.0,
+          0.0,
+          0.0
+        ],
+        [
+          6.0,
+          -2.0,
+          -5.0,
+          -3.0,
+          0.0,
+          0.0
+        ],
+        [
+          -4.0,
+          6.0,
+          6.0,
+          -2.0,
+          0.0,
+          0.0
+        ],
+        [
+          6.0,
+          1.0,
+          -4.0,
+          6.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          6.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -2.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -7.0,
+          -5.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          11.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -10.0,
+          8.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          10.0,
+          -5.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -6.0,
+          -4.0
+        ],
+        [
+          -4.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          4.0,
+          4.0,
+          -4.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          -5.0,
+          4.0,
+          4.0,
+          0.0,
+          0.0
+        ],
+        [
+          -4.0,
+          6.0,
+          1.0,
+          -5.0,
+          0.0,
+          0.0
+        ],
+        [
+          4.0,
+          -2.0,
+          -4.0,
+          6.0,
+          0.0,
+          0.0
+        ],
+        [
+          6.0,
+          1.0,
+          4.0,
+          -2.0,
+          0.0,
+          0.0
+        ],
+        [
+          5.0,
+          -5.0,
+          6.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          2.0,
+          1.0,
+          5.0,
+          -5.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          8.0,
+          4.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -3.0,
+          -9.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -5.0,
+          11.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          8.0,
+          -8.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          2.0,
+          3.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -1.0,
+          -6.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -3.0,
+          6.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -3.0,
+          0.0
+        ],
+        [
+          4.0,
+          5.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          -2.0,
+          4.0,
+          5.0,
+          0.0,
+          0.0
+        ],
+        [
+          -2.0,
+          4.0,
+          1.0,
+          -2.0,
+          0.0,
+          0.0
+        ],
+        [
+          -3.0,
+          7.0,
+          -2.0,
+          4.0,
+          0.0,
+          0.0
+        ],
+        [
+          -2.0,
+          -5.0,
+          -3.0,
+          7.0,
+          0.0,
+          0.0
+        ],
+        [
+          2.0,
+          2.0,
+          -2.0,
+          -5.0,
+          0.0,
+          0.0
+        ],
+        [
+          -1.0,
+          2.0,
+          2.0,
+          2.0,
+          0.0,
+          0.0
+        ],
+        [
+          3.0,
+          5.0,
+          -1.0,
+          2.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -3.0,
+          -7.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -3.0,
+          6.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -1.0,
+          3.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          -12.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          4.0,
+          7.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -3.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          4.0,
+          3.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -5.0,
+          -7.0
+        ],
+        [
+          0.0,
+          6.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          3.0,
+          -1.0,
+          0.0,
+          6.0,
+          0.0,
+          0.0
+        ],
+        [
+          -2.0,
+          -2.0,
+          3.0,
+          -1.0,
+          0.0,
+          0.0
+        ],
+        [
+          2.0,
+          2.0,
+          -2.0,
+          -2.0,
+          0.0,
+          0.0
+        ],
+        [
+          -1.0,
+          -1.0,
+          2.0,
+          2.0,
+          0.0,
+          0.0
+        ],
+        [
+          -4.0,
+          0.0,
+          -1.0,
+          -1.0,
+          0.0,
+          0.0
+        ],
+        [
+          3.0,
+          -4.0,
+          -4.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          -3.0,
+          -5.0,
+          3.0,
+          -4.0,
+          0.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          3.0,
+          -7.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -5.0,
+          -1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          4.0,
+          4.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -3.0,
+          -3.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -3.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          7.0,
+          -4.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          -6.0,
+          -1.0
+        ],
+        [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          7.0
+        ]
+      ],
+      "irf": [
+        3.50941267693,
+        0.0,
+        -0.668174056491,
+        3.206211889,
+        -0.571132703056,
+        0.476034233312,
+        -0.910629216595,
+        -0.536169332861,
+        -0.058400475738,
+        -0.143620955296,
+        0.318666114397,
+        -0.0490162522894,
+        0.0551665354625,
+        0.0120358213754,
+        -0.0362766843695,
+        0.0500367539617
+      ],
+      "n_obs": 64,
+      "names": [
+        "a",
+        "b"
+      ],
+      "scores": [
+        {
+          "aic": -6.72728546408,
+          "bic": -7.36281779751,
+          "df": 8,
+          "hq": -2.49944330291,
+          "instruments": 6,
+          "model": {
+            "lags": 1,
+            "max_lag": 3,
+            "min_lag": 2
+          },
+          "objective": 9.27271453592
+        }
+      ],
+      "selected": 0,
+      "spectral_radius": 0.256400425663,
+      "stable": true
+    }
+  ],
+  "properties": {
+    "bootstrap_fevd": {
+      "description": "Variance share paths by draw in supplied order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "bootstrap_irf": {
+      "description": "Orthogonal response paths by draw in supplied order, conditional on model choice.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Level innovation covariance under serial independence, in squared units.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "equations": {
+      "description": "Equation fits in series order. Slopes are lag-major, then series.\nResiduals and AR diagnostics use first differences for both transforms.",
+      "items": {
+        "$ref": "#/$defs/DynamicPanelFit"
+      },
+      "type": "array"
+    },
+    "fevd": {
+      "description": "Variance shares at steps one through horizon, then response and shock.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "generalized": {
+      "description": "One-standard-deviation generalized responses with the same axes as irf.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "granger": {
+      "description": "Robust zero-lag-block tests for each ordered pair of distinct series.",
+      "items": {
+        "$ref": "#/$defs/PanelVarWald"
+      },
+      "type": "array"
+    },
+    "instrument_matrix": {
+      "description": "Raw instruments by equation row and moment column. Within each entity\nthe transformed block precedes the corresponding optional level block.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "irf": {
+      "description": "Orthogonal responses from impact through horizon, then response and shock.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Retained transformed dates over all entities.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Labels in equation and shock order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "scores": {
+      "description": "Selection measures for each candidate in supplied order.",
+      "items": {
+        "$ref": "#/$defs/PanelVarScore"
+      },
+      "type": "array"
+    },
+    "selected": {
+      "description": "Zero-based selected model index, earliest on a tie.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "spectral_radius": {
+      "description": "Largest modulus of the companion eigenvalues.",
+      "format": "double",
+      "type": "number"
+    },
+    "stable": {
+      "description": "True when all companion roots are resolved inside the unit circle.",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "names",
+    "n_obs",
+    "selected",
+    "scores",
+    "equations",
+    "instrument_matrix",
+    "covariance",
+    "spectral_radius",
+    "stable",
+    "granger",
+    "irf",
+    "generalized",
+    "fevd",
+    "bootstrap_irf",
+    "bootstrap_fevd"
+  ],
+  "title": "PanelVarFit",
+  "type": "object"
+}

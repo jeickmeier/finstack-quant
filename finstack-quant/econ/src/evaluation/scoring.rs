@@ -354,6 +354,27 @@ fn calibration_wald(
     ))
 }
 
+// Standardize before accumulating lag products so the choice of forecast
+// units cannot overflow the fourth moments of squared-error differences.
+pub(crate) fn loss_statistic(
+    dates: &[i64],
+    depth: usize,
+    differences: &[f64],
+    improvement: f64,
+) -> Result<Option<f64>> {
+    let scale = crate::checks::max_abs(differences);
+    if differences
+        .iter()
+        .all(|d| d.partial_cmp(&differences[0]) == Some(std::cmp::Ordering::Equal))
+    {
+        return Ok(None);
+    }
+    let scaled: Vec<_> = differences.iter().map(|d| d / scale).collect();
+    let variance = bartlett_hac(dates, depth, &scaled, None, true)?[0][0];
+    let statistic = (improvement / scale) / (variance / dates.len() as f64).sqrt();
+    Ok(statistic.is_finite().then_some(statistic))
+}
+
 impl ForecastComparison {
     fn test(&mut self, dates: &[i64], depth: usize, differences: &[f64]) -> Result<()> {
         let n = dates.len();
@@ -361,21 +382,14 @@ impl ForecastComparison {
             self.unavailable = Some("Matched count must exceed reporting depth".into());
             return Ok(());
         }
-        let scale = crate::checks::max_abs(differences);
-        if differences
-            .iter()
-            .all(|d| d.partial_cmp(&differences[0]) == Some(std::cmp::Ordering::Equal))
-        {
-            self.unavailable = Some("The paired loss difference has zero variance".into());
+        let Some(statistic) = loss_statistic(dates, depth, differences, self.mean_difference)?
+        else {
+            self.unavailable = Some(
+                "The paired loss difference has zero variance or unresolved long-run variance"
+                    .into(),
+            );
             return Ok(());
-        }
-        let scaled: Vec<_> = differences.iter().map(|d| d / scale).collect();
-        let variance = bartlett_hac(dates, depth, &scaled, None, true)?[0][0];
-        let statistic = (self.mean_difference / scale) / (variance / n as f64).sqrt();
-        if !statistic.is_finite() {
-            self.unavailable = Some("Long-run loss variance is numerically unresolved".into());
-            return Ok(());
-        }
+        };
         let (statistic, p_value) = match self.adjustment {
             ForecastAdjustment::Hln => {
                 let gap = (n - depth) as f64;
@@ -504,6 +518,7 @@ impl ReportingDepth {
 // Keep the first (possibly excluded) schedule record to identify an empty group.
 pub(crate) struct ForecastGroup<'a> {
     pub first: &'a ForecastMatch,
+    pub earliest_cutoff: i32,
     pub rows: Vec<&'a ForecastMatch>,
     pub excluded: usize,
     pub depth: std::result::Result<usize, &'static str>,
@@ -541,6 +556,11 @@ pub(crate) fn groups<'a>(
             crate::check_work(work, "Forecast comparison")?;
             Ok(ForecastGroup {
                 first,
+                earliest_cutoff: group
+                    .iter()
+                    .map(|r| r.schedule.cutoff)
+                    .min()
+                    .unwrap_or(first.schedule.cutoff),
                 excluded: group.len() - rows.len(),
                 rows,
                 depth,

@@ -31,6 +31,10 @@
 //! [`combine_forecasts()`] and [`simulate_ardl()`] for vintage forecasting and
 //! scenario simulation. Use [`evaluate_forecasts()`] to score frozen predictions
 //! against released outcomes and [`explain_forecast()`] to reconcile updates or misses.
+//! For ordered systems, compare orders with [`select_lags()`], then fit
+//! [`var_analysis()`] or [`vecm_system()`]. Trace identified shocks with
+//! [`shocks()`] or [`svec()`], compare direct [`structural_projection()`]
+//! forecasts and score matched releases with [`forecast_accuracy()`].
 //! Test a custom statistic with [`metric_test()`] or evaluate a family of
 //! metrics on aligned observations with [`joint_metric_test()`]. Use
 //! [`reversion_report()`] on a spread in levels or [`spread_study()`] to
@@ -38,12 +42,16 @@
 //! [`forward_returns()`] prepares the sample for [`signal_study()`] and
 //! [`fama_macbeth()`]. [`risk_replay()`] scores one-period risk forecasts.
 
+mod accuracy;
 mod adoption;
 mod bayesian;
+mod bubbles;
+mod calendar;
 mod calibration;
 mod causal;
 mod checks;
 mod choice;
+mod coint;
 mod cointegration;
 mod comparisons;
 mod correction;
@@ -51,12 +59,17 @@ mod correlation;
 mod custom;
 mod diagnostic;
 mod diagnostics;
+mod distributed;
 mod dynamic_panel;
+mod equilibrium;
 mod evaluation;
 mod factors;
+mod filters;
 mod fit;
 mod forecast;
+mod frequency;
 mod hierarchical;
+mod identification;
 mod instruments;
 mod joint;
 mod limited;
@@ -69,24 +82,33 @@ mod panel;
 mod panel_ardl;
 mod panel_choice;
 mod panel_errors;
+mod panel_roots;
+mod panel_var;
 mod persistence;
 mod projection;
+mod projections;
+mod reduced;
 mod regression;
 mod regularization;
 mod resistant;
 mod returns;
 mod risk;
+mod roots;
 mod sandwich;
 mod scale;
 pub mod schema;
 mod selection;
+mod separation;
 mod series;
+mod shocks;
 mod signal_evaluation;
 mod signals;
 mod smooth;
+mod stability;
 mod static_panel;
 mod structural_change;
 mod survival;
+mod svarma;
 mod switching;
 mod system_gmm;
 mod systems;
@@ -98,11 +120,26 @@ pub(crate) use checks::{
     ensure_finite_computation, map_core_numeric, max_abs, normal_critical, with_intercept_name,
 };
 
+pub use accuracy::{
+    AccuracyFit, AccuracyGroup, AccuracyMetrics, AccuracySpec, ClarkWest, forecast_accuracy,
+};
 pub use adoption::{
     AdoptionCell, AdoptionEvent, AdoptionFit, AdoptionMethod, AdoptionSpec, BaconFit, BaconPair,
     BaconSpec, BaconWeight, CleanProjection, ExposureRule, TrendBounds, adoption, bacon,
 };
+pub use bubbles::{
+    BubbleCalibration, BubbleEndpoint, BubbleEpisode, BubbleFit, BubbleSpec, SimulatedTail,
+    VarianceHorizon, VarianceTestsFit, VarianceTestsSpec, VarianceWild, WrightRatio, WrightScore,
+    bubble_scan, variance_tests,
+};
+pub use calendar::{CalendarFit, CalendarSpec, ShiftLoss, calendar_sample};
 pub use choice::{ChoiceDiagnostic, ChoiceEffects, ChoiceFit, ChoiceModel, ChoiceSpec, choice};
+pub use coint::{
+    CointBootstrap, CointBreak, CointData, CointDiagnostic, CointEstimator, CointShift,
+    CointegratingFit, CointegratingSpec, PanelCointFit, PanelCointMethod, PanelCointSpec,
+    ResidualCointFit, ResidualCointSpec, cointegrating_regression, panel_cointegration,
+    residual_cointegration,
+};
 pub use comparisons::{
     ComparisonFit, ComparisonLaw, ComparisonMethod, ComparisonSpec, MedianTies, compare_groups,
 };
@@ -113,6 +150,31 @@ pub use diagnostics::{
     DiagnosticFit, DiagnosticLaw, DiagnosticSpec, DiagnosticTest, GoodnessDistribution,
     GoodnessFit, GoodnessSpec, GoodnessTest, NormalityFit, NormalitySpec, NormalityTest,
     goodness_of_fit, normality, regression_diagnostic,
+};
+pub use distributed::{
+    ArdlBoundTest, ArdlBoundsFit, ArdlBoundsSpec, ArdlCandidate, ArdlCase, ArdlCriterion,
+    ArdlDecision, ArdlReference, ArdlSymmetry, DistributedOrder, MidasDriver, MidasFit,
+    MidasLagFit, MidasPeriod, MidasRelease, MidasSpec, MidasWeight, ardl_bounds, midas,
+};
+pub use equilibrium::{
+    JohansenCase, SvecFit, SvecMethod, SvecSpec, SvecZero, VecmGrangerTest, VecmRank, VecmRankTest,
+    VecmRestrictionTest, VecmSystemFit, VecmSystemSpec, svec, vecm_system,
+};
+pub use filters::{
+    BaxterKingFit, BaxterKingSpec, BeveridgeNelsonFit, BeveridgeNelsonSpec, BoostedHpFit,
+    BoostedHpSpec, CorrelatedComponentsFit, CorrelatedComponentsSpec, HamiltonFit, HamiltonSpec,
+    HpStopping, baxter_king, beveridge_nelson, boosted_hp, correlated_components, hamilton,
+};
+pub use frequency::{
+    ArSpectrumFit, ArSpectrumSpec, BurgSpectrumFit, BurgSpectrumSpec, FilterResponseFit,
+    FilterResponseSpec, FourierFilterFit, FourierFilterSpec, LongRunDivisor, LongRunFit,
+    LongRunSpec, PeriodogramTestFit, PeriodogramTestSpec, ResponseFilter, TransferFit,
+    TransferSpec, ar_spectrum, burg_spectrum, filter_response, fourier_filter, long_run_covariance,
+    periodogram_test, transfer,
+};
+pub use identification::{
+    IdentificationFit, IdentificationMethod, IdentificationSpec, ProxyDiagnostics, ShockDraw,
+    ShockRestriction, ShockSummaryFit, ShockSummarySpec, identify, summarize_shocks,
 };
 pub use instruments::{
     AndersonRubinComponent, AndersonRubinSetFit, AndersonRubinSetSpec, IvRelevance, KClassFit,
@@ -143,20 +205,59 @@ pub use panel_errors::{
     PanelAr, PanelCovariance, PanelErrorsFit, PanelErrorsSpec, PanelIvFit, PanelIvMethod,
     PanelIvSpec, panel_errors, panel_iv,
 };
+pub use panel_roots::{
+    PanelRootCalibration, PanelRootFit, PanelRootMethod, PanelRootNull, PanelRootReference,
+    PanelRootSpec, PanelRootTail, panel_roots,
+};
+pub use panel_var::{
+    PanelCausalityFit, PanelCausalitySpec, PanelVarCriterion, PanelVarData, PanelVarFit,
+    PanelVarModel, PanelVarScore, PanelVarSpec, PanelVarTransform, PanelVarWald, QuantileVarFit,
+    QuantileVarPath, QuantileVarSpec, panel_causality, panel_var, quantile_var,
+};
+pub use projections::{
+    ProjectionEstimate, ProjectionImpulse, ProjectionInference, ProjectionMethod,
+    ProjectionStudyFit, ProjectionStudySpec, StructuralProjectionFit, StructuralProjectionSpec,
+    projections, structural_projection,
+};
+pub use reduced::{
+    VarAnalysisFit, VarAnalysisSpec, VarBootstrap, VarBootstrapSpec, VarConditionalPath,
+    VarConditions, VarDiagnostic, VarRestriction, var_analysis,
+};
 pub use resistant::{
     QuantileInference, QuantileInferenceFit, QuantileInferenceSpec, QuantileSolver, ResistantFit,
     ResistantMethod, ResistantSpec, quantile_inference, resistant,
 };
+pub use roots::{
+    RootFit, RootLagSearch, RootMethod, RootNull, RootShift, RootSpec, RootStatistic, RootTail,
+    unit_root,
+};
 pub use sandwich::{Conley, DistanceMetric, SandwichFit, SandwichSpec, sandwich};
+pub use separation::{
+    SeparationCovariance, SeparationFit, SeparationMethod, SeparationSpec, SeparationStart,
+    ShockPair, ShockStatistic, ShockTestsFit, ShockTestsSpec, VariancePair, VarianceShiftFit,
+    VarianceShiftMethod, VarianceShiftSpec, separate, shock_tests, variance_shifts,
+};
+pub use shocks::{
+    ShockAccounting, ShockEvent, ShockFit, ShockFrequency, ShockHistory, ShockInference,
+    ShockIntervals, ShockResampling, ShockScale, ShockSource, ShockSpec, shocks,
+};
 pub use smooth::{
     BinscatterFit, BinscatterSpec, CutoffKernel, DensityBandwidth, DensityFit, DensityJumpFit,
     DensityJumpSpec, DensityKernel, DensitySpec, DiscontinuityFit, DiscontinuitySpec, LocalMethod,
     LocalSmoothFit, LocalSmoothSpec, SplineFit, SplinePenalty, SplineSpec, binscatter, density,
     density_jump, discontinuity, local_smooth, spline,
 };
+pub use stability::{
+    BreakDateSet, BreakPartition, StabilityFit, StabilityScan, StabilitySpec, StabilityTest,
+    stability,
+};
 pub use static_panel::{
     CategoricalAbsorption, PanelDiagnostic, PanelTestFit, PanelTestSpec, StaticPanelData,
     StaticPanelFit, StaticPanelMethod, StaticPanelSpec, SwamyArora, panel_test, static_panel,
+};
+pub use svarma::{
+    FundamentalnessFit, FundamentalnessSpec, InformationTest, SvarmaClass, SvarmaFit, SvarmaMethod,
+    SvarmaRegime, SvarmaSpec, fundamentalness, svarma,
 };
 pub use system_gmm::{PanelInstrument, SystemGmmFit, SystemGmmSpec, system_gmm};
 pub use systems::{

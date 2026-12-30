@@ -1,0 +1,150 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "AdfSpec": {
+      "additionalProperties": false,
+      "description": "Fixed specification of the augmented Dickey–Fuller regression.",
+      "properties": {
+        "lags": {
+          "description": "Number of lagged first differences. Zero gives ordinary Dickey–Fuller.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "regression": {
+          "$ref": "#/$defs/AdfRegression",
+          "description": "Deterministic terms to include alongside the lagged level."
+        }
+      },
+      "required": [
+        "lags",
+        "regression"
+      ],
+      "type": "object"
+    },
+    "HpStopping": {
+      "description": "Data-dependent stopping rules of Phillips and Shi for boosted HP.",
+      "oneOf": [
+        {
+          "const": "bic",
+          "description": "Minimize the residual ratio plus the log-sample-size trace penalty.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Stop on the first residual unit-root rejection.",
+          "properties": {
+            "adf": {
+              "additionalProperties": false,
+              "properties": {
+                "alpha": {
+                  "description": "Strict upper bound on the asymptotic left-tail probability, in (0, 1).",
+                  "format": "double",
+                  "type": "number"
+                },
+                "test": {
+                  "$ref": "#/$defs/AdfSpec",
+                  "description": "Fixed number of lagged changes and deterministic terms for each test."
+                }
+              },
+              "required": [
+                "test",
+                "alpha"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "adf"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/boosted_hp_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Select a boosted HP pass count by modified BIC or a residual ADF rule.",
+  "examples": [
+    {
+      "lambda": 1.0,
+      "max_iterations": 2,
+      "periods": null,
+      "stopping": "bic",
+      "y": [
+        1.0,
+        2.0,
+        3.0,
+        5.0,
+        8.0,
+        4.0,
+        2.0,
+        7.0
+      ]
+    }
+  ],
+  "properties": {
+    "lambda": {
+      "description": "Positive finite penalty on squared second differences in each smoothing pass.",
+      "format": "double",
+      "type": "number"
+    },
+    "max_iterations": {
+      "description": "Maximum pass count including the initial HP fit, at least one.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "periods": {
+      "description": "Consecutive integer dates, or zero-based positions when omitted.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "stopping": {
+      "$ref": "#/$defs/HpStopping",
+      "description": "Full-grid BIC minimization or sequential ADF-based stopping."
+    },
+    "y": {
+      "description": "At least three finite levels ordered from oldest to newest.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "lambda",
+    "max_iterations",
+    "stopping"
+  ],
+  "title": "BoostedHpSpec",
+  "type": "object"
+}

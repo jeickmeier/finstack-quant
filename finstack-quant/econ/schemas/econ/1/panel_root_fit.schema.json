@@ -1,0 +1,427 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "AdfTest": {
+      "additionalProperties": false,
+      "description": "Left-tailed test of a unit root in one observed series.",
+      "properties": {
+        "critical_10pct": {
+          "description": "MacKinnon finite-sample 10% critical value. Reject below this value.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical_1pct": {
+          "description": "MacKinnon finite-sample 1% critical value. Reject below this value.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical_5pct": {
+          "description": "MacKinnon finite-sample 5% critical value. Reject below this value.",
+          "format": "double",
+          "type": "number"
+        },
+        "lags": {
+          "description": "Number of lagged first differences fitted.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_obs": {
+          "description": "Regression observations after losing one level and the requested lags.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Approximate MacKinnon asymptotic left-tail probability under the unit root.",
+          "format": "double",
+          "type": "number"
+        },
+        "regression": {
+          "$ref": "#/$defs/AdfRegression",
+          "description": "Deterministic terms used in the fit and both distribution approximations."
+        },
+        "statistic": {
+          "description": "Lagged-level coefficient divided by its classical OLS standard error.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_obs",
+        "lags",
+        "regression",
+        "statistic",
+        "p_value",
+        "critical_1pct",
+        "critical_5pct",
+        "critical_10pct"
+      ],
+      "type": "object"
+    },
+    "PanelRootCalibration": {
+      "additionalProperties": false,
+      "description": "Reproducible empirical reference distribution for one panel statistic.",
+      "properties": {
+        "at_floor": {
+          "description": "True if the observed statistic lies beyond the empirical tail.",
+          "type": "boolean"
+        },
+        "critical_5pct": {
+          "description": "Empirical 5% cutoff in raw statistic units. Reject strictly beyond it.",
+          "format": "double",
+          "type": "number"
+        },
+        "exceedances": {
+          "description": "Number of simulated statistics at least as extreme as the observation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "null_mean": {
+          "description": "Mean of the simulated raw statistics.",
+          "format": "double",
+          "type": "number"
+        },
+        "null_std": {
+          "description": "Sample standard deviation of the simulated raw statistics.",
+          "format": "double",
+          "type": "number"
+        },
+        "reference": {
+          "$ref": "#/$defs/PanelRootReference",
+          "description": "Gaussian innovation model used for the simulated statistics."
+        },
+        "replications": {
+          "description": "Number of simulated statistics, without discarding failed draws.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resolution": {
+          "description": "Smallest attainable simulated tail probability, 1/(replications+1).",
+          "format": "double",
+          "type": "number"
+        },
+        "seed": {
+          "description": "Original PCG64 seed.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "reference",
+        "seed",
+        "replications",
+        "exceedances",
+        "resolution",
+        "at_floor",
+        "critical_5pct",
+        "null_mean",
+        "null_std"
+      ],
+      "type": "object"
+    },
+    "PanelRootMethod": {
+      "description": "Test used to pool evidence across a balanced panel.",
+      "oneOf": [
+        {
+          "const": "llc",
+          "description": "Levin–Lin–Chu pooled t after partialling out deterministic terms and lags.",
+          "type": "string"
+        },
+        {
+          "const": "ips",
+          "description": "Im–Pesaran–Shin average ADF t statistic.",
+          "type": "string"
+        },
+        {
+          "const": "breitung",
+          "description": "Breitung weighted score, with forward orthogonal deviations under a trend.",
+          "type": "string"
+        },
+        {
+          "const": "fisher",
+          "description": "Fisher combination of individual MacKinnon ADF probabilities.",
+          "type": "string"
+        },
+        {
+          "const": "hadri",
+          "description": "Hadri average of heteroskedasticity-robust unit KPSS statistics.",
+          "type": "string"
+        },
+        {
+          "const": "cips",
+          "description": "Pesaran cross-sectionally augmented IPS average, without truncation.",
+          "type": "string"
+        },
+        {
+          "const": "moon_perron",
+          "description": "Moon–Perron Model B defactored pooled t-b with an incidental intercept.",
+          "type": "string"
+        },
+        {
+          "const": "panic",
+          "description": "Bai–Ng PANIC standardized Fisher combination on recumulated idiosyncratic errors.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelRootNull": {
+      "description": "Hypothesis being tested. Rejection need not establish a common alternative for every unit.",
+      "oneOf": [
+        {
+          "const": "unit_roots",
+          "description": "Every level series has a unit root.",
+          "type": "string"
+        },
+        {
+          "const": "stationarity",
+          "description": "All members are stationary about the specified deterministic terms.",
+          "type": "string"
+        },
+        {
+          "const": "idiosyncratic_unit_roots",
+          "description": "Each idiosyncratic component has a unit root after removing common variation.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelRootReference": {
+      "description": "Innovation law used to obtain the finite-sample reference distribution.",
+      "oneOf": [
+        {
+          "const": "independent_levels",
+          "description": "Independent standard Gaussian stationary levels.",
+          "type": "string"
+        },
+        {
+          "const": "independent_walks",
+          "description": "Independent standard Gaussian increments from zero initial levels.",
+          "type": "string"
+        },
+        {
+          "const": "correlated_walks",
+          "description": "Gaussian walks with the sample covariance of centered changes, using divisor T−1.",
+          "type": "string"
+        }
+      ]
+    },
+    "PanelRootTail": {
+      "description": "Direction of the rejection region.",
+      "oneOf": [
+        {
+          "const": "lower",
+          "description": "Small statistics favor the alternative.",
+          "type": "string"
+        },
+        {
+          "const": "upper",
+          "description": "Large statistics favor the alternative.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_root_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Raw statistic and its components, effective dates, test direction, null, simulation calibration and upper or lower tail probability with a finite simulation floor. Hadri tests stationarity. PANIC tests idiosyncratic unit roots and reports separate factor diagnostics.",
+  "examples": [
+    {
+      "calibration": {
+        "at_floor": false,
+        "critical_5pct": -2.36655353075,
+        "exceedances": 11,
+        "null_mean": -1.40810430809,
+        "null_std": 0.518473200104,
+        "reference": "independent_walks",
+        "replications": 39,
+        "resolution": 0.025,
+        "seed": 123
+      },
+      "factor_tests": [],
+      "factors": 0,
+      "lags": 0,
+      "loadings": [],
+      "method": "ips",
+      "moon_perron_ta": null,
+      "n_obs": 11,
+      "names": [
+        "a",
+        "b",
+        "c",
+        "d"
+      ],
+      "null": "unit_roots",
+      "p_value": 0.3,
+      "periods": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "regression": "constant",
+      "standardized": -0.517364124094,
+      "statistic": -1.67634374112,
+      "tail": "lower",
+      "unit_statistics": [
+        -1.01152849664,
+        -2.00302384691,
+        -1.85396303139,
+        -1.83685958955
+      ]
+    }
+  ],
+  "properties": {
+    "calibration": {
+      "$ref": "#/$defs/PanelRootCalibration",
+      "description": "Null simulation law, rank cutoff and reproducibility metadata."
+    },
+    "factor_tests": {
+      "description": "ADF tests of recumulated common scores for PANIC only. These use an intercept\nand univariate MacKinnon reference laws, conditional on the estimated axes.",
+      "items": {
+        "$ref": "#/$defs/AdfTest"
+      },
+      "type": "array"
+    },
+    "factors": {
+      "description": "Number of retained factors, zero for tests without explicit factor extraction.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lags": {
+      "description": "Fixed augmentation order or Bartlett bandwidth from the specification.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "loadings": {
+      "description": "Orthonormal loading directions by unit then factor, empty for nonfactor tests.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/PanelRootMethod",
+      "description": "Statistic family and deterministic transformation."
+    },
+    "moon_perron_ta": {
+      "description": "Companion Moon–Perron t-a statistic. Inference applies to t-b.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "n_obs": {
+      "description": "Number of retained dates per unit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Unit labels in input order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "null": {
+      "$ref": "#/$defs/PanelRootNull",
+      "description": "Stationarity, unit roots in levels, or idiosyncratic unit roots."
+    },
+    "p_value": {
+      "description": "Tail probability using inclusive exceedances and the plus-one correction.",
+      "format": "double",
+      "type": "number"
+    },
+    "periods": {
+      "description": "Effective dates in each unit after differences, lags and any forward transformation.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "regression": {
+      "$ref": "#/$defs/AdfRegression",
+      "description": "Deterministic specification applied separately to each unit."
+    },
+    "standardized": {
+      "description": "Raw statistic minus simulated null mean, divided by simulated standard deviation.",
+      "format": "double",
+      "type": "number"
+    },
+    "statistic": {
+      "description": "Raw panel statistic before simulation centering and scaling.",
+      "format": "double",
+      "type": "number"
+    },
+    "tail": {
+      "$ref": "#/$defs/PanelRootTail",
+      "description": "Rejection direction used to count simulated exceedances."
+    },
+    "unit_statistics": {
+      "description": "Unit ADF t, CADF t or KPSS statistics in name order for IPS, Fisher,\nPANIC, CIPS or Hadri. Empty for pooled regression and score tests.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "method",
+    "null",
+    "tail",
+    "regression",
+    "lags",
+    "factors",
+    "names",
+    "periods",
+    "n_obs",
+    "statistic",
+    "standardized",
+    "p_value",
+    "unit_statistics",
+    "loadings",
+    "factor_tests",
+    "calibration"
+  ],
+  "title": "PanelRootFit",
+  "type": "object"
+}

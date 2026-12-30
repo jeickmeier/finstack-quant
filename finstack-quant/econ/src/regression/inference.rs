@@ -558,7 +558,7 @@ pub fn cusum_test(fit: &LinearFit) -> Result<CusumTest> {
 
 // The two equivalent Kolmogorov expansions converge in complementary
 // ranges. At the switch the first omitted term is below 1e−40.
-fn bridge_survival(x: f64) -> f64 {
+pub(crate) fn bridge_survival(x: f64) -> f64 {
     use std::f64::consts::PI;
     if x <= 0.0 {
         return 1.0;

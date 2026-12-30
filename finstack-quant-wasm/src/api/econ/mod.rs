@@ -15,4 +15,5 @@ pub mod research;
 pub mod risk;
 pub mod series;
 pub mod spreads;
+pub mod time_series;
 pub mod validation;

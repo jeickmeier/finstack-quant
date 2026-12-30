@@ -57,7 +57,7 @@ pub struct SplineFit {
 
 // Cox–de Boor recursion, using the right limit at internal knots and the
 // left limit at the final endpoint. Empty knot spans contribute zero.
-fn basis_at(x: f64, knots: &[f64], degree: usize) -> Result<Vec<f64>> {
+pub(crate) fn basis_at(x: f64, knots: &[f64], degree: usize) -> Result<Vec<f64>> {
     let size = knots.len() - degree - 1;
     let mut row = vec![0.; knots.len() - 1];
     if x >= knots[size] {

@@ -1,0 +1,105 @@
+{
+  "$defs": {
+    "InformationTest": {
+      "additionalProperties": false,
+      "description": "Joint lagged-factor test for a single shock.",
+      "properties": {
+        "denominator_df": {
+          "description": "Residual degrees of freedom of the unrestricted fit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "numerator_df": {
+          "description": "Joint restrictions, the number of factors times the lag count.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Classical upper-tail F probability, without multiplicity correction.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "F statistic against the intercept-only regression.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "statistic",
+        "numerator_df",
+        "denominator_df",
+        "p_value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/fundamentalness_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Upper-tail asymptotic normal p-value and centered spectral statistic for fundamentalness under independent non-Gaussian shocks. When factors are present, also returns one joint F test of all lagged factor coefficients per innovation, in column order. Rejection indicates remaining predictability.",
+  "examples": [
+    {
+      "centering": 0.105877312257,
+      "distance": 0.726015855475,
+      "information": [],
+      "n_obs": 8,
+      "p_value": 0.0000172426597039,
+      "statistic": 4.14162543266,
+      "variance": 0.0224200105014
+    }
+  ],
+  "properties": {
+    "centering": {
+      "description": "Estimated null mean of the spectral distance.",
+      "format": "double",
+      "type": "number"
+    },
+    "distance": {
+      "description": "Integrated squared generalized spectral distance.",
+      "format": "double",
+      "type": "number"
+    },
+    "information": {
+      "description": "One factor-predictability test per innovation column, empty if factors were omitted.",
+      "items": {
+        "$ref": "#/$defs/InformationTest"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Number of Wold innovation rows before lag alignment.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "p_value": {
+      "description": "Upper-tail asymptotic standard normal probability.",
+      "format": "double",
+      "type": "number"
+    },
+    "statistic": {
+      "description": "Centered and standardized spectral statistic.",
+      "format": "double",
+      "type": "number"
+    },
+    "variance": {
+      "description": "Estimated null variance of the spectral distance.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "distance",
+    "centering",
+    "variance",
+    "statistic",
+    "p_value",
+    "information"
+  ],
+  "title": "FundamentalnessFit",
+  "type": "object"
+}

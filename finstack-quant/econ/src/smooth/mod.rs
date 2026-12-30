@@ -15,3 +15,5 @@ pub use cutoff::{
 pub use density::{DensityBandwidth, DensityFit, DensityKernel, DensitySpec, density};
 pub use local::{LocalMethod, LocalSmoothFit, LocalSmoothSpec, local_smooth};
 pub use spline::{SplineFit, SplinePenalty, SplineSpec, spline};
+
+pub(crate) use spline::basis_at;

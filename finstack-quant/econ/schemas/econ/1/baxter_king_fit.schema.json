@@ -1,0 +1,97 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/baxter_king_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Zero-sum weights ordered from earliest to latest, interior periods, cycle and remaining trend in level units, and endpoint losses. This is a two-sided historical decomposition.",
+  "examples": [
+    {
+      "cycle": [
+        0.0,
+        -0.272769962061,
+        -0.272769962061,
+        1.90938973443,
+        -0.545539924123,
+        -1.90938973443
+      ],
+      "lost_end": 1,
+      "lost_start": 1,
+      "periods": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "trend": [
+        2.0,
+        3.27276996206,
+        5.27276996206,
+        6.09061026557,
+        4.54553992412,
+        3.90938973443
+      ],
+      "weights": [
+        -0.272769962061,
+        0.545539924123,
+        -0.272769962061
+      ]
+    }
+  ],
+  "properties": {
+    "cycle": {
+      "description": "Filtered band-pass component in observation units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "lost_end": {
+      "description": "Number of omitted dates at the end of the history.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lost_start": {
+      "description": "Number of omitted dates at the beginning of the history.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "periods": {
+      "description": "Interior dates with complete windows.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "trend": {
+      "description": "Remaining levels, including frequencies above and below the passband.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "weights": {
+      "description": "Zero-sum symmetric weights ordered from earliest to latest observation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "periods",
+    "lost_start",
+    "lost_end",
+    "weights",
+    "trend",
+    "cycle"
+  ],
+  "title": "BaxterKingFit",
+  "type": "object"
+}

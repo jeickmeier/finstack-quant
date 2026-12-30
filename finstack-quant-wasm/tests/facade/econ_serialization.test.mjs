@@ -7,6 +7,17 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
+// AccuracyFit embeds ForecastEvaluation without adding any maps. Both use
+// evaluation/forecast.rs index_models before forming cohorts and scores.
+const forecastMaps = {
+  pointers: [
+    '#/$defs/ForecastCohort/properties/crossings',
+    '#/$defs/ForecastCohort/properties/intervals',
+    '#/$defs/ForecastCohort/properties/quantiles',
+    '#/$defs/ForecastSummary/properties/scores',
+  ],
+};
+
 // Output schemas whose open-map fields have been audited for `__proto__` safety.
 // Keys are exact schema filenames; values list every permitted open-map JSON Pointer.
 const OPEN_MAP_ALLOWLIST = new Map([
@@ -24,22 +35,8 @@ const OPEN_MAP_ALLOWLIST = new Map([
       // Protected by keyed_result (JSON.parse) in finstack-quant-wasm/src/api/econ/research.rs:75.
     },
   ],
-  [
-    'forecast_evaluation.schema.json',
-    {
-      pointers: [
-        '#/$defs/ForecastCohort/properties/crossings',
-        '#/$defs/ForecastCohort/properties/intervals',
-        '#/$defs/ForecastCohort/properties/quantiles',
-        '#/$defs/ForecastSummary/properties/scores',
-      ],
-      // Serialized via to_js_value; safe because all map keys come from spec.models
-      // (ForecastCohort in finstack-quant/econ/src/evaluation/cohorts.rs:168-178 and
-      // ForecastSummary.scores in finstack-quant/econ/src/evaluation/scoring.rs:597-602),
-      // and index_models rejects "__proto__" in
-      // finstack-quant/econ/src/evaluation/forecast.rs:240-253.
-    },
-  ],
+  ['forecast_evaluation.schema.json', forecastMaps],
+  ['accuracy_fit.schema.json', forecastMaps],
   [
     'ardl_simulation.schema.json',
     {
@@ -103,7 +100,7 @@ function inspectSchema(rootSchema, name) {
   return openMaps.sort();
 }
 
-test('Econ output schemas contain only closed records except the audited 4-schema allowlist', () => {
+test('Econ output schemas contain only closed records except the audited map fields', () => {
   const outputs = econ.schema.index().artifacts.filter((entry) => entry.kind === 'output');
   assert.ok(outputs.length > 0);
   const seenOpen = new Map();
@@ -171,4 +168,15 @@ test('Econ distinguishes explicit missing data from malformed numeric inputs', (
       kind: 'invalid_type',
     });
   }
+});
+
+test('Forecast accuracy rejects reserved keys before building any score maps', () => {
+  const spec = econ.schema.get('accuracy_spec.schema.json').examples[0];
+  const model = spec.evaluation.models[0];
+  spec.evaluation.models[0] = '__proto__';
+  for (const point of spec.evaluation.forecasts) {
+    if (point.model === model) point.model = '__proto__';
+  }
+  spec.nested = [];
+  assert.throws(() => econ.forecastAccuracy(spec), /__proto__/);
 });

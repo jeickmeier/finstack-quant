@@ -33,6 +33,76 @@ fn measure<S, F>(
 }
 
 pub(super) fn stages(c: &mut Criterion) {
+    // One control per time-series milestone. See golden/2026-12-29-stage9.md.
+    measure(
+        c,
+        "ar_spectrum",
+        example("ar_spectrum"),
+        econ::ar_spectrum,
+        |fit| {
+            assert!((fit.variance - 0.375).abs() < 1e-12);
+        },
+    );
+    measure(
+        c,
+        "ardl_bounds",
+        example("ardl_bounds"),
+        econ::ardl_bounds,
+        |fit| {
+            assert!((fit.long_run[0] - 1.1209689517368582).abs() < 1e-9);
+        },
+    );
+    measure(
+        c,
+        "var_analysis",
+        example("var_analysis"),
+        econ::var_analysis,
+        |fit| {
+            assert!((fit.corrected_covariance[0] - 0.5).abs() < 1e-12);
+        },
+    );
+    measure(
+        c,
+        "separate",
+        example("separation"),
+        econ::separate,
+        |fit| {
+            assert!((fit.impact[0][0] - 1.0).abs() < 1e-9);
+        },
+    );
+    measure(
+        c,
+        "panel_var",
+        example("panel_var"),
+        econ::panel_var,
+        |fit| {
+            assert!((fit.covariance[0][0] - 12.315977336987542).abs() < 1e-8);
+        },
+    );
+    measure(
+        c,
+        "forecast_accuracy",
+        example("accuracy"),
+        econ::forecast_accuracy,
+        |fit| {
+            assert_eq!(fit.evaluation.matched, 1);
+        },
+    );
+    measure(
+        c,
+        "bubble_scan",
+        example("bubble"),
+        econ::bubble_scan,
+        |fit| {
+            assert!((fit.gsadf - 26.90552294084268).abs() < 1e-8);
+        },
+    );
+    measure(c, "svec", example("svec"), econ::svec, |fit| {
+        assert!((fit.long_run[0][0] - 0.9300241688482257).abs() < 1e-8);
+    });
+    measure(c, "shocks", example("shock"), econ::shocks, |fit| {
+        assert!((fit.fevd[4] - 0.9920634920634921).abs() < 1e-10);
+    });
     // 30 issuers on the same eight dates, with two validation origins.
     let mut path: econ::PenalizedSpec = example("penalized");
     let rows = std::mem::take(&mut path.splits.rows);

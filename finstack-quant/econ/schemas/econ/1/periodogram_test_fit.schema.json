@@ -1,0 +1,101 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/periodogram_test_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Interior frequencies in cycles per observation, normalized cumulative power, first peak, Fisher g and its finite-sample upper tail. Includes both the cumulative deviation from the uniform frequency grid and the two-sided uniform empirical CDF distance, each with its own asymptotic bridge probability.",
+  "examples": [
+    {
+      "bartlett_d": 0.5,
+      "bartlett_p_value": 0.699374199131,
+      "cumulative": [
+        0.5,
+        0.5,
+        1.0
+      ],
+      "fisher_g": 0.5,
+      "fisher_p_value": 0.75,
+      "frequency": [
+        0.125,
+        0.25,
+        0.375
+      ],
+      "grid_d": 0.166666666667,
+      "grid_p_value": 0.999996769956,
+      "n_obs": 8,
+      "peak_frequency": 0.125
+    }
+  ],
+  "properties": {
+    "bartlett_d": {
+      "description": "Two-sided uniform empirical CDF distance of all cumulative ordinates except the last.",
+      "format": "double",
+      "type": "number"
+    },
+    "bartlett_p_value": {
+      "description": "Asymptotic bridge upper-tail probability with sample size equal to interior bin count minus one.",
+      "format": "double",
+      "type": "number"
+    },
+    "cumulative": {
+      "description": "Proportions of interior power at or below each frequency, ending at one.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "fisher_g": {
+      "description": "Largest interior power divided by the sum of all interior powers.",
+      "format": "double",
+      "type": "number"
+    },
+    "fisher_p_value": {
+      "description": "Finite-sample upper-tail probability under independent Gaussian white noise.",
+      "format": "double",
+      "type": "number"
+    },
+    "frequency": {
+      "description": "Positive frequencies strictly below Nyquist, in cycles per observation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "grid_d": {
+      "description": "Maximum absolute difference between cumulative power and the fraction of bins visited.",
+      "format": "double",
+      "type": "number"
+    },
+    "grid_p_value": {
+      "description": "Asymptotic bridge upper tail for grid_d with the interior bin count as sample size.",
+      "format": "double",
+      "type": "number"
+    },
+    "n_obs": {
+      "description": "Number of observations used.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "peak_frequency": {
+      "description": "Frequency of the first maximum, in cycles per observation.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "n_obs",
+    "frequency",
+    "cumulative",
+    "peak_frequency",
+    "fisher_g",
+    "fisher_p_value",
+    "grid_d",
+    "grid_p_value",
+    "bartlett_d",
+    "bartlett_p_value"
+  ],
+  "title": "PeriodogramTestFit",
+  "type": "object"
+}

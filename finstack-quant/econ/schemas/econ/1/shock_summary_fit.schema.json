@@ -1,0 +1,147 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/shock_summary_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Coordinatewise posterior mean bounds across admissible selections, Fry–Pagan standardized median target, Inoue–Kilian highest-density joint mode and envelope of the highest-density mass. All summary paths use the input coordinate order. Conditional on supplied posterior draws and their structural density measure.",
+  "examples": [
+    {
+      "hpd_lower": [
+        1.0,
+        1.0
+      ],
+      "hpd_upper": [
+        2.0,
+        2.0
+      ],
+      "mean_lower": [
+        2.0,
+        2.0
+      ],
+      "mean_upper": [
+        3.0,
+        3.0
+      ],
+      "median": [
+        2.5,
+        2.5
+      ],
+      "median_target": [
+        1.0,
+        2.0
+      ],
+      "mode": [
+        1.0,
+        2.0
+      ],
+      "mode_index": [
+        0,
+        0
+      ],
+      "retained": 2,
+      "target_index": [
+        0,
+        0
+      ]
+    }
+  ],
+  "properties": {
+    "hpd_lower": {
+      "description": "Coordinatewise minimum among the highest-density joint draws.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "hpd_upper": {
+      "description": "Coordinatewise maximum among the highest-density joint draws.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "mean_lower": {
+      "description": "Robust lower mean, averaging the componentwise minimum within each group.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "mean_upper": {
+      "description": "Robust upper mean, averaging the componentwise maximum within each group.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "median": {
+      "description": "Coordinatewise posterior median. It need not represent a single feasible model.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "median_target": {
+      "description": "Fry–Pagan admissible draw nearest the median in standardized Euclidean distance.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "mode": {
+      "description": "Highest joint structural density path among the supplied draws.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "mode_index": {
+      "description": "Zero-based group and rotation of the modal path.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "retained": {
+      "description": "Number of retained highest-density draws to cover the requested mass.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "target_index": {
+      "description": "Zero-based group and rotation of the median target.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    }
+  },
+  "required": [
+    "mean_lower",
+    "mean_upper",
+    "median",
+    "median_target",
+    "target_index",
+    "mode",
+    "mode_index",
+    "retained",
+    "hpd_lower",
+    "hpd_upper"
+  ],
+  "title": "ShockSummaryFit",
+  "type": "object"
+}

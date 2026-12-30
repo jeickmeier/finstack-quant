@@ -1,0 +1,343 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "CointBootstrap": {
+      "additionalProperties": false,
+      "description": "Circular moving-block bootstrap of innovations under the null.",
+      "properties": {
+        "block_length": {
+          "description": "Number of consecutive differences per draw block, shorter than the differenced sample.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "replications": {
+          "description": "Positive count of null replications. No failed draws are replaced.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "PCG64 stream-zero seed.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed",
+        "replications",
+        "block_length"
+      ],
+      "type": "object"
+    },
+    "CointData": {
+      "additionalProperties": false,
+      "description": "One complete, regular time series of aligned levels.",
+      "properties": {
+        "x": {
+          "description": "Finite integrated regressor rows, excluding deterministic terms.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Integrated response in level units, oldest observation first.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "y",
+        "x"
+      ],
+      "type": "object"
+    },
+    "CointDiagnostic": {
+      "description": "Null and test design for the residual relationship.",
+      "oneOf": [
+        {
+          "const": "engle_granger",
+          "description": "Residual ADF, with no deterministic terms in the auxiliary regression.",
+          "type": "string"
+        },
+        {
+          "const": "phillips_ouliaris",
+          "description": "Phillips–Ouliaris Z-alpha, Z-t, Pu and Pz tests of no cointegration.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Residual ADF and Z tests minimized separately over a trimmed break grid.",
+          "properties": {
+            "gregory_hansen": {
+              "additionalProperties": false,
+              "properties": {
+                "shift": {
+                  "$ref": "#/$defs/CointShift",
+                  "description": "Deterministic and slope changes allowed at each candidate."
+                },
+                "trim": {
+                  "description": "Fraction excluded at each end, strictly between zero and one half.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "shift",
+                "trim"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "gregory_hansen"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "hansen",
+          "description": "Hansen Lc test of stable cointegration using FMOLS scores.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Park Wald test of the absence of extra polynomial trend terms.",
+          "properties": {
+            "park": {
+              "additionalProperties": false,
+              "properties": {
+                "degree": {
+                  "description": "Highest time power after augmentation, at most four.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "degree"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "park"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CointShift": {
+      "description": "Deterministic and slope changes allowed in a Gregory–Hansen search.",
+      "oneOf": [
+        {
+          "const": "level",
+          "description": "Intercept shift alone.",
+          "type": "string"
+        },
+        {
+          "const": "level_trend",
+          "description": "Intercept shift with a common linear trend.",
+          "type": "string"
+        },
+        {
+          "const": "regime",
+          "description": "Shift of the intercept and every long-run slope.",
+          "type": "string"
+        },
+        {
+          "const": "regime_trend",
+          "description": "Intercept, trend and every long-run slope can change.",
+          "type": "string"
+        }
+      ]
+    },
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        },
+        {
+          "const": "tukey_hanning",
+          "description": "Raised cosine with zero weight for u ≥ 1. This window can give indefinite matrices.",
+          "type": "string"
+        },
+        {
+          "const": "quadratic_spectral",
+          "description": "Andrews quadratic spectral weights over all observed calendar distances.\nPositive bandwidth b sets the scale to b + 1. Zero selects only lag zero.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/residual_coint_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Test a levels relationship using residuals, an unknown regime shift or parameter stability.",
+  "examples": [
+    {
+      "bandwidth": 0,
+      "bootstrap": null,
+      "data": {
+        "x": [
+          [
+            2.0
+          ],
+          [
+            4.0
+          ],
+          [
+            3.0
+          ],
+          [
+            5.0
+          ],
+          [
+            6.0
+          ],
+          [
+            9.0
+          ],
+          [
+            8.0
+          ],
+          [
+            7.0
+          ],
+          [
+            10.0
+          ],
+          [
+            13.0
+          ],
+          [
+            11.0
+          ],
+          [
+            12.0
+          ],
+          [
+            15.0
+          ],
+          [
+            14.0
+          ],
+          [
+            16.0
+          ],
+          [
+            18.0
+          ]
+        ],
+        "y": [
+          3.0,
+          8.0,
+          8.0,
+          10.0,
+          10.0,
+          19.0,
+          18.0,
+          12.0,
+          21.0,
+          28.0,
+          19.0,
+          22.0,
+          30.0,
+          30.0,
+          33.0,
+          35.0
+        ]
+      },
+      "kernel": "bartlett",
+      "lags": 0,
+      "regression": "constant",
+      "test": "engle_granger"
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Nonnegative kernel bandwidth, below the number of retained changes.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "bootstrap": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CointBootstrap"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional block calibration under no cointegration, or stable residuals for Hansen."
+    },
+    "data": {
+      "$ref": "#/$defs/CointData",
+      "description": "Matched integrated levels, oldest first."
+    },
+    "kernel": {
+      "$ref": "#/$defs/HacKernel",
+      "description": "HAC kernel for the Z, P and FMOLS corrections."
+    },
+    "lags": {
+      "description": "Number of lagged residual changes for ADF statistics, zero for the other tests.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "regression": {
+      "$ref": "#/$defs/AdfRegression",
+      "description": "Deterministic terms. With Gregory–Hansen specify constant and select the trend via shift."
+    },
+    "test": {
+      "$ref": "#/$defs/CointDiagnostic",
+      "description": "Diagnostic and any break or polynomial specification."
+    }
+  },
+  "required": [
+    "data",
+    "test",
+    "regression",
+    "lags",
+    "bandwidth",
+    "kernel"
+  ],
+  "title": "ResidualCointSpec",
+  "type": "object"
+}

@@ -4,11 +4,14 @@ import { test } from 'node:test';
 import init, { analytics, core, econ } from '../../index.js';
 import { investmentCases } from './econ_investment.mjs';
 import { econCases } from './econ_cases.mjs';
+import { boundedDraws } from './econ_dated.mjs';
 import { financeCases } from './econ_finance.mjs';
 
-await init({
+const { memory } = await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
+
+test('econ: draw batches respect web memory limits', () => boundedDraws(econ, memory));
 
 for (const [name, check] of Object.entries({ ...econCases, ...financeCases, ...investmentCases })) {
   test(`econ: ${name}`, () => check(econ));

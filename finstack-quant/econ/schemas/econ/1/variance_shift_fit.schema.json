@@ -1,0 +1,289 @@
+{
+  "$defs": {
+    "VariancePair": {
+      "additionalProperties": false,
+      "description": "Separation of two diagonal variance profiles.",
+      "properties": {
+        "df": {
+          "description": "Number of independent log-ratio contrasts under the Wald null.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "distance": {
+          "description": "Euclidean profile distance divided by the larger norm or one, whichever is larger.",
+          "format": "double",
+          "type": "number"
+        },
+        "distinct": {
+          "description": "Whether the profiles differ by more than the supplied numerical tolerance.",
+          "type": "boolean"
+        },
+        "first": {
+          "description": "First zero-based shock index.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Asymptotic upper chi-square probability conditional on the estimated directions.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "second": {
+          "description": "Second zero-based shock index.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "statistic": {
+          "description": "Gaussian Wald statistic for a common variance ratio across hard regimes, when defined.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "first",
+        "second",
+        "distance",
+        "distinct"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/variance_shift_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimated proxy paths in drivers where applicable, pooled unit-variance structural shocks, impact and whitening matrices, joint diagonalization residual, per-component moment profiles, pairwise separation diagnostics and an identified flag. Equal variance profiles leave directions unresolved. Gaussian variance-ratio tests apply to external regimes only.",
+  "examples": [
+    {
+      "drivers": null,
+      "identified": true,
+      "impact": [
+        [
+          1.58113883008,
+          0.0
+        ],
+        [
+          0.0,
+          1.58113883008
+        ]
+      ],
+      "iterations": 1,
+      "means": [
+        0.0,
+        0.0
+      ],
+      "moments": [
+        "regime_0",
+        "regime_1"
+      ],
+      "n_obs": 8,
+      "names": [
+        "x",
+        "y"
+      ],
+      "pairs": [
+        {
+          "df": 1,
+          "distance": 1.02899151086,
+          "distinct": true,
+          "first": 0,
+          "p_value": 0.0499354762285,
+          "second": 1,
+          "statistic": 3.84362411135
+        }
+      ],
+      "profiles": [
+        [
+          0.4,
+          1.6
+        ],
+        [
+          1.6,
+          0.4
+        ]
+      ],
+      "residual": 0.0,
+      "shocks": [
+        [
+          -0.632455532034,
+          -1.26491106407
+        ],
+        [
+          -0.632455532034,
+          1.26491106407
+        ],
+        [
+          0.632455532034,
+          -1.26491106407
+        ],
+        [
+          0.632455532034,
+          1.26491106407
+        ],
+        [
+          -1.26491106407,
+          -0.632455532034
+        ],
+        [
+          -1.26491106407,
+          0.632455532034
+        ],
+        [
+          1.26491106407,
+          -0.632455532034
+        ],
+        [
+          1.26491106407,
+          0.632455532034
+        ]
+      ],
+      "whitening": [
+        [
+          0.632455532034,
+          0.0
+        ],
+        [
+          0.0,
+          0.632455532034
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "drivers": {
+      "description": "Estimated driver paths by date, if a proxy was fitted. Two smoothed state probabilities\nfor Markov switching, or one log variance for GARCH or stochastic volatility.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "identified": {
+      "description": "True only when every pair has numerically distinct profiles.",
+      "type": "boolean"
+    },
+    "impact": {
+      "description": "Contemporaneous effects in variable by shock order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "iterations": {
+      "description": "Number of joint Jacobi sweeps.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "means": {
+      "description": "Sample means subtracted before whitening.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "moments": {
+      "description": "Moment labels in profile column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Number of innovation rows before lag trimming.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Reduced-form series order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "pairs": {
+      "description": "Pairwise numerical and conditional statistical evidence.",
+      "items": {
+        "$ref": "#/$defs/VariancePair"
+      },
+      "type": "array"
+    },
+    "profiles": {
+      "description": "Shock by moment diagonal entries. Regime profiles are normalized by pooled variances.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "residual": {
+      "description": "Sum of squared off-diagonal elements across moment matrices.",
+      "format": "double",
+      "type": "number"
+    },
+    "shocks": {
+      "description": "Structural innovations with pooled unit variance, date by shock.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "whitening": {
+      "description": "Pooled inverse Cholesky transform, whitened coordinate by variable.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "n_obs",
+    "names",
+    "means",
+    "whitening",
+    "impact",
+    "shocks",
+    "moments",
+    "profiles",
+    "pairs",
+    "identified",
+    "residual",
+    "iterations"
+  ],
+  "title": "VarianceShiftFit",
+  "type": "object"
+}

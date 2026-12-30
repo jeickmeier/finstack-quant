@@ -1,0 +1,230 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "CointData": {
+      "additionalProperties": false,
+      "description": "One complete, regular time series of aligned levels.",
+      "properties": {
+        "x": {
+          "description": "Finite integrated regressor rows, excluding deterministic terms.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Integrated response in level units, oldest observation first.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "y",
+        "x"
+      ],
+      "type": "object"
+    },
+    "CointEstimator": {
+      "description": "Long-run slope estimator for integrated regressors.",
+      "oneOf": [
+        {
+          "const": "fmols",
+          "description": "Fully modified least squares with an explicit one-sided bias correction.",
+          "type": "string"
+        },
+        {
+          "const": "ccr",
+          "description": "Canonical transformation of both the response and level regressors.",
+          "type": "string"
+        },
+        {
+          "const": "dols",
+          "description": "Dynamic least squares with the current, lagged and leading regressor changes.",
+          "type": "string"
+        }
+      ]
+    },
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        },
+        {
+          "const": "tukey_hanning",
+          "description": "Raised cosine with zero weight for u ≥ 1. This window can give indefinite matrices.",
+          "type": "string"
+        },
+        {
+          "const": "quadratic_spectral",
+          "description": "Andrews quadratic spectral weights over all observed calendar distances.\nPositive bandwidth b sets the scale to b + 1. Zero selects only lag zero.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/cointegrating_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate a long-run relationship among integrated series with FMOLS, CCR or DOLS.",
+  "examples": [
+    {
+      "bandwidth": 1,
+      "data": {
+        "x": [
+          [
+            2.0
+          ],
+          [
+            4.0
+          ],
+          [
+            3.0
+          ],
+          [
+            5.0
+          ],
+          [
+            6.0
+          ],
+          [
+            9.0
+          ],
+          [
+            8.0
+          ],
+          [
+            7.0
+          ],
+          [
+            10.0
+          ],
+          [
+            13.0
+          ],
+          [
+            11.0
+          ],
+          [
+            12.0
+          ],
+          [
+            15.0
+          ],
+          [
+            14.0
+          ],
+          [
+            16.0
+          ],
+          [
+            18.0
+          ]
+        ],
+        "y": [
+          3.0,
+          8.0,
+          8.0,
+          10.0,
+          10.0,
+          19.0,
+          18.0,
+          12.0,
+          21.0,
+          28.0,
+          19.0,
+          22.0,
+          30.0,
+          30.0,
+          33.0,
+          35.0
+        ]
+      },
+      "kernel": "bartlett",
+      "lags": 0,
+      "leads": 0,
+      "method": "dols",
+      "regression": "constant"
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Lag window in periods, strictly below the retained sample size.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "data": {
+      "$ref": "#/$defs/CointData",
+      "description": "Aligned level series in their original units."
+    },
+    "kernel": {
+      "$ref": "#/$defs/HacKernel",
+      "description": "Long-run covariance kernel. Bandwidth zero uses lag zero alone."
+    },
+    "lags": {
+      "description": "Number of lagged regressor differences in DOLS. Zero otherwise.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "leads": {
+      "description": "Number of future regressor differences in DOLS. Zero otherwise.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "method": {
+      "$ref": "#/$defs/CointEstimator",
+      "description": "Correction or augmented design used in the final regression."
+    },
+    "regression": {
+      "$ref": "#/$defs/AdfRegression",
+      "description": "None, a constant, or a constant and one-based linear time."
+    }
+  },
+  "required": [
+    "data",
+    "method",
+    "regression",
+    "lags",
+    "leads",
+    "bandwidth",
+    "kernel"
+  ],
+  "title": "CointegratingSpec",
+  "type": "object"
+}

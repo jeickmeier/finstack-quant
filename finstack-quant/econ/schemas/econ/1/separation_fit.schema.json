@@ -1,0 +1,843 @@
+{
+  "$defs": {
+    "MomentFit": {
+      "additionalProperties": false,
+      "description": "Fitted structural coefficients, criterion and uncertainty on the original scale.",
+      "properties": {
+        "coefficients": {
+          "description": "Final parameters in model units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Sandwich covariance of the estimated coefficients, including simulation noise.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Total optimizer iterations across fixed-weight stages.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "jacobian": {
+          "description": "Derivatives of mean discrepancies by structural coefficient, moments by parameters.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "means": {
+          "description": "Mean observed minus implied contributions.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "moment_covariance": {
+          "description": "Final long-run covariance of root-n mean discrepancies.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "moments": {
+          "description": "Names in discrepancy order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "nobs": {
+          "description": "Number of observed periods.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "objective": {
+          "description": "Final weighted squared norm of the mean discrepancies, without a sample-size factor.",
+          "format": "double",
+          "type": "number"
+        },
+        "parameters": {
+          "description": "Names in coefficient order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "simulation_length": {
+          "description": "Retained simulated periods, absent for GMM.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "simulation_multiplier": {
+          "description": "Variance inflation of one plus inverse length ratio, or one for GMM.",
+          "format": "double",
+          "type": "number"
+        },
+        "simulation_ratio": {
+          "description": "Retained simulation length divided by observed sample size, absent for GMM.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "std_errors": {
+          "description": "Square roots of the diagonal of the coefficient covariance.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "test": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MomentTest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Available only for efficient weighting with more moments than coefficients."
+        },
+        "transform_jacobian": {
+          "description": "Diagonal of the derivative of coefficients with respect to optimizer coordinates.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "unconstrained": {
+          "description": "Optimizer coordinates before imposing bounds.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "updates": {
+          "description": "Weight diagnostics in computation order, including the final weight.",
+          "items": {
+            "$ref": "#/$defs/WeightUpdate"
+          },
+          "type": "array"
+        },
+        "weight": {
+          "description": "Final weight in discrepancy order.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "weighting": {
+          "$ref": "#/$defs/MomentWeighting",
+          "description": "Policy used to estimate the criterion weight."
+        }
+      },
+      "required": [
+        "nobs",
+        "parameters",
+        "moments",
+        "coefficients",
+        "unconstrained",
+        "transform_jacobian",
+        "means",
+        "jacobian",
+        "covariance",
+        "std_errors",
+        "moment_covariance",
+        "weighting",
+        "weight",
+        "updates",
+        "objective",
+        "iterations",
+        "simulation_multiplier"
+      ],
+      "type": "object"
+    },
+    "MomentTest": {
+      "additionalProperties": false,
+      "description": "Efficient overidentification test and Andrews–Lu model and moment selection criteria.",
+      "properties": {
+        "df": {
+          "description": "Number of moments minus number of parameters.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hansen_j": {
+          "description": "Sample size times the minimized efficient criterion.",
+          "format": "double",
+          "type": "number"
+        },
+        "mmsc_aic": {
+          "description": "J minus twice the excess moment count. Smaller is preferred.",
+          "format": "double",
+          "type": "number"
+        },
+        "mmsc_bic": {
+          "description": "J minus log(n) times the excess moment count.",
+          "format": "double",
+          "type": "number"
+        },
+        "mmsc_hqic": {
+          "description": "J minus 2.01 log(log(n)) times the excess moment count.",
+          "format": "double",
+          "type": "number"
+        },
+        "p_value": {
+          "description": "Upper chi-square probability under the joint moment restrictions.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "hansen_j",
+        "df",
+        "p_value",
+        "mmsc_aic",
+        "mmsc_bic",
+        "mmsc_hqic"
+      ],
+      "type": "object"
+    },
+    "MomentWeighting": {
+      "description": "Weight applied to the mean discrepancy vector.",
+      "oneOf": [
+        {
+          "const": "identity",
+          "description": "Unit weight in original moment units.",
+          "type": "string"
+        },
+        {
+          "const": "supplied",
+          "description": "A fixed positive definite matrix supplied by the caller.",
+          "type": "string"
+        },
+        {
+          "const": "optimal",
+          "description": "Invert the moment covariance evaluated at the caller's consistent pilot.",
+          "type": "string"
+        },
+        {
+          "const": "two_step",
+          "description": "Estimate with identity, then invert moment covariance at that solution.",
+          "type": "string"
+        },
+        {
+          "const": "iterated",
+          "description": "Reestimate covariance and minimize until optimizer coordinates stabilize\nwithin 1e-8 times one plus their magnitude, allowing at most 64 stages.",
+          "type": "string"
+        },
+        {
+          "const": "cue",
+          "description": "Invert moment covariance at every objective evaluation.",
+          "type": "string"
+        }
+      ]
+    },
+    "SeparationCovariance": {
+      "description": "Sampling covariance for the likelihood parameters in optimizer coordinates.",
+      "oneOf": [
+        {
+          "const": "hessian",
+          "description": "Inverse observed negative log likelihood Hessian.",
+          "type": "string"
+        },
+        {
+          "const": "outer_product",
+          "description": "Inverse outer product of per-observation log density scores.",
+          "type": "string"
+        },
+        {
+          "const": "sandwich",
+          "description": "Inverse Hessian on both sides of the score cross product.",
+          "type": "string"
+        }
+      ]
+    },
+    "SeparationMethod": {
+      "description": "Identification objective for independent or temporally distinct structural components.",
+      "oneOf": [
+        {
+          "const": "fast_ica",
+          "description": "Symmetric FastICA fixed point with a tanh nonlinearity.",
+          "type": "string"
+        },
+        {
+          "const": "jade",
+          "description": "Joint diagonalization of the full symmetric fourth cumulant tensor.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Second-order blind identification with symmetrized lagged covariances.",
+          "properties": {
+            "sobi": {
+              "additionalProperties": false,
+              "properties": {
+                "lags": {
+                  "description": "Distinct positive lags in observation periods.",
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "lags"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "sobi"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "distance_covariance",
+          "description": "Minimize summed squared distance covariance across successive partitions.",
+          "type": "string"
+        },
+        {
+          "const": "hsic",
+          "description": "Minimize joint Gaussian-kernel dHSIC using unit bandwidth.",
+          "type": "string"
+        },
+        {
+          "const": "cramer_von_mises",
+          "description": "Minimize the empirical CDF squared independence discrepancy.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Independent centered Student marginals scaled to unit variance.",
+          "properties": {
+            "student": {
+              "additionalProperties": false,
+              "properties": {
+                "degrees": {
+                  "description": "Degrees of freedom strictly greater than two in shock order.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "estimate": {
+                  "default": false,
+                  "description": "Treat the degrees as starting values and estimate them jointly, default false.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "degrees"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "student"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Independent skew-normal marginals standardized to zero mean and unit variance.",
+          "properties": {
+            "skew_normal": {
+              "additionalProperties": false,
+              "properties": {
+                "estimate": {
+                  "default": false,
+                  "description": "Estimate shapes jointly from the supplied starting values, default false.",
+                  "type": "boolean"
+                },
+                "shapes": {
+                  "description": "Finite shape per shock, zero denotes a Gaussian.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "shapes"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "skew_normal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two centered Gaussian scales per shock, normalized to pooled unit variance.",
+          "properties": {
+            "normal_mixture": {
+              "additionalProperties": false,
+              "properties": {
+                "estimate": {
+                  "default": false,
+                  "description": "Estimate weights and ratios jointly from starting values, default false.",
+                  "type": "boolean"
+                },
+                "probabilities": {
+                  "description": "First component weight strictly between zero and one for each shock.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "ratios": {
+                  "description": "Second-to-first component standard deviation ratio above one for each shock.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "probabilities",
+                "ratios"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "normal_mixture"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "pseudo_likelihood",
+          "description": "Logistic pseudo-likelihood on the unit variance scale.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Covariance, mixed third and optionally mixed fourth moments.",
+          "properties": {
+            "higher_moments": {
+              "additionalProperties": false,
+              "properties": {
+                "order": {
+                  "description": "Highest included moment order, three or four.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "weighting": {
+                  "$ref": "#/$defs/MomentWeighting",
+                  "description": "Identity or efficient two-step weighting."
+                }
+              },
+              "required": [
+                "order",
+                "weighting"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "higher_moments"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Lanne–Luoto asymmetric co-kurtoses and unit covariance conditions.",
+          "properties": {
+            "lanne_luoto": {
+              "additionalProperties": false,
+              "properties": {
+                "weighting": {
+                  "$ref": "#/$defs/MomentWeighting",
+                  "description": "Identity or efficient two-step weighting."
+                }
+              },
+              "required": [
+                "weighting"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "lanne_luoto"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SeparationStart": {
+      "additionalProperties": false,
+      "description": "Outcome of one independent deterministic initialization.",
+      "properties": {
+        "converged": {
+          "description": "True only when both estimation and requested inference succeeded.",
+          "type": "boolean"
+        },
+        "error": {
+          "description": "Failure description when this start was discarded.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "iterations": {
+          "description": "Number of updates on a successful run.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "objective": {
+          "description": "Minimized objective on a successful run, lower wins.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "start": {
+          "description": "Zero-based start, with identity first.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "converged"
+      ],
+      "type": "object"
+    },
+    "WeightUpdate": {
+      "additionalProperties": false,
+      "description": "Numerical diagnostics for one criterion weight, including each CUE evaluation.",
+      "properties": {
+        "condition": {
+          "description": "Spectral condition number of the weight.",
+          "format": "double",
+          "type": "number"
+        },
+        "rank": {
+          "description": "Number of resolved positive eigenvalues.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rank",
+        "condition"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/separation_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Impact matrix by variable and shock, centered structural shocks by date and component, whitening and unmixing matrices, criterion, method-specific inference and diagnostics for each start. Signs and permutations are conventional. Reject singular innovations and fits without a converged start.",
+  "examples": [
+    {
+      "coefficients": [],
+      "covariance": null,
+      "covariance_method": null,
+      "gmm": null,
+      "impact": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          1.41421356237
+        ]
+      ],
+      "means": [
+        0.0,
+        0.0
+      ],
+      "method": "jade",
+      "moment_order": 4,
+      "n_obs": 8,
+      "names": [
+        "x",
+        "y"
+      ],
+      "objective": 1.97215226305e-31,
+      "parameters": [],
+      "selected": 0,
+      "shocks": [
+        [
+          -1.0,
+          -1.41421356237
+        ],
+        [
+          -1.0,
+          0.0
+        ],
+        [
+          -1.0,
+          0.0
+        ],
+        [
+          -1.0,
+          1.41421356237
+        ],
+        [
+          1.0,
+          -1.41421356237
+        ],
+        [
+          1.0,
+          0.0
+        ],
+        [
+          1.0,
+          0.0
+        ],
+        [
+          1.0,
+          1.41421356237
+        ]
+      ],
+      "starts": [
+        {
+          "converged": true,
+          "error": null,
+          "iterations": 1,
+          "objective": 1.97215226305e-31,
+          "start": 0
+        }
+      ],
+      "unmixing": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.707106781187
+        ]
+      ],
+      "whitening": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          0.707106781187
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Likelihood coefficients in optimizer coordinates, aligned with parameter names.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Sampling covariance in likelihood parameter order, absent outside likelihood estimation.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "covariance_method": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SeparationCovariance"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Likelihood covariance estimator when applicable. GMM uses its own sandwich."
+    },
+    "gmm": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MomentFit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Full stage-eight moment fit including weight, sandwich and efficient Hansen test if applicable."
+    },
+    "impact": {
+      "description": "Contemporaneous effects in original units, variable by structural shock.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "means": {
+      "description": "Sample means subtracted from the innovations.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/SeparationMethod",
+      "description": "Fitted method including any estimated marginal shapes."
+    },
+    "moment_order": {
+      "description": "Highest moment order for GMM and cumulant methods.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "n_obs": {
+      "description": "Number of input observations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Variable labels in input order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "objective": {
+      "description": "Negative summed log density, GMM criterion, squared off-diagonal loss,\nnegative squared excess-kurtosis sum for FastICA or independence discrepancy.",
+      "format": "double",
+      "type": "number"
+    },
+    "parameters": {
+      "description": "Likelihood parameter labels, shock-major whitened linear forms then transformed shapes.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "selected": {
+      "description": "Selected zero-based start, first in case of equal objective.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "shocks": {
+      "description": "Fitted independent components in date by structural shock order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "starts": {
+      "description": "Diagnostics for all initial rotations.",
+      "items": {
+        "$ref": "#/$defs/SeparationStart"
+      },
+      "type": "array"
+    },
+    "unmixing": {
+      "description": "Inverse impact mapping in shock by reduced-form variable order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "whitening": {
+      "description": "Pooled inverse Cholesky transform by whitened coordinate and reduced-form variable.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "n_obs",
+    "names",
+    "method",
+    "means",
+    "whitening",
+    "impact",
+    "unmixing",
+    "shocks",
+    "selected",
+    "starts",
+    "objective",
+    "parameters",
+    "coefficients"
+  ],
+  "title": "SeparationFit",
+  "type": "object"
+}

@@ -1,0 +1,419 @@
+{
+  "$defs": {
+    "ProjectionInference": {
+      "description": "Dependence allowed between shock-date observations.",
+      "oneOf": [
+        {
+          "const": "white",
+          "description": "White HC0, treating individual observations as independent.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Single-series Bartlett HAC on actual dates.",
+          "properties": {
+            "hac": {
+              "additionalProperties": false,
+              "properties": {
+                "bandwidth": {
+                  "description": "Maximum included lag in calendar periods, including zero.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "bandwidth"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hac"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Bartlett HAC after summing entity scores at each calendar date.",
+          "properties": {
+            "driscoll_kraay": {
+              "additionalProperties": false,
+              "properties": {
+                "bandwidth": {
+                  "description": "Maximum included lag in calendar periods, including zero.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "bandwidth"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "driscoll_kraay"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ProjectionMethod": {
+      "description": "Shock identification, smoothing or adjustment for horizon regressions.",
+      "oneOf": [
+        {
+          "const": "linear",
+          "description": "Separate OLS regression at each horizon.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Just-identified IV with inversion of the reduced-form Wald test.",
+          "properties": {
+            "iv": {
+              "additionalProperties": false,
+              "properties": {
+                "grid": {
+                  "description": "Strictly increasing candidate effects in outcome units per shock unit.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "grid"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "iv"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two-step joint linear GMM over supported horizons after partial regression.",
+          "properties": {
+            "joint_gmm": {
+              "additionalProperties": false,
+              "properties": {
+                "instruments": {
+                  "description": "Excluded instruments in original observation order. Exclude controls and constant.",
+                  "items": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "instruments"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "joint_gmm"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Cubic B-splines in horizon with free controls at each horizon.",
+          "properties": {
+            "smooth": {
+              "additionalProperties": false,
+              "properties": {
+                "knots": {
+                  "description": "Strictly increasing knots strictly inside the horizon range.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "penalty": {
+                  "description": "Positive multiplier on summed squared second differences of basis coefficients.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "knots",
+                "penalty"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "smooth"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Interact the shock and controls with a logistic function of the previous state.",
+          "properties": {
+            "logistic": {
+              "additionalProperties": false,
+              "properties": {
+                "midpoint": {
+                  "description": "State where each regime has half weight.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "slope": {
+                  "description": "Positive transition steepness in reciprocal state units.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "states": {
+                  "description": "Finite state observations in original row order. The fit lags these by one calendar period.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "states",
+                "midpoint",
+                "slope"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "logistic"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Binary-treatment inverse probability weighting on each horizon sample.",
+          "properties": {
+            "propensity": {
+              "additionalProperties": false,
+              "properties": {
+                "augmented": {
+                  "description": "Include separate linear outcome models in the two arms for doubly robust adjustment.",
+                  "type": "boolean"
+                },
+                "probabilities": {
+                  "description": "Known treatment probabilities in original row order. Omit to estimate binary logit.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "augmented"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "propensity"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ProjectionRow": {
+      "additionalProperties": false,
+      "description": "One dated observation. Use the same sampling frequency and measurement units throughout.",
+      "properties": {
+        "controls": {
+          "default": [],
+          "description": "Predetermined controls known before this shock, in a fixed order without a constant.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "instrument": {
+          "description": "One excluded instrument for the current shock. Set for every row or none.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "outcome": {
+          "description": "Finite response in original units. Supply increments for a cumulative response.",
+          "format": "double",
+          "type": "number"
+        },
+        "period": {
+          "description": "Calendar period ordinal. A gap of two means one period is missing.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "shock": {
+          "description": "Finite shock at this date, e.g. 0.01 for a one percentage point rate surprise.",
+          "format": "double",
+          "type": "number"
+        },
+        "state": {
+          "description": "Observable state at this date. If set throughout, split by the state one period earlier.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "period",
+        "outcome",
+        "shock"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/projection_study_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate dated local projections with horizon-specific support and joint inference.",
+  "examples": [
+    {
+      "cumulative": false,
+      "entities": null,
+      "horizons": [
+        0,
+        1
+      ],
+      "inference": "white",
+      "lags": 0,
+      "level": 0.95,
+      "method": "linear",
+      "rows": [
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 2.0,
+          "period": 0,
+          "shock": 0.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 4.0,
+          "period": 1,
+          "shock": 1.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 3.0,
+          "period": 2,
+          "shock": 0.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 5.0,
+          "period": 3,
+          "shock": 1.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 4.0,
+          "period": 4,
+          "shock": 0.0,
+          "state": null
+        },
+        {
+          "controls": [],
+          "instrument": null,
+          "outcome": 7.0,
+          "period": 5,
+          "shock": 1.0,
+          "state": null
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "cumulative": {
+      "description": "Sum increments through the horizon inclusive, requiring a gap-free path.",
+      "type": "boolean"
+    },
+    "entities": {
+      "description": "Optional aligned entity codes. Absorb entity effects separately at each horizon.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "horizons": {
+      "description": "Unique nonnegative periods from the shock to the outcome, in requested order.",
+      "items": {
+        "format": "uint32",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "inference": {
+      "$ref": "#/$defs/ProjectionInference",
+      "description": "Sandwich calculation with an explicit common truncation lag."
+    },
+    "lags": {
+      "description": "Number of consecutive lags of both outcome and shock.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "level": {
+      "description": "Two-sided normal coverage in (0,1).",
+      "format": "double",
+      "type": "number"
+    },
+    "method": {
+      "$ref": "#/$defs/ProjectionMethod",
+      "description": "Shock and conditioning model."
+    },
+    "rows": {
+      "description": "Dated observations. Omit binary state. Supply the instrument only for IV.",
+      "items": {
+        "$ref": "#/$defs/ProjectionRow"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "rows",
+    "horizons",
+    "lags",
+    "cumulative",
+    "level",
+    "method",
+    "inference"
+  ],
+  "title": "ProjectionStudySpec",
+  "type": "object"
+}

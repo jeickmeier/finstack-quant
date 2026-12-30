@@ -11,3 +11,5 @@ pub use inversion::{
     AndersonRubinComponent, AndersonRubinSetFit, AndersonRubinSetSpec, anderson_rubin_set,
 };
 pub use k_class::{IvRelevance, KClassFit, KClassMethod, KClassSpec, SarganTest, k_class};
+
+pub(crate) use inversion::{quadratic, runs};

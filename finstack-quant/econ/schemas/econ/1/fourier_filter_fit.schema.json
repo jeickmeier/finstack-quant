@@ -1,0 +1,71 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/fourier_filter_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Filtered component and remainder in original units and input order, plus the retained nonnegative frequency bins and their frequencies. A zero lower cutoff retains the sample mean.",
+  "examples": [
+    {
+      "bins": [
+        1
+      ],
+      "component": [
+        0.0,
+        1.0,
+        0.0,
+        -1.0
+      ],
+      "frequency": [
+        0.25
+      ],
+      "remainder": [
+        2.0,
+        2.0,
+        2.0,
+        2.0
+      ]
+    }
+  ],
+  "properties": {
+    "bins": {
+      "description": "Retained nonnegative Fourier bin indexes. Zero is the mean.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "component": {
+      "description": "Pass-band reconstruction in input units and row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "frequency": {
+      "description": "Retained frequencies in cycles per observation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "remainder": {
+      "description": "Excluded frequencies in input units and row order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "bins",
+    "frequency",
+    "component",
+    "remainder"
+  ],
+  "title": "FourierFilterFit",
+  "type": "object"
+}

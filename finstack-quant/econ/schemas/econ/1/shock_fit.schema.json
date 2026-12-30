@@ -1,0 +1,640 @@
+{
+  "$defs": {
+    "AndersonRubinComponent": {
+      "additionalProperties": false,
+      "description": "Closed interval for classical inversion or a consecutive run on a supplied grid.",
+      "properties": {
+        "lower": {
+          "description": "First accepted value, absent for a proven negative infinite tail.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lower_truncated": {
+          "description": "Lower value equals the first candidate on a finite grid.",
+          "type": "boolean"
+        },
+        "upper": {
+          "description": "Last accepted value, absent for a proven positive infinite tail.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper_truncated": {
+          "description": "Upper value equals the final candidate on a finite grid.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "lower_truncated",
+        "upper_truncated"
+      ],
+      "type": "object"
+    },
+    "ProxyDiagnostics": {
+      "additionalProperties": false,
+      "description": "External-instrument relevance and weak-identification robust inference conditional on VAR lags.",
+      "properties": {
+        "level": {
+          "description": "Pointwise coverage used for inversion.",
+          "format": "double",
+          "type": "number"
+        },
+        "p_value": {
+          "description": "Upper chi-square probability with one degree of freedom. Absent for zero sampling variance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "relevance": {
+          "description": "Squared heteroskedasticity-robust t statistic of the target proxy covariance. Absent for zero sampling variance.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sets": {
+          "description": "Fieller sets per unit target impact, horizon then response, in ascending interval order.\nMissing endpoints denote infinite tails. Other structural columns remain unidentified.",
+          "items": {
+            "items": {
+              "$ref": "#/$defs/AndersonRubinComponent"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "target": {
+          "description": "Identified impact column and normalizing response row.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "weak": {
+          "description": "True if zero relevance cannot be rejected at the supplied confidence level.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "target",
+        "weak",
+        "level",
+        "sets"
+      ],
+      "type": "object"
+    },
+    "ShockAccounting": {
+      "additionalProperties": false,
+      "description": "Historical paths after conditioning on the initial lag window.",
+      "properties": {
+        "contributions": {
+          "description": "Contributions of all past and current shocks, date by response by shock.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "deterministic": {
+          "description": "Contribution of the constant and deterministic increments, date by response.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "events": {
+          "description": "Requested dated contributions in request order.",
+          "items": {
+            "$ref": "#/$defs/ShockEvent"
+          },
+          "type": "array"
+        },
+        "initial": {
+          "description": "Propagation of the initial lag window alone, date by response.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "observations": {
+          "description": "Observed or implied date-by-series levels in original units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Response dates in chronological order.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "reconstructed": {
+          "description": "Sum of the initial, deterministic and shock paths, date by response.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "shocks": {
+          "description": "Recovered date-by-shock innovations in standard deviation units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "periods",
+        "observations",
+        "shocks",
+        "initial",
+        "deterministic",
+        "contributions",
+        "reconstructed",
+        "events"
+      ],
+      "type": "object"
+    },
+    "ShockEvent": {
+      "additionalProperties": false,
+      "description": "Contributions at all response dates from one date's structural innovations.",
+      "properties": {
+        "contributions": {
+          "description": "Date by response by shock, zero before the event.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "period": {
+          "description": "Integer ordinal of the innovation, in the historical period convention.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period",
+        "contributions"
+      ],
+      "type": "object"
+    },
+    "ShockFrequency": {
+      "additionalProperties": false,
+      "description": "Structural and generalized finite-horizon variance shares for one frequency range.",
+      "properties": {
+        "band": {
+          "description": "Lower and upper angular frequencies in radians per period.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "generalized": {
+          "description": "Generalized contributions relative to full H-step variance, without normalization.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "normalized": {
+          "description": "Band contributions divided by each response's full-spectrum generalized sum.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "structural": {
+          "description": "Band contributions divided by full-spectrum H-step variance, response by shock.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "within": {
+          "description": "Structural shares renormalized within each response and band.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "within_generalized": {
+          "description": "Generalized shares renormalized within this band.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "band",
+        "structural",
+        "within",
+        "generalized",
+        "normalized",
+        "within_generalized"
+      ],
+      "type": "object"
+    },
+    "ShockIntervals": {
+      "additionalProperties": false,
+      "description": "Pointwise structural IRF and variance share confidence bounds.",
+      "properties": {
+        "attempts": {
+          "description": "Number of synthetic samples attempted, including rejected fits.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fevd_lower": {
+          "description": "Lower FEVD bounds. Gaussian bands are not clipped to the unit interval.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "fevd_upper": {
+          "description": "Upper FEVD bounds in horizon by response by shock order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "level": {
+          "description": "Central coverage requested, not simultaneous across horizons.",
+          "format": "double",
+          "type": "number"
+        },
+        "paths": {
+          "description": "Number of identified paths entering the empirical quantiles.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "refits": {
+          "description": "Number of identified bootstrap refits, zero for theoretical bounds.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rejected_fits": {
+          "description": "Number of rank-deficient or singular bootstrap refits.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rejected_identifications": {
+          "description": "Number of refits rejected by identification restrictions.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "response_lower": {
+          "description": "Lower structural bounds in the reported response order and units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "response_upper": {
+          "description": "Upper structural bounds in the reported response order and units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "level",
+        "attempts",
+        "rejected_fits",
+        "rejected_identifications",
+        "refits",
+        "paths",
+        "response_lower",
+        "response_upper",
+        "fevd_lower",
+        "fevd_upper"
+      ],
+      "type": "object"
+    },
+    "VarSpec": {
+      "additionalProperties": false,
+      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "properties": {
+        "horizon": {
+          "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "intercept": {
+          "description": "Include a separate unrestricted constant in each equation when true.",
+          "type": "boolean"
+        },
+        "lags": {
+          "description": "Positive number of consecutive past periods used by every equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Nonempty, unique series labels in observation and Cholesky shock order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "intercept",
+        "horizon"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/shock_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Flat horizon by response by shock arrays from impact through H for impulse responses and one through H for variance shares. FEVD always uses standard-deviation shocks before response scaling or accumulation. Raw and row-normalized generalized shares are separate. Frequency results split H-step errors by band. History gives date-major initial, deterministic and shock components in original units. Pointwise inference reidentifies refits and cumulates within each draw.",
+  "examples": [
+    {
+      "cumulative": false,
+      "fevd": [
+        1.0,
+        0.0,
+        0.5,
+        0.5,
+        0.992063492063,
+        0.00793650793651,
+        0.5,
+        0.5
+      ],
+      "frequency": [],
+      "generalized": [
+        1.0,
+        0.5,
+        0.5,
+        1.0,
+        0.992063492063,
+        0.539682539683,
+        0.5,
+        1.0
+      ],
+      "generalized_responses": [
+        2.0,
+        1.41421356237,
+        1.0,
+        1.41421356237,
+        1.0,
+        0.848528137424,
+        0.5,
+        0.707106781187,
+        0.5,
+        0.480832611207,
+        0.25,
+        0.353553390593
+      ],
+      "history": {
+        "contributions": [
+          2.0,
+          0.0,
+          1.0,
+          0.0,
+          1.0,
+          0.0,
+          0.5,
+          1.0
+        ],
+        "deterministic": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "events": [],
+        "initial": [
+          0.8,
+          1.0,
+          0.52,
+          0.5
+        ],
+        "observations": [
+          2.8,
+          2.0,
+          1.52,
+          2.0
+        ],
+        "periods": [
+          10,
+          11
+        ],
+        "reconstructed": [
+          2.8,
+          2.0,
+          1.52,
+          2.0
+        ],
+        "shocks": [
+          1.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "impact": [
+        2.0,
+        0.0,
+        1.0,
+        1.0
+      ],
+      "intervals": null,
+      "multipliers": [
+        1.0,
+        1.0
+      ],
+      "normalized": [
+        0.666666666667,
+        0.333333333333,
+        0.333333333333,
+        0.666666666667,
+        0.647668393782,
+        0.352331606218,
+        0.333333333333,
+        0.666666666667
+      ],
+      "proxy": null,
+      "responses": [
+        2.0,
+        0.0,
+        1.0,
+        1.0,
+        1.0,
+        0.2,
+        0.5,
+        0.5,
+        0.5,
+        0.18,
+        0.25,
+        0.25
+      ],
+      "spec": {
+        "horizon": 2,
+        "intercept": false,
+        "lags": 1,
+        "names": [
+          "output",
+          "prices"
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "cumulative": {
+      "description": "Whether reported impulse responses are running sums.",
+      "type": "boolean"
+    },
+    "fevd": {
+      "description": "Structural variance shares for horizons 1 through H by response by shock.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "frequency": {
+      "description": "Exact H-step finite-spectrum shares, in requested band order.",
+      "items": {
+        "$ref": "#/$defs/ShockFrequency"
+      },
+      "type": "array"
+    },
+    "generalized": {
+      "description": "Raw generalized FEVD for horizons 1 through H by response by innovation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "generalized_responses": {
+      "description": "Generalized one-standard-deviation responses, horizon 0 through H by response by innovation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "history": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ShockAccounting"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Historical accounting in original units for the selected identification."
+    },
+    "impact": {
+      "description": "Standard-deviation impact matrix, response by shock before normalization.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "intervals": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ShockIntervals"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional structural confidence bands."
+    },
+    "multipliers": {
+      "description": "Applied structural shock sizes in standard-deviation units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "normalized": {
+      "description": "Generalized FEVD rescaled to unit row sums for each horizon and response.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "proxy": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ProxyDiagnostics"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Proxy relevance and conditional response-ratio sets, when an instrument identifies a column."
+    },
+    "responses": {
+      "description": "Structural responses, horizon 0 through H by response by shock.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "spec": {
+      "$ref": "#/$defs/VarSpec",
+      "description": "Series order, lag count, constant flag and horizon."
+    }
+  },
+  "required": [
+    "spec",
+    "impact",
+    "multipliers",
+    "cumulative",
+    "responses",
+    "fevd",
+    "generalized_responses",
+    "generalized",
+    "normalized",
+    "frequency"
+  ],
+  "title": "ShockFit",
+  "type": "object"
+}

@@ -45,8 +45,8 @@ solve and explicit residual matrix powers. Reproduce it with
   Zero penalty and the integer affine case are checked exactly.
 
 The comparison target is [MacroEconometricModels.jl v2.1.0](https://github.com/FriedmanJP/MacroEconometricModels.jl/tree/6df1a43128650bef96b84d5391a6262bd93b30b9).
-Live Julia comparison, BIC and ADF stopping, and component queries on
-other decompositions remain open.
+The [filter controls](filters.md#boosted-hp-selection) extend these
+cases to BIC and ADF stopping. Live Julia comparison remains open.
 
 | File | SHA-256 |
 | --- | --- |

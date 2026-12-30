@@ -1,0 +1,391 @@
+{
+  "$defs": {
+    "BreaksSpec": {
+      "additionalProperties": false,
+      "description": "Search for changes in all coefficients of an unweighted regression with an intercept.",
+      "properties": {
+        "alpha": {
+          "description": "Family-wise false alarm probability for the sequential monitor, strictly between 0 and 1.",
+          "format": "double",
+          "type": "number"
+        },
+        "as_of": {
+          "description": "Last publication day admissible at this decision, inclusive.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "available": {
+          "description": "Day each row first became complete, measured from 1970-01-01 in nondecreasing order.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "max_breaks": {
+          "description": "Highest positive break count compared by BIC. All segments must fit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "min_segment": {
+          "description": "Minimum observations on each side, strictly more than the coefficient count.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Names of regressors excluding the constant. Empty for a change in mean.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Consecutive period ordinals from oldest to newest.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "replications": {
+          "description": "Number of Gaussian bootstrap paths for the single-look supremum F test.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "Deterministic PCG seed for the simulated null distribution.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "x": {
+          "description": "One row per consecutive period, with columns in name order. Use empty rows for means.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "y": {
+          "description": "Outcomes observed at first publication in one consistent unit.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "x",
+        "y",
+        "periods",
+        "available",
+        "as_of",
+        "min_segment",
+        "max_breaks",
+        "alpha",
+        "replications",
+        "seed"
+      ],
+      "type": "object"
+    },
+    "DynamicFactorSpec": {
+      "additionalProperties": false,
+      "description": "Estimation window and point-in-time mixed-frequency release archive.",
+      "properties": {
+        "cutoff": {
+          "description": "Inclusive information cutoff in days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "factors": {
+          "description": "Positive rank supported by the monthly indicators. Each series needs\nat least this many observations plus two at the selected cutoff.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "first_month": {
+          "description": "First inclusive monthly ordinal in the estimation grid.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "last_month": {
+          "description": "Last inclusive monthly ordinal. Keep pending months on the grid.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "max_iterations": {
+          "description": "Positive limit on expectation-maximization updates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "releases": {
+          "description": "Unsorted archive. Latest available publication per series and month wins.",
+          "items": {
+            "$ref": "#/$defs/FactorRelease"
+          },
+          "type": "array"
+        },
+        "series": {
+          "description": "Output order. Supply more monthly indicators than latent factors.",
+          "items": {
+            "$ref": "#/$defs/FactorSeries"
+          },
+          "type": "array"
+        },
+        "tolerance": {
+          "description": "Positive convergence tolerance below one on the likelihood change\ndivided by one plus the absolute previous standardized likelihood.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "series",
+        "releases",
+        "first_month",
+        "last_month",
+        "cutoff",
+        "factors",
+        "max_iterations",
+        "tolerance"
+      ],
+      "type": "object"
+    },
+    "FactorAggregation": {
+      "description": "How a series measures the monthly common factors, newest month first.",
+      "oneOf": [
+        {
+          "const": "monthly",
+          "description": "One observation per month when released.",
+          "type": "string"
+        },
+        {
+          "const": "stock",
+          "description": "Quarter-end stock, loading on the closing month only.",
+          "type": "string"
+        },
+        {
+          "const": "sum",
+          "description": "Quarterly flow, summing three months.",
+          "type": "string"
+        },
+        {
+          "const": "average",
+          "description": "Quarterly level, averaging three months.",
+          "type": "string"
+        },
+        {
+          "const": "growth",
+          "description": "Quarter-on-quarter log growth from monthly log changes with weights\n(1, 2, 3, 2, 1) / 3. Supply decimal log changes without annualizing.",
+          "type": "string"
+        }
+      ]
+    },
+    "FactorRelease": {
+      "additionalProperties": false,
+      "description": "One vintage of a measured monthly or quarterly observation.",
+      "properties": {
+        "available": {
+          "description": "First observable day in days since 1970-01-01.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "id": {
+          "description": "Unique identifier of this particular publication.",
+          "type": "string"
+        },
+        "month": {
+          "description": "Monthly ordinal, three times the fiscal quarter plus 0, 1 or 2.\nQuarterly observations use the closing month (offset 2).",
+          "format": "int32",
+          "type": "integer"
+        },
+        "name": {
+          "description": "Series identifier in the model's declared order.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Finite published amount in the series' own units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "month",
+        "available",
+        "value"
+      ],
+      "type": "object"
+    },
+    "FactorSeries": {
+      "additionalProperties": false,
+      "description": "One measured series, with fixed units across releases.",
+      "properties": {
+        "aggregation": {
+          "$ref": "#/$defs/FactorAggregation",
+          "description": "Frequency and aggregation of the monthly latent process."
+        },
+        "name": {
+          "description": "Unique, nonblank identifier matching the release archive.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "aggregation"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/stability_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Test regression stability and date multiple shifts with finite-sample conditional confidence sets.",
+  "examples": [
+    {
+      "confidence_breaks": 2,
+      "data": {
+        "alpha": 0.05,
+        "as_of": 217,
+        "available": [
+          200,
+          201,
+          202,
+          203,
+          204,
+          205,
+          206,
+          207,
+          208,
+          209,
+          210,
+          211,
+          212,
+          213,
+          214,
+          215,
+          216,
+          217
+        ],
+        "max_breaks": 2,
+        "min_segment": 4,
+        "names": [],
+        "periods": [
+          100,
+          101,
+          102,
+          103,
+          104,
+          105,
+          106,
+          107,
+          108,
+          109,
+          110,
+          111,
+          112,
+          113,
+          114,
+          115,
+          116,
+          117
+        ],
+        "replications": 49,
+        "seed": 8,
+        "x": [
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          [],
+          []
+        ],
+        "y": [
+          1.0,
+          2.0,
+          1.0,
+          2.0,
+          1.0,
+          2.0,
+          11.0,
+          12.0,
+          11.0,
+          12.0,
+          11.0,
+          12.0,
+          4.0,
+          5.0,
+          4.0,
+          5.0,
+          4.0,
+          5.0
+        ]
+      },
+      "factors": null,
+      "known_period": 106
+    }
+  ],
+  "properties": {
+    "confidence_breaks": {
+      "default": null,
+      "description": "Assumed true break count for joint date inference, between one and\nmax_breaks. Omit to display sets at the BIC count without selection correction.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "data": {
+      "$ref": "#/$defs/BreaksSpec",
+      "description": "Dated first-release outcomes, predictors, trimming, significance level\nand Gaussian null simulation settings. Always includes a fitted constant."
+    },
+    "factors": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DynamicFactorSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Optional monthly factor archive. Append smoothed scores in model order.\nThe factor grid and cutoff must match the visible sample. Inference\ntreats the fitted factors as fixed, so use a separate outcome series."
+    },
+    "known_period": {
+      "default": null,
+      "description": "Optional prespecified first period of a new regime for a Chow test.",
+      "format": "int32",
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "data"
+  ],
+  "title": "StabilitySpec",
+  "type": "object"
+}

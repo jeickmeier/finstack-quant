@@ -1,0 +1,217 @@
+{
+  "$defs": {
+    "SvarmaMethod": {
+      "description": "Strong structural vector ARMA estimation method.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Evaluate the supplied system and all its spectral factors without estimation.",
+          "properties": {
+            "kind": {
+              "const": "filter",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Long autoregression, 2SLS pilot and higher-order independent shock moments.",
+          "properties": {
+            "first_stage_lags": {
+              "description": "Positive pilot lag order at least as large as the sum of the AR and MA orders.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "two_stage_gmm",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "first_stage_lags"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Full independent unit-variance Student likelihood with specified degrees of freedom.",
+          "properties": {
+            "kind": {
+              "const": "maximum_likelihood",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Independent unit-variance logistic pseudo-likelihood.",
+          "properties": {
+            "kind": {
+              "const": "pseudo_likelihood",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/svarma_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Compare strong structural VARMA representations across reciprocal moving-average roots.",
+  "examples": [
+    {
+      "ar": [],
+      "degrees_of_freedom": 6.0,
+      "impact": [
+        [
+          1.0
+        ]
+      ],
+      "ma": [
+        [
+          [
+            0.5
+          ]
+        ]
+      ],
+      "max_regimes": 2,
+      "method": {
+        "kind": "filter"
+      },
+      "root_tolerance": 1e-6,
+      "trim": 1,
+      "y": [
+        [
+          1.0
+        ],
+        [
+          0.0
+        ],
+        [
+          -1.0
+        ],
+        [
+          0.0
+        ],
+        [
+          1.0
+        ],
+        [
+          0.0
+        ],
+        [
+          -1.0
+        ],
+        [
+          0.0
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "ar": {
+      "description": "AR matrices by increasing lag starting at one, equation rows by variable. Empty for VMA.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "degrees_of_freedom": {
+      "description": "Common Student degrees of freedom above two, also used for ancillary Student scores.",
+      "format": "double",
+      "type": "number"
+    },
+    "impact": {
+      "description": "Nonsingular contemporaneous loading of independent unit-variance shocks, variable by shock.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "ma": {
+      "description": "Nonempty MA matrices in increasing lag order, equation rows by reduced shock.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "max_regimes": {
+      "description": "Positive upper bound on the number of root subsets, counting conjugate pairs once.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "method": {
+      "$ref": "#/$defs/SvarmaMethod",
+      "description": "Fit method. AR and MA supply orders only for GMM, starting coefficients for likelihood."
+    },
+    "root_tolerance": {
+      "description": "Positive exclusion band below one on the distance of companion moduli from unity.",
+      "format": "double",
+      "type": "number"
+    },
+    "trim": {
+      "description": "Rows discarded at each endpoint after conditioning on initial AR lags.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "y": {
+      "description": "Complete centered observations, chronological rows by variable. No implicit deterministic terms.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "ar",
+    "ma",
+    "impact",
+    "method",
+    "degrees_of_freedom",
+    "root_tolerance",
+    "max_regimes",
+    "trim"
+  ],
+  "title": "SvarmaSpec",
+  "type": "object"
+}

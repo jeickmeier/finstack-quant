@@ -1,0 +1,359 @@
+{
+  "$defs": {
+    "MomentWeighting": {
+      "description": "Weight applied to the mean discrepancy vector.",
+      "oneOf": [
+        {
+          "const": "identity",
+          "description": "Unit weight in original moment units.",
+          "type": "string"
+        },
+        {
+          "const": "supplied",
+          "description": "A fixed positive definite matrix supplied by the caller.",
+          "type": "string"
+        },
+        {
+          "const": "optimal",
+          "description": "Invert the moment covariance evaluated at the caller's consistent pilot.",
+          "type": "string"
+        },
+        {
+          "const": "two_step",
+          "description": "Estimate with identity, then invert moment covariance at that solution.",
+          "type": "string"
+        },
+        {
+          "const": "iterated",
+          "description": "Reestimate covariance and minimize until optimizer coordinates stabilize\nwithin 1e-8 times one plus their magnitude, allowing at most 64 stages.",
+          "type": "string"
+        },
+        {
+          "const": "cue",
+          "description": "Invert moment covariance at every objective evaluation.",
+          "type": "string"
+        }
+      ]
+    },
+    "SeparationCovariance": {
+      "description": "Sampling covariance for the likelihood parameters in optimizer coordinates.",
+      "oneOf": [
+        {
+          "const": "hessian",
+          "description": "Inverse observed negative log likelihood Hessian.",
+          "type": "string"
+        },
+        {
+          "const": "outer_product",
+          "description": "Inverse outer product of per-observation log density scores.",
+          "type": "string"
+        },
+        {
+          "const": "sandwich",
+          "description": "Inverse Hessian on both sides of the score cross product.",
+          "type": "string"
+        }
+      ]
+    },
+    "SeparationMethod": {
+      "description": "Identification objective for independent or temporally distinct structural components.",
+      "oneOf": [
+        {
+          "const": "fast_ica",
+          "description": "Symmetric FastICA fixed point with a tanh nonlinearity.",
+          "type": "string"
+        },
+        {
+          "const": "jade",
+          "description": "Joint diagonalization of the full symmetric fourth cumulant tensor.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Second-order blind identification with symmetrized lagged covariances.",
+          "properties": {
+            "sobi": {
+              "additionalProperties": false,
+              "properties": {
+                "lags": {
+                  "description": "Distinct positive lags in observation periods.",
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "lags"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "sobi"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "distance_covariance",
+          "description": "Minimize summed squared distance covariance across successive partitions.",
+          "type": "string"
+        },
+        {
+          "const": "hsic",
+          "description": "Minimize joint Gaussian-kernel dHSIC using unit bandwidth.",
+          "type": "string"
+        },
+        {
+          "const": "cramer_von_mises",
+          "description": "Minimize the empirical CDF squared independence discrepancy.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Independent centered Student marginals scaled to unit variance.",
+          "properties": {
+            "student": {
+              "additionalProperties": false,
+              "properties": {
+                "degrees": {
+                  "description": "Degrees of freedom strictly greater than two in shock order.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "estimate": {
+                  "default": false,
+                  "description": "Treat the degrees as starting values and estimate them jointly, default false.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "degrees"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "student"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Independent skew-normal marginals standardized to zero mean and unit variance.",
+          "properties": {
+            "skew_normal": {
+              "additionalProperties": false,
+              "properties": {
+                "estimate": {
+                  "default": false,
+                  "description": "Estimate shapes jointly from the supplied starting values, default false.",
+                  "type": "boolean"
+                },
+                "shapes": {
+                  "description": "Finite shape per shock, zero denotes a Gaussian.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "shapes"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "skew_normal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Two centered Gaussian scales per shock, normalized to pooled unit variance.",
+          "properties": {
+            "normal_mixture": {
+              "additionalProperties": false,
+              "properties": {
+                "estimate": {
+                  "default": false,
+                  "description": "Estimate weights and ratios jointly from starting values, default false.",
+                  "type": "boolean"
+                },
+                "probabilities": {
+                  "description": "First component weight strictly between zero and one for each shock.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "ratios": {
+                  "description": "Second-to-first component standard deviation ratio above one for each shock.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "probabilities",
+                "ratios"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "normal_mixture"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "pseudo_likelihood",
+          "description": "Logistic pseudo-likelihood on the unit variance scale.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Covariance, mixed third and optionally mixed fourth moments.",
+          "properties": {
+            "higher_moments": {
+              "additionalProperties": false,
+              "properties": {
+                "order": {
+                  "description": "Highest included moment order, three or four.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "weighting": {
+                  "$ref": "#/$defs/MomentWeighting",
+                  "description": "Identity or efficient two-step weighting."
+                }
+              },
+              "required": [
+                "order",
+                "weighting"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "higher_moments"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Lanne–Luoto asymmetric co-kurtoses and unit covariance conditions.",
+          "properties": {
+            "lanne_luoto": {
+              "additionalProperties": false,
+              "properties": {
+                "weighting": {
+                  "$ref": "#/$defs/MomentWeighting",
+                  "description": "Identity or efficient two-step weighting."
+                }
+              },
+              "required": [
+                "weighting"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "lanne_luoto"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/separation_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate an independent-shock decomposition of fitted VAR innovations.",
+  "examples": [
+    {
+      "covariance": null,
+      "innovations": [
+        -1.0,
+        -2.0,
+        -1.0,
+        0.0,
+        -1.0,
+        0.0,
+        -1.0,
+        2.0,
+        1.0,
+        -2.0,
+        1.0,
+        0.0,
+        1.0,
+        0.0,
+        1.0,
+        2.0
+      ],
+      "method": "jade",
+      "names": [
+        "x",
+        "y"
+      ],
+      "starts": 1
+    }
+  ],
+  "properties": {
+    "covariance": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SeparationCovariance"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Likelihood covariance only. Defaults to Hessian or sandwich for logistic pseudo-likelihood."
+    },
+    "innovations": {
+      "description": "Flat date-major innovations from a fitted VAR, at least eight rows and two to five columns.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/SeparationMethod",
+      "description": "Distributional, higher-moment or lagged covariance objective."
+    },
+    "names": {
+      "description": "Reduced-form labels in column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "starts": {
+      "description": "Deterministic rotations to evaluate, from 1 to 16 including the identity.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "names",
+    "innovations",
+    "method",
+    "starts"
+  ],
+  "title": "SeparationSpec",
+  "type": "object"
+}

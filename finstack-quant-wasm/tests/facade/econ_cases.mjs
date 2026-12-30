@@ -1,4 +1,5 @@
 import { empiricalCases } from './econ_empirical.mjs';
+import { datedSystems } from './econ_dated.mjs';
 import { core } from '../../index.js';
 // The same public facade checks run in Node and the browser, with no host shims.
 function equal(actual, expected) {
@@ -81,6 +82,9 @@ function cashRelease(slot, value, delay = 0) {
 
 export const econCases = {
   ...empiricalCases,
+  'dated system forecasts and historical reconstruction'(econ) {
+    datedSystems(econ, equal, close, vector);
+  },
   'two-sided HP components on the input calendar'(econ) {
     const spec = { y: [1, 2, 10, 4, 5], periods: [1, 2, 3, 4, 5], lambda: 1, iterations: 1 };
     const fit = econ.hp(spec);
@@ -93,6 +97,50 @@ export const econCases = {
     equal(boosted.iterations, 2);
     reference(boosted.trend[2], 6.71875);
     rejects('validation', () => econ.hp({ ...spec, periods: [1, 2, 3, 5, 6] }), /consecutive/);
+  },
+  'ordered Schur swap recovers planted shocks across coupled SVARMA blocks'(econ) {
+    // Fixed real root and complex pair from econ/tests/golden/svarma.R.
+    const coupled = econ.svarma({
+      y: [
+        [0, 1, -1],
+        [-0.625, 0.5, 2.5],
+        [-0.25, -1, 1],
+        [1.875, 0.5, -1],
+        [-2.625, -0.5, -0.5],
+        [1.875, 0.5, -0.5],
+      ],
+      ar: [],
+      ma: [
+        [
+          [2, 0.25, -0.125],
+          [0, 0, -0.5],
+          [0, 0.5, 0],
+        ],
+      ],
+      impact: [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ],
+      method: { kind: 'filter' },
+      degrees_of_freedom: 6,
+      root_tolerance: 1e-6,
+      max_regimes: 4,
+      trim: 0,
+    });
+    equal(coupled.regime_count, 4);
+    equal(coupled.regimes[0].regime, 'mixed');
+    equal(coupled.regimes[0].unstable, 1);
+    const planted = [
+      [0, 1, -1],
+      [-1, 0, 2],
+      [2, 0, 1],
+      [-2, 1, -1],
+      [1, -1, -1],
+      [0, 0, 0],
+    ];
+    equal(coupled.regimes[0].shocks.length, planted.length);
+    planted.forEach((row, i) => vector(coupled.regimes[0].shocks[i], row));
   },
   'overlapping Welch segments with ordinary circular Daniell smoothing'(econ) {
     const fit = econ.spectrum({
@@ -438,6 +486,18 @@ export const econCases = {
     const comb = econ.combineForecasts(combSpec);
     close(comb.fit.weights[0], 0.8);
     close(comb.point, 9.2);
+    const constrained = econ.combineForecasts({
+      combination: { models: ['a', 'b'], method: 'granger_ramanathan', window: 2 },
+      history: [
+        { decision: 1, actual: 10, forecasts: [11, 12] },
+        { decision: 2, actual: 10, forecasts: [11, 8] },
+      ],
+      current: [12, 7],
+      draws: null,
+      probabilities: null,
+    });
+    vector(constrained.fit.weights, [0.8, 0.2]);
+    close(constrained.point, 11);
     equal(econ.schema.validate('combination_spec.schema.json', combSpec).length, 0);
     equal(econ.schema.validate('combination_result.schema.json', comb).length, 0);
 

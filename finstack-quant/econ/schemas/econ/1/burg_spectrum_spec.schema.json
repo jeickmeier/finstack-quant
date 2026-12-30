@@ -1,0 +1,79 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/burg_spectrum_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate a stationary autoregressive spectrum by Burg recursion with optional AIC order selection.",
+  "examples": [
+    {
+      "aic": true,
+      "frequency": [
+        0.0,
+        0.25,
+        0.5
+      ],
+      "order": 4,
+      "periods": null,
+      "y": [
+        -2.0,
+        0.0,
+        2.0,
+        1.0,
+        -1.0,
+        -2.0,
+        1.0,
+        0.0,
+        2.0,
+        1.0,
+        -1.0,
+        0.0
+      ]
+    }
+  ],
+  "properties": {
+    "aic": {
+      "description": "Select minimum AIC among orders zero through order. False fits the fixed order.",
+      "type": "boolean"
+    },
+    "frequency": {
+      "description": "Increasing cycles per observation between zero and 0.5 inclusive.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "order": {
+      "description": "Positive fixed order or maximum candidate order, below sample size.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "periods": {
+      "description": "Optional consecutive increasing integer observation dates.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "y": {
+      "description": "Finite, nonconstant observations in chronological order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "order",
+    "aic",
+    "frequency"
+  ],
+  "title": "BurgSpectrumSpec",
+  "type": "object"
+}

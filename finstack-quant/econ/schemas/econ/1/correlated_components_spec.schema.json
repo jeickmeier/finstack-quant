@@ -1,0 +1,128 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/correlated_components_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Filter and smooth correlated permanent and transitory components of a level series.",
+  "examples": [
+    {
+      "ar": [
+        0.5,
+        0.0
+      ],
+      "correlation": -0.5,
+      "cycle_sd": 1.0,
+      "drift": 0.0,
+      "initial_covariance": [
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "initial_mean": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "periods": null,
+      "trend_sd": 1.0,
+      "y": [
+        1.0,
+        2.0,
+        3.0,
+        5.0,
+        8.0,
+        4.0,
+        2.0,
+        7.0
+      ]
+    }
+  ],
+  "properties": {
+    "ar": {
+      "description": "Stable cycle coefficients on the previous one and two periods, in that order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "correlation": {
+      "description": "Contemporaneous shock correlation strictly between −1 and 1.",
+      "format": "double",
+      "type": "number"
+    },
+    "cycle_sd": {
+      "description": "Positive per-period standard deviation of cycle shocks in level units.",
+      "format": "double",
+      "type": "number"
+    },
+    "drift": {
+      "description": "Expected per-period change of the permanent level.",
+      "format": "double",
+      "type": "number"
+    },
+    "initial_covariance": {
+      "description": "Prior covariance in the same order, row-major 3 × 3 in squared level units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 9,
+      "minItems": 9,
+      "type": "array"
+    },
+    "initial_mean": {
+      "description": "Prior means of trend, cycle and lagged cycle at the first date in level units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "periods": {
+      "description": "Consecutive integer dates, or zero-based positions when omitted.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "trend_sd": {
+      "description": "Positive per-period standard deviation of trend shocks in level units.",
+      "format": "double",
+      "type": "number"
+    },
+    "y": {
+      "description": "Observed sum of trend and cycle in chronological order, without measurement error.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "drift",
+    "ar",
+    "trend_sd",
+    "cycle_sd",
+    "correlation",
+    "initial_mean",
+    "initial_covariance"
+  ],
+  "title": "CorrelatedComponentsSpec",
+  "type": "object"
+}

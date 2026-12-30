@@ -1,0 +1,340 @@
+{
+  "$defs": {
+    "ArdlCase": {
+      "description": "Deterministic cases in Pesaran, Shin and Smith (2001).",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "I. No constant or trend.",
+          "type": "string"
+        },
+        {
+          "const": "restricted_constant",
+          "description": "II. Constant included in the joint null.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "III. Unrestricted constant only.",
+          "type": "string"
+        },
+        {
+          "const": "restricted_trend",
+          "description": "IV. Unrestricted constant and trend included in the joint null.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "V. Unrestricted constant and trend.",
+          "type": "string"
+        }
+      ]
+    },
+    "ArdlCriterion": {
+      "description": "Penalized Gaussian likelihood on a common estimation sample.",
+      "oneOf": [
+        {
+          "const": "aic",
+          "description": "Akaike information criterion.",
+          "type": "string"
+        },
+        {
+          "const": "bic",
+          "description": "Schwarz Bayesian information criterion.",
+          "type": "string"
+        },
+        {
+          "const": "hq",
+          "description": "Hannan–Quinn information criterion.",
+          "type": "string"
+        }
+      ]
+    },
+    "ArdlReference": {
+      "description": "Source of the I(0) and I(1) critical points.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Independent large-sample approximation using 50,000 Gaussian draws\nof length 1,000 for 1–10 expanded drivers, at sizes 0.10, 0.05 or 0.01.",
+          "properties": {
+            "kind": {
+              "const": "asymptotic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Matched published or externally calibrated reference for this exact\ndeterministic case, expanded driver count, tail size and sample convention.",
+          "properties": {
+            "f": {
+              "description": "Right-tail F critical values in I(0), I(1) order, positive and increasing.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "kind": {
+              "const": "critical",
+              "type": "string"
+            },
+            "t": {
+              "default": null,
+              "description": "Left-tail t values in I(0), I(1) order, negative and decreasing.\nRequired for cases I, III, V and forbidden for cases II and IV.",
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": [
+                "array",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "f"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Paired independent Gaussian null simulations with the selected lag orders.",
+          "properties": {
+            "draws": {
+              "description": "Number of replications in each bound, with at least ten expected tail draws.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "simulation",
+              "type": "string"
+            },
+            "periods": {
+              "default": null,
+              "description": "Effective regression rows per draw, defaulting to the estimation sample size.",
+              "format": "uint",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "seed": {
+              "description": "Unsigned 32-bit PCG seed. Both bounds share the same independent innovations.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "draws",
+            "seed"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DistributedOrder": {
+      "additionalProperties": false,
+      "description": "A candidate autoregressive order and potentially distinct distributed lags.",
+      "properties": {
+        "p": {
+          "description": "Number of lagged outcomes, at least one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Last included lag of each driver, zero for current levels only.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "p",
+        "q"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/ardl_bounds_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Select a linear or asymmetric ARDL and test for a conditional levels relationship.",
+  "examples": [
+    {
+      "alpha": 0.05,
+      "asymmetric": [],
+      "case": "constant",
+      "criterion": "bic",
+      "horizon": 3,
+      "known_i2": false,
+      "names": [
+        "x"
+      ],
+      "orders": [
+        {
+          "p": 1,
+          "q": [
+            1
+          ]
+        }
+      ],
+      "reference": {
+        "f": [
+          4.94,
+          5.73
+        ],
+        "kind": "critical",
+        "t": [
+          -2.86,
+          -3.22
+        ]
+      },
+      "x": [
+        [
+          1.0
+        ],
+        [
+          4.0
+        ],
+        [
+          2.0
+        ],
+        [
+          3.0
+        ],
+        [
+          7.0
+        ],
+        [
+          6.0
+        ],
+        [
+          5.0
+        ],
+        [
+          10.0
+        ],
+        [
+          9.0
+        ],
+        [
+          8.0
+        ]
+      ],
+      "y": [
+        1.0,
+        2.0,
+        5.0,
+        2.0,
+        3.0,
+        6.0,
+        7.0,
+        7.0,
+        11.0,
+        10.0
+      ]
+    }
+  ],
+  "properties": {
+    "alpha": {
+      "description": "Tail size strictly between zero and 0.5, matching the requested critical values.",
+      "format": "double",
+      "type": "number"
+    },
+    "asymmetric": {
+      "default": [],
+      "description": "Driver names to split into cumulative increases and signed decreases, default empty.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "case": {
+      "$ref": "#/$defs/ArdlCase",
+      "description": "Deterministic specification and associated null restrictions."
+    },
+    "criterion": {
+      "$ref": "#/$defs/ArdlCriterion",
+      "description": "Criterion to minimize, including one variance parameter in the penalty."
+    },
+    "horizon": {
+      "description": "Last reported horizon for a permanent unit step. Zero returns only impact.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "known_i2": {
+      "default": false,
+      "description": "True if any input is known to be integrated of order two. Such a fit is rejected.",
+      "type": "boolean"
+    },
+    "names": {
+      "description": "Distinct driver labels in column order before splitting.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "orders": {
+      "description": "Nonempty grid in tie-breaking order. Both signs inherit the original driver's lag.",
+      "items": {
+        "$ref": "#/$defs/DistributedOrder"
+      },
+      "type": "array"
+    },
+    "reference": {
+      "$ref": "#/$defs/ArdlReference",
+      "description": "Matched critical values or a seeded null simulation."
+    },
+    "x": {
+      "description": "Finite driver levels in the same row order, one column per name.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "y": {
+      "description": "Consecutive, equally spaced outcome levels in chronological order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "y",
+    "x",
+    "orders",
+    "case",
+    "criterion",
+    "horizon",
+    "alpha",
+    "reference"
+  ],
+  "title": "ArdlBoundsSpec",
+  "type": "object"
+}

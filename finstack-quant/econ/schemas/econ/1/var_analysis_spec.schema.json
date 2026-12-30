@@ -1,0 +1,244 @@
+{
+  "$defs": {
+    "SimulationSpec": {
+      "additionalProperties": false,
+      "description": "Fixed-parameter forecast simulation with independent macro and borrower streams.",
+      "properties": {
+        "replications": {
+          "description": "Requested number of joint paths, at least two. No failed draws are replaced.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "retain_draws": {
+          "default": false,
+          "description": "Include complete simulated values in replication order for each reported target.\nDefaults to false. Summaries do not depend on this choice.",
+          "type": "boolean"
+        },
+        "seed": {
+          "description": "Unsigned seed shared across paired scenarios with the same axes and training sample.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed",
+        "replications"
+      ],
+      "type": "object"
+    },
+    "VarBootstrapSpec": {
+      "additionalProperties": false,
+      "description": "Controls for two-stage predictive residual resampling.",
+      "properties": {
+        "level": {
+          "description": "Central interval coverage as a fraction strictly between zero and one.",
+          "format": "double",
+          "type": "number"
+        },
+        "pilot": {
+          "description": "First-stage refits for estimating coefficient bias, at least two.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "simulation": {
+          "$ref": "#/$defs/SimulationSpec",
+          "description": "Seed, second-stage attempts and optional retention of complete predictions."
+        }
+      },
+      "required": [
+        "pilot",
+        "level",
+        "simulation"
+      ],
+      "type": "object"
+    },
+    "VarConditions": {
+      "additionalProperties": false,
+      "description": "Joint fixed-parameter guidance on the stacked future observations.",
+      "properties": {
+        "restrictions": {
+          "description": "Nonempty list of equalities or intervals in original forecast units.",
+          "items": {
+            "$ref": "#/$defs/VarRestriction"
+          },
+          "type": "array"
+        },
+        "simulation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SimulationSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional Gaussian proposal budget, seed and draw retention. Required with any range."
+        }
+      },
+      "required": [
+        "restrictions"
+      ],
+      "type": "object"
+    },
+    "VarRestriction": {
+      "additionalProperties": false,
+      "description": "One linear forecast restriction in weighted series units.",
+      "properties": {
+        "lower": {
+          "description": "Inclusive lower bound, absent for no lower limit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper": {
+          "description": "Inclusive upper bound, absent for no upper limit. Equal endpoints fix the linear combination.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "weights": {
+          "description": "Finite nonzero loading vector over steps one through H, then series.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "weights"
+      ],
+      "type": "object"
+    },
+    "VarSpec": {
+      "additionalProperties": false,
+      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "properties": {
+        "horizon": {
+          "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "intercept": {
+          "description": "Include a separate unrestricted constant in each equation when true.",
+          "type": "boolean"
+        },
+        "lags": {
+          "description": "Positive number of consecutive past periods used by every equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Nonempty, unique series labels in observation and Cholesky shock order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "intercept",
+        "horizon"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/var_analysis_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate an unrestricted VAR with system diagnostics and optional predictive paths.",
+  "examples": [
+    {
+      "bootstrap": null,
+      "conditions": {
+        "restrictions": [
+          {
+            "lower": 2.0,
+            "upper": 2.0,
+            "weights": [
+              1.0,
+              0.0
+            ]
+          }
+        ],
+        "simulation": null
+      },
+      "diagnostic_lags": 2,
+      "model": {
+        "horizon": 2,
+        "intercept": false,
+        "lags": 1,
+        "names": [
+          "y"
+        ]
+      },
+      "x": [
+        1.0,
+        1.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    }
+  ],
+  "properties": {
+    "bootstrap": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VarBootstrapSpec"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional bias-corrected prediction intervals from refitting the VAR."
+    },
+    "conditions": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VarConditions"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional restrictions on the fixed-parameter Gaussian forecast, separate from the bootstrap."
+    },
+    "diagnostic_lags": {
+      "description": "Last portmanteau lag, greater than the fitted lag order and below the innovation count.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "model": {
+      "$ref": "#/$defs/VarSpec",
+      "description": "Column labels, lag order, intercept choice and forecast horizon."
+    },
+    "x": {
+      "description": "Complete equally spaced rows, oldest first, flattened by date then series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "x",
+    "model",
+    "diagnostic_lags"
+  ],
+  "title": "VarAnalysisSpec",
+  "type": "object"
+}

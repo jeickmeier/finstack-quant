@@ -1,0 +1,104 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/transfer_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The requested frequencies, real and imaginary response, gain, phase in radians and two-sided density per cycle per observation. Phase is null at response zeros. The companion radius measures stability.",
+  "examples": [
+    {
+      "density": [
+        4.0,
+        0.444444444444
+      ],
+      "frequency": [
+        0.0,
+        0.5
+      ],
+      "gain": [
+        2.0,
+        0.666666666667
+      ],
+      "imaginary": [
+        0.0,
+        0.0
+      ],
+      "phase": [
+        0.0,
+        0.0
+      ],
+      "real": [
+        2.0,
+        0.666666666667
+      ],
+      "spectral_radius": 0.5
+    }
+  ],
+  "properties": {
+    "density": {
+      "description": "Two-sided density in squared output units per cycle per observation, evaluated on the nonnegative grid.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "frequency": {
+      "description": "Supplied cycles per observation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "gain": {
+      "description": "Amplitude response in output units per input unit.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "imaginary": {
+      "description": "Quadrature part under the negative Fourier exponent, in output units per input unit.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "phase": {
+      "description": "Signed response angle in radians from −π through π. Absent at unresolved transfer zeros.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "real": {
+      "description": "In-phase part of the transfer function, in output units per input unit.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "spectral_radius": {
+      "description": "Largest modulus of a feedback companion root, zero without feedback.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "frequency",
+    "real",
+    "imaginary",
+    "gain",
+    "phase",
+    "density",
+    "spectral_radius"
+  ],
+  "title": "TransferFit",
+  "type": "object"
+}

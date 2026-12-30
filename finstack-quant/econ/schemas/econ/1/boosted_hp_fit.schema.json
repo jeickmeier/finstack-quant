@@ -1,0 +1,293 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "AdfSpec": {
+      "additionalProperties": false,
+      "description": "Fixed specification of the augmented Dickey–Fuller regression.",
+      "properties": {
+        "lags": {
+          "description": "Number of lagged first differences. Zero gives ordinary Dickey–Fuller.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "regression": {
+          "$ref": "#/$defs/AdfRegression",
+          "description": "Deterministic terms to include alongside the lagged level."
+        }
+      },
+      "required": [
+        "lags",
+        "regression"
+      ],
+      "type": "object"
+    },
+    "AdfTest": {
+      "additionalProperties": false,
+      "description": "Left-tailed test of a unit root in one observed series.",
+      "properties": {
+        "critical_10pct": {
+          "description": "MacKinnon finite-sample 10% critical value. Reject below this value.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical_1pct": {
+          "description": "MacKinnon finite-sample 1% critical value. Reject below this value.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical_5pct": {
+          "description": "MacKinnon finite-sample 5% critical value. Reject below this value.",
+          "format": "double",
+          "type": "number"
+        },
+        "lags": {
+          "description": "Number of lagged first differences fitted.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_obs": {
+          "description": "Regression observations after losing one level and the requested lags.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Approximate MacKinnon asymptotic left-tail probability under the unit root.",
+          "format": "double",
+          "type": "number"
+        },
+        "regression": {
+          "$ref": "#/$defs/AdfRegression",
+          "description": "Deterministic terms used in the fit and both distribution approximations."
+        },
+        "statistic": {
+          "description": "Lagged-level coefficient divided by its classical OLS standard error.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_obs",
+        "lags",
+        "regression",
+        "statistic",
+        "p_value",
+        "critical_1pct",
+        "critical_5pct",
+        "critical_10pct"
+      ],
+      "type": "object"
+    },
+    "HpFit": {
+      "additionalProperties": false,
+      "description": "Full-sample two-sided decomposition, including both endpoints.",
+      "properties": {
+        "cycle": {
+          "description": "Residual levels after the last smoothing pass, in input units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Number of smoothing passes used, including the initial fit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "lambda": {
+          "description": "Weight applied to squared second differences in every pass.",
+          "format": "double",
+          "type": "number"
+        },
+        "periods": {
+          "description": "Consecutive integer dates shared by both components, in input order.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "trend": {
+          "description": "Smoothed levels after accumulating all passes, in input units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "periods",
+        "trend",
+        "cycle",
+        "lambda",
+        "iterations"
+      ],
+      "type": "object"
+    },
+    "HpStopping": {
+      "description": "Data-dependent stopping rules of Phillips and Shi for boosted HP.",
+      "oneOf": [
+        {
+          "const": "bic",
+          "description": "Minimize the residual ratio plus the log-sample-size trace penalty.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Stop on the first residual unit-root rejection.",
+          "properties": {
+            "adf": {
+              "additionalProperties": false,
+              "properties": {
+                "alpha": {
+                  "description": "Strict upper bound on the asymptotic left-tail probability, in (0, 1).",
+                  "format": "double",
+                  "type": "number"
+                },
+                "test": {
+                  "$ref": "#/$defs/AdfSpec",
+                  "description": "Fixed number of lagged changes and deterministic terms for each test."
+                }
+              },
+              "required": [
+                "test",
+                "alpha"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "adf"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/boosted_hp_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Chosen two-sided HP decomposition, selection rule and scores by pass. BIC searches the entire grid, preferring earlier ties. ADF stops at the first MacKinnon p-value below alpha, or retains the final pass if none qualifies. These probabilities are stopping diagnostics.",
+  "examples": [
+    {
+      "effective_df": [
+        3.95492188167,
+        4.74278141838
+      ],
+      "fit": {
+        "cycle": [
+          0.0876803551609,
+          -0.205754290105,
+          -0.586869290532,
+          0.0624092888244,
+          2.44702467344,
+          -0.790489200034,
+          -2.45462306839,
+          1.44062153163
+        ],
+        "iterations": 1,
+        "lambda": 1.0,
+        "periods": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "trend": [
+          0.912319644839,
+          2.20575429011,
+          3.58686929053,
+          4.93759071118,
+          5.55297532656,
+          4.79048920003,
+          4.45462306839,
+          5.55937846837
+        ]
+      },
+      "rejected": null,
+      "scores": [
+        3.03309518735,
+        3.06820147701
+      ],
+      "stopping": "bic",
+      "tests": []
+    }
+  ],
+  "properties": {
+    "effective_df": {
+      "description": "Exact smoother traces by pass for BIC, empty for ADF.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "fit": {
+      "$ref": "#/$defs/HpFit",
+      "description": "Selected components, penalty and one-based pass count."
+    },
+    "rejected": {
+      "description": "True for an ADF rejection, false when the cap binds, absent for BIC.",
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "scores": {
+      "description": "Modified BIC values or ADF p-values, starting at one HP pass.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "stopping": {
+      "$ref": "#/$defs/HpStopping",
+      "description": "Criterion and its tuning choices."
+    },
+    "tests": {
+      "description": "Residual ADF tests by pass through first rejection, empty for BIC.",
+      "items": {
+        "$ref": "#/$defs/AdfTest"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "fit",
+    "stopping",
+    "scores",
+    "effective_df",
+    "tests"
+  ],
+  "title": "BoostedHpFit",
+  "type": "object"
+}

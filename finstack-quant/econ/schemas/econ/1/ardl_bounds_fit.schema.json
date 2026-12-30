@@ -1,0 +1,1008 @@
+{
+  "$defs": {
+    "ArdlBoundTest": {
+      "additionalProperties": false,
+      "description": "Nonstandard reference for a joint F or signed t statistic.",
+      "properties": {
+        "alpha": {
+          "description": "Tail size used for both critical points.",
+          "format": "double",
+          "type": "number"
+        },
+        "critical": {
+          "description": "Critical values in I(0), I(1) order. For t the second is more negative.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "decision": {
+          "$ref": "#/$defs/ArdlDecision",
+          "description": "Three-way decision allowing ties and the intermediate region."
+        },
+        "p_values": {
+          "description": "Add-one simulated tail probabilities in the same order, absent for tabulated values.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "restrictions": {
+          "description": "Number of restrictions defining the statistic.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "statistic": {
+          "description": "Conditional F statistic or signed lagged-outcome t ratio.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "statistic",
+        "restrictions",
+        "alpha",
+        "critical",
+        "decision"
+      ],
+      "type": "object"
+    },
+    "ArdlCandidate": {
+      "additionalProperties": false,
+      "description": "Model search diagnostics in the supplied candidate order.",
+      "properties": {
+        "order": {
+          "$ref": "#/$defs/DistributedOrder",
+          "description": "Original undoubled lag specification."
+        },
+        "score": {
+          "description": "Penalized negative twice Gaussian log likelihood.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "order",
+        "score"
+      ],
+      "type": "object"
+    },
+    "ArdlCase": {
+      "description": "Deterministic cases in Pesaran, Shin and Smith (2001).",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "I. No constant or trend.",
+          "type": "string"
+        },
+        {
+          "const": "restricted_constant",
+          "description": "II. Constant included in the joint null.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "III. Unrestricted constant only.",
+          "type": "string"
+        },
+        {
+          "const": "restricted_trend",
+          "description": "IV. Unrestricted constant and trend included in the joint null.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "V. Unrestricted constant and trend.",
+          "type": "string"
+        }
+      ]
+    },
+    "ArdlDecision": {
+      "description": "Evidence against the null of no levels relationship at the specified size.",
+      "oneOf": [
+        {
+          "const": "reject",
+          "description": "Strictly beyond both critical values in the rejection direction.",
+          "type": "string"
+        },
+        {
+          "const": "do_not_reject",
+          "description": "Strictly outside the rejection region for either integration order.",
+          "type": "string"
+        },
+        {
+          "const": "inconclusive",
+          "description": "Between the two critical points or tied at a boundary.",
+          "type": "string"
+        }
+      ]
+    },
+    "ArdlSymmetry": {
+      "additionalProperties": false,
+      "description": "Equality restrictions for one partial-sum pair, conditional on the chosen order.",
+      "properties": {
+        "joint": {
+          "$ref": "#/$defs/WaldTest",
+          "description": "Joint equality of both level and difference effects."
+        },
+        "long_run": {
+          "$ref": "#/$defs/WaldTest",
+          "description": "Equal long-run slopes, testing the two level coefficients at their common denominator."
+        },
+        "name": {
+          "description": "Original driver label.",
+          "type": "string"
+        },
+        "short_run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WaldTest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Equal coefficients at all included difference lags, absent for a levels-only driver."
+        }
+      },
+      "required": [
+        "name",
+        "long_run",
+        "joint"
+      ],
+      "type": "object"
+    },
+    "Covariance": {
+      "description": "Sampling covariance of the coefficient vector.",
+      "oneOf": [
+        {
+          "const": "classical",
+          "description": "Independent errors with common variance after whitening.",
+          "type": "string"
+        },
+        {
+          "const": "hc0",
+          "description": "Independent score products with no finite-sample multiplier.",
+          "type": "string"
+        },
+        {
+          "const": "hc1",
+          "description": "HC0 times the ratio of observations to residual degrees of freedom.",
+          "type": "string"
+        },
+        {
+          "const": "hc2",
+          "description": "Divide each squared residual by one minus its full leverage.",
+          "type": "string"
+        },
+        {
+          "const": "hc3",
+          "description": "Use leave-one-out residuals in the independent score products.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Serially robust covariance without prewhitening or finite-sample correction.",
+          "properties": {
+            "hac": {
+              "additionalProperties": false,
+              "properties": {
+                "bandwidth": {
+                  "description": "HAC bandwidth from zero through sample size minus one. Zero gives HC0.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "kernel": {
+                  "$ref": "#/$defs/HacKernel",
+                  "description": "Lag window at scale bandwidth + 1. Quadratic spectral uses all pairs at positive bandwidth."
+                }
+              },
+              "required": [
+                "bandwidth",
+                "kernel"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hac"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "cr0",
+          "description": "Sum score vectors within cluster before taking outer products.",
+          "type": "string"
+        },
+        {
+          "const": "cr1",
+          "description": "CR0 times G/(G−1) times (N−1)/(N−K), including absorbed rank in K.",
+          "type": "string"
+        },
+        {
+          "const": "cr0_two_way",
+          "description": "Marginal CR0 covariances summed, minus the joint-cell CR0 covariance.",
+          "type": "string"
+        },
+        {
+          "const": "cr1_two_way",
+          "description": "Two-way clustering with each marginal and joint CR1 correction applied separately.",
+          "type": "string"
+        }
+      ]
+    },
+    "DistributedOrder": {
+      "additionalProperties": false,
+      "description": "A candidate autoregressive order and potentially distinct distributed lags.",
+      "properties": {
+        "p": {
+          "description": "Number of lagged outcomes, at least one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "q": {
+          "description": "Last included lag of each driver, zero for current levels only.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "p",
+        "q"
+      ],
+      "type": "object"
+    },
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        },
+        {
+          "const": "tukey_hanning",
+          "description": "Raised cosine with zero weight for u ≥ 1. This window can give indefinite matrices.",
+          "type": "string"
+        },
+        {
+          "const": "quadratic_spectral",
+          "description": "Andrews quadratic spectral weights over all observed calendar distances.\nPositive bandwidth b sets the scale to b + 1. Zero selects only lag zero.",
+          "type": "string"
+        }
+      ]
+    },
+    "LinearDesign": {
+      "description": "Design used to estimate a vector of coefficients.",
+      "oneOf": [
+        {
+          "const": "with_intercept",
+          "description": "Ordinary or weighted regression with a leading constant.",
+          "type": "string"
+        },
+        {
+          "const": "through_origin",
+          "description": "Ordinary or weighted regression without a constant.",
+          "type": "string"
+        },
+        {
+          "const": "absorbed",
+          "description": "Slopes after removal of entity or entity and period effects.",
+          "type": "string"
+        },
+        {
+          "const": "instrumented",
+          "description": "Regression using the instrument space, possibly after absorption.",
+          "type": "string"
+        }
+      ]
+    },
+    "LinearFit": {
+      "additionalProperties": false,
+      "description": "Coefficients and two-sided Student-t inference, ordered by `names`.\n\nFor zero or numerically unresolved variance the test, p-value and interval\nare absent and a warning identifies the coefficient.",
+      "properties": {
+        "cluster_count": {
+          "description": "Number of distinct groups along the first clustering dimension.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "coefficients": {
+          "description": "Original-unit coefficients, with an estimated intercept first.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "cooks_distance": {
+          "description": "Cook's distances for linear fits, absent for a unit leverage or zero residual scale.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "covariance": {
+          "description": "Symmetric sampling covariance in the order of `names` on both axes.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "cutoff": {
+          "description": "Numerical singular-value threshold on the scaled non-absorbed design.",
+          "format": "double",
+          "type": "number"
+        },
+        "design": {
+          "$ref": "#/$defs/LinearDesign",
+          "description": "Model design governing which out-of-sample operations are defined."
+        },
+        "intersection_count": {
+          "description": "Number of occupied joint cells, for two-way clustering.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "level": {
+          "description": "Coverage probability for the reported intervals.",
+          "format": "double",
+          "type": "number"
+        },
+        "leverage": {
+          "description": "Full diagonal of the whitened projection, available for ordinary linear fits.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "lower": {
+          "description": "Lower pointwise bounds in coefficient units, absent for unsupported inference.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "method": {
+          "$ref": "#/$defs/Covariance",
+          "description": "Covariance estimator and small-sample correction used."
+        },
+        "n_obs": {
+          "description": "Number of retained observations.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Labels for coefficients, both covariance axes and all coefficient summaries.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "negligible_residuals": {
+          "description": "Whether all residuals are indistinguishable from zero at the fitted response scale.",
+          "type": "boolean"
+        },
+        "other_cluster_count": {
+          "description": "Number of distinct groups along the second dimension, for two-way clustering.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "p_values": {
+          "description": "Two-sided Student-t probabilities, absent for undefined tests.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "rank": {
+          "description": "Full design rank including the constant and any absorbed effects.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reference_df": {
+          "description": "Reference t degrees of freedom. For clustering, the smaller marginal count minus one.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residual_df": {
+          "description": "Retained sample size less full design rank.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residuals": {
+          "description": "Unwhitened residuals in the retained response order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "description": "Original zero-based row indices corresponding to the residuals.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "rss": {
+          "description": "Raw sum of squared residuals in outcome units squared, before weighting.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistics": {
+          "description": "Signed t statistics for the null of a zero coefficient, when defined.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "std_errors": {
+          "description": "Nonnegative square roots of covariance diagonal entries.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "upper": {
+          "description": "Upper pointwise bounds in coefficient units, absent with the lower bound.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "description": "Inference limitations, such as few clusters or undefined coefficient tests.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "weighted": {
+          "description": "Whether analytic weights were supplied.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "design",
+        "names",
+        "coefficients",
+        "covariance",
+        "std_errors",
+        "statistics",
+        "p_values",
+        "lower",
+        "upper",
+        "residuals",
+        "negligible_residuals",
+        "rows",
+        "n_obs",
+        "rank",
+        "residual_df",
+        "reference_df",
+        "level",
+        "cutoff",
+        "rss",
+        "weighted",
+        "method",
+        "warnings"
+      ],
+      "type": "object"
+    },
+    "TestLaw": {
+      "description": "Reference distribution of a joint excluded-instrument test.",
+      "oneOf": [
+        {
+          "const": "f",
+          "description": "Classical finite-sample F statistic under homoskedastic normal errors.",
+          "type": "string"
+        },
+        {
+          "const": "chi_squared",
+          "description": "Asymptotic Wald chi-square under robust or clustered covariance.",
+          "type": "string"
+        }
+      ]
+    },
+    "WaldTest": {
+      "additionalProperties": false,
+      "description": "Joint test of linear coefficient restrictions.",
+      "properties": {
+        "denominator_df": {
+          "description": "Residual degrees of freedom for an F test, otherwise absent.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "df": {
+          "description": "F numerator or chi-squared degrees of freedom.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "differences": {
+          "description": "Fitted linear combinations minus the supplied targets in restriction order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "law": {
+          "$ref": "#/$defs/TestLaw",
+          "description": "Classical F or asymptotic chi-squared reference."
+        },
+        "p_value": {
+          "description": "Upper-tail probability under the joint null.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Wald quadratic form divided by the number of restrictions for an F test.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "differences",
+        "law",
+        "df",
+        "statistic",
+        "p_value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/ardl_bounds_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Selected order, common-sample scores, error correction terms, level coefficients and aligned predictions, long-run slopes, standard errors, step multipliers, symmetry and bounds decisions. A restricted constant or trend precludes t bounds. An unresolved adjustment fails the fit.",
+  "examples": [
+    {
+      "autoregressive": [
+        0.156447922264
+      ],
+      "case": "constant",
+      "distributed": [
+        [
+          0.0873560023152,
+          0.858239686001
+        ]
+      ],
+      "ecm": {
+        "cluster_count": null,
+        "coefficients": [
+          0.117978005929,
+          -0.843552077736,
+          0.945595688316,
+          0.0873560023152
+        ],
+        "cooks_distance": [
+          0.0708706793521,
+          0.395842884159,
+          0.477482582099,
+          0.122955698316,
+          0.409549601033,
+          0.0112219554359,
+          0.388142654314,
+          0.0907790697765,
+          0.0703344437106
+        ],
+        "covariance": [
+          [
+            0.642671896176,
+            -0.00090913529367,
+            -0.0928348232382,
+            -0.0727940834047
+          ],
+          [
+            -0.00090913529367,
+            0.0231992168229,
+            -0.0204925963412,
+            -0.00706161350372
+          ],
+          [
+            -0.0928348232382,
+            -0.0204925963412,
+            0.03446038471,
+            0.0167927952555
+          ],
+          [
+            -0.0727940834047,
+            -0.00706161350372,
+            0.0167927952555,
+            0.0252280525428
+          ]
+        ],
+        "cutoff": 1.60046355775e-14,
+        "design": "with_intercept",
+        "intersection_count": null,
+        "level": 0.95,
+        "leverage": [
+          0.367900730024,
+          0.4505423835,
+          0.512374517415,
+          0.402172853234,
+          0.404337615836,
+          0.197492319086,
+          0.589351691461,
+          0.483107175975,
+          0.592720713469
+        ],
+        "lower": [
+          -1.94277569643,
+          -1.23508482916,
+          0.468405511263,
+          -0.320938279646
+        ],
+        "method": "classical",
+        "n_obs": 9,
+        "names": [
+          "intercept",
+          "outcome[t-1]",
+          "x[t-1]",
+          "d(x)[0]"
+        ],
+        "negligible_residuals": false,
+        "other_cluster_count": null,
+        "p_values": [
+          0.888751345196,
+          0.00263360144604,
+          0.00378981834699,
+          0.605994277539
+        ],
+        "rank": 4,
+        "reference_df": 5,
+        "residual_df": 5,
+        "residuals": [
+          0.517910376546,
+          0.961455400912,
+          -0.878764996193,
+          -0.617084924664,
+          -1.11913558861,
+          0.357116332911,
+          0.622128085072,
+          0.418285657385,
+          -0.261910343354
+        ],
+        "rows": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9
+        ],
+        "rss": 4.35624918316,
+        "statistics": [
+          0.14716563105,
+          -5.53828419342,
+          5.09384144337,
+          0.549985054179
+        ],
+        "std_errors": [
+          0.801668195811,
+          0.152312891191,
+          0.185635084803,
+          0.158833411293
+        ],
+        "upper": [
+          2.17873170829,
+          -0.452019326308,
+          1.42278586537,
+          0.495650284276
+        ],
+        "warnings": [],
+        "weighted": false
+      },
+      "ecm_predictions": [
+        1.48208962345,
+        4.03854459909,
+        2.87876499619,
+        3.61708492466,
+        7.11913558861,
+        6.64288366709,
+        6.37787191493,
+        10.5817143426,
+        10.2619103434
+      ],
+      "f_test": {
+        "alpha": 0.05,
+        "critical": [
+          4.94,
+          5.73
+        ],
+        "decision": "reject",
+        "p_values": null,
+        "restrictions": 2,
+        "statistic": 16.5645183596
+      },
+      "level_predictions": [
+        1.48208962345,
+        4.03854459909,
+        2.87876499619,
+        3.61708492466,
+        7.11913558861,
+        6.64288366709,
+        6.37787191493,
+        10.5817143426,
+        10.2619103434
+      ],
+      "long_run": [
+        1.12096895174
+      ],
+      "multipliers": [
+        [
+          0.0873560023152,
+          0.959262353375,
+          1.09567029041,
+          1.11701102874
+        ]
+      ],
+      "n_obs": 9,
+      "names": [
+        "x"
+      ],
+      "order": {
+        "p": 1,
+        "q": [
+          1
+        ]
+      },
+      "radius": 0.156447922264,
+      "scores": [
+        {
+          "order": {
+            "p": 1,
+            "q": [
+              1
+            ]
+          },
+          "score": 29.9964979605
+        }
+      ],
+      "std_errors": [
+        0.157576245217
+      ],
+      "symmetry": [],
+      "t_test": {
+        "alpha": 0.05,
+        "critical": [
+          -2.86,
+          -3.22
+        ],
+        "decision": "reject",
+        "p_values": null,
+        "restrictions": 1,
+        "statistic": -5.53828419342
+      },
+      "warnings": []
+    }
+  ],
+  "properties": {
+    "autoregressive": {
+      "description": "Coefficients on lagged outcomes in levels, beginning at lag one.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "case": {
+      "$ref": "#/$defs/ArdlCase",
+      "description": "Deterministic terms governing the F and t nulls."
+    },
+    "distributed": {
+      "description": "Level coefficients by expanded driver from lag zero through its last lag.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "ecm": {
+      "$ref": "#/$defs/LinearFit",
+      "description": "Unrestricted change equation on lagged levels, changes and deterministic terms."
+    },
+    "ecm_predictions": {
+      "description": "One-step conditional levels reconstructed from the fitted first differences.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "f_test": {
+      "$ref": "#/$defs/ArdlBoundTest",
+      "description": "Joint PSS levels test including any restricted deterministic term."
+    },
+    "level_predictions": {
+      "description": "One-step conditional predictions in levels, evaluated using level lags.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "long_run": {
+      "description": "Outcome units per unit driver increase, including the slope on each signed decrease series.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "multipliers": {
+      "description": "Permanent-step responses by expanded driver from impact through horizon.\nMinus branches use a negative unit change and include its sign.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "n_obs": {
+      "description": "Common observation count, excluding the longest requested lag.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Driver labels after expansion. The minus branch accumulates nonpositive changes.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "order": {
+      "$ref": "#/$defs/DistributedOrder",
+      "description": "Selected order before the partial-sum expansion."
+    },
+    "radius": {
+      "description": "Largest autoregressive companion root modulus.",
+      "format": "double",
+      "type": "number"
+    },
+    "scores": {
+      "description": "All common-sample candidate scores in input order.",
+      "items": {
+        "$ref": "#/$defs/ArdlCandidate"
+      },
+      "type": "array"
+    },
+    "std_errors": {
+      "description": "Classical delta-method standard errors of long-run slopes, conditional on selected lags.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "symmetry": {
+      "description": "Symmetry restrictions per asymmetric original driver.",
+      "items": {
+        "$ref": "#/$defs/ArdlSymmetry"
+      },
+      "type": "array"
+    },
+    "t_test": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ArdlBoundTest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Left-tail test on the lagged outcome for cases I, III and V."
+    },
+    "warnings": {
+      "description": "Unstable dynamics and conditional-inference qualifications.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "n_obs",
+    "order",
+    "scores",
+    "case",
+    "names",
+    "ecm",
+    "autoregressive",
+    "distributed",
+    "level_predictions",
+    "ecm_predictions",
+    "long_run",
+    "std_errors",
+    "multipliers",
+    "radius",
+    "symmetry",
+    "f_test",
+    "warnings"
+  ],
+  "title": "ArdlBoundsFit",
+  "type": "object"
+}

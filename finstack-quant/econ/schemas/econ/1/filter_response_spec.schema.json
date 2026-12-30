@@ -1,0 +1,157 @@
+{
+  "$defs": {
+    "ResponseFilter": {
+      "description": "Time-series filter whose theoretical transfer function is evaluated.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Infinite-history HP trend.",
+          "properties": {
+            "hp_trend": {
+              "additionalProperties": false,
+              "properties": {
+                "lambda": {
+                  "description": "Finite nonnegative second-difference penalty.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "lambda"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hp_trend"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Infinite-history HP cycle.",
+          "properties": {
+            "hp_cycle": {
+              "additionalProperties": false,
+              "properties": {
+                "lambda": {
+                  "description": "Finite nonnegative second-difference penalty.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "lambda"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hp_cycle"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Symmetric truncated band pass with zero mean response.",
+          "properties": {
+            "baxter_king": {
+              "additionalProperties": false,
+              "properties": {
+                "high": {
+                  "description": "Longest cycle length in observations, above low.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "low": {
+                  "description": "Shortest cycle length in observations, at least two.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "order": {
+                  "description": "Positive truncation length on each side.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "low",
+                "high",
+                "order"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "baxter_king"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One-sided differencing benchmark, independent of estimated slopes.",
+          "properties": {
+            "hamilton_difference": {
+              "additionalProperties": false,
+              "properties": {
+                "horizon": {
+                  "description": "Positive difference lag in observations.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "horizon"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hamilton_difference"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/filter_response_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Evaluate idealized trend and cycle filter responses.",
+  "examples": [
+    {
+      "filter": {
+        "hp_cycle": {
+          "lambda": 1.0
+        }
+      },
+      "frequency": [
+        0.0,
+        0.25,
+        0.5
+      ]
+    }
+  ],
+  "properties": {
+    "filter": {
+      "$ref": "#/$defs/ResponseFilter",
+      "description": "Selected filter and its parameters."
+    },
+    "frequency": {
+      "description": "Increasing frequencies in cycles per observation from zero to 0.5.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "filter",
+    "frequency"
+  ],
+  "title": "FilterResponseSpec",
+  "type": "object"
+}

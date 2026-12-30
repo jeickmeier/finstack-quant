@@ -1,0 +1,199 @@
+{
+  "$defs": {
+    "CointBootstrap": {
+      "additionalProperties": false,
+      "description": "Circular moving-block bootstrap of innovations under the null.",
+      "properties": {
+        "block_length": {
+          "description": "Number of consecutive differences per draw block, shorter than the differenced sample.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "replications": {
+          "description": "Positive count of null replications. No failed draws are replaced.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "PCG64 stream-zero seed.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed",
+        "replications",
+        "block_length"
+      ],
+      "type": "object"
+    },
+    "CointBreak": {
+      "additionalProperties": false,
+      "description": "One candidate shift and all three residual statistics at that split.",
+      "properties": {
+        "row": {
+          "description": "Zero-based first row in the new regime.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "statistics": {
+          "description": "ADF, Z-alpha and Z-t in order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "row",
+        "statistics"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/residual_coint_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Named statistics, rejection tails, fitted levels slopes and residuals, candidate break profiles and selected rows. Probabilities use the supplied bootstrap or a supported reference law and are absent for uncalibrated statistics. Hansen and Park test stability under cointegration.",
+  "examples": [
+    {
+      "bootstrap": null,
+      "break_rows": [],
+      "calibration": "MacKinnon bivariate asymptotic",
+      "lower_tail": [
+        true
+      ],
+      "names": [
+        "adf"
+      ],
+      "p_values": [
+        0.00820441807768
+      ],
+      "profile": [],
+      "residuals": [
+        -0.830026338894,
+        0.125021949078,
+        2.14749780509,
+        0.102546093064,
+        -1.91992976295,
+        1.01264266901,
+        2.03511852502,
+        -1.94240561896,
+        0.990166812994,
+        1.92273924495,
+        -3.03230904302,
+        -2.05478489903,
+        -0.122212467076,
+        1.90026338894,
+        0.85531167691,
+        -1.18964003512
+      ],
+      "slopes": [
+        2.02247585601
+      ],
+      "statistics": [
+        -3.95916171498
+      ]
+    }
+  ],
+  "properties": {
+    "bootstrap": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CointBootstrap"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Seed and settings when a bootstrap was run."
+    },
+    "break_rows": {
+      "description": "First row of the selected new regime for each minimized statistic.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "calibration": {
+      "description": "Distribution or simulation rule used to compute probabilities.",
+      "type": "string"
+    },
+    "lower_tail": {
+      "description": "True for statistics rejecting in the left tail.",
+      "items": {
+        "type": "boolean"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Ordered statistics in the selected diagnostic.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "p_values": {
+      "description": "Tail probabilities when calibrated. Absent entries have no supplied reference distribution.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "profile": {
+      "description": "Increasing candidate splits. Empty outside a shift search.",
+      "items": {
+        "$ref": "#/$defs/CointBreak"
+      },
+      "type": "array"
+    },
+    "residuals": {
+      "description": "Fitted residuals. For shift tests the selected ADF split determines the fit.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "slopes": {
+      "description": "Fitted coefficients on levels, before any break in a shift model.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "statistics": {
+      "description": "Raw test statistics, minimized across breaks for Gregory–Hansen.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "statistics",
+    "lower_tail",
+    "p_values",
+    "calibration",
+    "slopes",
+    "residuals",
+    "break_rows",
+    "profile"
+  ],
+  "title": "ResidualCointFit",
+  "type": "object"
+}

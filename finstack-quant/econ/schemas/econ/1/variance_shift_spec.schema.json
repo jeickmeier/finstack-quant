@@ -1,0 +1,413 @@
+{
+  "$defs": {
+    "GarchModel": {
+      "description": "Variance recursion driven by the last standardized shock and variance.",
+      "oneOf": [
+        {
+          "const": "garch",
+          "description": "Stationary GARCH(1,1) in squared return units.",
+          "type": "string"
+        },
+        {
+          "const": "gjr_garch",
+          "description": "GJR-GARCH(1,1,1) with separate squared-shock effects by sign.",
+          "type": "string"
+        },
+        {
+          "const": "egarch",
+          "description": "EGARCH(1,1,1) with an asymmetric shock term and persistent log variance.",
+          "type": "string"
+        }
+      ]
+    },
+    "GarchSpec": {
+      "additionalProperties": false,
+      "description": "Conditional likelihood model. Defaults to zero-mean Gaussian GARCH.",
+      "properties": {
+        "distribution": {
+          "$ref": "#/$defs/VolatilityDistribution",
+          "default": "normal",
+          "description": "Distribution of the independent standardized innovations."
+        },
+        "mean": {
+          "$ref": "#/$defs/VolatilityMean",
+          "default": "zero",
+          "description": "Fixed zero or estimated constant mean."
+        },
+        "model": {
+          "$ref": "#/$defs/GarchModel",
+          "default": "garch",
+          "description": "Equation for the conditional variance."
+        }
+      },
+      "type": "object"
+    },
+    "VarianceShiftMethod": {
+      "description": "Observable or externally filtered drivers of structural variance shifts.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Estimate two-state Gaussian Markov switching on an aligned indicator.",
+          "properties": {
+            "markov": {
+              "additionalProperties": false,
+              "properties": {
+                "indicator": {
+                  "description": "Finite date-aligned proxy for the variance regime, ordered by increasing conditional mean.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "indicator"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "markov"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Use log conditional variance from a fitted univariate GARCH proxy.",
+          "properties": {
+            "garch": {
+              "additionalProperties": false,
+              "properties": {
+                "indicator": {
+                  "description": "Finite aligned proxy observations, in one consistent unit.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "model": {
+                  "$ref": "#/$defs/GarchSpec",
+                  "description": "Variance recursion, conditional density and mean model."
+                }
+              },
+              "required": [
+                "indicator",
+                "model"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "garch"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Gaussian quasi-likelihood smoothing of a latent AR(1) log variance.",
+          "properties": {
+            "stochastic": {
+              "additionalProperties": false,
+              "properties": {
+                "indicator": {
+                  "description": "Aligned nonzero observations from a zero-mean proxy in fixed units.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "innovation_variance": {
+                  "description": "Positive variance of each one-period log variance innovation.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "persistence": {
+                  "description": "Stationary AR coefficient strictly inside (−1,1), with long-run log variance zero.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "indicator",
+                "persistence",
+                "innovation_variance"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "stochastic"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Hard regime membership with a Gaussian test of equal relative variances.",
+          "properties": {
+            "external": {
+              "additionalProperties": false,
+              "properties": {
+                "regimes": {
+                  "description": "One zero-based code per date, contiguous from zero across the sample.",
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "regimes"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "external"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Logistic weights on a supplied series, with low state first.",
+          "properties": {
+            "smooth": {
+              "additionalProperties": false,
+              "properties": {
+                "center": {
+                  "description": "Location where both states have weight one half.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "slope": {
+                  "description": "Positive slope in reciprocal transition units.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "transition": {
+                  "description": "One finite transition value per innovation date.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "transition",
+                "center",
+                "slope"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "smooth"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Regime memberships from an external filtering or smoothing step.",
+          "properties": {
+            "profiles": {
+              "additionalProperties": false,
+              "properties": {
+                "weights": {
+                  "description": "Nonnegative probabilities, dates by regime, each row summing to one.",
+                  "items": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "weights"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "profiles"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Co-moments with externally supplied log conditional variance instruments.",
+          "properties": {
+            "volatility": {
+              "additionalProperties": false,
+              "properties": {
+                "paths": {
+                  "description": "Finite date-by-instrument paths, such as smoothed log volatility.",
+                  "items": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "paths"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "volatility"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Lewis identification from lagged autocovariances of second moments.",
+          "properties": {
+            "lewis": {
+              "additionalProperties": false,
+              "properties": {
+                "lags": {
+                  "description": "Distinct positive integer lags in observation periods.",
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "lags"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "lewis"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VolatilityDistribution": {
+      "description": "Unit-variance shock density used for fitting and prediction.",
+      "oneOf": [
+        {
+          "const": "normal",
+          "description": "Standard Gaussian shocks.",
+          "type": "string"
+        },
+        {
+          "const": "student_t",
+          "description": "Standardized Student t with estimated degrees of freedom in (2, 500].",
+          "type": "string"
+        }
+      ]
+    },
+    "VolatilityMean": {
+      "description": "Location of the conditional return distribution.",
+      "oneOf": [
+        {
+          "const": "zero",
+          "description": "The supplied series has zero conditional mean.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Estimate one common mean jointly with volatility.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/variance_shift_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Identify structural shock directions from changes in innovation variances.",
+  "examples": [
+    {
+      "innovations": [
+        -1.0,
+        -2.0,
+        -1.0,
+        2.0,
+        1.0,
+        -2.0,
+        1.0,
+        2.0,
+        -2.0,
+        -1.0,
+        -2.0,
+        1.0,
+        2.0,
+        -1.0,
+        2.0,
+        1.0
+      ],
+      "method": {
+        "external": {
+          "regimes": [
+            0,
+            0,
+            0,
+            0,
+            1,
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "names": [
+        "x",
+        "y"
+      ],
+      "tolerance": 1e-6
+    }
+  ],
+  "properties": {
+    "innovations": {
+      "description": "Flat row-major fitted innovations, at least eight rows and two to five columns.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/VarianceShiftMethod",
+      "description": "Variance variation used to identify shock directions."
+    },
+    "names": {
+      "description": "Unique reduced-form labels in column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "tolerance": {
+      "description": "Relative separation threshold in (0,1) for declaring two profiles distinct.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "names",
+    "innovations",
+    "method",
+    "tolerance"
+  ],
+  "title": "VarianceShiftSpec",
+  "type": "object"
+}

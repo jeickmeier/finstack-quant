@@ -1,0 +1,60 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/transfer_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Evaluate a stable linear filter and its output spectrum under white noise.",
+  "examples": [
+    {
+      "ar": [
+        0.5
+      ],
+      "frequency": [
+        0.0,
+        0.5
+      ],
+      "numerator": [
+        1.0
+      ],
+      "variance": 1.0
+    }
+  ],
+  "properties": {
+    "ar": {
+      "description": "Stable feedback coefficients in lag order starting at one. Empty for a finite filter.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "frequency": {
+      "description": "Strictly increasing Fourier frequencies in cycles per observation from zero through 0.5.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "numerator": {
+      "description": "Nonempty finite input weights in lag order, starting with impact.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "variance": {
+      "description": "Positive finite input variance in squared input units per observation.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "numerator",
+    "ar",
+    "variance",
+    "frequency"
+  ],
+  "title": "TransferSpec",
+  "type": "object"
+}

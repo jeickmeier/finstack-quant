@@ -58,12 +58,13 @@ use crate::{
 macro_rules! econ_schema {
     ($ty:ident, $name:literal, $kind:ident, $doc:literal, $example:expr $(,)?) => {
         finstack_quant_core::schema_artifact!($ty, "econ", $name, $kind, $doc)
-            .with_examples(|| example(&$example))
+            .with_examples(|| finstack_quant_core::schema::example(&$example))
     };
 }
 
-/// The crate's complete schema registry.
-pub const ARTIFACTS: &[SchemaArtifact] = &[
+pub(super) use econ_schema;
+
+const BASE: &[SchemaArtifact] = &[
     econ_schema!(
         AdfSpec,
         "adf_spec",
@@ -1957,3 +1958,13 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         )?
     ),
 ];
+
+/// All registered Econ contracts, including time-series requests and results.
+pub const ARTIFACTS: &[SchemaArtifact] = &{
+    const SERIES: &[SchemaArtifact] = super::time_series::ARTIFACTS;
+    let mut entries = [BASE[0]; BASE.len() + SERIES.len()];
+    let (base, series) = entries.split_at_mut(BASE.len());
+    base.copy_from_slice(BASE);
+    series.copy_from_slice(SERIES);
+    entries
+};

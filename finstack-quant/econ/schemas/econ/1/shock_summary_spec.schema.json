@@ -1,0 +1,97 @@
+{
+  "$defs": {
+    "ShockDraw": {
+      "additionalProperties": false,
+      "description": "Admissible structural rotations of one reduced-form posterior draw.",
+      "properties": {
+        "log_density": {
+          "description": "Comparable joint structural log posterior density at each path.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "responses": {
+          "description": "One complete path per row, always in the same horizon, response and shock order.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "responses",
+        "log_density"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/shock_summary_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Summarize equally weighted posterior rotations and robust posterior mean bounds.",
+  "examples": [
+    {
+      "draws": [
+        {
+          "log_density": [
+            0.0,
+            -1.0
+          ],
+          "responses": [
+            [
+              1.0,
+              2.0
+            ],
+            [
+              2.0,
+              1.0
+            ]
+          ]
+        },
+        {
+          "log_density": [
+            -2.0,
+            -3.0
+          ],
+          "responses": [
+            [
+              3.0,
+              4.0
+            ],
+            [
+              4.0,
+              3.0
+            ]
+          ]
+        }
+      ],
+      "level": 0.5
+    }
+  ],
+  "properties": {
+    "draws": {
+      "description": "Nonempty groups of paths and densities produced under a common structural measure.",
+      "items": {
+        "$ref": "#/$defs/ShockDraw"
+      },
+      "type": "array"
+    },
+    "level": {
+      "description": "Requested joint credible probability, strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "draws",
+    "level"
+  ],
+  "title": "ShockSummarySpec",
+  "type": "object"
+}

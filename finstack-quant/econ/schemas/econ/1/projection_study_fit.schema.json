@@ -1,0 +1,399 @@
+{
+  "$defs": {
+    "AndersonRubinComponent": {
+      "additionalProperties": false,
+      "description": "Closed interval for classical inversion or a consecutive run on a supplied grid.",
+      "properties": {
+        "lower": {
+          "description": "First accepted value, absent for a proven negative infinite tail.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lower_truncated": {
+          "description": "Lower value equals the first candidate on a finite grid.",
+          "type": "boolean"
+        },
+        "upper": {
+          "description": "Last accepted value, absent for a proven positive infinite tail.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "upper_truncated": {
+          "description": "Upper value equals the final candidate on a finite grid.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "lower_truncated",
+        "upper_truncated"
+      ],
+      "type": "object"
+    },
+    "ProjectionBand": {
+      "additionalProperties": false,
+      "description": "Two-sided interval in outcome units per unit of shock.",
+      "properties": {
+        "lower": {
+          "description": "Lower bound.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper": {
+          "description": "Upper bound.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
+      ],
+      "type": "object"
+    },
+    "ProjectionEstimate": {
+      "additionalProperties": false,
+      "description": "Marginal estimation support and impulse estimates.",
+      "properties": {
+        "ar_accepted": {
+          "description": "Nonrejection mask in supplied candidate order for IV.",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
+        "ar_set": {
+          "description": "Consecutive accepted grid runs without interpolation, truncated at grid endpoints.",
+          "items": {
+            "$ref": "#/$defs/AndersonRubinComponent"
+          },
+          "type": "array"
+        },
+        "covariance_offset": {
+          "description": "Starting row and column in the joint covariance, absent without supported inference.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "dates": {
+          "description": "Number of distinct shock dates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "effects": {
+          "description": "Responses in label order. Empty when unavailable.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "first_stage_wald": {
+          "description": "Single-instrument first-stage robust Wald statistic when defined.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "horizon": {
+          "description": "Requested lead in calendar periods.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "instruments": {
+          "description": "Excluded instruments after control and fixed-effect projection for joint GMM.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "pointwise": {
+          "description": "Pointwise normal intervals in effect units.",
+          "items": {
+            "$ref": "#/$defs/ProjectionBand"
+          },
+          "type": "array"
+        },
+        "probabilities": {
+          "description": "Treatment probabilities or high-state weights in retained row order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "description": "Zero-based original row numbers at the shock origins after all exclusions.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "std_errors": {
+          "description": "Sandwich errors in label order. Suppressed when IV is weak.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "unavailable": {
+          "description": "Reason for an unavailable estimate or withheld uncertainty.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "weak_instrument": {
+          "description": "True for an unresolved or weak IV first stage under the Wald threshold of ten.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "horizon",
+        "rows",
+        "dates",
+        "effects",
+        "std_errors",
+        "pointwise",
+        "weak_instrument",
+        "ar_accepted",
+        "ar_set",
+        "probabilities",
+        "instruments"
+      ],
+      "type": "object"
+    },
+    "ProjectionInference": {
+      "description": "Dependence allowed between shock-date observations.",
+      "oneOf": [
+        {
+          "const": "white",
+          "description": "White HC0, treating individual observations as independent.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Single-series Bartlett HAC on actual dates.",
+          "properties": {
+            "hac": {
+              "additionalProperties": false,
+              "properties": {
+                "bandwidth": {
+                  "description": "Maximum included lag in calendar periods, including zero.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "bandwidth"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hac"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Bartlett HAC after summing entity scores at each calendar date.",
+          "properties": {
+            "driscoll_kraay": {
+              "additionalProperties": false,
+              "properties": {
+                "bandwidth": {
+                  "description": "Maximum included lag in calendar periods, including zero.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "bandwidth"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "driscoll_kraay"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/projection_study_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Effects per shock unit or treatment contrasts, labels, original retained rows, uncertainty, joint covariance across supported responses, grid-based Anderson–Rubin sets for IV, and reasons for unavailable horizons. Intervals use normal critical values and condition on the supplied identification assumptions.",
+  "examples": [
+    {
+      "covariance": [
+        [
+          0.740740740741,
+          0.416666666667
+        ],
+        [
+          0.416666666667,
+          0.643518518519
+        ]
+      ],
+      "hansen_df": null,
+      "hansen_j": null,
+      "hansen_p_value": null,
+      "inference": "white",
+      "labels": [
+        "effect"
+      ],
+      "responses": [
+        {
+          "ar_accepted": [],
+          "ar_set": [],
+          "covariance_offset": 0,
+          "dates": 6,
+          "effects": [
+            2.33333333333
+          ],
+          "first_stage_wald": null,
+          "horizon": 0,
+          "instruments": [],
+          "pointwise": [
+            {
+              "lower": 0.646464917491,
+              "upper": 4.02020174918
+            }
+          ],
+          "probabilities": [],
+          "rows": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "std_errors": [
+            0.860662965824
+          ],
+          "unavailable": null,
+          "weak_instrument": false
+        },
+        {
+          "ar_accepted": [],
+          "ar_set": [],
+          "covariance_offset": 1,
+          "dates": 5,
+          "effects": [
+            -1.83333333333
+          ],
+          "first_stage_wald": null,
+          "horizon": 1,
+          "instruments": [],
+          "pointwise": [
+            {
+              "lower": -3.40560871928,
+              "upper": -0.26105794739
+            }
+          ],
+          "probabilities": [],
+          "rows": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "std_errors": [
+            0.8021960599
+          ],
+          "unavailable": null,
+          "weak_instrument": false
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "covariance": {
+      "description": "Sandwich ordered by supported horizon then label. See each covariance offset.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "hansen_df": {
+      "description": "Excess instrument moments in the joint system.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "hansen_j": {
+      "description": "Joint two-step GMM overidentifying statistic, absent for exact identification.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "hansen_p_value": {
+      "description": "Upper-tail chi-square probability for Hansen's statistic.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "inference": {
+      "$ref": "#/$defs/ProjectionInference",
+      "description": "Inference rule and effective truncation lag."
+    },
+    "labels": {
+      "description": "Within-horizon effect labels in coefficient order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "responses": {
+      "description": "One record per requested horizon, preserving unsupported leads.",
+      "items": {
+        "$ref": "#/$defs/ProjectionEstimate"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "labels",
+    "responses",
+    "covariance",
+    "inference"
+  ],
+  "title": "ProjectionStudyFit",
+  "type": "object"
+}

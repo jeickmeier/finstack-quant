@@ -270,7 +270,7 @@ fn tapered(sample: &[f64], weights: &[f64], demean: bool) -> Result<Vec<f64>> {
         .collect())
 }
 
-fn root(k: usize, len: usize) -> Complex<f64> {
+pub(crate) fn root(k: usize, len: usize) -> Complex<f64> {
     if 2 * k > len {
         return root(len - k, len).conj();
     }
@@ -286,7 +286,7 @@ fn root(k: usize, len: usize) -> Complex<f64> {
 
 // Direct DFT using precomputed roots. Bound residual cancellation against
 // the sum of absolute term magnitudes to avoid reporting spurious phase.
-fn transform(values: &[f64], roots: &[Complex<f64>], k: usize) -> Result<Complex<f64>> {
+pub(crate) fn transform(values: &[f64], roots: &[Complex<f64>], k: usize) -> Result<Complex<f64>> {
     let mut re = NeumaierAccumulator::new();
     let mut im = NeumaierAccumulator::new();
     let mut magnitude = 0.0;

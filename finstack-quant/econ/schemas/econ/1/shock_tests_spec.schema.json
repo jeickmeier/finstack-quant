@@ -1,0 +1,78 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/shock_tests_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Test structural shock independence and screen marginal Gaussianity.",
+  "examples": [
+    {
+      "level": 0.05,
+      "names": [
+        "a",
+        "b"
+      ],
+      "permutations": 31,
+      "seed": 97,
+      "shocks": [
+        -1.0,
+        -2.0,
+        -1.0,
+        0.0,
+        -1.0,
+        0.0,
+        -1.0,
+        2.0,
+        1.0,
+        -2.0,
+        1.0,
+        0.0,
+        1.0,
+        0.0,
+        1.0,
+        2.0
+      ]
+    }
+  ],
+  "properties": {
+    "level": {
+      "description": "Familywise marginal normality test size strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    },
+    "names": {
+      "description": "Unique shock labels in column order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "permutations": {
+      "description": "Number of independent column permutations from 1 to 10000.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "seed": {
+      "description": "PCG64 stream-zero seed.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "shocks": {
+      "description": "Flat date-major shock matrix with at least eight rows and two to five columns.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "shocks",
+    "permutations",
+    "seed",
+    "level"
+  ],
+  "title": "ShockTestsSpec",
+  "type": "object"
+}

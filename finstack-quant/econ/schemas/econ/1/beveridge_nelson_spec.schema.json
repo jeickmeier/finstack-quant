@@ -1,0 +1,69 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/beveridge_nelson_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Compute a Beveridge–Nelson trend from a conditional ARIMA fit.",
+  "examples": [
+    {
+      "intercept": true,
+      "p": 1,
+      "periods": null,
+      "q": 0,
+      "y": [
+        1.0,
+        2.0,
+        3.0,
+        5.0,
+        8.0,
+        4.0,
+        2.0,
+        7.0
+      ]
+    }
+  ],
+  "properties": {
+    "intercept": {
+      "description": "Estimate an intercept in the first-difference equation when true.",
+      "type": "boolean"
+    },
+    "p": {
+      "description": "Number of lagged first differences in the growth equation.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "periods": {
+      "description": "Consecutive integer dates, or zero-based positions when omitted.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "q": {
+      "description": "Number of lagged innovations entering with positive-sign coefficients.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "y": {
+      "description": "Finite levels in chronological order, before differencing.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "p",
+    "q",
+    "intercept"
+  ],
+  "title": "BeveridgeNelsonSpec",
+  "type": "object"
+}

@@ -124,7 +124,7 @@ pub(crate) fn fit(
         None
     };
     let (estimate, level_residuals) =
-        estimate(data, names, instruments, panel.two_step, windmeijer)?;
+        estimate(data, names, instruments, panel.two_step, windmeijer, None)?;
     Ok(SystemGmmFit {
         estimate,
         level_residuals,

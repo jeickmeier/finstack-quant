@@ -16,6 +16,8 @@ pub enum CombinationMethod {
     Equal,
     /// Normalize inverse MSEs, splitting all weight between exact fits if any.
     InverseMse,
+    /// Fit nonnegative, sum-to-one Granger–Ramanathan least-squares weights without intercept.
+    GrangerRamanathan,
 }
 
 fn default_window() -> usize {
@@ -233,13 +235,21 @@ pub(crate) fn weights(
     }
     match spec.method {
         CombinationMethod::Equal => fit.weights = vec![1.0 / k as f64; k],
-        CombinationMethod::InverseMse if fit.decisions.len() < spec.window => {
+        CombinationMethod::InverseMse | CombinationMethod::GrangerRamanathan
+            if fit.decisions.len() < spec.window =>
+        {
             fit.reason = Some(format!(
-                "Inverse MSE needs {} matched decisions, found {}",
+                "{} needs {} matched decisions, found {}",
+                if spec.method == CombinationMethod::InverseMse {
+                    "Inverse MSE"
+                } else {
+                    "Granger–Ramanathan"
+                },
                 spec.window,
                 fit.decisions.len()
             ));
         }
+        CombinationMethod::GrangerRamanathan => fit.weights = simplex_weights(&errors)?,
         CombinationMethod::InverseMse => {
             // Scale by the smallest MSE to avoid overflowing a reciprocal.
             let minimum = fit.mse.iter().copied().fold(f64::INFINITY, f64::min);
@@ -255,6 +265,81 @@ pub(crate) fn weights(
         }
     }
     Ok(fit)
+}
+
+// Since sum(w)=1, the constrained residual is the weighted sum of
+// component errors. Solve the convex quadratic on the closed simplex.
+fn simplex_weights(errors: &[Vec<f64>]) -> Result<Vec<f64>> {
+    use clarabel::{
+        algebra::CscMatrix,
+        solver::{DefaultSettingsBuilder, DefaultSolver, IPSolver, SolverStatus, SupportedConeT},
+    };
+    let k = errors.len();
+    let n = errors[0].len();
+    let cells = k.saturating_mul(k);
+    crate::check_work(
+        cells.saturating_mul(n.saturating_add(k)),
+        "Forecast weight fit",
+    )?;
+    check_workspace(cells.saturating_mul(18).saturating_add(n.saturating_mul(k)))?;
+    let scale = errors.iter().flatten().fold(0f64, |m, x| m.max(x.abs()));
+    if scale == 0. {
+        return Ok(vec![1. / k as f64; k]);
+    }
+    let mut gram = Vec::with_capacity(cells);
+    let mut indices = Vec::with_capacity(cells);
+    let mut ptr = vec![0];
+    let mut rows = Vec::with_capacity(2 * k);
+    for (j, x) in errors.iter().enumerate() {
+        for (i, y) in errors[..=j].iter().enumerate() {
+            gram.push(
+                neumaier_sum(x.iter().zip(y).map(|(a, b)| (a / scale) * (b / scale)))? / n as f64,
+            );
+            indices.push(i);
+        }
+        ptr.push(gram.len());
+        rows.extend([0, j + 1]);
+    }
+    let p = CscMatrix::new(k, k, ptr, indices, gram);
+    let a = CscMatrix::new(
+        k + 1,
+        k,
+        (0..=2 * k).step_by(2).collect(),
+        rows,
+        [1., -1.].repeat(k),
+    );
+    let mut rhs = vec![0.; k + 1];
+    rhs[0] = 1.;
+    let cones = [
+        SupportedConeT::ZeroConeT(1),
+        SupportedConeT::NonnegativeConeT(k),
+    ];
+    let settings = DefaultSettingsBuilder::default()
+        .verbose(false)
+        .tol_gap_abs(1e-11)
+        .tol_gap_rel(1e-11)
+        .tol_feas(1e-11)
+        .build()
+        .map_err(|e| Error::Internal(format!("Forecast weight settings: {e}")))?;
+    let mut solver = DefaultSolver::new(&p, &vec![0.; k], &a, &rhs, &cones, settings)
+        .map_err(|e| Error::Computation(format!("Forecast weight QP: {e}")))?;
+    solver.solve();
+    let sol = &solver.solution;
+    if sol.status != SolverStatus::Solved
+        || sol.x.iter().any(|v| !v.is_finite() || *v < -1e-10)
+        || (neumaier_sum(sol.x.iter().copied())? - 1.).abs() > 1e-10
+    {
+        return Err(Error::Computation(
+            "Forecast weight constraints unresolved".into(),
+        ));
+    }
+    // Remove only feasibility roundoff before using weights as probabilities.
+    let mut weights: Vec<_> = sol.x.iter().map(|v| v.max(0.)).collect();
+    let total = neumaier_sum(weights.iter().copied())?;
+    for v in &mut weights {
+        *v /= total;
+    }
+    Ok(weights)
 }
 
 pub(crate) fn point(fit: &CombinationFit, forecasts: &[Option<f64>]) -> Result<f64> {

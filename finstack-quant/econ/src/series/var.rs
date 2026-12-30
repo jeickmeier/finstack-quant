@@ -494,23 +494,41 @@ fn innovation_covariance(y: &[f64], u: &[f64], spec: &VarSpec) -> Result<Vec<f64
 /// * `covariance` - Positive definite innovation covariance in row-major series order.
 /// * `spec` - Series, lag and deterministic term conventions of this system.
 pub(crate) fn companion_radius(beta: &[f64], covariance: &[f64], spec: &VarSpec) -> Result<f64> {
+    let roots = companion_roots(beta, covariance, spec)?;
+    root_radius(&roots)
+}
+
+/// Companion eigenvalues in real and imaginary pairs, using the same
+/// similarity transformation and Schur solver as the stability test.
+///
+/// # Arguments
+/// * `beta` - Equation-major coefficients with the intercept first if included.
+/// * `covariance` - Positive definite row-major innovation covariance.
+/// * `spec` - Validated lag order, labels and deterministic terms.
+pub(crate) fn companion_roots(
+    beta: &[f64],
+    covariance: &[f64],
+    spec: &VarSpec,
+) -> Result<DVector<nalgebra::Complex<f64>>> {
     let k = spec.names.len();
     let width = k * spec.lags;
     let first = usize::from(spec.intercept);
-    if k == 1 {
-        return ar_radius(&beta[first..]);
-    }
+    check_workspace(width.saturating_mul(width).saturating_mul(4))?;
     let mut companion = DMatrix::zeros(width, width);
     // A diagonal similarity in innovation standard deviations reduces
     // sensitivity to differences in the series' measurement units.
     let sd = |j: usize| covariance[j * k + j].sqrt();
     for (i, equation) in beta.chunks_exact(width + first).enumerate() {
         for (j, &slope) in equation[first..].iter().enumerate() {
-            companion[(i, j)] =
-                crate::ensure_finite_computation(slope * sd(j % k) / sd(i), FINITE_ERROR)?;
+            let entry = if k == 1 {
+                slope
+            } else {
+                slope * sd(j % k) / sd(i)
+            };
+            companion[(i, j)] = crate::ensure_finite_computation(entry, FINITE_ERROR)?;
         }
     }
-    companion_eigenvalues(companion, k)
+    spectrum(companion, k)
 }
 
 /// Companion radius for a scalar autoregression, or zero for an empty model.
@@ -538,15 +556,23 @@ pub(crate) fn ar_radius(slopes: &[f64]) -> Result<f64> {
 ///
 /// * `companion` - Nonempty square matrix of fitted dynamic coefficients.
 /// * `k` - Number of top equations. Pass the full dimension for an already complete matrix.
-pub(crate) fn companion_eigenvalues(mut companion: DMatrix<f64>, k: usize) -> Result<f64> {
+pub(crate) fn companion_eigenvalues(companion: DMatrix<f64>, k: usize) -> Result<f64> {
+    root_radius(&spectrum(companion, k)?)
+}
+
+fn spectrum(mut companion: DMatrix<f64>, k: usize) -> Result<DVector<nalgebra::Complex<f64>>> {
     let width = companion.nrows();
     for j in k..width {
         companion[(j, j - k)] = 1.0;
     }
     let schur = Schur::try_new(companion, f64::EPSILON, 1000 * width)
         .ok_or_else(|| Error::Computation("VAR companion Schur decomposition failed".into()))?;
+    Ok(schur.complex_eigenvalues())
+}
+
+fn root_radius(roots: &DVector<nalgebra::Complex<f64>>) -> Result<f64> {
     let mut radius = 0.0_f64;
-    for root in schur.complex_eigenvalues().iter() {
+    for root in roots.iter() {
         radius = radius.max(crate::ensure_finite_computation(
             elementary::hypot(root.re, root.im),
             FINITE_ERROR,
@@ -598,7 +624,14 @@ pub(crate) fn forecast_path(
     Ok(path)
 }
 
-fn responses(beta: &[f64], impact: &DMatrix<f64>, spec: &VarSpec) -> Result<Vec<f64>> {
+/// Propagate the supplied contemporaneous impact through horizon H inclusive.
+///
+/// # Arguments
+///
+/// * `beta` - Equation rows with an optional intercept then lag-major slope blocks.
+/// * `impact` - Square response-by-shock matrix in series units at horizon zero.
+/// * `spec` - Validated series order, lag count, intercept convention and horizon.
+pub(crate) fn responses(beta: &[f64], impact: &DMatrix<f64>, spec: &VarSpec) -> Result<Vec<f64>> {
     let k = spec.names.len();
     let mut irf = Vec::with_capacity((spec.horizon + 1) * k * k);
     for i in 0..k {
@@ -640,7 +673,15 @@ fn propagate(
     Ok(())
 }
 
-fn historical_shocks(
+/// Accumulate each shock's contribution to every series at every observation date.
+///
+/// # Arguments
+///
+/// * `beta` - Equation rows with an optional intercept then lag-major slope blocks.
+/// * `impact` - Square response-by-shock matrix at one standard deviation.
+/// * `shocks` - Complete chronological structural innovation rows in standard deviations.
+/// * `spec` - Validated system dimensions and intercept convention. The horizon is unused.
+pub(crate) fn historical_shocks(
     beta: &[f64],
     impact: &DMatrix<f64>,
     shocks: &[f64],
@@ -730,7 +771,14 @@ fn exclusion_tests(
     Ok(tests)
 }
 
-fn shares(irf: &[f64], spec: &VarSpec) -> Result<Vec<f64>> {
+/// Return row-normalized forecast error variance shares for horizons one through H.
+///
+/// # Arguments
+///
+/// * `irf` - Raw impulse responses from impact through at least H−1, in order of
+///   horizon, response and shock. Exclude cumulation and custom impact scaling.
+/// * `spec` - Validated series order and forecast horizon in observation periods.
+pub(crate) fn shares(irf: &[f64], spec: &VarSpec) -> Result<Vec<f64>> {
     let k = spec.names.len();
     let mut lengths = vec![0.0_f64; k * k];
     let mut fevd = Vec::with_capacity(spec.horizon * k * k);

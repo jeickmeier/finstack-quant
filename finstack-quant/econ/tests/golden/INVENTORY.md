@@ -18,12 +18,12 @@ neither completeness nor statistical equivalence.
 | Stage | CSV rows | Partial evidence | No cited case |
 | --- | ---: | ---: | ---: |
 | 8 · Empirical methods | 57 | 57 | 0 |
-| 9 · Time series and shocks | 83 | 17 | 66 |
+| 9 · Time series and shocks | 83 | 83 | 0 |
 | 10 · Latent states and simulation | 46 | 5 | 41 |
 | 11 · Input–output economics | 23 | 8 | 15 |
 | 12 · Structural macroeconomics | 54 | 4 | 50 |
 | 13 · Shared capabilities | 75 | 12 | 63 |
-| **Total** | **338** | **103** | **235** |
+| **Total** | **338** | **169** | **169** |
 
 The [22 operations](EVIDENCE.md#case-map) cite 49 distinct IDs. The
 [policy notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/policy_effects.ipynb)
@@ -32,8 +32,9 @@ adds D078 and D109. The [installation and replay guide](../../examples/README.md
 adds D188, D189, D191 and D192. The [29 December inference controls](2026-12-29-inference.md)
 add E110. The [empirical evidence map](2026-12-29-empirical.md) adds
 25 manual pages and 15 export groups. The [time-series controls](2026-12-29-time-series.md)
-add D036, D038, D039, E098 and E100. Together these reference 60 manual
-pages and 43 export groups. Each stage 8 row now has a cited case.
+add D036, D038, D039, E098 and E100. The [time-series and structural checks](2026-12-29-stage9.md)
+add 40 manual pages and 26 export groups. Together these reference 100 manual
+pages and 69 export groups. Each stage 8 and 9 row now has a cited case.
 Live Julia comparisons for the new variants, browser runs and release
 qualification are still open. No cited case means that the
 evidence record gives no explicit mapping for that ID. Related code
@@ -57,15 +58,15 @@ belongs to S8.1 even when used in S8.2. D001 stays in S8.1 for prediction.
 | S8.7 · Quantile and robust fits | 6 | D023–D025, E108, E112, E114 | — |
 | S8.8 · Smoothing and cutoffs | 7 | D026–D030, E096, E109 | — |
 | S8.9 · Adoption and event studies | 3 | D031–D032, E084 | — |
-| S9.1 · Filters and dependence | 11 | D036–D039, E078, E097–E098, E100 | D033–D035 |
-| S9.2 · Persistence and breaks | 12 | — | D040–D046, E041, E043, E045, E049, E051 |
-| S9.3 · Cointegration and distributed lags | 11 | — | D047–D053, E046, E050, E079, E118 |
-| S9.4 · VAR and conditional forecasts | 6 | D054, E053, E055 | D055, E011, E074 |
-| S9.5 · VECM and Johansen tests | 6 | — | D056–D058, E044, E054, E056 |
-| S9.6 · Shock identification and accounting | 12 | D059–D061, E061–E062 | D062–D066, E012, E060 |
-| S9.7 · Statistical identification | 6 | — | D067–D069, E088, E090–E091 |
-| S9.8 · Projections and panel VAR | 14 | — | D070–D077, E039, E047, E069, E076, E080, E082 |
-| S9.9 · Forecast evaluation | 5 | D078 | D079–D081, E120 |
+| S9.1 · Filters and dependence | 11 | D033–D039, E078, E097–E098, E100 | — |
+| S9.2 · Persistence and breaks | 12 | D040–D046, E041, E043, E045, E049, E051 | — |
+| S9.3 · Cointegration and distributed lags | 11 | D047–D053, E046, E050, E079, E118 | — |
+| S9.4 · VAR and conditional forecasts | 6 | D054–D055, E011, E053, E055, E074 | — |
+| S9.5 · VECM and Johansen tests | 6 | D056–D058, E044, E054, E056 | — |
+| S9.6 · Shock identification and accounting | 12 | D059–D066, E012, E060–E062 | — |
+| S9.7 · Statistical identification | 6 | D067–D069, E088, E090–E091 | — |
+| S9.8 · Projections and panel VAR | 14 | D070–D077, E039, E047, E069, E076, E080, E082 | — |
+| S9.9 · Forecast evaluation | 5 | D078–D081, E120 | — |
 | S10.1 · Linear states | 4 | D082, E086 | D083, E072 |
 | S10.2 · ARIMA and fractional dynamics | 4 | D084, E085 | D085–D086 |
 | S10.3 · Seasonal adjustment | 3 | — | D087, E099, P001 |

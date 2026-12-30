@@ -1,0 +1,328 @@
+{
+  "$defs": {
+    "MidasDriver": {
+      "additionalProperties": false,
+      "description": "A complete release archive for one high-frequency driver.",
+      "properties": {
+        "degree": {
+          "default": null,
+          "description": "Polynomial degree for either Almon family. Defaults to two. Omit otherwise.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "lags": {
+          "description": "Number of consecutive high-frequency levels ending at each anchor.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "Unique nonblank series label.",
+          "type": "string"
+        },
+        "releases": {
+          "description": "Revisions are allowed on distinct publication days for the same period.",
+          "items": {
+            "$ref": "#/$defs/MidasRelease"
+          },
+          "type": "array"
+        },
+        "weight": {
+          "$ref": "#/$defs/MidasWeight",
+          "description": "Restriction on the lag coefficients."
+        }
+      },
+      "required": [
+        "name",
+        "lags",
+        "weight",
+        "releases"
+      ],
+      "type": "object"
+    },
+    "MidasPeriod": {
+      "additionalProperties": false,
+      "description": "One low-frequency outcome and the high-frequency lag zero for that row.",
+      "properties": {
+        "anchor": {
+          "description": "Latest high-frequency period used for this outcome, specified even for a forecast.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "available": {
+          "default": null,
+          "description": "First publication day for this outcome, in the same calendar as cutoff.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "period": {
+          "description": "Consecutive low-frequency ordinal in chronological order.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "y": {
+          "default": null,
+          "description": "Low-frequency outcome level. Omit together with available for a future target.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "period",
+        "anchor"
+      ],
+      "type": "object"
+    },
+    "MidasRelease": {
+      "additionalProperties": false,
+      "description": "A high-frequency observation or revision.",
+      "properties": {
+        "available": {
+          "description": "Inclusive publication day of this vintage, in the cutoff calendar.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "period": {
+          "description": "High-frequency period ordinal on the same calendar as the anchors.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "value": {
+          "description": "Finite level in the driver's units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "period",
+        "available",
+        "value"
+      ],
+      "type": "object"
+    },
+    "MidasWeight": {
+      "description": "Lag-weight restrictions, applied independently to each driver.",
+      "oneOf": [
+        {
+          "const": "unrestricted",
+          "description": "One unconstrained slope per high-frequency observation.",
+          "type": "string"
+        },
+        {
+          "const": "almon",
+          "description": "Polynomial in lag divided by last lag, including degree zero.",
+          "type": "string"
+        },
+        {
+          "const": "exponential_almon",
+          "description": "Unit-sum exponential of a polynomial without a constant.",
+          "type": "string"
+        },
+        {
+          "const": "beta",
+          "description": "Unit-sum beta kernel at interior grid points (lag+1)/(lags+1).",
+          "type": "string"
+        },
+        {
+          "const": "beta3",
+          "description": "Beta kernel with a common additive shift and unit-sum renormalization.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/midas_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate mixed-frequency distributed lags and recursive forecasts at one dated information cutoff.",
+  "examples": [
+    {
+      "ar": 0,
+      "cutoff": 14,
+      "drivers": [
+        {
+          "degree": null,
+          "lags": 2,
+          "name": "x",
+          "releases": [
+            {
+              "available": 1,
+              "period": 1,
+              "value": 1.0
+            },
+            {
+              "available": 2,
+              "period": 2,
+              "value": 3.0
+            },
+            {
+              "available": 3,
+              "period": 3,
+              "value": 2.0
+            },
+            {
+              "available": 4,
+              "period": 4,
+              "value": 4.0
+            },
+            {
+              "available": 5,
+              "period": 5,
+              "value": 3.0
+            },
+            {
+              "available": 6,
+              "period": 6,
+              "value": 8.0
+            },
+            {
+              "available": 7,
+              "period": 7,
+              "value": 4.0
+            },
+            {
+              "available": 8,
+              "period": 8,
+              "value": 5.0
+            },
+            {
+              "available": 9,
+              "period": 9,
+              "value": 2.0
+            },
+            {
+              "available": 10,
+              "period": 10,
+              "value": 7.0
+            },
+            {
+              "available": 11,
+              "period": 11,
+              "value": 6.0
+            },
+            {
+              "available": 12,
+              "period": 12,
+              "value": 3.0
+            },
+            {
+              "available": 13,
+              "period": 13,
+              "value": 8.0
+            },
+            {
+              "available": 14,
+              "period": 14,
+              "value": 4.0
+            }
+          ],
+          "weight": "unrestricted"
+        }
+      ],
+      "lead": 1,
+      "level": 0.95,
+      "periods": [
+        {
+          "anchor": 2,
+          "available": 3,
+          "period": 1,
+          "y": 3.0
+        },
+        {
+          "anchor": 4,
+          "available": 5,
+          "period": 2,
+          "y": 2.0
+        },
+        {
+          "anchor": 6,
+          "available": 7,
+          "period": 3,
+          "y": 7.0
+        },
+        {
+          "anchor": 8,
+          "available": 9,
+          "period": 4,
+          "y": 5.0
+        },
+        {
+          "anchor": 10,
+          "available": 11,
+          "period": 5,
+          "y": 6.0
+        },
+        {
+          "anchor": 12,
+          "available": 13,
+          "period": 6,
+          "y": 1.0
+        },
+        {
+          "anchor": 14,
+          "available": null,
+          "period": 7,
+          "y": null
+        }
+      ]
+    }
+  ],
+  "properties": {
+    "ar": {
+      "description": "Number of consecutive low-frequency outcome lags, zero for static MIDAS.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "cutoff": {
+      "description": "Inclusive information day for historical estimation and all forecasts.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "drivers": {
+      "description": "High-frequency series with individual lag counts and weight families.",
+      "items": {
+        "$ref": "#/$defs/MidasDriver"
+      },
+      "type": "array"
+    },
+    "lead": {
+      "default": 1,
+      "description": "First included outcome lag for direct projections, at least one.\nDefaults to one. Set each high-frequency anchor explicitly at the intended lead.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "level": {
+      "default": 0.95,
+      "description": "Pointwise Gaussian prediction coverage strictly between zero and one, default 0.95.",
+      "format": "double",
+      "type": "number"
+    },
+    "periods": {
+      "description": "Low-frequency history followed by zero or more forecast rows.",
+      "items": {
+        "$ref": "#/$defs/MidasPeriod"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "periods",
+    "drivers",
+    "ar",
+    "cutoff"
+  ],
+  "title": "MidasSpec",
+  "type": "object"
+}

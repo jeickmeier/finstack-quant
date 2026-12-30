@@ -1,0 +1,714 @@
+{
+  "$defs": {
+    "IdentificationMethod": {
+      "description": "Identification strategy for the reduced-form covariance.",
+      "oneOf": [
+        {
+          "const": "cholesky",
+          "description": "Ordered lower triangular factor with positive diagonal.",
+          "type": "string"
+        },
+        {
+          "const": "long_run",
+          "description": "Blanchard–Quah lower triangular cumulative long-run responses.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A prespecified square factor reproducing the supplied covariance.",
+          "properties": {
+            "supplied": {
+              "additionalProperties": false,
+              "properties": {
+                "impact": {
+                  "description": "Row-major impact matrix, by response and structural shock.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "impact"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "supplied"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Solve A u = B e, with identity structural covariance and exact moment restrictions.",
+          "properties": {
+            "system": {
+              "additionalProperties": false,
+              "properties": {
+                "a": {
+                  "description": "Row-major A. Omit for identity. A null cell is a free coefficient.",
+                  "items": {
+                    "format": "double",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "b": {
+                  "description": "Row-major B. Omit for identity. A null cell is a free coefficient.",
+                  "items": {
+                    "format": "double",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "system"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Gaussian nullspace rotations restricted by signs, magnitudes and observed shocks.",
+          "properties": {
+            "rotations": {
+              "additionalProperties": false,
+              "properties": {
+                "budget": {
+                  "description": "Maximum number of candidate draws. Exhaustion returns a validation error.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "draws": {
+                  "description": "Positive number of admissible rotations to retain.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "restrictions": {
+                  "description": "Joint linear, inequality and historical conditions, in reporting order.",
+                  "items": {
+                    "$ref": "#/$defs/ShockRestriction"
+                  },
+                  "type": "array"
+                },
+                "seed": {
+                  "description": "PCG64 stream-zero seed.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "uhlig": {
+                  "description": "Treat signs as soft Uhlig penalties and rank candidates across the full budget.\nOther constraints remain hard. False enforces strict signs and stops once filled.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "restrictions",
+                "draws",
+                "budget",
+                "seed",
+                "uhlig"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "rotations"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A single excluded proxy for the structural shock in the target column.",
+          "properties": {
+            "proxy": {
+              "additionalProperties": false,
+              "properties": {
+                "instrument": {
+                  "description": "Finite scalar instrument per innovation date, in the same order.",
+                  "items": {
+                    "format": "double",
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "level": {
+                  "description": "Pointwise coverage in (0,1) for weak-proxy robust confidence sets.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "target": {
+                  "description": "Series whose impact normalizes the proxy and also the identified shock column.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "instrument",
+                "target",
+                "level"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "proxy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Maximize the average target forecast error share over a horizon interval.",
+          "properties": {
+            "horizon_share": {
+              "additionalProperties": false,
+              "properties": {
+                "end": {
+                  "description": "Last forecast horizon, no greater than the specification horizon.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "start": {
+                  "description": "First forecast horizon, at least one.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "target": {
+                  "description": "Series and identified structural column.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "zero_impact": {
+                  "description": "Impose a zero impact on the target before maximizing.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "target",
+                "start",
+                "end",
+                "zero_impact"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "horizon_share"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Maximize the target variance share integrated over an angular frequency band.",
+          "properties": {
+            "frequency_share": {
+              "additionalProperties": false,
+              "properties": {
+                "intervals": {
+                  "description": "Number of equal subintervals for trapezoidal quadrature, at least two.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "lower": {
+                  "description": "Inclusive lower angular frequency in radians per observation, at least zero.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "target": {
+                  "description": "Series and identified structural column.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "upper": {
+                  "description": "Inclusive upper frequency in radians per observation, at most pi.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "zero_impact": {
+                  "description": "Impose a zero impact on the target before maximizing.",
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "target",
+                "lower",
+                "upper",
+                "intervals",
+                "zero_impact"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "frequency_share"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ShockRestriction": {
+      "description": "Conditions on structural paths with zero-based shock, series and horizon indices.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Restrict a finite-horizon response to be strictly positive or strictly negative.",
+          "properties": {
+            "sign": {
+              "additionalProperties": false,
+              "properties": {
+                "horizon": {
+                  "description": "Lag from the impulse, zero for impact.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "positive": {
+                  "description": "Require a positive response when true and negative otherwise.",
+                  "type": "boolean"
+                },
+                "response": {
+                  "description": "Row of the response matrix.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "shock": {
+                  "description": "Structural column.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "response",
+                "shock",
+                "horizon",
+                "positive"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "sign"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Exact linear zero imposed in the rotation's nullspace.",
+          "properties": {
+            "zero": {
+              "additionalProperties": false,
+              "properties": {
+                "horizon": {
+                  "description": "Lag from the impulse, zero for impact.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "response": {
+                  "description": "Row of the response matrix.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "shock": {
+                  "description": "Structural column.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "response",
+                "shock",
+                "horizon"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "zero"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Zero cumulative effect over the infinite horizon of a stable model.",
+          "properties": {
+            "long_run_zero": {
+              "additionalProperties": false,
+              "properties": {
+                "response": {
+                  "description": "Row of the long-run multiplier.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "shock": {
+                  "description": "Structural column.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "response",
+                "shock"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "long_run_zero"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Closed bounds on a signed response in series units.",
+          "properties": {
+            "magnitude": {
+              "additionalProperties": false,
+              "properties": {
+                "horizon": {
+                  "description": "Lag from the impulse.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "lower": {
+                  "description": "Inclusive lower response in series units.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "response": {
+                  "description": "Response row.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "shock": {
+                  "description": "Structural column.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "upper": {
+                  "description": "Inclusive upper response in series units.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "response",
+                "shock",
+                "horizon",
+                "lower",
+                "upper"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "magnitude"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Closed bounds on a ratio of responses to the same shock. Use log series for elasticities.",
+          "properties": {
+            "elasticity": {
+              "additionalProperties": false,
+              "properties": {
+                "denominator": {
+                  "description": "Denominator response row. Zero denominator rejects the draw.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "horizon": {
+                  "description": "Common response lag.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "lower": {
+                  "description": "Inclusive lower ratio.",
+                  "format": "double",
+                  "type": "number"
+                },
+                "response": {
+                  "description": "Numerator response row.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "shock": {
+                  "description": "Structural column.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "upper": {
+                  "description": "Inclusive upper ratio.",
+                  "format": "double",
+                  "type": "number"
+                }
+              },
+              "required": [
+                "response",
+                "denominator",
+                "shock",
+                "horizon",
+                "lower",
+                "upper"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "elasticity"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Sign of a realized structural innovation.",
+          "properties": {
+            "narrative": {
+              "additionalProperties": false,
+              "properties": {
+                "date": {
+                  "description": "Exact period label, or zero-based innovation row when periods are omitted.",
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "positive": {
+                  "description": "Require positive when true, negative otherwise.",
+                  "type": "boolean"
+                },
+                "shock": {
+                  "description": "Structural innovation column.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "date",
+                "shock",
+                "positive"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "narrative"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Historical contribution from the beginning of the sample through a given date.",
+          "properties": {
+            "contribution": {
+              "additionalProperties": false,
+              "properties": {
+                "date": {
+                  "description": "Last included period label, or zero-based innovation row if periods are omitted.",
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "dominant": {
+                  "description": "Require absolute dominance over the sum of other absolute contributions\nwhen true, or over each individual absolute contribution otherwise.",
+                  "type": "boolean"
+                },
+                "positive": {
+                  "description": "Required sign of the selected contribution, omitted for either sign.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "response": {
+                  "description": "Affected series.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "shock": {
+                  "description": "Structural column.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "date",
+                "response",
+                "shock",
+                "dominant"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "contribution"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VarSpec": {
+      "additionalProperties": false,
+      "description": "Specification of an unrestricted VAR with a common lag order.",
+      "properties": {
+        "horizon": {
+          "description": "Positive number H of future periods for forecasts and variance shares.\nResponses include impact (period zero) and continue through H.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "intercept": {
+          "description": "Include a separate unrestricted constant in each equation when true.",
+          "type": "boolean"
+        },
+        "lags": {
+          "description": "Positive number of consecutive past periods used by every equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "names": {
+          "description": "Nonempty, unique series labels in observation and Cholesky shock order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "lags",
+        "intercept",
+        "horizon"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/identification_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Identify structural shocks and admissible impulse responses from a reduced-form VAR.",
+  "examples": [
+    {
+      "coefficients": [
+        0.4,
+        0.2,
+        0.0,
+        0.5
+      ],
+      "covariance": [
+        4.0,
+        2.0,
+        2.0,
+        2.0
+      ],
+      "innovations": null,
+      "method": "cholesky",
+      "periods": null,
+      "spec": {
+        "horizon": 1,
+        "intercept": false,
+        "lags": 1,
+        "names": [
+          "output",
+          "rate"
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Equation-major VAR coefficients, optional intercept then lag-major blocks.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Positive definite row-major innovation covariance in series order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "innovations": {
+      "description": "Optional row-major residuals by date and series, required for narratives and proxies.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "method": {
+      "$ref": "#/$defs/IdentificationMethod",
+      "description": "Restriction system including any randomization policy."
+    },
+    "periods": {
+      "description": "Consecutive integer period ordinals aligned with innovation rows. Omit for zero-based dates.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "spec": {
+      "$ref": "#/$defs/VarSpec",
+      "description": "Series labels, lag count, intercept convention and final response horizon."
+    }
+  },
+  "required": [
+    "spec",
+    "coefficients",
+    "covariance",
+    "method"
+  ],
+  "title": "IdentificationSpec",
+  "type": "object"
+}

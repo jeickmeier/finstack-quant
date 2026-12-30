@@ -1,12 +1,22 @@
 //! Cross-method integration checks for econometric workflows.
+mod accuracy;
 #[path = "series/adf.rs"]
 mod adf;
 mod adoption;
 mod applied_coverage;
+mod bubbles;
+mod calendar;
 mod choice;
+mod coint;
 mod comparisons;
 mod custom;
+mod dated;
 mod diagnostics;
+mod distributed;
+mod equilibrium;
+mod filters;
+mod frequency;
+mod identification;
 mod instruments;
 mod limited;
 mod model_search;
@@ -14,10 +24,19 @@ mod moments;
 mod panel_ardl;
 mod panel_choice;
 mod panel_errors;
+mod panel_roots;
+mod panel_var;
+mod projections;
+mod reduced;
 mod resistant;
+mod roots;
 mod sandwich;
+mod separation;
+mod shocks;
 mod smooth;
+mod stability;
 mod static_panel;
+mod svarma;
 mod system_gmm;
 mod systems;
 

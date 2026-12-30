@@ -25,8 +25,27 @@ mod static_panel;
 mod system_gmm;
 mod systems;
 
+mod accuracy;
+mod bubbles;
+mod calendar;
+mod coint;
+mod distributed;
+mod equilibrium;
+mod filters;
+mod frequency;
+mod identification;
+mod panel_roots;
+mod panel_var;
+mod projections;
+mod reduced;
 mod registry;
 pub(crate) mod regression;
+mod roots;
+mod separation;
 pub(crate) mod series;
+mod shocks;
+mod stability;
+mod svarma;
+mod time_series;
 
 pub use registry::ARTIFACTS;

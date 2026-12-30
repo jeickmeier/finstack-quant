@@ -80,7 +80,7 @@ pub struct BreaksFit {
 
 // Input rows already use their first releases. Never use revised rows to
 // infer which historical prefix first revealed the instability.
-fn validate(spec: &BreaksSpec) -> Result<usize> {
+pub(crate) fn validate(spec: &BreaksSpec) -> Result<usize> {
     let total = spec.y.len();
     let k = spec.names.len() + 1;
     if spec.available.len() != total
@@ -159,21 +159,30 @@ impl Design {
 // Under fixed X and iid Gaussian errors, the null coefficients and variance
 // cancel from the F statistic. Simulate fresh standard normals and repeat
 // the entire trimmed split search on each draw.
-fn bootstrap(spec: &BreaksSpec, design: &Design, n: usize, observed: f64) -> Result<f64> {
+fn bootstrap(
+    spec: &BreaksSpec,
+    design: &Design,
+    n: usize,
+    observed: f64,
+    mut visit: impl FnMut(&[f64], f64, &[f64]) -> Result<()>,
+) -> Result<f64> {
     let mut rng = Pcg64Rng::new(u64::from(spec.seed), 0);
     let h = spec.min_segment;
     let k = design.slopes + 1;
     let mut y = vec![0.; n];
     let mut tail = 0;
+    let mut split_rss = Vec::with_capacity(n - 2 * h + 1);
     for _ in 0..spec.replications {
         for v in &mut y {
             *v = rng.normal(0., 1.)?;
         }
         let pooled = design.rss(&y, 0, n)?;
-        let mut best = f64::INFINITY;
+        split_rss.clear();
         for split in h..=n - h {
-            best = best.min(design.rss(&y, 0, split)? + design.rss(&y, split, n)?);
+            split_rss.push(design.rss(&y, 0, split)? + design.rss(&y, split, n)?);
         }
+        visit(&y, pooled, &split_rss)?;
+        let best = split_rss.iter().copied().fold(f64::INFINITY, f64::min);
         let statistic = ((pooled - best).max(0.) / k as f64) / (best / (n - 2 * k) as f64);
         if !statistic.is_finite() {
             return Err(Error::Computation(
@@ -217,36 +226,66 @@ fn first_alarm(spec: &BreaksSpec, cost: &[Vec<f64>]) -> Result<Option<BreakAlarm
     Ok(None)
 }
 
-// Bai–Perron pure structural change. The optimal prefix cost at each
-// endpoint plus one last segment spans all partitions at the next count.
-fn segmentation(spec: &BreaksSpec, cost: &[Vec<f64>]) -> Result<(Vec<f64>, Vec<usize>)> {
+pub(crate) struct PartitionPath {
+    pub(crate) rss: Vec<Vec<f64>>,
+    pub(crate) endpoints: Vec<Vec<usize>>,
+}
+
+// Bai–Perron pure structural change. Each endpoint considers all admissible
+// preceding segments. A reverse pass gives suffix costs for date profiles.
+pub(crate) fn segmentation(spec: &BreaksSpec, cost: &[Vec<f64>], reverse: bool) -> PartitionPath {
     let n = cost.len() - 1;
     let h = spec.min_segment;
-    let k = spec.names.len() + 1;
-    let mut previous = cost[0].clone();
+    let loss = |a: usize, b: usize| {
+        if reverse {
+            cost[n - b][n - a]
+        } else {
+            cost[a][b]
+        }
+    };
+    let mut rss = vec![(0..=n).map(|end| loss(0, end)).collect::<Vec<_>>()];
     let mut parents = Vec::new();
-    let mut bic = Vec::new();
-    let mut selected = 0;
-    for m in 0..=spec.max_breaks {
-        if m > 0 {
-            let mut next = vec![f64::INFINITY; n + 1];
-            let mut split = vec![0; n + 1];
-            for end in (m + 1) * h..=n {
-                for s in m * h..=end - h {
-                    let rss = previous[s] + cost[s][end];
-                    if rss < next[end] {
-                        next[end] = rss;
-                        split[end] = s;
-                    }
+    let mut endpoints = vec![vec![0, n]];
+    for m in 1..=spec.max_breaks {
+        let mut next = vec![f64::INFINITY; n + 1];
+        let mut split = vec![0; n + 1];
+        for end in (m + 1) * h..=n {
+            for (s, &prefix) in rss[m - 1].iter().enumerate().take(end - h + 1).skip(m * h) {
+                let candidate = prefix + loss(s, end);
+                if candidate < next[end] {
+                    next[end] = candidate;
+                    split[end] = s;
                 }
             }
-            parents.push(split);
-            previous = next;
         }
+        parents.push(split);
+        rss.push(next);
+        let mut path = vec![n];
+        let mut end = n;
+        for row in parents.iter().rev() {
+            end = row[end];
+            path.push(end);
+        }
+        path.push(0);
+        path.reverse();
+        endpoints.push(path);
+    }
+    PartitionPath { rss, endpoints }
+}
+
+fn select_partition(
+    spec: &BreaksSpec,
+    path: &PartitionPath,
+    n: usize,
+) -> Result<(Vec<f64>, usize)> {
+    let k = spec.names.len() + 1;
+    let mut bic = Vec::new();
+    let mut selected = 0;
+    for (m, losses) in path.rss.iter().enumerate() {
         let sample = n as f64;
         let penalty = ((m + 1) * k + m + 1) as f64;
         let score = sample
-            * (elementary::log(std::f64::consts::TAU) + 1. + elementary::log(previous[n])
+            * (elementary::log(std::f64::consts::TAU) + 1. + elementary::log(losses[n])
                 - elementary::log(sample))
             + penalty * elementary::log(sample);
         if !score.is_finite() {
@@ -259,15 +298,15 @@ fn segmentation(spec: &BreaksSpec, cost: &[Vec<f64>]) -> Result<(Vec<f64>, Vec<u
         }
         bic.push(score);
     }
-    let mut endpoints = vec![n];
-    let mut end = n;
-    for row in parents[..selected].iter().rev() {
-        end = row[end];
-        endpoints.push(end);
-    }
-    endpoints.push(0);
-    endpoints.reverse();
-    Ok((bic, endpoints))
+    Ok((bic, selected))
+}
+
+pub(crate) struct BreakAnalysis {
+    pub(crate) fit: BreaksFit,
+    pub(crate) path: PartitionPath,
+    pub(crate) cost: Vec<Vec<f64>>,
+    pub(crate) ols: LinearSpec,
+    pub(crate) x: Vec<f64>,
 }
 
 /// Date multiple coefficient breaks and monitor expanding samples for instability.
@@ -290,6 +329,16 @@ fn segmentation(spec: &BreaksSpec, cost: &[Vec<f64>]) -> Result<(Vec<f64>, Vec<u
 /// Rejects gaps, deficient segments, zero unrestricted variance, invalid
 /// timing, insufficient history or excessive workspace or search work.
 pub fn breaks(spec: &BreaksSpec) -> Result<BreaksFit> {
+    Ok(analyze(spec, true, |_, _, _| Ok(()))?.fit)
+}
+
+// Supply each null draw and all single-split losses to extended scans, so
+// their null samples and the sup-F reference remain exactly aligned.
+pub(crate) fn analyze(
+    spec: &BreaksSpec,
+    monitor: bool,
+    visit: impl FnMut(&[f64], f64, &[f64]) -> Result<()>,
+) -> Result<BreakAnalysis> {
     let n = validate(spec)?;
     let h = spec.min_segment;
     let y = &spec.y[..n];
@@ -320,8 +369,15 @@ pub fn breaks(spec: &BreaksSpec) -> Result<BreaksFit> {
     }
     let split = best_split(&cost, h, n);
     let sup_f = chow_test(&design.x, y, split, &ols)?.statistic;
-    let (bic, endpoints) = segmentation(spec, &cost)?;
-    let alarm = first_alarm(spec, &cost)?;
+    let path = segmentation(spec, &cost, false);
+    let (bic, selected) = select_partition(spec, &path, n)?;
+    let endpoints = &path.endpoints[selected];
+    // Full-vintage smoothed factor estimates do not exist at earlier prefixes.
+    let alarm = if monitor {
+        first_alarm(spec, &cost)?
+    } else {
+        None
+    };
     let coefficients = endpoints
         .windows(2)
         .map(|w| {
@@ -330,12 +386,12 @@ pub fn breaks(spec: &BreaksSpec) -> Result<BreaksFit> {
                 .map(|fit| fit.coefficients().to_vec())
         })
         .collect::<Result<_>>()?;
-    Ok(BreaksFit {
+    let fit = BreaksFit {
         n_obs: n,
         cusum,
         split_period: spec.periods[split],
         sup_f,
-        p_value: bootstrap(spec, &design, n, sup_f)?,
+        p_value: bootstrap(spec, &design, n, sup_f, visit)?,
         bic,
         break_periods: endpoints[1..endpoints.len() - 1]
             .iter()
@@ -343,5 +399,12 @@ pub fn breaks(spec: &BreaksSpec) -> Result<BreaksFit> {
             .collect(),
         coefficients,
         alarm,
+    };
+    Ok(BreakAnalysis {
+        fit,
+        path,
+        cost,
+        ols,
+        x: design.x,
     })
 }

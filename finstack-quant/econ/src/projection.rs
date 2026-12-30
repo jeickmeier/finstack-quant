@@ -193,10 +193,10 @@ pub fn panel_projection(spec: &PanelProjectionSpec) -> Result<ProjectionFit> {
     estimate(&spec.rows, Some(&spec.entities), &spec.spec)
 }
 
-type Calendar = BTreeMap<(i32, i32), usize>;
+pub(crate) type Calendar = BTreeMap<(i32, i32), usize>;
 type Scores = BTreeMap<i32, f64>;
 
-fn validate(
+pub(crate) fn validate(
     rows: &[ProjectionRow],
     entities: Option<&[i32]>,
     opt: &ProjectionSpec,
@@ -302,7 +302,15 @@ fn estimate(
                 ar_p_value: None,
                 unavailable: None,
             };
-            let mut sample = Sample::collect(rows, opt, &calendar, &mut response, None)?;
+            let mut sample = Sample::collect(
+                rows,
+                opt,
+                &calendar,
+                horizon,
+                state,
+                &mut response.rows,
+                None,
+            )?;
             match sample.estimate_response(&mut response, entities.is_some(), opt.level) {
                 Ok(column) => scores.push(column),
                 Err(err) => response.unavailable = Some(err.to_string()),
@@ -382,10 +390,18 @@ fn common_support(
         }
         let mut joint = first.clone();
         joint.rows.clear();
-        let mut sample = Sample::collect(rows, opt, calendar, &mut joint, Some(&common))?;
+        let mut sample = Sample::collect(
+            rows,
+            opt,
+            calendar,
+            joint.horizon,
+            state,
+            &mut joint.rows,
+            Some(&common),
+        )?;
         let width = sample.controls.len() / sample.y.len();
         if panel {
-            sample.absorb(width, &mut joint)?;
+            sample.absorb(width, &mut joint.rows)?;
         }
         sample.check_support(width, panel, true)?;
     }
@@ -393,25 +409,27 @@ fn common_support(
 }
 
 #[derive(Default)]
-struct Sample {
-    controls: Vec<f64>,
-    dates: Vec<i32>,
-    issuers: Vec<i32>,
-    y: Vec<f64>,
-    shock: Vec<f64>,
-    instrument: Vec<f64>,
+pub(crate) struct Sample {
+    pub(crate) controls: Vec<f64>,
+    pub(crate) dates: Vec<i32>,
+    pub(crate) issuers: Vec<i32>,
+    pub(crate) y: Vec<f64>,
+    pub(crate) shock: Vec<f64>,
+    pub(crate) instrument: Vec<f64>,
 }
 
 impl Sample {
-    fn collect(
+    pub(crate) fn collect(
         rows: &[ProjectionRow],
         opt: &ProjectionSpec,
         calendar: &Calendar,
-        response: &mut ProjectionResponse,
+        horizon: u32,
+        state: Option<bool>,
+        origin_rows: &mut Vec<usize>,
         retained: Option<&[usize]>,
     ) -> Result<Self> {
         let mut sample = Self::default();
-        let horizon = i64::from(response.horizon);
+        let horizon = i64::from(horizon);
         'origins: for (&(issuer, date), &index) in calendar {
             if retained.is_some_and(|set| set.binary_search(&index).is_err()) {
                 continue;
@@ -421,7 +439,7 @@ impl Sample {
                 calendar.get(&key).map(|&i| &rows[i])
             };
             let Some(lead) = at(horizon) else { continue };
-            if response.state.is_some() && at(-1).and_then(|r| r.state) != response.state {
+            if state.is_some() && at(-1).and_then(|r| r.state) != state {
                 continue;
             }
             let y = if opt.cumulative {
@@ -445,7 +463,7 @@ impl Sample {
                 sample.controls.truncate(start);
                 continue;
             }
-            response.rows.push(index);
+            origin_rows.push(index);
             sample.y.push(y);
             sample.dates.push(date);
             sample.issuers.push(issuer);
@@ -457,7 +475,7 @@ impl Sample {
         Ok(sample)
     }
 
-    fn absorb(&mut self, width: usize, response: &mut ProjectionResponse) -> Result<usize> {
+    pub(crate) fn absorb(&mut self, width: usize, origin_rows: &mut Vec<usize>) -> Result<usize> {
         let index = PanelIndex {
             entities: std::mem::take(&mut self.issuers),
             periods: std::mem::take(&mut self.dates),
@@ -470,7 +488,7 @@ impl Sample {
         }
         columns.extend(panel::columns_of(&self.controls, width));
         let summary = panel::absorb(&mut columns, &index)?;
-        response.rows = summary.rows.iter().map(|&i| response.rows[i]).collect();
+        *origin_rows = summary.rows.iter().map(|&i| origin_rows[i]).collect();
         self.issuers = summary.rows.iter().map(|&i| index.entities[i]).collect();
         self.dates = summary.rows.iter().map(|&i| index.periods[i]).collect();
         if summary.entities < 2 {
@@ -624,7 +642,7 @@ impl Sample {
         }
         let width = self.controls.len() / self.y.len();
         let absorbed = if panel {
-            self.absorb(width, response)?
+            self.absorb(width, &mut response.rows)?
         } else {
             1
         };

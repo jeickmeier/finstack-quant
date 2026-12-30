@@ -1,0 +1,71 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/ar_spectrum_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate the stationary spectrum of an autoregression by conditional least squares.",
+  "examples": [
+    {
+      "frequency": [
+        0.0,
+        0.5
+      ],
+      "intercept": false,
+      "order": 1,
+      "periods": null,
+      "y": [
+        1.0,
+        1.0,
+        0.0,
+        1.0,
+        0.5
+      ]
+    }
+  ],
+  "properties": {
+    "frequency": {
+      "description": "Strictly increasing frequencies from zero to 0.5 cycles per observation.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "intercept": {
+      "description": "Estimate a level equation constant if true. Otherwise constrain it to zero.",
+      "type": "boolean"
+    },
+    "order": {
+      "description": "Positive fixed autoregressive order in observation periods.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "periods": {
+      "description": "Consecutive integer periods in input order. Omit for equally spaced observations.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "y": {
+      "description": "Finite levels in increasing time order. Leave positive residual degrees of freedom.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "order",
+    "intercept",
+    "frequency"
+  ],
+  "title": "ArSpectrumSpec",
+  "type": "object"
+}

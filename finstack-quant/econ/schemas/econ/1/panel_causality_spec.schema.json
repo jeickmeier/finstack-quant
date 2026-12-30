@@ -1,0 +1,582 @@
+{
+  "$defs": {
+    "PanelVarData": {
+      "additionalProperties": false,
+      "description": "A panel of jointly endogenous series, with gaps represented by absent dates.",
+      "properties": {
+        "entities": {
+          "description": "Entity identifiers aligned with observations.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "names": {
+          "description": "Distinct series labels in equation and shock order.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Integer calendar periods, unique within entity.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "values": {
+          "description": "Observation by series, in finite original units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names",
+        "entities",
+        "periods",
+        "values"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_causality_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Test heterogeneous Granger non-causality with Dumitrescu–Hurlin statistics.",
+  "examples": [
+    {
+      "cause": "a",
+      "lags": 1,
+      "panel": {
+        "entities": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          3,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          4,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          5,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          6,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          7,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8
+        ],
+        "names": [
+          "a",
+          "b"
+        ],
+        "periods": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "values": [
+          [
+            -5.0,
+            0.0
+          ],
+          [
+            -1.0,
+            5.0
+          ],
+          [
+            4.0,
+            -3.0
+          ],
+          [
+            -5.0,
+            3.0
+          ],
+          [
+            0.0,
+            4.0
+          ],
+          [
+            5.0,
+            2.0
+          ],
+          [
+            3.0,
+            4.0
+          ],
+          [
+            6.0,
+            4.0
+          ],
+          [
+            -3.0,
+            -4.0
+          ],
+          [
+            0.0,
+            6.0
+          ],
+          [
+            -3.0,
+            0.0
+          ],
+          [
+            -3.0,
+            -5.0
+          ],
+          [
+            -5.0,
+            1.0
+          ],
+          [
+            -1.0,
+            2.0
+          ],
+          [
+            -5.0,
+            6.0
+          ],
+          [
+            -4.0,
+            3.0
+          ],
+          [
+            -3.0,
+            0.0
+          ],
+          [
+            -2.0,
+            6.0
+          ],
+          [
+            -2.0,
+            4.0
+          ],
+          [
+            -1.0,
+            6.0
+          ],
+          [
+            -1.0,
+            3.0
+          ],
+          [
+            6.0,
+            -1.0
+          ],
+          [
+            -4.0,
+            -4.0
+          ],
+          [
+            3.0,
+            -1.0
+          ],
+          [
+            -4.0,
+            6.0
+          ],
+          [
+            -3.0,
+            3.0
+          ],
+          [
+            6.0,
+            0.0
+          ],
+          [
+            5.0,
+            -1.0
+          ],
+          [
+            0.0,
+            4.0
+          ],
+          [
+            6.0,
+            5.0
+          ],
+          [
+            5.0,
+            1.0
+          ],
+          [
+            5.0,
+            2.0
+          ],
+          [
+            -4.0,
+            0.0
+          ],
+          [
+            0.0,
+            7.0
+          ],
+          [
+            6.0,
+            5.0
+          ],
+          [
+            7.0,
+            -2.0
+          ],
+          [
+            1.0,
+            -3.0
+          ],
+          [
+            -3.0,
+            5.0
+          ],
+          [
+            4.0,
+            2.0
+          ],
+          [
+            7.0,
+            -1.0
+          ],
+          [
+            -2.0,
+            0.0
+          ],
+          [
+            -2.0,
+            0.0
+          ],
+          [
+            4.0,
+            1.0
+          ],
+          [
+            2.0,
+            2.0
+          ],
+          [
+            -5.0,
+            -3.0
+          ],
+          [
+            6.0,
+            -2.0
+          ],
+          [
+            -4.0,
+            6.0
+          ],
+          [
+            6.0,
+            1.0
+          ],
+          [
+            0.0,
+            -3.0
+          ],
+          [
+            -1.0,
+            -4.0
+          ],
+          [
+            -4.0,
+            0.0
+          ],
+          [
+            4.0,
+            4.0
+          ],
+          [
+            1.0,
+            -5.0
+          ],
+          [
+            -4.0,
+            6.0
+          ],
+          [
+            4.0,
+            -2.0
+          ],
+          [
+            6.0,
+            1.0
+          ],
+          [
+            5.0,
+            -5.0
+          ],
+          [
+            2.0,
+            1.0
+          ],
+          [
+            -1.0,
+            1.0
+          ],
+          [
+            6.0,
+            -4.0
+          ],
+          [
+            4.0,
+            5.0
+          ],
+          [
+            1.0,
+            -2.0
+          ],
+          [
+            -2.0,
+            4.0
+          ],
+          [
+            -3.0,
+            7.0
+          ],
+          [
+            -2.0,
+            -5.0
+          ],
+          [
+            2.0,
+            2.0
+          ],
+          [
+            -1.0,
+            2.0
+          ],
+          [
+            3.0,
+            5.0
+          ],
+          [
+            -2.0,
+            -2.0
+          ],
+          [
+            5.0,
+            -4.0
+          ],
+          [
+            0.0,
+            6.0
+          ],
+          [
+            3.0,
+            -1.0
+          ],
+          [
+            -2.0,
+            -2.0
+          ],
+          [
+            2.0,
+            2.0
+          ],
+          [
+            -1.0,
+            -1.0
+          ],
+          [
+            -4.0,
+            0.0
+          ],
+          [
+            3.0,
+            -4.0
+          ],
+          [
+            -3.0,
+            -5.0
+          ],
+          [
+            -3.0,
+            2.0
+          ],
+          [
+            7.0,
+            7.0
+          ]
+        ]
+      },
+      "response": "b"
+    }
+  ],
+  "properties": {
+    "cause": {
+      "description": "Predictor label whose coefficients are jointly tested against zero.",
+      "type": "string"
+    },
+    "lags": {
+      "description": "Positive lag count used for both the predictor and the response.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "panel": {
+      "$ref": "#/$defs/PanelVarData",
+      "description": "Consecutive periods within each issuer, with possibly different run lengths."
+    },
+    "response": {
+      "description": "Distinct label of the dependent variable.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "panel",
+    "lags",
+    "cause",
+    "response"
+  ],
+  "title": "PanelCausalitySpec",
+  "type": "object"
+}

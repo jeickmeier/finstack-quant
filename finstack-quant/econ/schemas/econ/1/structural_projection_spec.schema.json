@@ -1,0 +1,129 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/structural_projection_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fit a multi-shock local projection system and decompose forecasts and history.",
+  "examples": [
+    {
+      "bandwidth": 0,
+      "data": [
+        [
+          1.0
+        ],
+        [
+          3.0
+        ],
+        [
+          2.0
+        ],
+        [
+          4.0
+        ],
+        [
+          3.0
+        ],
+        [
+          5.0
+        ],
+        [
+          2.0
+        ],
+        [
+          7.0
+        ],
+        [
+          1.0
+        ]
+      ],
+      "lags": 1,
+      "level": 0.95,
+      "max_horizon": 0,
+      "names": [
+        "output"
+      ],
+      "scenario": null,
+      "shocks": null
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Bartlett HAC lag in periods used at all horizons.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "data": {
+      "description": "Finite observations by series, equally spaced and oldest first.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "lags": {
+      "description": "Positive order for the auxiliary VAR and the LP lag controls.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "level": {
+      "description": "Fractional two-sided coverage strictly between zero and one.",
+      "format": "double",
+      "type": "number"
+    },
+    "max_horizon": {
+      "description": "Last response horizon in periods, including impact at zero.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Unique series labels in response and shock order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "scenario": {
+      "description": "Future shocks at steps one through max_horizon plus one, in shock order.\nDefaults to an all-zero path.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "shocks": {
+      "description": "Structural shocks for each row after lag trimming, one column per series.\nOmit for standardized recursive shocks from the auxiliary VAR.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "data",
+    "names",
+    "lags",
+    "max_horizon",
+    "bandwidth",
+    "level"
+  ],
+  "title": "StructuralProjectionSpec",
+  "type": "object"
+}

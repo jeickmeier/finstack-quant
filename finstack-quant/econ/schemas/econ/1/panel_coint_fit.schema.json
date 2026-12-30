@@ -1,0 +1,514 @@
+{
+  "$defs": {
+    "CointBootstrap": {
+      "additionalProperties": false,
+      "description": "Circular moving-block bootstrap of innovations under the null.",
+      "properties": {
+        "block_length": {
+          "description": "Number of consecutive differences per draw block, shorter than the differenced sample.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "replications": {
+          "description": "Positive count of null replications. No failed draws are replaced.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seed": {
+          "description": "PCG64 stream-zero seed.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seed",
+        "replications",
+        "block_length"
+      ],
+      "type": "object"
+    },
+    "CointEstimator": {
+      "description": "Long-run slope estimator for integrated regressors.",
+      "oneOf": [
+        {
+          "const": "fmols",
+          "description": "Fully modified least squares with an explicit one-sided bias correction.",
+          "type": "string"
+        },
+        {
+          "const": "ccr",
+          "description": "Canonical transformation of both the response and level regressors.",
+          "type": "string"
+        },
+        {
+          "const": "dols",
+          "description": "Dynamic least squares with the current, lagged and leading regressor changes.",
+          "type": "string"
+        }
+      ]
+    },
+    "CointegratingFit": {
+      "additionalProperties": false,
+      "description": "Long-run relation and the actual observations used to estimate it.",
+      "properties": {
+        "correction": {
+          "description": "Per-observation FMOLS score correction in regressor order. Empty otherwise.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Asymptotic covariance matrix of slopes, indexed by original regressor.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "deterministic": {
+          "description": "Intercept and one-based time slope when present.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "dynamics": {
+          "description": "DOLS difference coefficients from furthest lag to furthest lead, in regressor order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "long_run": {
+          "description": "Symmetric long-run covariance on pilot error then regressor innovations, or DOLS error alone.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "method": {
+          "$ref": "#/$defs/CointEstimator",
+          "description": "Estimator applied after aligning the sample."
+        },
+        "n_obs": {
+          "description": "Number of response rows retained.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "one_sided": {
+          "description": "One-sided covariance including lag zero, current by past innovation. Empty for DOLS.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "residuals": {
+          "description": "Response less deterministic and levels components in original units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "description": "Original zero-based time indices retained for the final regression.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "slopes": {
+          "description": "Coefficients on original level regressors in input order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "variance": {
+          "description": "Long-run variance conditional on regressor innovations or of DOLS residuals.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "method",
+        "n_obs",
+        "rows",
+        "deterministic",
+        "slopes",
+        "dynamics",
+        "residuals",
+        "covariance",
+        "variance",
+        "long_run",
+        "one_sided",
+        "correction"
+      ],
+      "type": "object"
+    },
+    "PanelCointMethod": {
+      "description": "Estimator or null test applied to the full panel.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Arithmetic mean of unit slopes. Use the cross-unit dispersion for uncertainty.",
+          "properties": {
+            "mean_group": {
+              "$ref": "#/$defs/CointEstimator"
+            }
+          },
+          "required": [
+            "mean_group"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Common slope by precision pooling after unit-specific nuisance fits.",
+          "properties": {
+            "pooled": {
+              "$ref": "#/$defs/CointEstimator"
+            }
+          },
+          "required": [
+            "pooled"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "pedroni",
+          "description": "Four within and three between statistics under heterogeneous slopes.",
+          "type": "string"
+        },
+        {
+          "const": "kao",
+          "description": "Five residual tests under a common slope and unit intercepts.",
+          "type": "string"
+        },
+        {
+          "const": "westerlund",
+          "description": "Group and pooled ECM adjustment tests of no cointegration.",
+          "type": "string"
+        },
+        {
+          "const": "fisher_johansen",
+          "description": "Combine individual rank-zero trace and maximum-eigenvalue probabilities.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_coint_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Long-run slopes or named test statistics, individual contributions in input order, rejection tails, bootstrap settings and available probabilities. Panel bootstrap samples common time blocks. Fisher combines unit probabilities under cross-unit independence.",
+  "examples": [
+    {
+      "bootstrap": null,
+      "calibration": "independent heterogeneous units, sample covariance of slopes divided by unit count",
+      "covariance": [
+        [
+          0.25
+        ]
+      ],
+      "fits": [
+        {
+          "correction": [],
+          "covariance": [
+            [
+              0.00878519529446
+            ]
+          ],
+          "deterministic": [
+            0.0593433866573
+          ],
+          "dynamics": [
+            0.213391243357
+          ],
+          "long_run": [
+            [
+              2.4158635339
+            ]
+          ],
+          "method": "dols",
+          "n_obs": 15,
+          "one_sided": [],
+          "residuals": [
+            0.0281906714506,
+            2.00630715692,
+            0.0500741859775,
+            -1.9280422995,
+            1.13760824409,
+            2.11572472956,
+            -1.90615878497,
+            1.15949175861,
+            2.22514230219,
+            -2.81862472686,
+            -1.79674121233,
+            0.268909331247,
+            2.24702581672,
+            1.29079284577,
+            -0.665440125172
+          ],
+          "rows": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "slopes": [
+            1.97811648547
+          ],
+          "variance": 2.4158635339
+        },
+        {
+          "correction": [],
+          "covariance": [
+            [
+              0.00878519529446
+            ]
+          ],
+          "deterministic": [
+            0.0593433866573
+          ],
+          "dynamics": [
+            0.213391243357
+          ],
+          "long_run": [
+            [
+              2.4158635339
+            ]
+          ],
+          "method": "dols",
+          "n_obs": 15,
+          "one_sided": [],
+          "residuals": [
+            0.0281906714506,
+            2.00630715692,
+            0.0500741859775,
+            -1.9280422995,
+            1.13760824409,
+            2.11572472956,
+            -1.90615878497,
+            1.15949175861,
+            2.22514230219,
+            -2.81862472686,
+            -1.79674121233,
+            0.268909331247,
+            2.24702581672,
+            1.29079284577,
+            -0.665440125172
+          ],
+          "rows": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "slopes": [
+            2.97811648547
+          ],
+          "variance": 2.4158635339
+        }
+      ],
+      "lower_tail": [],
+      "method": {
+        "mean_group": "dols"
+      },
+      "n_units": 2,
+      "names": [],
+      "p_values": [],
+      "periods": 16,
+      "slopes": [
+        2.47811648547
+      ],
+      "statistics": [],
+      "unit_names": [],
+      "unit_p_values": [],
+      "unit_statistics": []
+    }
+  ],
+  "properties": {
+    "bootstrap": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CointBootstrap"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Simulation settings when applied."
+    },
+    "calibration": {
+      "description": "Reference distribution and cross-unit assumptions.",
+      "type": "string"
+    },
+    "covariance": {
+      "description": "Covariance of aggregated slopes under independent units. Empty for tests.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "fits": {
+      "description": "Individual long-run regressions for mean-group or pooled estimates.",
+      "items": {
+        "$ref": "#/$defs/CointegratingFit"
+      },
+      "type": "array"
+    },
+    "lower_tail": {
+      "description": "True for left-tail rejection of no cointegration.",
+      "items": {
+        "type": "boolean"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/PanelCointMethod",
+      "description": "Selected aggregation or diagnostic."
+    },
+    "n_units": {
+      "description": "Number of contributing units.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Panel statistic labels in output order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "p_values": {
+      "description": "Panel probabilities. Absent entries require bootstrap calibration.",
+      "items": {
+        "format": "double",
+        "type": [
+          "number",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "periods": {
+      "description": "Original number of periods per unit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "slopes": {
+      "description": "Aggregated level slopes in column order. Empty for tests.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "statistics": {
+      "description": "Panel statistics, unstandardized for Pedroni and Westerlund.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "unit_names": {
+      "description": "Columns of unit_statistics in order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "unit_p_values": {
+      "description": "Fisher component bootstrap probabilities in the same order, otherwise empty.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "unit_statistics": {
+      "description": "One row of test inputs or individual statistics per unit.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "method",
+    "n_units",
+    "periods",
+    "slopes",
+    "covariance",
+    "fits",
+    "names",
+    "statistics",
+    "lower_tail",
+    "p_values",
+    "unit_names",
+    "unit_statistics",
+    "unit_p_values",
+    "calibration"
+  ],
+  "title": "PanelCointFit",
+  "type": "object"
+}

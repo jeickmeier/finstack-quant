@@ -502,7 +502,8 @@ def combine_forecasts(spec: CombinationSpec) -> CombinationResult:
     Parameters
     ----------
     spec : CombinationSpec
-        Combination rule (``"equal"`` or ``"inverse_mse"``, window length),
+        Combination rule (``"equal"``, ``"inverse_mse"`` or ``"granger_ramanathan"``, window length),
+        with the last fitting nonnegative unit-sum weights by least squares without an intercept,
         historical ``(decision, actual, forecasts)`` tuples, optional current point forecasts,
         optional per-model predictive draws, and optional quantile levels in ``(0, 1)``
         (defaulting to ``[0.1, 0.5, 0.9]`` when draws are supplied).

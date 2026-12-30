@@ -1,0 +1,426 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootLagSearch": {
+      "description": "Common-sample lag search criterion, minimized over orders zero through lags.",
+      "oneOf": [
+        {
+          "const": "aic",
+          "description": "Akaike information criterion.",
+          "type": "string"
+        },
+        {
+          "const": "bic",
+          "description": "Schwarz information criterion.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootMethod": {
+      "description": "Choice of statistic, deterministic regressors and null process.",
+      "oneOf": [
+        {
+          "const": "adf",
+          "description": "Augmented Dickey–Fuller lagged-level t statistic.",
+          "type": "string"
+        },
+        {
+          "const": "kpss",
+          "description": "Stationary-null KPSS with a Bartlett long-run variance.",
+          "type": "string"
+        },
+        {
+          "const": "phillips_perron",
+          "description": "Phillips–Perron corrected t and normalized coefficient statistics.",
+          "type": "string"
+        },
+        {
+          "const": "df_gls",
+          "description": "Dickey–Fuller t statistic after local-to-unity GLS detrending.",
+          "type": "string"
+        },
+        {
+          "const": "ers",
+          "description": "Elliott–Rothenberg–Stock feasible point-optimal statistic.",
+          "type": "string"
+        },
+        {
+          "const": "ng_perron",
+          "description": "Ng–Perron MZ-alpha, MZ-t, MSB and modified point-optimal statistics.",
+          "type": "string"
+        },
+        {
+          "const": "hegy",
+          "description": "HEGY root tests at zero, seasonal and Nyquist frequencies when present.",
+          "type": "string"
+        },
+        {
+          "const": "zivot_andrews",
+          "description": "Minimum ADF t statistic over one unknown deterministic break.",
+          "type": "string"
+        },
+        {
+          "const": "two_break_adf",
+          "description": "Minimum ADF t statistic over two ordered unknown deterministic breaks.",
+          "type": "string"
+        },
+        {
+          "const": "minimum_lm",
+          "description": "Minimum LM t statistic with zero, one or two shifts in the deterministic terms.",
+          "type": "string"
+        },
+        {
+          "const": "fourier_adf",
+          "description": "Augmented Dickey–Fuller regression including one Fourier sine–cosine pair.",
+          "type": "string"
+        },
+        {
+          "const": "fourier_kpss",
+          "description": "Stationary-null KPSS after removing one Fourier sine–cosine pair.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootNull": {
+      "description": "Process simulated under the null, using independent standard Gaussian innovations.",
+      "oneOf": [
+        {
+          "const": "stationarity",
+          "description": "Stationarity around the selected deterministic terms.",
+          "type": "string"
+        },
+        {
+          "const": "unit_root",
+          "description": "Ordinary unit root with no drift or deterministic shifts in simulation.",
+          "type": "string"
+        },
+        {
+          "const": "seasonal_unit_roots",
+          "description": "All seasonal roots present, including the root at zero frequency.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootShift": {
+      "description": "Deterministic changes permitted at each break date.",
+      "oneOf": [
+        {
+          "const": "level",
+          "description": "A step in the intercept.",
+          "type": "string"
+        },
+        {
+          "const": "slope",
+          "description": "Change in trend slope with a continuous linear spline.",
+          "type": "string"
+        },
+        {
+          "const": "both",
+          "description": "Both an intercept step and a change in slope.",
+          "type": "string"
+        }
+      ]
+    },
+    "RootStatistic": {
+      "additionalProperties": false,
+      "description": "A single marginal decision and finite-sample critical value.",
+      "properties": {
+        "critical_value": {
+          "description": "Strict rejection threshold from the corresponding simulated order statistic.",
+          "format": "double",
+          "type": "number"
+        },
+        "exceedances": {
+          "description": "Simulated statistics at least as extreme as observed, counting ties.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "Statistic label. HEGY harmonics count cycles within one seasonal period.",
+          "type": "string"
+        },
+        "p_value": {
+          "description": "Plus-one Monte Carlo probability, with minimum 1 / (simulations + 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "reject": {
+          "description": "Whether the simulated marginal probability is at most the supplied level.",
+          "type": "boolean"
+        },
+        "statistic": {
+          "description": "Dimensionless statistic in the original test's normalization.",
+          "format": "double",
+          "type": "number"
+        },
+        "tail": {
+          "$ref": "#/$defs/RootTail",
+          "description": "Rejection direction."
+        }
+      },
+      "required": [
+        "name",
+        "statistic",
+        "tail",
+        "critical_value",
+        "exceedances",
+        "p_value",
+        "reject"
+      ],
+      "type": "object"
+    },
+    "RootTail": {
+      "description": "Direction of stronger evidence against the null hypothesis.",
+      "oneOf": [
+        {
+          "const": "left",
+          "description": "Smaller statistics reject.",
+          "type": "string"
+        },
+        {
+          "const": "right",
+          "description": "Larger statistics reject.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/root_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Null, effective period range, deterministic and lag settings and common-window scores relative to the minimum, selected frequencies and break dates, ordered statistics with rejection tails, simulated critical values, plus-one probabilities and separate decisions. Fourier methods also report the joint F statistic for excluding the selected sine and cosine. Simulations replay all searches with independent Gaussian innovations under a stationary, random-walk or seasonal random-walk null. Probabilities have resolution one over simulations plus one and are marginal for multiple statistics.",
+  "examples": [
+    {
+      "bandwidth": 2,
+      "break_periods": [],
+      "calibration": "PCG64 stream 0, iid standard Gaussian innovations, zero prehistory, no drift or shifts, all searches repeated, inclusive plus-one tails",
+      "first_period": 1,
+      "frequency": null,
+      "lag_scores": [],
+      "lag_search": null,
+      "lags": 0,
+      "last_period": 11,
+      "level": 0.05,
+      "max_frequency": null,
+      "method": "phillips_perron",
+      "n_obs": 11,
+      "null": "unit_root",
+      "regression": "constant",
+      "season": null,
+      "seasonal_dummies": false,
+      "seed": 107,
+      "shift": null,
+      "simulations": 39,
+      "tests": [
+        {
+          "critical_value": -3.4844974118,
+          "exceedances": 9,
+          "name": "z_tau",
+          "p_value": 0.25,
+          "reject": false,
+          "statistic": -1.68221405508,
+          "tail": "left"
+        },
+        {
+          "critical_value": -7.55961288475,
+          "exceedances": 2,
+          "name": "z_rho",
+          "p_value": 0.075,
+          "reject": false,
+          "statistic": -7.46314488687,
+          "tail": "left"
+        }
+      ],
+      "trim": null
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Bartlett lag limit, absent where no HAC calculation is used.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "break_periods": {
+      "description": "First affected period of each selected shift in chronological order.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "calibration": {
+      "description": "Simulation law, initialization and search convention.",
+      "type": "string"
+    },
+    "first_period": {
+      "description": "First period of the final estimating regression, after differencing and lags.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "frequency": {
+      "description": "Selected or fixed Fourier frequency in cycles per sample.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "lag_scores": {
+      "description": "Common-sample information scores minus their minimum in order zero through\nmaximum. Empty for fixed lags.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "lag_search": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RootLagSearch"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Information criterion, absent for fixed lags."
+    },
+    "lags": {
+      "description": "Selected or fixed lag count in periods.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "last_period": {
+      "description": "Final period in the sample, inclusive.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "level": {
+      "description": "Marginal significance level as a fraction.",
+      "format": "double",
+      "type": "number"
+    },
+    "max_frequency": {
+      "description": "Largest Fourier candidate, absent for a fixed frequency.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "method": {
+      "$ref": "#/$defs/RootMethod",
+      "description": "Selected test family."
+    },
+    "n_obs": {
+      "description": "Number of effective rows in the final estimating regression.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "null": {
+      "$ref": "#/$defs/RootNull",
+      "description": "Joint reference process, including all seasonal roots for HEGY calibration."
+    },
+    "regression": {
+      "$ref": "#/$defs/AdfRegression",
+      "description": "Deterministic specification before shift, seasonal or Fourier augmentation."
+    },
+    "season": {
+      "description": "Seasonal period in observations, present only for HEGY.",
+      "format": "uint",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "seasonal_dummies": {
+      "description": "Whether the fitted regression includes seasonal dummies.",
+      "type": "boolean"
+    },
+    "seed": {
+      "description": "PCG seed, stream zero.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "shift": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RootShift"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Permitted change at each break date, absent with no breaks."
+    },
+    "simulations": {
+      "description": "Independent null replicates used for every statistic.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "tests": {
+      "description": "Ordered marginal statistics. Decisions have no multiplicity correction.",
+      "items": {
+        "$ref": "#/$defs/RootStatistic"
+      },
+      "type": "array"
+    },
+    "trim": {
+      "description": "Effective trimming fraction, absent without a break search.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "method",
+    "null",
+    "regression",
+    "n_obs",
+    "first_period",
+    "last_period",
+    "lags",
+    "lag_scores",
+    "seasonal_dummies",
+    "break_periods",
+    "tests",
+    "calibration",
+    "simulations",
+    "seed",
+    "level"
+  ],
+  "title": "RootFit",
+  "type": "object"
+}

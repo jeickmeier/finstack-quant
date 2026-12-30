@@ -1,0 +1,205 @@
+{
+  "$defs": {
+    "CointEstimator": {
+      "description": "Long-run slope estimator for integrated regressors.",
+      "oneOf": [
+        {
+          "const": "fmols",
+          "description": "Fully modified least squares with an explicit one-sided bias correction.",
+          "type": "string"
+        },
+        {
+          "const": "ccr",
+          "description": "Canonical transformation of both the response and level regressors.",
+          "type": "string"
+        },
+        {
+          "const": "dols",
+          "description": "Dynamic least squares with the current, lagged and leading regressor changes.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/cointegrating_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Original-row indices, deterministic coefficients, slopes in input order, structural residuals in y units, long-run covariance corrections and slope covariance. The DOLS sample drops boundary rows without every requested change.",
+  "examples": [
+    {
+      "correction": [],
+      "covariance": [
+        [
+          0.00878519529446
+        ]
+      ],
+      "deterministic": [
+        0.0593433866573
+      ],
+      "dynamics": [
+        0.213391243357
+      ],
+      "long_run": [
+        [
+          2.4158635339
+        ]
+      ],
+      "method": "dols",
+      "n_obs": 15,
+      "one_sided": [],
+      "residuals": [
+        0.0281906714506,
+        2.00630715692,
+        0.0500741859775,
+        -1.9280422995,
+        1.13760824409,
+        2.11572472956,
+        -1.90615878497,
+        1.15949175861,
+        2.22514230219,
+        -2.81862472686,
+        -1.79674121233,
+        0.268909331247,
+        2.24702581672,
+        1.29079284577,
+        -0.665440125172
+      ],
+      "rows": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "slopes": [
+        1.97811648547
+      ],
+      "variance": 2.4158635339
+    }
+  ],
+  "properties": {
+    "correction": {
+      "description": "Per-observation FMOLS score correction in regressor order. Empty otherwise.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "covariance": {
+      "description": "Asymptotic covariance matrix of slopes, indexed by original regressor.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "deterministic": {
+      "description": "Intercept and one-based time slope when present.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "dynamics": {
+      "description": "DOLS difference coefficients from furthest lag to furthest lead, in regressor order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "long_run": {
+      "description": "Symmetric long-run covariance on pilot error then regressor innovations, or DOLS error alone.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/CointEstimator",
+      "description": "Estimator applied after aligning the sample."
+    },
+    "n_obs": {
+      "description": "Number of response rows retained.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "one_sided": {
+      "description": "One-sided covariance including lag zero, current by past innovation. Empty for DOLS.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "residuals": {
+      "description": "Response less deterministic and levels components in original units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "rows": {
+      "description": "Original zero-based time indices retained for the final regression.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "slopes": {
+      "description": "Coefficients on original level regressors in input order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "variance": {
+      "description": "Long-run variance conditional on regressor innovations or of DOLS residuals.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "method",
+    "n_obs",
+    "rows",
+    "deterministic",
+    "slopes",
+    "dynamics",
+    "residuals",
+    "covariance",
+    "variance",
+    "long_run",
+    "one_sided",
+    "correction"
+  ],
+  "title": "CointegratingFit",
+  "type": "object"
+}

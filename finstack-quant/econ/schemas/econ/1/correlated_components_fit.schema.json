@@ -1,0 +1,118 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/correlated_components_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Filtered and full-sample smoothed trend and cycle in level units for every period, with Gaussian log likelihood conditional on the supplied prior and parameters. Observations are the exact sum of the two states.",
+  "examples": [
+    {
+      "filtered_cycle": [
+        0.5,
+        0.666666666667,
+        0.6,
+        0.653846153846,
+        0.788321167883,
+        -0.088275862069,
+        -0.314419573139,
+        0.48068142766
+      ],
+      "filtered_trend": [
+        0.5,
+        1.33333333333,
+        2.4,
+        4.34615384615,
+        7.21167883212,
+        4.08827586207,
+        2.31441957314,
+        6.51931857234
+      ],
+      "log_likelihood": -31.7884467993,
+      "periods": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "smoothed_cycle": [
+        -0.198444258977,
+        -0.595332776932,
+        -0.857332220531,
+        -0.0717757376405,
+        2.35652216604,
+        -0.429672541607,
+        -2.69242476312,
+        0.48068142766
+      ],
+      "smoothed_trend": [
+        1.19844425898,
+        2.59533277693,
+        3.85733222053,
+        5.07177573764,
+        5.64347783396,
+        4.42967254161,
+        4.69242476312,
+        6.51931857234
+      ]
+    }
+  ],
+  "properties": {
+    "filtered_cycle": {
+      "description": "Cycle in level units conditional on observations through the same date.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "filtered_trend": {
+      "description": "Trend in level units conditional on observations through the same date.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "log_likelihood": {
+      "description": "Conditional Gaussian log likelihood, including the first observation.",
+      "format": "double",
+      "type": "number"
+    },
+    "periods": {
+      "description": "All observation dates in chronological order.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "smoothed_cycle": {
+      "description": "Full-sample smoothed cycle in level units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "smoothed_trend": {
+      "description": "Full-sample smoothed trend in level units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "periods",
+    "filtered_trend",
+    "filtered_cycle",
+    "smoothed_trend",
+    "smoothed_cycle",
+    "log_likelihood"
+  ],
+  "title": "CorrelatedComponentsFit",
+  "type": "object"
+}

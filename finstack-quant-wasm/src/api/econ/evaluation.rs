@@ -146,7 +146,7 @@ pub fn splice_drivers(
 }
 
 /// Estimate forecast combination weights and aggregate point or empirical mixture forecasts.
-/// @param spec - Combination rule (`equal` or `inverse_mse`, window length), historical decisions with realized outcomes and predictions, optional current point forecasts, optional predictive draws and optional quantile probabilities.
+/// @param spec - Combination rule (`equal`, `inverse_mse` or `granger_ramanathan`, window length), the last fitting nonnegative unit-sum least-squares weights without intercept, historical decisions with realized outcomes and predictions, optional current point forecasts, optional predictive draws and optional quantile probabilities.
 /// @returns Estimated weights, model MSEs, retained and excluded decisions, combined point forecast, mixture quantiles and negative-outcome probability when available.
 /// @throws Error - Throws for invalid model labels, window lengths, probabilities, decisions, forecasts or numerical overflow.
 #[wasm_bindgen(js_name = combineForecasts, unchecked_return_type = "generated.econ.CombinationResult")]

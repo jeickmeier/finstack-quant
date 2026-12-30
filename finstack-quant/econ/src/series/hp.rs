@@ -96,21 +96,9 @@ pub fn hp(spec: &HpSpec) -> Result<HpFit> {
 fn components(spec: &HpSpec) -> Result<(Vec<f64>, Vec<f64>)> {
     let n = spec.y.len();
     let (mut cycle, scale) = scaled_levels(&spec.y)?;
-    let weight = spec.lambda.min(1.0);
-    let factor = factor_curvature(n - 2, weight, 1.0 / spec.lambda.max(1.0))?;
-    let mut rhs = vec![0.0; n - 2];
+    let mut filter = HpResidual::new(n, spec.lambda)?;
     for _ in 0..spec.iterations {
-        for (entry, y) in rhs.iter_mut().zip(cycle.windows(3)) {
-            *entry = weight * ((y[0] - y[1]) - (y[1] - y[2]));
-        }
-        solve(&factor, &mut rhs);
-        // Apply D' with natural boundary rows. No endpoint extrapolation.
-        cycle.fill(0.0);
-        for (i, &z) in rhs.iter().enumerate() {
-            cycle[i] += z;
-            cycle[i + 1] -= 2.0 * z;
-            cycle[i + 2] += z;
-        }
+        filter.apply(&mut cycle)?;
     }
     let mut trend = Vec::with_capacity(n);
     for (&y, c) in spec.y.iter().zip(&mut cycle) {
@@ -118,6 +106,50 @@ fn components(spec: &HpSpec) -> Result<(Vec<f64>, Vec<f64>)> {
         trend.push(ensure_finite_computation(y - *c, "HP trend overflow")?);
     }
     Ok((trend, cycle))
+}
+
+// The fixed-pass and stopping-rule estimators share this residual operator.
+// Reuse the factor and scratch space across all passes and trace probes.
+pub(crate) struct HpResidual {
+    weight: f64,
+    factor: Vec<[f64; 3]>,
+    rhs: Vec<f64>,
+}
+
+impl HpResidual {
+    pub(crate) fn new(n: usize, lambda: f64) -> Result<Self> {
+        if n < 3 || !lambda.is_finite() || lambda <= 0. {
+            return Err(Error::Validation(
+                "HP residuals require three rows and a positive penalty".into(),
+            ));
+        }
+        let weight = lambda.min(1.);
+        Ok(Self {
+            weight,
+            factor: factor_curvature(n - 2, weight, 1. / lambda.max(1.))?,
+            rhs: vec![0.; n - 2],
+        })
+    }
+
+    pub(crate) fn apply(&mut self, cycle: &mut [f64]) -> Result<()> {
+        if cycle.len() != self.rhs.len() + 2 {
+            return Err(Error::Validation(
+                "HP operator and series lengths differ".into(),
+            ));
+        }
+        for (entry, y) in self.rhs.iter_mut().zip(cycle.windows(3)) {
+            *entry = self.weight * ((y[0] - y[1]) - (y[1] - y[2]));
+        }
+        solve(&self.factor, &mut self.rhs);
+        // Apply D' with natural boundary rows. No endpoint extrapolation.
+        cycle.fill(0.0);
+        for (i, &z) in self.rhs.iter().enumerate() {
+            cycle[i] += z;
+            cycle[i + 1] -= 2.0 * z;
+            cycle[i + 2] += z;
+        }
+        Ok(())
+    }
 }
 
 // For second difference D, the cycle is D' z where

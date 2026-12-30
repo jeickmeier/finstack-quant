@@ -1,0 +1,69 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/baxter_king_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Extract a symmetric Baxter–King band-pass cycle.",
+  "examples": [
+    {
+      "high": 4.0,
+      "low": 2.0,
+      "order": 1,
+      "periods": null,
+      "y": [
+        1.0,
+        2.0,
+        3.0,
+        5.0,
+        8.0,
+        4.0,
+        2.0,
+        7.0
+      ]
+    }
+  ],
+  "properties": {
+    "high": {
+      "description": "Longest retained cycle length in samples, strictly larger than low.",
+      "format": "double",
+      "type": "number"
+    },
+    "low": {
+      "description": "Shortest retained cycle length in samples, at least two.",
+      "format": "double",
+      "type": "number"
+    },
+    "order": {
+      "description": "Positive number of past and future observations used around each date.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "periods": {
+      "description": "Consecutive integer dates, or zero-based positions when omitted.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "y": {
+      "description": "Finite levels in increasing time order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "y",
+    "low",
+    "high",
+    "order"
+  ],
+  "title": "BaxterKingSpec",
+  "type": "object"
+}

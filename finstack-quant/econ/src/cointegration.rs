@@ -245,7 +245,7 @@ fn missing_factor() -> Error {
 // Thin singular vectors avoid forming the normal matrices, their inverses
 // or the T x T residual projection matrix. Require full column rank only
 // on the nuisance and residual blocks. Canonical correlations can be zero.
-fn decompose(matrix: DMatrix<f64>, full_rank: bool) -> Result<BoundedSvd> {
+pub(crate) fn decompose(matrix: DMatrix<f64>, full_rank: bool) -> Result<BoundedSvd> {
     let precision = 8.0 * f64::EPSILON * matrix.nrows() as f64;
     let options = SvdOptions {
         compute_u: full_rank,
@@ -262,7 +262,7 @@ fn decompose(matrix: DMatrix<f64>, full_rank: bool) -> Result<BoundedSvd> {
 
 // Scale columns before factorization so that the choice of basis points
 // or decimals does not determine numerical rank.
-fn normalize_columns_l2(matrix: &mut DMatrix<f64>) -> Result<Vec<f64>> {
+pub(crate) fn normalize_columns_l2(matrix: &mut DMatrix<f64>) -> Result<Vec<f64>> {
     let mut norms = Vec::with_capacity(matrix.ncols());
     for mut col in matrix.column_iter_mut() {
         let norm = col.norm();
@@ -469,7 +469,7 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
 // Asymptotic 90%, 95%, 99% quantiles for trace and maximum eigenvalue,
 // indexed by the number of stochastic trends under the null. Cross-checked
 // against statsmodels 0.15.0 c_sjt and c_sja at orders -1, 0 and 1.
-fn critical_values(regression: AdfRegression, trends: usize) -> ([f64; 3], [f64; 3]) {
+pub(crate) fn critical_values(regression: AdfRegression, trends: usize) -> ([f64; 3], [f64; 3]) {
     let table = match regression {
         AdfRegression::None => [
             [2.9762, 4.1296, 6.9406, 2.9762, 4.1296, 6.9406],

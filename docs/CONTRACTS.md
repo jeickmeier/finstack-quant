@@ -199,6 +199,64 @@ nonoverlapping one-period outcomes with signed lower-tail VaR and ES.
 See [ECON-032](decisions/financial/econ/32-finance.md) for eligibility
 rules and the difference between filtered and retrospective estimates.
 
+#### Time series, structural shocks and forecast accuracy
+
+The [time-series registry](../finstack-quant/econ/src/schema/time_series.rs)
+defines the input and result for each call. The following schema names omit
+the `.schema.json` suffix. Both hosts accept one specification and preserve
+snake case in nested fields. See the [case map](../finstack-quant/econ/tests/golden/2026-12-29-stage9.md)
+for the independent controls and supported variants.
+
+| Rust and Python | WebAssembly | Input | Result |
+| --- | --- | --- | --- |
+| `calendar_sample` | `calendarSample` | `calendar_spec` | `calendar_fit` |
+| `hamilton` | `hamilton` | `hamilton_spec` | `hamilton_fit` |
+| `baxter_king` | `baxterKing` | `baxter_king_spec` | `baxter_king_fit` |
+| `beveridge_nelson` | `beveridgeNelson` | `beveridge_nelson_spec` | `beveridge_nelson_fit` |
+| `correlated_components` | `correlatedComponents` | `correlated_components_spec` | `correlated_components_fit` |
+| `boosted_hp` | `boostedHp` | `boosted_hp_spec` | `boosted_hp_fit` |
+| `transfer` | `transfer` | `transfer_spec` | `transfer_fit` |
+| `ar_spectrum` | `arSpectrum` | `ar_spectrum_spec` | `ar_spectrum_fit` |
+| `fourier_filter` | `fourierFilter` | `fourier_filter_spec` | `fourier_filter_fit` |
+| `periodogram_test` | `periodogramTest` | `periodogram_test_spec` | `periodogram_test_fit` |
+| `long_run_covariance` | `longRunCovariance` | `long_run_spec` | `long_run_fit` |
+| `filter_response` | `filterResponse` | `filter_response_spec` | `filter_response_fit` |
+| `burg_spectrum` | `burgSpectrum` | `burg_spectrum_spec` | `burg_spectrum_fit` |
+| `unit_root` | `unitRoot` | `root_spec` | `root_fit` |
+| `panel_roots` | `panelRoots` | `panel_root_spec` | `panel_root_fit` |
+| `bubble_scan` | `bubbleScan` | `bubble_spec` | `bubble_fit` |
+| `variance_tests` | `varianceTests` | `variance_tests_spec` | `variance_tests_fit` |
+| `stability` | `stability` | `stability_spec` | `stability_fit` |
+| `cointegrating_regression` | `cointegratingRegression` | `cointegrating_spec` | `cointegrating_fit` |
+| `residual_cointegration` | `residualCointegration` | `residual_coint_spec` | `residual_coint_fit` |
+| `panel_cointegration` | `panelCointegration` | `panel_coint_spec` | `panel_coint_fit` |
+| `ardl_bounds` | `ardlBounds` | `ardl_bounds_spec` | `ardl_bounds_fit` |
+| `midas` | `midas` | `midas_spec` | `midas_fit` |
+| `var_analysis` | `varAnalysis` | `var_analysis_spec` | `var_analysis_fit` |
+| `vecm_system` | `vecmSystem` | `vecm_system_spec` | `vecm_system_fit` |
+| `svec` | `svec` | `svec_spec` | `svec_fit` |
+| `identify` | `identify` | `identification_spec` | `identification_fit` |
+| `summarize_shocks` | `summarizeShocks` | `shock_summary_spec` | `shock_summary_fit` |
+| `shocks` | `shocks` | `shock_spec` | `shock_fit` |
+| `separate` | `separate` | `separation_spec` | `separation_fit` |
+| `variance_shifts` | `varianceShifts` | `variance_shift_spec` | `variance_shift_fit` |
+| `shock_tests` | `shockTests` | `shock_tests_spec` | `shock_tests_fit` |
+| `svarma` | `svarma` | `svarma_spec` | `svarma_fit` |
+| `fundamentalness` | `fundamentalness` | `fundamentalness_spec` | `fundamentalness_fit` |
+| `projections` | `projections` | `projection_study_spec` | `projection_study_fit` |
+| `structural_projection` | `structuralProjection` | `structural_projection_spec` | `structural_projection_fit` |
+| `panel_var` | `panelVar` | `panel_var_spec` | `panel_var_fit` |
+| `panel_causality` | `panelCausality` | `panel_causality_spec` | `panel_causality_fit` |
+| `quantile_var` | `quantileVar` | `quantile_var_spec` | `quantile_var_fit` |
+| `forecast_accuracy` | `forecastAccuracy` | `accuracy_spec` | `accuracy_fit` |
+
+Supply consecutive rows in chronological order for undated dense estimators.
+For explicitly dated input, preserve the original release days and period
+ordinals. A missing value, an unavailable horizon and a numerical zero
+carry different information. Read each result in its declared axis order.
+In `shocks`, response indices start at impact and variance shares start
+at step one. Resampling takes seeds and declarative restrictions.
+
 #### Dated forecasts
 
 The [Econ registry](../finstack-quant/econ/src/schema/registry.rs) exposes

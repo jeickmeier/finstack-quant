@@ -40,6 +40,11 @@
           "type": "string"
         },
         {
+          "const": "after_origin",
+          "description": "The selected fiscal period would exceed the forecast origin.",
+          "type": "string"
+        },
+        {
           "const": "not_released",
           "description": "The release was unavailable as of the decision day.",
           "type": "string"

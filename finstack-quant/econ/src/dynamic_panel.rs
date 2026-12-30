@@ -401,6 +401,7 @@ pub(crate) fn estimate(
     instruments: Vec<String>,
     two_step: bool,
     windmeijer: bool,
+    differences: Option<(DVector<f64>, DMatrix<f64>)>,
 ) -> Result<(DynamicPanelFit, Vec<f64>)> {
     let scales = scale_columns(&mut data.x)?;
     scale_columns(&mut data.z)?;
@@ -411,7 +412,13 @@ pub(crate) fn estimate(
     data.y.unscale_mut(scale);
     let zx = data.z.tr_mul(&data.x);
     let zy = data.z.tr_mul(&data.y);
-    let (map, initial_weight) = weight_map(data.first_weight(), &zx)?;
+    // Forward orthogonal deviations have identity noise covariance.
+    let initial = if differences.is_some() {
+        data.z.tr_mul(&data.z)
+    } else {
+        data.first_weight()
+    };
+    let (map, initial_weight) = weight_map(initial, &zx)?;
     let mut supported = vec![true; names.len()];
     deletion_support(&data, &zx, &initial_weight, None, &mut supported)?;
     let mut beta = &map * &zy;
@@ -477,6 +484,17 @@ pub(crate) fn estimate(
         unavailable = Some("Exactly identified model".into());
     }
     let covariance = &robust * robust.transpose();
+    // Evaluate serial diagnostics and report residuals on first differences
+    // even when the GMM fit used forward orthogonal deviations.
+    if let Some((mut y, mut x)) = differences {
+        y.unscale_mut(scale);
+        for (mut col, &unit) in x.column_iter_mut().zip(&scales) {
+            col.unscale_mut(unit);
+        }
+        data.x = x;
+        data.y = y;
+        residuals = &data.y - &data.x * &beta;
+    }
     let ar1 = serial_test(&data, &residuals, &influence, &covariance, 1)?;
     let ar2 = serial_test(&data, &residuals, &influence, &covariance, 2)?;
     let exact = negligible_residual(residuals.as_slice(), data.y.as_slice(), false);

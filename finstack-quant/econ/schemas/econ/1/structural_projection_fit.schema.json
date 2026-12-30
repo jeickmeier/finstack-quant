@@ -1,0 +1,398 @@
+{
+  "$defs": {
+    "ProjectionBand": {
+      "additionalProperties": false,
+      "description": "Two-sided interval in outcome units per unit of shock.",
+      "properties": {
+        "lower": {
+          "description": "Lower bound.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper": {
+          "description": "Upper bound.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
+      ],
+      "type": "object"
+    },
+    "ProjectionImpulse": {
+      "additionalProperties": false,
+      "description": "A single horizon in a multi-shock projection.",
+      "properties": {
+        "corrected_fevd": {
+          "description": "Delete-one bias-corrected variance shares, unconstrained and not normalized across shocks.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "fevd": {
+          "description": "Unadjusted R-squared of direct forecast errors on shock paths, by response and shock.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "fevd_unavailable": {
+          "description": "Reason for each unavailable variance share, including unsupported deletions.",
+          "items": {
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "horizon": {
+          "description": "Response lag, starting with zero for immediate impact.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pointwise": {
+          "description": "Pointwise normal intervals conditional on the supplied or estimated shocks.",
+          "items": {
+            "items": {
+              "$ref": "#/$defs/ProjectionBand"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "response": {
+          "description": "Responses in outcome units per unit shock, by series then shock.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "description": "Original zero-based shock origin rows.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "std_errors": {
+          "description": "Conditional HAC errors in response by shock order.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "unavailable": {
+          "description": "Reason for an unsupported regression. Matrices are then empty.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "horizon",
+        "rows",
+        "response",
+        "std_errors",
+        "pointwise",
+        "fevd",
+        "corrected_fevd",
+        "fevd_unavailable"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/structural_projection_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Horizon-major impulse matrices in response by shock order with conditional HAC uncertainty, direct forecasts in original units, historical contributions and unexplained remainder, and raw and delete-one bias-corrected forecast error variance shares. Unsupported horizons carry reasons. The correction is unconstrained.",
+  "examples": [
+    {
+      "forecasts": [
+        [
+          4.85507246377
+        ]
+      ],
+      "history": [
+        [
+          [
+            -1.85507246377
+          ]
+        ],
+        [
+          [
+            -1.60869565217
+          ]
+        ],
+        [
+          [
+            -0.231884057971
+          ]
+        ],
+        [
+          [
+            0.0144927536232
+          ]
+        ],
+        [
+          [
+            1.39130434783
+          ]
+        ],
+        [
+          [
+            -0.36231884058
+          ]
+        ],
+        [
+          [
+            2.76811594203
+          ]
+        ],
+        [
+          [
+            -0.115942028986
+          ]
+        ]
+      ],
+      "impulses": [
+        {
+          "corrected_fevd": [
+            [
+              1.19950915762
+            ]
+          ],
+          "fevd": [
+            [
+              1.0
+            ]
+          ],
+          "fevd_unavailable": [
+            [
+              null
+            ]
+          ],
+          "horizon": 0,
+          "pointwise": [
+            [
+              {
+                "lower": 1.4065066191,
+                "upper": 1.4065066191
+              }
+            ]
+          ],
+          "response": [
+            [
+              1.4065066191
+            ]
+          ],
+          "rows": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8
+          ],
+          "std_errors": [
+            [
+              1.34389942915e-16
+            ]
+          ],
+          "unavailable": null
+        }
+      ],
+      "names": [
+        "output"
+      ],
+      "recursive": true,
+      "remainder": [
+        [
+          4.85507246377
+        ],
+        [
+          3.60869565217
+        ],
+        [
+          4.23188405797
+        ],
+        [
+          2.98550724638
+        ],
+        [
+          3.60869565217
+        ],
+        [
+          2.36231884058
+        ],
+        [
+          4.23188405797
+        ],
+        [
+          1.11594202899
+        ]
+      ],
+      "scenario_forecasts": [
+        [
+          4.85507246377
+        ]
+      ],
+      "shocks": [
+        [
+          -1.31892195784
+        ],
+        [
+          -1.14375263531
+        ],
+        [
+          -0.164865244729
+        ],
+        [
+          0.0103040777956
+        ],
+        [
+          0.989191468376
+        ],
+        [
+          -0.25760194489
+        ],
+        [
+          1.96807885896
+        ],
+        [
+          -0.0824326223647
+        ]
+      ]
+    }
+  ],
+  "properties": {
+    "forecasts": {
+      "description": "Zero-shock direct forecasts in data units, by future step then series.\nImpact regression forecasts step one. Unsupported steps are absent.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": [
+          "array",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "history": {
+      "description": "Finite distributed-lag contributions by retained date, series and shock.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "impulses": {
+      "description": "Ordered horizons starting at zero, with contribution and inference matrices.",
+      "items": {
+        "$ref": "#/$defs/ProjectionImpulse"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Input labels in response and shock order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "recursive": {
+      "description": "True when the fit identifies the innovations by recursive VAR decomposition.",
+      "type": "boolean"
+    },
+    "remainder": {
+      "description": "Actual observations less the identified contributions, by retained date and series.\nIncludes presample history, omitted horizons, controls and unexplained variation.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "scenario_forecasts": {
+      "description": "Direct forecasts plus convolution with the supplied scenario in the same order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": [
+          "array",
+          "null"
+        ]
+      },
+      "type": "array"
+    },
+    "shocks": {
+      "description": "Shock observations after the first lag block, by date then shock.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "recursive",
+    "shocks",
+    "impulses",
+    "forecasts",
+    "scenario_forecasts",
+    "history",
+    "remainder"
+  ],
+  "title": "StructuralProjectionFit",
+  "type": "object"
+}

@@ -16,7 +16,9 @@ pending, except for [004](04-adoption.md), [019](19-forecast-tests.md) and
 **Implementation status** — Observed in the public Rust paths below.
 The [component contracts](../../../CONTRACTS.md#econometric-inputs-and-results)
 describe data exchange. The records describe the calculation selected by
-each call.
+each call. The [time-series case map](../../../../finstack-quant/econ/tests/golden/2026-12-29-stage9.md)
+adds method notes for the December 29 extensions. Their numerical controls
+do not imply approval of a methodology decision.
 
 **Validation status** — Evidence located. The table distinguishes hand
 examples and algebraic checks from fixtures based on other implementations.
@@ -80,7 +82,7 @@ implying that a gate passed or a business acceptance threshold was met.
 | `conditional_var` | Joint quarterly path and hard or noisy driver restrictions | [ECON-026](26-conditional-paths.md) | [Scenario conditioning](../../../../finstack-quant/econ/src/forecast/scenarios.rs) and [dense R conditioning](../../../../finstack-quant/econ/tests/golden/conditional.R) |
 | Historical `pooled`, `within` | Sector interactions, retained issuer intercepts and peer comparisons | [ECON-027](27-panel-forecasts.md) | Historical explicit indicators, entry and exit |
 | `simulate_ardl`, `evaluate_forecasts` | Shared-innovation predictive paths, pinball and interval scores, cohort comparisons | [ECON-028](28-forecast-distributions.md) | [Gaussian variance and narrow-interval control](../../../../finstack-quant/econ/src/forecast/simulation.rs) and [kernel tests](../../../../finstack-quant/econ/tests/forecast/kernels.rs) |
-| `combine_forecasts`, `explain_forecast` | Equal and inverse-MSE combinations, empirical mixtures and frozen reruns | [ECON-029](29-forecast-attribution.md) | [Matched losses](../../../../finstack-quant/econ/src/forecast/combination.rs) and [signed changes](../../../../finstack-quant/econ/src/forecast/attribution.rs) |
+| `combine_forecasts`, `explain_forecast` | Equal, inverse-MSE and constrained least-squares combinations, empirical mixtures and frozen reruns | [ECON-029](29-forecast-attribution.md) | [Matched losses](../../../../finstack-quant/econ/src/forecast/combination.rs) and [signed changes](../../../../finstack-quant/econ/src/forecast/attribution.rs) |
 
 ## Investment research expansion
 

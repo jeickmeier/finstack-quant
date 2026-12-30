@@ -1,0 +1,921 @@
+{
+  "$defs": {
+    "BreakAlarm": {
+      "additionalProperties": false,
+      "description": "First significant change found by monitoring expanding prefixes.",
+      "properties": {
+        "adjusted_p_value": {
+          "description": "Conservative upper bound on a sequential, search-adjusted p-value.",
+          "format": "double",
+          "type": "number"
+        },
+        "detected_on": {
+          "description": "Publication day when the prefix first became available.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "estimated_period": {
+          "description": "First period assigned to the new regime as estimated on this prefix.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "observations": {
+          "description": "Number of chronological observations in this prefix.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "estimated_period",
+        "detected_on",
+        "observations",
+        "adjusted_p_value"
+      ],
+      "type": "object"
+    },
+    "BreakDateSet": {
+      "additionalProperties": false,
+      "description": "Projection of a simultaneous confidence set onto one break date.",
+      "properties": {
+        "candidates": {
+          "description": "Admissible first periods for this ordered change.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "estimate": {
+          "description": "Estimated first period after this change at the chosen count.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "periods": {
+          "description": "Included periods, preserving any holes rather than reporting only endpoints.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "profile_rss": {
+          "description": "Minimum RSS over every admissible partition constrained to each candidate.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "estimate",
+        "candidates",
+        "profile_rss",
+        "periods"
+      ],
+      "type": "object"
+    },
+    "BreakPartition": {
+      "additionalProperties": false,
+      "description": "Globally optimal partition for a fixed number of changes.",
+      "properties": {
+        "f_statistic": {
+          "description": "F statistic relative to a stable model, absent at zero changes.\nDates were optimized, so the fixed-date F law does not apply.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p_upper_bound": {
+          "description": "Bonferroni upper bound on the null tail over all partitions at this\ncount. Absent for zero changes.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "periods": {
+          "description": "First period after each change, in increasing order.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "rss": {
+          "description": "Sum of squared residuals in squared response units.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "periods",
+        "rss"
+      ],
+      "type": "object"
+    },
+    "BreaksFit": {
+      "additionalProperties": false,
+      "description": "Stability diagnostics at the decision cutoff and the first historical alert.",
+      "properties": {
+        "alarm": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BreakAlarm"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "First alert, or null when no prefix clears the repeated-testing threshold."
+        },
+        "bic": {
+          "description": "BIC of the best partition with zero through max_breaks changes.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "break_periods": {
+          "description": "First period of each new segment in the minimum-BIC partition, in chronological order.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "coefficients": {
+          "description": "Segment coefficients in chronological order, constant then slopes in the supplied units.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "cusum": {
+          "$ref": "#/$defs/CusumTest",
+          "description": "OLS residual CUSUM for the full dated sample."
+        },
+        "n_obs": {
+          "description": "Observations visible by the cutoff.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Bootstrap upper-tail probability accounting for the search over splits at this cutoff.",
+          "format": "double",
+          "type": "number"
+        },
+        "split_period": {
+          "description": "First period after the best single split, irrespective of significance.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "sup_f": {
+          "description": "Largest Chow statistic over all admissible single splits.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_obs",
+        "cusum",
+        "split_period",
+        "sup_f",
+        "p_value",
+        "bic",
+        "break_periods",
+        "coefficients"
+      ],
+      "type": "object"
+    },
+    "ChowTest": {
+      "additionalProperties": false,
+      "description": "Classical equality test for two regression segments.",
+      "properties": {
+        "denominator_df": {
+          "description": "Residual degrees of freedom across both separate fits.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "df": {
+          "description": "Number of tested coefficients, including the intercept if fitted.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_obs": {
+          "description": "Number of observations in the pooled fit.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Upper-tail probability under coefficient stability.",
+          "format": "double",
+          "type": "number"
+        },
+        "split": {
+          "description": "First zero-based row in the second segment.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "statistic": {
+          "description": "Classical F statistic comparing the pooled and separate regressions.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_obs",
+        "split",
+        "df",
+        "denominator_df",
+        "statistic",
+        "p_value"
+      ],
+      "type": "object"
+    },
+    "CusumTest": {
+      "additionalProperties": false,
+      "description": "OLS residual CUSUM test of parameter stability.",
+      "properties": {
+        "n_obs": {
+          "description": "Number of observations in the fitted regression.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Asymptotic upper-tail probability for a two-sided Brownian bridge.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Maximum absolute cumulative residual divided by the residual\nstandard error times the square root of the sample size.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "n_obs",
+        "statistic",
+        "p_value"
+      ],
+      "type": "object"
+    },
+    "StabilityScan": {
+      "additionalProperties": false,
+      "description": "Test a coefficient break at an unknown date over the trimmed dates.",
+      "properties": {
+        "average": {
+          "$ref": "#/$defs/StabilityTest",
+          "description": "Equally weighted arithmetic mean over dates."
+        },
+        "exponential": {
+          "$ref": "#/$defs/StabilityTest",
+          "description": "Log of the average of the exponential of half each statistic."
+        },
+        "peak_period": {
+          "description": "First new-regime period for the earliest maximizer.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "supremum": {
+          "$ref": "#/$defs/StabilityTest",
+          "description": "Maximum over dates."
+        },
+        "values": {
+          "description": "Statistic at each candidate in scan_periods order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "values",
+        "peak_period",
+        "supremum",
+        "average",
+        "exponential"
+      ],
+      "type": "object"
+    },
+    "StabilityTest": {
+      "additionalProperties": false,
+      "description": "Upper-tail Monte Carlo test under a stable classical regression.",
+      "properties": {
+        "critical": {
+          "description": "Simulated upper critical value for strict exceedance. Null when the\nrequested significance is below the minimum attainable probability.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "p_value": {
+          "description": "Inclusive upper tail with one added to the exceedances and draw count.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Observed dimensionless statistic.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "statistic",
+        "p_value"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/stability_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "First periods of new regimes, BIC path, recursive CUSUM and squared paths, upper-tail Andrews and score scans, optional fixed-date Chow, and conservative projected date sets conditional on a fixed break count. Simulated probabilities assume independent Gaussian errors of common variance and fixed regressors. Factor estimates use the entire vintage and suppress historical alarms.",
+  "examples": [
+    {
+      "alpha": 0.05,
+      "andrews": {
+        "average": {
+          "critical": 4.20636368685,
+          "p_value": 0.04,
+          "statistic": 4.53613408634
+        },
+        "exponential": {
+          "critical": 4.74301738636,
+          "p_value": 0.02,
+          "statistic": 6.5843943199
+        },
+        "peak_period": 106,
+        "supremum": {
+          "critical": 14.187686621,
+          "p_value": 0.02,
+          "statistic": 17.8481848185
+        },
+        "values": [
+          6.90015948963,
+          11.8044711378,
+          17.8481848185,
+          7.41136013281,
+          2.84601249541,
+          1.06804733728,
+          0.125786163522,
+          0.0393208221626,
+          0.840722495895,
+          0.543577526305,
+          0.469832530397
+        ]
+      },
+      "chow": {
+        "denominator_df": 16,
+        "df": 1,
+        "n_obs": 18,
+        "p_value": 0.000644339728372,
+        "split": 6,
+        "statistic": 17.8481848185
+      },
+      "confidence_breaks": 2,
+      "cusum_path": [
+        0.0428808398101,
+        0.0181235754026,
+        0.0531356344949,
+        0.0260154101387,
+        0.0592307658299,
+        0.592600650339,
+        1.11123853901,
+        1.51145971057,
+        1.92695909248,
+        2.2449719118,
+        2.59333750124,
+        2.44767853088,
+        2.37126126281,
+        2.24153427724,
+        2.17890280191,
+        2.0612387482,
+        2.00923809177
+      ],
+      "cusum_squared": {
+        "critical": 0.383455471307,
+        "p_value": 0.2,
+        "statistic": 0.298338992383
+      },
+      "date_sets": [
+        {
+          "candidates": [
+            104,
+            105,
+            106,
+            107,
+            108,
+            109,
+            110
+          ],
+          "estimate": 106,
+          "periods": [
+            106
+          ],
+          "profile_rss": [
+            154.5,
+            81.5571428571,
+            4.5,
+            81.5571428571,
+            154.5,
+            241.505555556,
+            293.5
+          ]
+        },
+        {
+          "candidates": [
+            108,
+            109,
+            110,
+            111,
+            112,
+            113,
+            114
+          ],
+          "estimate": 112,
+          "periods": [
+            112
+          ],
+          "profile_rss": [
+            222.1,
+            172.088888889,
+            78.0,
+            52.4142857143,
+            4.5,
+            52.4142857143,
+            78.0
+          ]
+        }
+      ],
+      "factor_loadings": null,
+      "factor_scores": null,
+      "fit": {
+        "alarm": {
+          "adjusted_p_value": 1.11653524852e-7,
+          "detected_on": 209,
+          "estimated_period": 106,
+          "observations": 10
+        },
+        "bic": [
+          108.693720044,
+          100.987123834,
+          43.4707192426
+        ],
+        "break_periods": [
+          106,
+          112
+        ],
+        "coefficients": [
+          [
+            1.5
+          ],
+          [
+            11.5
+          ],
+          [
+            4.5
+          ]
+        ],
+        "cusum": {
+          "n_obs": 18,
+          "p_value": 0.0372198908547,
+          "statistic": 1.41139163513
+        },
+        "n_obs": 18,
+        "p_value": 0.02,
+        "split_period": 106,
+        "sup_f": 17.8481848185
+      },
+      "lag_search": "None. All supplied terms are held fixed.",
+      "likelihood_ratio": {
+        "average": {
+          "critical": 3.83210255958,
+          "p_value": 0.04,
+          "statistic": 3.91626350147
+        },
+        "exponential": {
+          "critical": 3.55271631554,
+          "p_value": 0.02,
+          "statistic": 4.56966307503
+        },
+        "peak_period": 106,
+        "supremum": {
+          "critical": 11.4272170419,
+          "p_value": 0.02,
+          "statistic": 13.4873397254
+        },
+        "values": [
+          6.45399275236,
+          9.94694612076,
+          13.4873397254,
+          6.85138784544,
+          2.94682735029,
+          1.16314949761,
+          0.14095608445,
+          0.044181657795,
+          0.921801405794,
+          0.601366309035,
+          0.520949767277
+        ]
+      },
+      "null": "Stable intercept, slopes and innovation variance under independent Gaussian errors with fixed predictors",
+      "partitions": [
+        {
+          "f_statistic": null,
+          "p_upper_bound": null,
+          "periods": [],
+          "rss": 320.5
+        },
+        {
+          "f_statistic": 17.8481848185,
+          "p_upper_bound": 0.00708773701209,
+          "periods": [
+            106
+          ],
+          "rss": 151.5
+        },
+        {
+          "f_statistic": 526.666666667,
+          "p_upper_bound": 3.56895959096e-13,
+          "periods": [
+            106,
+            112
+          ],
+          "rss": 4.5
+        }
+      ],
+      "periods": [
+        100,
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110,
+        111,
+        112,
+        113,
+        114,
+        115,
+        116,
+        117
+      ],
+      "recursive_cusum": {
+        "critical": 0.917612995511,
+        "p_value": 0.04,
+        "statistic": 1.13042916721
+      },
+      "recursive_periods": [
+        101,
+        102,
+        103,
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110,
+        111,
+        112,
+        113,
+        114,
+        115,
+        116,
+        117
+      ],
+      "recursive_residuals": [
+        0.707106781187,
+        -0.408248290464,
+        0.57735026919,
+        -0.4472135955,
+        0.547722557505,
+        8.79529094784,
+        8.5523597412,
+        6.59966329107,
+        6.85160159703,
+        5.24404424085,
+        5.74456264654,
+        -2.40192230708,
+        -1.26012383832,
+        -2.13920323396,
+        -1.03279555899,
+        -1.94028500029,
+        -0.857492925713
+      ],
+      "reference": "Fixed-date Chow uses exact F. OLS CUSUM uses a Brownian bridge. Single-break scans and recursive tests use seeded Gaussian Monte Carlo. Multiple-break tests and date sets use Bonferroni bounds on nested F gains.",
+      "replications": 49,
+      "scan_periods": [
+        104,
+        105,
+        106,
+        107,
+        108,
+        109,
+        110,
+        111,
+        112,
+        113,
+        114
+      ],
+      "score": {
+        "average": {
+          "critical": 3.23038336905,
+          "p_value": 0.08,
+          "statistic": 3.11708940613
+        },
+        "exponential": {
+          "critical": 2.5291982958,
+          "p_value": 0.04,
+          "statistic": 2.92519336082
+        },
+        "peak_period": 106,
+        "supremum": {
+          "critical": 8.45968630802,
+          "p_value": 0.02,
+          "statistic": 9.49141965679
+        },
+        "values": [
+          5.42366837531,
+          7.64195367815,
+          9.49141965679,
+          5.69827987925,
+          2.71825273011,
+          1.1263650546,
+          0.140405616225,
+          0.0441274793849,
+          0.898595943838,
+          0.591431657266,
+          0.513483396479
+        ]
+      },
+      "seed": 8,
+      "squared_path": [
+        0.0015600624025,
+        0.00208008320333,
+        0.00312012480499,
+        0.00374414976599,
+        0.00468018720749,
+        0.246044127479,
+        0.474258970359,
+        0.610157739643,
+        0.756630265211,
+        0.842433697348,
+        0.945397815913,
+        0.963398535941,
+        0.968353019835,
+        0.982631305252,
+        0.985959438378,
+        0.997705790585,
+        1.0
+      ],
+      "tail": "Upper tail after absolute deviations for two-sided cumulative tests",
+      "terms": [
+        "intercept"
+      ],
+      "udmax": 526.666666667,
+      "udmax_p_upper_bound": 1.60702363538e-12,
+      "warnings": []
+    }
+  ],
+  "properties": {
+    "alpha": {
+      "description": "Per-test nominal size and joint date-set error bound.",
+      "format": "double",
+      "type": "number"
+    },
+    "andrews": {
+      "$ref": "#/$defs/StabilityScan",
+      "description": "Andrews F statistics for all-coefficient changes."
+    },
+    "chow": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ChowTest"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional fixed-date classical Chow test."
+    },
+    "confidence_breaks": {
+      "description": "Number of changes assumed for the date sets, zero if BIC found none.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "cusum_path": {
+      "description": "Cumulative recursive residuals divided by their sample standard\ndeviation and the square root of their count.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "cusum_squared": {
+      "$ref": "#/$defs/StabilityTest",
+      "description": "Largest absolute deviation of squared_path from elapsed fraction r."
+    },
+    "date_sets": {
+      "description": "Simultaneous projections in chronological order, empty at zero changes.",
+      "items": {
+        "$ref": "#/$defs/BreakDateSet"
+      },
+      "type": "array"
+    },
+    "factor_loadings": {
+      "description": "Estimated BIC-segment sensitivities to each smoothed factor in model order.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "factor_scores": {
+      "description": "Smoothed monthly scores by period and factor if an archive was supplied.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "fit": {
+      "$ref": "#/$defs/BreaksFit",
+      "description": "BIC-optimal segment estimates, OLS CUSUM and single-split diagnostics.\nHistorical monitoring is suppressed for smoothed-factor regressions."
+    },
+    "lag_search": {
+      "description": "There is no lag search. Predictor columns are taken as supplied.",
+      "type": "string"
+    },
+    "likelihood_ratio": {
+      "$ref": "#/$defs/StabilityScan",
+      "description": "Twice the profiled Gaussian log-likelihood gain at each split."
+    },
+    "null": {
+      "description": "Null restrictions shared by the stability tests.",
+      "type": "string"
+    },
+    "partitions": {
+      "description": "Optimal partitions in order from zero through the maximum count.",
+      "items": {
+        "$ref": "#/$defs/BreakPartition"
+      },
+      "type": "array"
+    },
+    "periods": {
+      "description": "Chronological periods available at the specified cutoff.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "recursive_cusum": {
+      "$ref": "#/$defs/StabilityTest",
+      "description": "Largest absolute CUSUM divided by the linear boundary 1 + 2r."
+    },
+    "recursive_periods": {
+      "description": "Periods following the initial full-rank estimation block.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "recursive_residuals": {
+      "description": "Standardized one-step recursive forecast errors, in response units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "reference": {
+      "description": "Reference laws, empirical calibration and date-set construction.",
+      "type": "string"
+    },
+    "replications": {
+      "description": "Number of null draws used in each simulated comparison.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "scan_periods": {
+      "description": "First new-regime period for each admissible split.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "score": {
+      "$ref": "#/$defs/StabilityScan",
+      "description": "Restricted Gaussian score statistics for the same change dates."
+    },
+    "seed": {
+      "description": "PCG seed for reproducibility.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "squared_path": {
+      "description": "Cumulative fraction of total recursive residual energy.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "tail": {
+      "description": "Direction of rejection for the reported test statistics.",
+      "type": "string"
+    },
+    "terms": {
+      "description": "Intercept then the supplied regressors and any appended factors.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "udmax": {
+      "description": "Unweighted double maximum of the optimized F statistic across counts.",
+      "format": "double",
+      "type": "number"
+    },
+    "udmax_p_upper_bound": {
+      "description": "Upper tail bound accounting for the search over counts and partitions.",
+      "format": "double",
+      "type": "number"
+    },
+    "warnings": {
+      "description": "Conditional inference and calibration limitations.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "null",
+    "tail",
+    "reference",
+    "periods",
+    "terms",
+    "lag_search",
+    "alpha",
+    "replications",
+    "seed",
+    "fit",
+    "scan_periods",
+    "andrews",
+    "score",
+    "likelihood_ratio",
+    "recursive_periods",
+    "recursive_residuals",
+    "cusum_path",
+    "squared_path",
+    "recursive_cusum",
+    "cusum_squared",
+    "partitions",
+    "udmax",
+    "udmax_p_upper_bound",
+    "confidence_breaks",
+    "date_sets",
+    "warnings"
+  ],
+  "title": "StabilityFit",
+  "type": "object"
+}

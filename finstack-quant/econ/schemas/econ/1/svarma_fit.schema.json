@@ -1,0 +1,336 @@
+{
+  "$defs": {
+    "SvarmaClass": {
+      "description": "Invertibility category in terms of MA inverse-filter companion eigenvalues.",
+      "oneOf": [
+        {
+          "const": "fundamental",
+          "description": "No explosive directions.",
+          "type": "string"
+        },
+        {
+          "const": "mixed",
+          "description": "Stable and explosive directions coexist.",
+          "type": "string"
+        },
+        {
+          "const": "non_fundamental",
+          "description": "All directions are explosive.",
+          "type": "string"
+        }
+      ]
+    },
+    "SvarmaRegime": {
+      "additionalProperties": false,
+      "description": "Estimated representation reached from one specific subset of root flips.",
+      "properties": {
+        "ar": {
+          "description": "AR coefficient matrices with lags in increasing order.",
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "autocovariances": {
+          "description": "Autocovariances of the AR-filtered process at lags zero through q, current variables in rows.",
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "companion_moduli": {
+          "description": "Moduli of inverse-filter eigenvalues, reciprocals of finite MA zero moduli.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Reduced innovation covariance HHᵀ.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "flipped_blocks": {
+          "description": "Zero-based real Schur block indices flipped in the pilot, with complex pairs indivisible.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "impact": {
+          "description": "Structural impact matrix in input units per unit shock.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "iterations": {
+          "description": "BFGS updates, zero for fixed parameters.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "log_likelihood": {
+          "description": "Total log likelihood with the two-sided Jacobian. Logistic for pseudo-likelihood, Student otherwise.",
+          "format": "double",
+          "type": "number"
+        },
+        "ma": {
+          "description": "MA coefficients with positive sign and unit contemporaneous term.",
+          "items": {
+            "items": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "objective": {
+          "description": "Mean negative log likelihood or squared norm of the GMM moment means.",
+          "format": "double",
+          "type": "number"
+        },
+        "regime": {
+          "$ref": "#/$defs/SvarmaClass",
+          "description": "Estimated classification based on the final MA roots."
+        },
+        "shocks": {
+          "description": "Structural shocks by retained time then component. Sign and order depend on the supplied orientation.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "unstable": {
+          "description": "Number of explosive directions, counting conjugate pairs twice.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "flipped_blocks",
+        "regime",
+        "unstable",
+        "companion_moduli",
+        "ar",
+        "ma",
+        "impact",
+        "covariance",
+        "autocovariances",
+        "shocks",
+        "log_likelihood",
+        "objective",
+        "iterations"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/svarma_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Regimes enumerate ordered real Schur blocks, preserving conjugate pairs. Each contains AR and MA matrices, impact, innovation covariance and autocovariances of the AR-filtered observations, two-sided shocks after trimming, root moduli and boundary-adjusted log likelihood. Selected is the zero-based minimum objective index. Gaussian data cannot generally identify the regime. Shocks have zero initial stable and terminal explosive states. Likelihood uses the large-sample Jacobian.",
+  "examples": [
+    {
+      "n_obs": 6,
+      "regime_count": 2,
+      "regimes": [
+        {
+          "ar": [],
+          "autocovariances": [
+            [
+              [
+                1.25
+              ]
+            ],
+            [
+              [
+                0.5
+              ]
+            ]
+          ],
+          "companion_moduli": [
+            0.5
+          ],
+          "covariance": [
+            [
+              1.0
+            ]
+          ],
+          "flipped_blocks": [],
+          "impact": [
+            [
+              1.0
+            ]
+          ],
+          "iterations": 0,
+          "log_likelihood": -6.53160546494,
+          "ma": [
+            [
+              [
+                0.5
+              ]
+            ]
+          ],
+          "objective": 1.08860091082,
+          "regime": "fundamental",
+          "shocks": [
+            [
+              -0.5
+            ],
+            [
+              -0.75
+            ],
+            [
+              0.375
+            ],
+            [
+              0.8125
+            ],
+            [
+              -0.40625
+            ],
+            [
+              -0.796875
+            ]
+          ],
+          "unstable": 0
+        },
+        {
+          "ar": [],
+          "autocovariances": [
+            [
+              [
+                1.25
+              ]
+            ],
+            [
+              [
+                0.5
+              ]
+            ]
+          ],
+          "companion_moduli": [
+            2.0
+          ],
+          "covariance": [
+            [
+              0.25
+            ]
+          ],
+          "flipped_blocks": [
+            0
+          ],
+          "impact": [
+            [
+              0.5
+            ]
+          ],
+          "iterations": 0,
+          "log_likelihood": -6.65539456142,
+          "ma": [
+            [
+              [
+                2.0
+              ]
+            ]
+          ],
+          "objective": 1.1092324269,
+          "regime": "non_fundamental",
+          "shocks": [
+            [
+              -0.8125
+            ],
+            [
+              -0.375
+            ],
+            [
+              0.75
+            ],
+            [
+              0.5
+            ],
+            [
+              -1.0
+            ],
+            [
+              0.0
+            ]
+          ],
+          "unstable": 1
+        }
+      ],
+      "selected": 0
+    }
+  ],
+  "properties": {
+    "n_obs": {
+      "description": "Rows used for each score, after AR conditioning and endpoint trimming.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "regime_count": {
+      "description": "Total number of spectral-factor starts evaluated.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "regimes": {
+      "description": "All estimated systems, in binary mask order with the supplied or estimated pilot first.",
+      "items": {
+        "$ref": "#/$defs/SvarmaRegime"
+      },
+      "type": "array"
+    },
+    "selected": {
+      "description": "Index of the lowest objective, retaining the first exact tie. This is a score ranking only.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "n_obs",
+    "regime_count",
+    "regimes",
+    "selected"
+  ],
+  "title": "SvarmaFit",
+  "type": "object"
+}

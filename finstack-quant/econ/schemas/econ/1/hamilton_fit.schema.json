@@ -1,0 +1,96 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/hamilton_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Fitted trend and residual cycle in level units at retained target periods, leading count lost_start, and coefficients in intercept then newest-first lag order. The full-sample coefficients use future data.",
+  "examples": [
+    {
+      "coefficients": [
+        6.0972972973,
+        -0.32972972973
+      ],
+      "cycle": [
+        -2.76756756757,
+        -0.437837837838,
+        2.89189189189,
+        -0.448648648649,
+        -1.45945945946,
+        2.22162162162
+      ],
+      "horizon": 2,
+      "lost_start": 2,
+      "periods": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "trend": [
+        5.76756756757,
+        5.43783783784,
+        5.10810810811,
+        4.44864864865,
+        3.45945945946,
+        4.77837837838
+      ]
+    }
+  ],
+  "properties": {
+    "coefficients": {
+      "description": "Level intercept followed by dimensionless slopes from newest to oldest.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "cycle": {
+      "description": "Observed minus predicted levels.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "horizon": {
+      "description": "Forecast lead from the newest predictor, in periods.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "lost_start": {
+      "description": "Leading observations required for predictor history and forecast lead.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "periods": {
+      "description": "Retained target dates in chronological order.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "trend": {
+      "description": "Predicted levels with parameters fit over all targets.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "periods",
+    "lost_start",
+    "horizon",
+    "coefficients",
+    "trend",
+    "cycle"
+  ],
+  "title": "HamiltonFit",
+  "type": "object"
+}

@@ -1,0 +1,93 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/panel_causality_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Issuer-specific Wald statistics in increasing ID order, their mean, the finite-time standardized statistic and two-sided normal probability. The large-time statistic is available for balanced samples.",
+  "examples": [
+    {
+      "entities": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "p_value": 0.131970279028,
+      "w_bar": 3.28634403445,
+      "wald": [
+        1.1049921787,
+        1.14084976113,
+        0.0045413293968,
+        14.2126069288,
+        0.392346405988,
+        7.31228693919,
+        0.00018256229044,
+        2.12294617013
+      ],
+      "z_bar": 4.57268806891,
+      "z_bar_p": 4.81506701557e-6,
+      "z_tilde": 1.50637755561
+    }
+  ],
+  "properties": {
+    "entities": {
+      "description": "Entity IDs in ascending order.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "p_value": {
+      "description": "Two-sided normal probability for z_tilde.",
+      "format": "double",
+      "type": "number"
+    },
+    "w_bar": {
+      "description": "Arithmetic mean of the individual statistics.",
+      "format": "double",
+      "type": "number"
+    },
+    "wald": {
+      "description": "Issuer Wald statistics with classical covariance in entity order.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "z_bar": {
+      "description": "Large-time standardization, only reported for equal sample lengths.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "z_bar_p": {
+      "description": "Two-sided asymptotic normal probability for z_bar.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "z_tilde": {
+      "description": "Standardized average using issuer-specific finite-time null moments.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "entities",
+    "wald",
+    "w_bar",
+    "z_tilde",
+    "p_value"
+  ],
+  "title": "PanelCausalityFit",
+  "type": "object"
+}

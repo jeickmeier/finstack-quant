@@ -1,0 +1,85 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/econ/1/fundamentalness_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Test Wold innovation predictability and information sufficiency.",
+  "examples": [
+    {
+      "bandwidth": 2,
+      "factors": null,
+      "innovations": [
+        [
+          1.0
+        ],
+        [
+          -1.0
+        ],
+        [
+          1.0
+        ],
+        [
+          -1.0
+        ],
+        [
+          1.0
+        ],
+        [
+          -1.0
+        ],
+        [
+          1.0
+        ],
+        [
+          -1.0
+        ]
+      ],
+      "lags": 0
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Integer Bartlett bandwidth in (1, T). The largest positive weight is at lag one.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "factors": {
+      "description": "Optional external information factors, one row per innovation, factors in columns.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "innovations": {
+      "description": "Centered innovations, chronological rows by shock, in the units used by the Gaussian kernel.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "lags": {
+      "description": "Positive order of lagged factors in the auxiliary regressions, zero without factors.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "innovations",
+    "bandwidth",
+    "lags"
+  ],
+  "title": "FundamentalnessSpec",
+  "type": "object"
+}

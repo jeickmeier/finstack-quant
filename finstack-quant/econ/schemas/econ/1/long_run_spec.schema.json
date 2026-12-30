@@ -1,0 +1,134 @@
+{
+  "$defs": {
+    "HacKernel": {
+      "description": "Weight at lag h, with u equal to h divided by one plus the bandwidth.",
+      "oneOf": [
+        {
+          "const": "bartlett",
+          "description": "Newey–West triangular weights, 1 − u for u below one.",
+          "type": "string"
+        },
+        {
+          "const": "parzen",
+          "description": "Cubic Parzen weights with a knot at u = 1/2 and zero weight at u ≥ 1.",
+          "type": "string"
+        },
+        {
+          "const": "tukey_hanning",
+          "description": "Raised cosine with zero weight for u ≥ 1. This window can give indefinite matrices.",
+          "type": "string"
+        },
+        {
+          "const": "quadratic_spectral",
+          "description": "Andrews quadratic spectral weights over all observed calendar distances.\nPositive bandwidth b sets the scale to b + 1. Zero selects only lag zero.",
+          "type": "string"
+        }
+      ]
+    },
+    "LongRunDivisor": {
+      "description": "Divisor applied to the complete weighted sum of lag products.",
+      "oneOf": [
+        {
+          "const": "rows",
+          "description": "Divide by the number of rows entering the lag calculation.",
+          "type": "string"
+        },
+        {
+          "const": "rows_minus_one",
+          "description": "Divide by the effective row count minus one, regardless of lag.",
+          "type": "string"
+        },
+        {
+          "const": "sum",
+          "description": "Return unnormalized lag sums, for example for linearized coefficient influences.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/long_run_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Estimate a multivariate long-run covariance with optional first-order VAR prewhitening.",
+  "examples": [
+    {
+      "bandwidth": 0,
+      "demean": false,
+      "divisor": "rows",
+      "kernel": "bartlett",
+      "names": [
+        "score"
+      ],
+      "periods": null,
+      "prewhiten": true,
+      "scores": [
+        1.0,
+        1.0,
+        0.0,
+        1.0,
+        0.5
+      ]
+    }
+  ],
+  "properties": {
+    "bandwidth": {
+      "description": "Integer width from zero to effective rows minus one. Positive widths set kernel scale to width plus one.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "demean": {
+      "description": "Remove each column's arithmetic mean before fitting or weighting.",
+      "type": "boolean"
+    },
+    "divisor": {
+      "$ref": "#/$defs/LongRunDivisor",
+      "description": "Common denominator convention for lagged product sums."
+    },
+    "kernel": {
+      "$ref": "#/$defs/HacKernel",
+      "description": "Lag window. Positive-width quadratic spectral uses every observed pair."
+    },
+    "names": {
+      "description": "Unique nonblank score labels in matrix order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "periods": {
+      "description": "Optional strictly increasing integer dates. Omit for consecutive rows.",
+      "items": {
+        "format": "int32",
+        "type": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "prewhiten": {
+      "description": "Fit a no-intercept VAR(1) and recolor its residual covariance. Requires consecutive rows.",
+      "type": "boolean"
+    },
+    "scores": {
+      "description": "Finite row-major observations, one column per name, oldest row first.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "names",
+    "scores",
+    "demean",
+    "prewhiten",
+    "bandwidth",
+    "kernel",
+    "divisor"
+  ],
+  "title": "LongRunSpec",
+  "type": "object"
+}

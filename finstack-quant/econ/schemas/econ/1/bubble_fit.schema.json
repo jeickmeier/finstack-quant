@@ -1,0 +1,461 @@
+{
+  "$defs": {
+    "AdfRegression": {
+      "description": "Deterministic terms in the test regression and its matching null law.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No deterministic terms. The stationary alternative has mean zero.",
+          "type": "string"
+        },
+        {
+          "const": "constant",
+          "description": "Intercept only. The stationary alternative has an unknown fixed mean.",
+          "type": "string"
+        },
+        {
+          "const": "trend",
+          "description": "Intercept and linear time trend. The alternative is trend stationary.",
+          "type": "string"
+        }
+      ]
+    },
+    "BubbleCalibration": {
+      "description": "Null path generator used identically for global and endpoint quantiles.",
+      "oneOf": [
+        {
+          "const": "gaussian_walk",
+          "description": "Gaussian random walk with independent standard normal innovations.",
+          "type": "string"
+        },
+        {
+          "const": "wild_normal",
+          "description": "Multiply each observed increment by an independent standard normal draw.",
+          "type": "string"
+        },
+        {
+          "const": "wild_rademacher",
+          "description": "Multiply each observed increment by an independent equiprobable sign.",
+          "type": "string"
+        }
+      ]
+    },
+    "BubbleEndpoint": {
+      "additionalProperties": false,
+      "description": "Expanding and backward-supremum ADF statistics for a common endpoint.",
+      "properties": {
+        "adf": {
+          "description": "ADF statistic for the window beginning at the first supplied level.",
+          "format": "double",
+          "type": "number"
+        },
+        "adf_test": {
+          "$ref": "#/$defs/SimulatedTail",
+          "description": "Upper-tail test for this expanding-window statistic."
+        },
+        "bsadf": {
+          "description": "Largest ADF statistic among admissible starts at this endpoint.",
+          "format": "double",
+          "type": "number"
+        },
+        "bsadf_test": {
+          "$ref": "#/$defs/SimulatedTail",
+          "description": "Upper-tail test of the backward supremum at this endpoint."
+        },
+        "end": {
+          "description": "Date of the final included level and response.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "first_response": {
+          "description": "First response date of that maximizing window after lagging.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "start": {
+          "description": "Date of the first level in the maximizing window, earliest on exact ties.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "end",
+        "adf",
+        "adf_test",
+        "bsadf",
+        "start",
+        "first_response",
+        "bsadf_test"
+      ],
+      "type": "object"
+    },
+    "BubbleEpisode": {
+      "additionalProperties": false,
+      "description": "A sustained run of pointwise rejections, including both boundary dates.",
+      "properties": {
+        "end": {
+          "description": "Last consecutive above-critical date, including the final sample date if still active.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "start": {
+          "description": "Date of the first above-critical endpoint.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "type": "object"
+    },
+    "SimulatedTail": {
+      "additionalProperties": false,
+      "description": "A simulated upper-tail test on the signed statistic or its absolute value.",
+      "properties": {
+        "critical": {
+          "description": "Upper order statistic at ceil(level × (replications + 1)).",
+          "format": "double",
+          "type": "number"
+        },
+        "exceedances": {
+          "description": "Number of draws at least as extreme as the observed statistic.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Inclusive add-one probability, with resolution 1 / (replications + 1).",
+          "format": "double",
+          "type": "number"
+        },
+        "reject": {
+          "description": "The statistic exceeds the critical value, counting numerical ties against rejection.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "critical",
+        "exceedances",
+        "p_value",
+        "reject"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/bubble_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Right-tail unit-root tests with simulated critical values and inclusive add-one p-values, the dated expanding and backward-supremum paths and pointwise critical sequences. Episodes are inclusive intervals on each path meeting duration, without conditioning on the global decision. Singular windows and excessive scans fail the request.",
+  "examples": [
+    {
+      "calibration": "wild_normal",
+      "duration": 2,
+      "episodes": [
+        {
+          "end": 2013,
+          "start": 2010
+        }
+      ],
+      "first": 2001,
+      "gsadf": 26.9055229408,
+      "gsadf_test": {
+        "critical": 5.90489793126,
+        "exceedances": 0,
+        "p_value": 0.025,
+        "reject": true
+      },
+      "lags": 0,
+      "last": 2013,
+      "level": 0.95,
+      "min_window": 6,
+      "n_obs": 13,
+      "null": "unit_root",
+      "path": [
+        {
+          "adf": -2.14204775392,
+          "adf_test": {
+            "critical": 0.13086179975,
+            "exceedances": 36,
+            "p_value": 0.925,
+            "reject": false
+          },
+          "bsadf": -2.14204775392,
+          "bsadf_test": {
+            "critical": 0.13086179975,
+            "exceedances": 36,
+            "p_value": 0.925,
+            "reject": false
+          },
+          "end": 2007,
+          "first_response": 2002,
+          "start": 2001
+        },
+        {
+          "adf": -1.42651647982,
+          "adf_test": {
+            "critical": 0.074431010174,
+            "exceedances": 20,
+            "p_value": 0.525,
+            "reject": false
+          },
+          "bsadf": -1.25540596192,
+          "bsadf_test": {
+            "critical": 0.314557293254,
+            "exceedances": 16,
+            "p_value": 0.425,
+            "reject": false
+          },
+          "end": 2008,
+          "first_response": 2003,
+          "start": 2002
+        },
+        {
+          "adf": -0.276324019208,
+          "adf_test": {
+            "critical": 0.738368815756,
+            "exceedances": 4,
+            "p_value": 0.125,
+            "reject": false
+          },
+          "bsadf": -0.188885890724,
+          "bsadf_test": {
+            "critical": 2.41317082592,
+            "exceedances": 6,
+            "p_value": 0.175,
+            "reject": false
+          },
+          "end": 2009,
+          "first_response": 2003,
+          "start": 2002
+        },
+        {
+          "adf": 1.22428649342,
+          "adf_test": {
+            "critical": 0.941710862064,
+            "exceedances": 1,
+            "p_value": 0.05,
+            "reject": true
+          },
+          "bsadf": 1.5790507296,
+          "bsadf_test": {
+            "critical": 1.4665370775,
+            "exceedances": 0,
+            "p_value": 0.025,
+            "reject": true
+          },
+          "end": 2010,
+          "first_response": 2005,
+          "start": 2004
+        },
+        {
+          "adf": 3.26708164619,
+          "adf_test": {
+            "critical": 1.92157136389,
+            "exceedances": 1,
+            "p_value": 0.05,
+            "reject": true
+          },
+          "bsadf": 3.74802323089,
+          "bsadf_test": {
+            "critical": 3.56054443135,
+            "exceedances": 1,
+            "p_value": 0.05,
+            "reject": true
+          },
+          "end": 2011,
+          "first_response": 2005,
+          "start": 2004
+        },
+        {
+          "adf": 6.40464733174,
+          "adf_test": {
+            "critical": 4.66411440312,
+            "exceedances": 0,
+            "p_value": 0.025,
+            "reject": true
+          },
+          "bsadf": 7.21689187329,
+          "bsadf_test": {
+            "critical": 5.90489793126,
+            "exceedances": 0,
+            "p_value": 0.025,
+            "reject": true
+          },
+          "end": 2012,
+          "first_response": 2005,
+          "start": 2004
+        },
+        {
+          "adf": 11.9918442536,
+          "adf_test": {
+            "critical": 4.98014096217,
+            "exceedances": 1,
+            "p_value": 0.05,
+            "reject": true
+          },
+          "bsadf": 26.9055229408,
+          "bsadf_test": {
+            "critical": 5.7363575508,
+            "exceedances": 0,
+            "p_value": 0.025,
+            "reject": true
+          },
+          "end": 2013,
+          "first_response": 2008,
+          "start": 2007
+        }
+      ],
+      "regression": "constant",
+      "replications": 39,
+      "sadf": 11.9918442536,
+      "sadf_episodes": [
+        {
+          "end": 2013,
+          "start": 2010
+        }
+      ],
+      "sadf_test": {
+        "critical": 4.98014096217,
+        "exceedances": 1,
+        "p_value": 0.05,
+        "reject": true
+      },
+      "seed": 421,
+      "tail": "right"
+    }
+  ],
+  "properties": {
+    "calibration": {
+      "$ref": "#/$defs/BubbleCalibration",
+      "description": "Null path generator for all critical values."
+    },
+    "duration": {
+      "description": "Minimum episode length in periods.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "episodes": {
+      "description": "Runs above the backward-supremum pointwise critical sequence.",
+      "items": {
+        "$ref": "#/$defs/BubbleEpisode"
+      },
+      "type": "array"
+    },
+    "first": {
+      "description": "Starting period of the levels.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "gsadf": {
+      "description": "Maximum statistic over both start and end dates.",
+      "format": "double",
+      "type": "number"
+    },
+    "gsadf_test": {
+      "$ref": "#/$defs/SimulatedTail",
+      "description": "Global upper-tail test of the varying-start maximum."
+    },
+    "lags": {
+      "description": "Fixed lag order used on every actual and simulated window.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "last": {
+      "description": "Ending period of the levels.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "level": {
+      "description": "Probability of the simulated upper critical quantile.",
+      "format": "double",
+      "type": "number"
+    },
+    "min_window": {
+      "description": "Minimum regression sample size in usable differences.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "n_obs": {
+      "description": "Number of original levels.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "null": {
+      "description": "Unit-root null tested against an explosive alternative.",
+      "type": "string"
+    },
+    "path": {
+      "description": "Ordered by endpoint from the first admissible window through the final level.",
+      "items": {
+        "$ref": "#/$defs/BubbleEndpoint"
+      },
+      "type": "array"
+    },
+    "regression": {
+      "$ref": "#/$defs/AdfRegression",
+      "description": "Deterministic specification, always an intercept."
+    },
+    "replications": {
+      "description": "Number of independent simulated paths.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "sadf": {
+      "description": "Maximum expanding-window statistic.",
+      "format": "double",
+      "type": "number"
+    },
+    "sadf_episodes": {
+      "description": "Runs above the expanding-window pointwise critical sequence.",
+      "items": {
+        "$ref": "#/$defs/BubbleEpisode"
+      },
+      "type": "array"
+    },
+    "sadf_test": {
+      "$ref": "#/$defs/SimulatedTail",
+      "description": "Global upper-tail test of the fixed-start maximum."
+    },
+    "seed": {
+      "description": "Simulation seed, with PCG64 stream zero.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "tail": {
+      "description": "Rejection direction, always right.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "n_obs",
+    "first",
+    "last",
+    "null",
+    "tail",
+    "regression",
+    "lags",
+    "min_window",
+    "duration",
+    "level",
+    "calibration",
+    "replications",
+    "seed",
+    "sadf",
+    "sadf_test",
+    "gsadf",
+    "gsadf_test",
+    "path",
+    "sadf_episodes",
+    "episodes"
+  ],
+  "title": "BubbleFit",
+  "type": "object"
+}

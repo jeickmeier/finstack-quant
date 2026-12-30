@@ -1,0 +1,1081 @@
+{
+  "$defs": {
+    "ShockAccounting": {
+      "additionalProperties": false,
+      "description": "Historical paths after conditioning on the initial lag window.",
+      "properties": {
+        "contributions": {
+          "description": "Contributions of all past and current shocks, date by response by shock.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "deterministic": {
+          "description": "Contribution of the constant and deterministic increments, date by response.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "events": {
+          "description": "Requested dated contributions in request order.",
+          "items": {
+            "$ref": "#/$defs/ShockEvent"
+          },
+          "type": "array"
+        },
+        "initial": {
+          "description": "Propagation of the initial lag window alone, date by response.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "observations": {
+          "description": "Observed or implied date-by-series levels in original units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "periods": {
+          "description": "Response dates in chronological order.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "reconstructed": {
+          "description": "Sum of the initial, deterministic and shock paths, date by response.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "shocks": {
+          "description": "Recovered date-by-shock innovations in standard deviation units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "periods",
+        "observations",
+        "shocks",
+        "initial",
+        "deterministic",
+        "contributions",
+        "reconstructed",
+        "events"
+      ],
+      "type": "object"
+    },
+    "ShockEvent": {
+      "additionalProperties": false,
+      "description": "Contributions at all response dates from one date's structural innovations.",
+      "properties": {
+        "contributions": {
+          "description": "Date by response by shock, zero before the event.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "period": {
+          "description": "Integer ordinal of the innovation, in the historical period convention.",
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period",
+        "contributions"
+      ],
+      "type": "object"
+    },
+    "SvecMethod": {
+      "description": "Identification inside the permanent and transitory shock spaces.",
+      "oneOf": [
+        {
+          "const": "kpsw",
+          "description": "King–Plosser–Stock–Watson with recursive long-run trend anchors.",
+          "type": "string"
+        },
+        {
+          "const": "gonzalo_ng",
+          "description": "Cholesky orthogonalization of common-trend and spread innovations.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Seeded orthogonal rotations within the two shock blocks.",
+          "properties": {
+            "custom": {
+              "additionalProperties": false,
+              "properties": {
+                "seed": {
+                  "description": "Unsigned seed for drawing otherwise unidentified directions.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "zeros": {
+                  "description": "Nonempty list of simultaneous short-run and long-run exclusions.",
+                  "items": {
+                    "$ref": "#/$defs/SvecZero"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "zeros",
+                "seed"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "custom"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SvecZero": {
+      "additionalProperties": false,
+      "description": "A structural zero on impact or in the long-run level response.",
+      "properties": {
+        "equation": {
+          "description": "Zero-based response index.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "long_run": {
+          "description": "True for a long-run zero, false for an impact zero.",
+          "type": "boolean"
+        },
+        "shock": {
+          "description": "Zero-based shock index with common trends first.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "equation",
+        "shock",
+        "long_run"
+      ],
+      "type": "object"
+    },
+    "VecmGrangerTest": {
+      "additionalProperties": false,
+      "description": "Conditional predictive exclusion in an error-correction equation.",
+      "properties": {
+        "cause": {
+          "description": "Zero-based predictor index.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "df_den": {
+          "description": "Degrees of freedom in the unrestricted conditional equation.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "df_num": {
+          "description": "Number of independent exclusions.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "long_run": {
+          "description": "Whether the test includes exclusion of the predictor's lagged level.",
+          "type": "boolean"
+        },
+        "p_value": {
+          "description": "Upper-tail F reference probability.",
+          "format": "double",
+          "type": "number"
+        },
+        "response": {
+          "description": "Zero-based response equation index.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "statistic": {
+          "description": "Homoskedastic F statistic, conditional on the selected beta space.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cause",
+        "response",
+        "long_run",
+        "statistic",
+        "df_num",
+        "df_den",
+        "p_value"
+      ],
+      "type": "object"
+    },
+    "VecmRankTest": {
+      "additionalProperties": false,
+      "description": "Sequential evidence against one null rank in an unrestricted Gaussian system.",
+      "properties": {
+        "max_eigen": {
+          "description": "Likelihood ratio against the next higher rank.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_eigen_critical": {
+          "description": "Upper five-percent maximum eigenvalue critical value.",
+          "format": "double",
+          "type": "number"
+        },
+        "rank": {
+          "description": "Null rank, in ascending order starting at zero.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trace": {
+          "description": "Likelihood ratio against full rank.",
+          "format": "double",
+          "type": "number"
+        },
+        "trace_critical": {
+          "description": "Upper five-percent trace critical value.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rank",
+        "trace",
+        "max_eigen",
+        "trace_critical",
+        "max_eigen_critical"
+      ],
+      "type": "object"
+    },
+    "VecmRestrictionTest": {
+      "additionalProperties": false,
+      "description": "Likelihood ratio for homogeneous adjustment or relation restrictions.",
+      "properties": {
+        "df": {
+          "description": "Number of independent excluded parameters.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "p_value": {
+          "description": "Upper-tail probability under the asymptotic chi-square law.",
+          "format": "double",
+          "type": "number"
+        },
+        "statistic": {
+          "description": "Twice the maximized log likelihood loss at the selected rank.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "statistic",
+        "df",
+        "p_value"
+      ],
+      "type": "object"
+    },
+    "VecmSystemFit": {
+      "additionalProperties": false,
+      "description": "Estimation, tests and level conversion under the selected rank.",
+      "properties": {
+        "alpha": {
+          "description": "Adjustment columns by response equation.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "beta": {
+          "description": "Relation columns by series, with any restricted deterministic row last.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Innovation cross-products divided by the retained observation count.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "eigenvalues": {
+          "description": "Descending unrestricted squared canonical correlations.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "forecasts": {
+          "description": "Forecast levels by future date from the converted level system, absent if unstable.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "granger": {
+          "description": "Conditional short-run and joint predictive exclusions, absent for empty hypotheses.",
+          "items": {
+            "$ref": "#/$defs/VecmGrangerTest"
+          },
+          "type": "array"
+        },
+        "intercept": {
+          "description": "Equation intercepts including any contribution from a restricted constant.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "level_coefficients": {
+          "description": "Level VAR coefficients by equation then lag then series, excluding deterministic terms.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "max_eigen_rank": {
+          "description": "Sequential five-percent maximum eigenvalue decision.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_obs": {
+          "description": "Number of retained rows after trimming the first p dates.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "normalization": {
+          "description": "Ordered labels of the identity rows of beta.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "pi": {
+          "description": "Product alpha beta transpose on stochastic levels, response by predictor.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "projection": {
+          "description": "Orthogonal projector onto the cointegrating space including restricted terms.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "rank": {
+          "description": "Retained rank used for the model.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residuals": {
+          "description": "Innovations in chronological order, one row per retained date.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "restrictions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VecmRestrictionTest"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Joint likelihood ratio against the unrestricted model at the same rank."
+        },
+        "short_run": {
+          "description": "One row per response, then lag-major changes starting at lag one.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "tests": {
+          "description": "Trace and maximum eigenvalue evidence at each null rank.",
+          "items": {
+            "$ref": "#/$defs/VecmRankTest"
+          },
+          "type": "array"
+        },
+        "trace_rank": {
+          "description": "Sequential five-percent trace decision.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "transitory_radius": {
+          "description": "Largest root modulus after removing the common unit roots.",
+          "format": "double",
+          "type": "number"
+        },
+        "trend": {
+          "description": "Trend coefficients per period, with time one at the first level observation.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "unavailable": {
+          "description": "Reason forecasts could not be produced.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "weak_exogeneity": {
+          "description": "Tests that one adjustment row vanishes, each against the unrestricted\nmodel at the chosen rank. Empty at zero and full rank.",
+          "items": {
+            "$ref": "#/$defs/VecmRestrictionTest"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "n_obs",
+        "rank",
+        "eigenvalues",
+        "tests",
+        "trace_rank",
+        "max_eigen_rank",
+        "normalization",
+        "alpha",
+        "beta",
+        "projection",
+        "pi",
+        "short_run",
+        "level_coefficients",
+        "intercept",
+        "trend",
+        "residuals",
+        "covariance",
+        "weak_exogeneity",
+        "granger",
+        "transitory_radius"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/svec_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The fitted system, permanent shock count, impact and long-run effects by response and shock, history with recovered shocks, initial conditions, deterministic terms, contributions by shock and reconstructed levels on row-major dates starting at zero after the lag window, level responses at horizons zero through H and variance shares at horizons one through H by response and shock. Custom identification reports one admissible seeded rotation and rejects conflicting restrictions.",
+  "examples": [
+    {
+      "fevd": [
+        [
+          [
+            0.826557775222,
+            0.173442224778
+          ],
+          [
+            0.214135876035,
+            0.785864123965
+          ]
+        ],
+        [
+          [
+            0.892985640164,
+            0.107014359836
+          ],
+          [
+            0.725018034957,
+            0.274981965043
+          ]
+        ]
+      ],
+      "history": {
+        "contributions": [
+          -2.26898064084,
+          0.705003638169,
+          -0.653662935705,
+          0.84938117609,
+          -1.5040890231,
+          -0.679521954152,
+          -2.15312883817,
+          -0.215507636566,
+          1.06018347966,
+          -0.336515562146,
+          -0.371152379762,
+          -0.997228718732,
+          2.53306602035,
+          -0.260974587804,
+          2.24364832498,
+          -0.592099784027,
+          0.305293512695,
+          0.337478939304,
+          1.95438881124,
+          0.188111264551,
+          0.647552032396,
+          1.42580623097,
+          -0.451310221816,
+          2.01030694999,
+          0.62814893282,
+          -0.972374273363,
+          0.168902701067,
+          0.0433012686822,
+          -0.526060468859,
+          -1.23967200469,
+          0.336122221825,
+          -2.34646744773,
+          -0.607752345759,
+          0.340764268467,
+          -0.699237999513,
+          -0.635322642646,
+          0.0579140003049,
+          1.15066231406,
+          -0.450764867345,
+          1.69592866755
+        ],
+        "deterministic": [
+          2.15930145796,
+          1.95625609309,
+          2.63336918243,
+          3.74072660126,
+          2.49078993322,
+          3.30832185639,
+          2.67516839875,
+          2.76773064404,
+          3.4714414728,
+          3.25275484513,
+          4.19191239801,
+          4.16498123084,
+          4.57869500144,
+          4.60136722185,
+          4.89984931837,
+          4.67447019503,
+          5.39229074256,
+          4.90270179601,
+          5.96877697776,
+          5.37962187983
+        ],
+        "events": [],
+        "initial": [
+          1.40467554471,
+          1.84802566653,
+          1.55024179482,
+          0.627909873469,
+          1.78554214927,
+          1.0600592421,
+          2.05274016871,
+          1.580720815,
+          1.8857860752,
+          1.60474507907,
+          1.73472933862,
+          1.27602204099,
+          1.7655303391,
+          1.1864288084,
+          1.86588315517,
+          1.33587503088,
+          1.87469733473,
+          1.43185884615,
+          1.82264670788,
+          1.37521431997
+        ],
+        "observations": [
+          2.0,
+          4.0,
+          2.0,
+          2.0,
+          5.0,
+          3.0,
+          7.0,
+          6.0,
+          6.0,
+          7.0,
+          8.0,
+          7.0,
+          6.0,
+          6.0,
+          5.0,
+          4.0,
+          7.0,
+          5.0,
+          9.0,
+          8.0
+        ],
+        "periods": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9
+        ],
+        "reconstructed": [
+          2.0,
+          4.0,
+          2.0,
+          2.0,
+          5.0,
+          3.0,
+          7.0,
+          6.0,
+          6.0,
+          7.0,
+          8.0,
+          7.0,
+          6.0,
+          6.0,
+          5.0,
+          4.0,
+          7.0,
+          5.0,
+          9.0,
+          8.0
+        ],
+        "shocks": [
+          -1.67765178109,
+          -1.13794580698,
+          0.357952808279,
+          0.985234493132,
+          1.61611805436,
+          0.152398539505,
+          1.11000476513,
+          0.707824326248,
+          -0.926847726057,
+          -0.0232345912798,
+          0.702249162598,
+          -2.05663793102,
+          -0.243629885416,
+          1.19476590088,
+          -1.27883694845,
+          1.02727107788,
+          -0.062496487473,
+          -0.163948916881,
+          0.403138038117,
+          -0.685727091498
+        ]
+      },
+      "impact": [
+        [
+          1.35247413463,
+          -0.619540608917
+        ],
+        [
+          0.389629685416,
+          -0.746416192127
+        ]
+      ],
+      "long_run": [
+        [
+          0.930024168848,
+          -1.11022302463e-16
+        ],
+        [
+          0.683904773392,
+          -5.55111512313e-17
+        ]
+      ],
+      "method": "gonzalo_ng",
+      "permanent": 1,
+      "responses": [
+        [
+          [
+            1.35247413463,
+            -0.619540608917
+          ],
+          [
+            0.389629685416,
+            -0.746416192127
+          ]
+        ],
+        [
+          [
+            1.18511538576,
+            0.0607490936095
+          ],
+          [
+            1.36655169093,
+            -0.456864763649
+          ]
+        ],
+        [
+          [
+            0.92378512949,
+            0.265347065548
+          ],
+          [
+            0.888146742427,
+            0.380823985368
+          ]
+        ]
+      ],
+      "system": {
+        "alpha": [
+          [
+            0.981635383073
+          ],
+          [
+            1.18266427437
+          ]
+        ],
+        "beta": [
+          [
+            1.0
+          ],
+          [
+            -1.35987377926
+          ]
+        ],
+        "covariance": [
+          [
+            2.21301685093,
+            0.989399213784
+          ],
+          [
+            0.989399213784,
+            0.708948423627
+          ]
+        ],
+        "eigenvalues": [
+          0.549577154651,
+          0.0684363498443
+        ],
+        "forecasts": [
+          [
+            8.53261313307,
+            8.49256498875
+          ],
+          [
+            8.23863757738,
+            7.07501288734
+          ]
+        ],
+        "granger": [
+          {
+            "cause": 0,
+            "df_den": 6,
+            "df_num": 1,
+            "long_run": false,
+            "p_value": 0.847401977785,
+            "response": 1,
+            "statistic": 0.0403672596005
+          },
+          {
+            "cause": 0,
+            "df_den": 6,
+            "df_num": 2,
+            "long_run": true,
+            "p_value": 0.0126849903178,
+            "response": 1,
+            "statistic": 9.86346220131
+          },
+          {
+            "cause": 1,
+            "df_den": 6,
+            "df_num": 1,
+            "long_run": false,
+            "p_value": 0.663453041545,
+            "response": 0,
+            "statistic": 0.209248622878
+          },
+          {
+            "cause": 1,
+            "df_den": 6,
+            "df_num": 2,
+            "long_run": true,
+            "p_value": 0.496711488864,
+            "response": 0,
+            "statistic": 0.788086199168
+          }
+        ],
+        "intercept": [
+          2.15930145796,
+          1.95625609309
+        ],
+        "level_coefficients": [
+          [
+            1.18244844173,
+            -1.06284393289,
+            0.799186941341,
+            -0.272056285347
+          ],
+          [
+            1.09619763263,
+            -0.297788536082,
+            0.0864666417484,
+            -0.310485600311
+          ]
+        ],
+        "max_eigen_rank": 0,
+        "n_obs": 10,
+        "normalization": [
+          "y"
+        ],
+        "pi": [
+          [
+            0.981635383073,
+            -1.33490021824
+          ],
+          [
+            1.18266427437,
+            -1.60827413639
+          ]
+        ],
+        "projection": [
+          [
+            0.350968728641,
+            -0.47727317142
+          ],
+          [
+            -0.47727317142,
+            0.649031271359
+          ]
+        ],
+        "rank": 1,
+        "residuals": [
+          [
+            -1.56397700267,
+            0.195718240385
+          ],
+          [
+            -0.126270863187,
+            -0.595925938632
+          ],
+          [
+            2.09134078307,
+            0.515934831573
+          ],
+          [
+            1.06272682007,
+            -0.0958407308439
+          ],
+          [
+            -1.2391428034,
+            -0.343784712783
+          ],
+          [
+            2.22394454458,
+            1.80872497336
+          ],
+          [
+            -1.06970911219,
+            -0.986718049832
+          ],
+          [
+            -2.3660300443,
+            -1.26504460416
+          ],
+          [
+            0.0170481289833,
+            0.0980236394877
+          ],
+          [
+            0.970069549055,
+            0.668912351445
+          ]
+        ],
+        "restrictions": null,
+        "short_run": [
+          [
+            -0.799186941341,
+            0.272056285347
+          ],
+          [
+            -0.0864666417484,
+            0.310485600311
+          ]
+        ],
+        "tests": [
+          {
+            "max_eigen": 7.97568481088,
+            "max_eigen_critical": 14.2639,
+            "rank": 0,
+            "trace": 8.68459241547,
+            "trace_critical": 15.4943
+          },
+          {
+            "max_eigen": 0.708907604583,
+            "max_eigen_critical": 3.8415,
+            "rank": 1,
+            "trace": 0.708907604583,
+            "trace_critical": 3.8415
+          }
+        ],
+        "trace_rank": 0,
+        "transitory_radius": 0.745747811395,
+        "trend": [
+          0.0,
+          0.0
+        ],
+        "unavailable": null,
+        "weak_exogeneity": [
+          {
+            "df": 1,
+            "p_value": 0.180561535049,
+            "statistic": 1.79299617189
+          },
+          {
+            "df": 1,
+            "p_value": 0.0130497266426,
+            "statistic": 6.16235618197
+          }
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "fevd": {
+      "description": "Forecast error variance fractions at horizons one through H, by\nhorizon, response and shock.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "history": {
+      "$ref": "#/$defs/ShockAccounting",
+      "description": "Historical shock recovery, contributions and reconstruction, dated from\nzero at the first observation after the level lag window."
+    },
+    "impact": {
+      "description": "Impact matrix by response then unit-variance structural shock.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "long_run": {
+      "description": "Infinite-horizon level response by variable and shock.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "method": {
+      "$ref": "#/$defs/SvecMethod",
+      "description": "Identification rule including supplied exclusions and any seed."
+    },
+    "permanent": {
+      "description": "Number of leading permanent columns, the series count minus rank.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "responses": {
+      "description": "Level responses from impact through the horizon by date, response and shock.",
+      "items": {
+        "items": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "system": {
+      "$ref": "#/$defs/VecmSystemFit",
+      "description": "Underlying reduced-form estimates and rank decision."
+    }
+  },
+  "required": [
+    "system",
+    "method",
+    "permanent",
+    "impact",
+    "long_run",
+    "history",
+    "responses",
+    "fevd"
+  ],
+  "title": "SvecFit",
+  "type": "object"
+}
