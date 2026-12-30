@@ -141,20 +141,18 @@ def test_external_files_live_under_the_harness_and_other_files_do_not() -> None:
         ("regression_pin", "goldens/data/core/pin.json"),
         ("inputs", "crate/tests/data/market.json"),
     ]
-    assert _MODULE.location_findings(pairs, pending=frozenset(), exceptions=frozenset()) == [
+    assert _MODULE.location_findings(pairs, exceptions=frozenset()) == [
         "crate/tests/data/paper.json: external-source file must live under `goldens/data/`",
         "goldens/data/core/pin.json: `regression_pin` file must live outside `goldens/data/`",
     ]
 
 
-def test_location_allowances_end_when_their_file_moves() -> None:
-    """A pending move and an exception excuse one file, and are errors once unused."""
-    pairs = [("vendor", "crate/tests/data/old.csv"), ("vendor", "crate/tests/data/table.csv")]
-    pending = frozenset({"crate/tests/data/old.csv"})
+def test_a_location_exception_ends_when_its_file_moves() -> None:
+    """An exception excuses one file, and is an error once unused."""
+    pairs = [("vendor", "crate/tests/data/table.csv")]
     exceptions = frozenset({"crate/tests/data/table.csv"})
-    assert _MODULE.location_findings(pairs, pending=pending, exceptions=exceptions) == []
-    assert _MODULE.location_findings([], pending=pending, exceptions=exceptions) == [
-        "crate/tests/data/old.csv: pending move no longer applies; remove it from PENDING_MOVES",
+    assert _MODULE.location_findings(pairs, exceptions=exceptions) == []
+    assert _MODULE.location_findings([], exceptions=exceptions) == [
         "crate/tests/data/table.csv: exception no longer applies; remove it from SOBOL_TABLES",
     ]
 

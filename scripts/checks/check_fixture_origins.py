@@ -27,9 +27,8 @@ and the retired catch-all ``generator`` table explicitly banned):
 
 External-source files (``vendor``, ``external_generator`` and ``cited_formula``)
 live under ``goldens/data/`` and nothing else does (ADR 0051). Only code under
-``goldens/`` names that directory. ``SOBOL_TABLES`` is the one permanent
-exception. ``PENDING_MOVES`` lists the external files still at their old
-location; an entry that no longer applies is an error, so the list only shrinks.
+``goldens/`` names that directory. ``SOBOL_TABLES`` is the one exception, and an
+entry there that no longer applies is an error.
 
 The check fails when ``[unverified]`` or ``[generator]`` appears, an unknown
 section or table key is present, a listed path is non-canonical or missing, a
@@ -79,8 +78,6 @@ SOBOL_TABLES = frozenset({
     "finstack-quant/core/tests/data/sobol_directions.csv",
     "finstack-quant/core/tests/data/sobol_joe_kuo_d2_40.txt",
 })
-# External files that have not moved into the harness yet.
-PENDING_MOVES: frozenset[str] = frozenset()
 
 
 def validate_repo_path(path: str, origin: str) -> str:
@@ -287,25 +284,20 @@ def is_external(origin: str) -> bool:
 def location_findings(
     pairs: list[tuple[str, str]],
     *,
-    pending: frozenset[str] = PENDING_MOVES,
     exceptions: frozenset[str] = SOBOL_TABLES,
 ) -> list[str]:
     """Return one message per file on the wrong side of ``goldens/data/``, sorted.
 
     Args:
         pairs: ``(origin, path)`` ledger entries.
-        pending: External files allowed at their old location until they move.
         exceptions: External files that stay outside the harness for good.
 
     Returns:
-        Messages for misplaced files and for allowances that no longer apply.
+        Messages for misplaced files and for exceptions that no longer apply.
     """
     found: list[str] = []
     outside = {path for origin, path in pairs if is_external(origin) and not path.startswith(DATA_DIR)}
-    found.extend(
-        f"{path}: external-source file must live under `{DATA_DIR}`" for path in outside - pending - exceptions
-    )
-    found.extend(f"{path}: pending move no longer applies; remove it from PENDING_MOVES" for path in pending - outside)
+    found.extend(f"{path}: external-source file must live under `{DATA_DIR}`" for path in outside - exceptions)
     found.extend(f"{path}: exception no longer applies; remove it from SOBOL_TABLES" for path in exceptions - outside)
     found.extend(
         f"{path}: `{origin}` file must live outside `{DATA_DIR}`"

@@ -3,8 +3,7 @@
 A golden calls the public API of an engine crate, the `finstack_quant` package or
 the WASM facade, and compares the result with values produced outside this
 repository. [ADR 0051](../docs/decisions/project/0051-goldens-harness.md) sets the
-rules. The [implementation plan](../docs/plans/todo/GOLDENS-CONSOLIDATION.md) lists
-the goldens that still have to move here.
+rules.
 
 | Path | Contents |
 | --- | --- |
@@ -12,6 +11,7 @@ the goldens that still have to move here.
 | `data/` | External reference data, by domain. Nothing else goes here. |
 | `generators/` | Generator suites that write several folders: [QuantLib](generators/quantlib/), [Bloomberg](generators/bloomberg/) and [cited formulas](generators/academic/) |
 | [known_discrepancies.json](known_discrepancies.json) | The recorded gaps between the engine and a reference that still have to be explained |
+| [reconciliation/](reconciliation/README.md) | Written comparisons of vendor screens with independent calculations |
 | [rust/](rust/) | The `finstack-quant-goldens` crate. Not published. |
 | [python/](python/) | The pytest package |
 | [wasm/](wasm/) | The Node test suite |
