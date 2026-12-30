@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **549 review items across 25 source scopes with open items**
+This backlog consolidates **547 review items across 24 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -26,9 +26,9 @@ The labels distinguish the work required:
   study before a defect conclusion.
 - **Decision** (11): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
-- **Reconciliation** (461): implementation and verification work against an
+- **Reconciliation** (460): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
-- **Evidence** (35): a particular primary-reference, empirical-calibration,
+- **Evidence** (34): a particular primary-reference, empirical-calibration,
   independent-fixture or numerical-qualification gap.
 
 These categories are not severity rankings. A decision can expose implementation
@@ -78,7 +78,7 @@ product consequences remain in their product scope.
 | [Factor models](#factor-models) | 22 |
 | [Features](#features) | 30 |
 | [Curve fit](#curve-fit) | 16 |
-| [Arrow interchange](#arrow-interchange) | 2 |
+| [Arrow interchange](#arrow-interchange) | 0 |
 
 ## Core conventions
 
@@ -1316,11 +1316,8 @@ The owner accepted every record of the scope on 2026-12-13. That closed the entr
 
 ## Arrow interchange
 
-[Scope inventory](arrow-interchange/README.md). Core now checks table state at
-construction and restoration. Arrow revalidates before allocation. The core
-and [Arrow tests](../../../finstack-quant/arrow-interchange/src/lib.rs) cover
-nullable sentinel round trips, full-width counts and typed empty batches.
-
-- **Accepted, implementation pending — Check the UTF-8 column byte limit.** Keep both string variants as `Utf8` and preflight `i32::MAX` total present bytes per column with checked counting. Return a column-scoped validation error above the limit before constructing arrays. The November review identified a panic path in Arrow 57.3.2. Qualify both string variants and the limit with bounded test inputs. Records: [003](arrow-interchange/03-envelope-boundary-and-batch-assembly.md).
-
-- **Evidence — Payload and metadata transport guarantees need broader qualification.** The nine-variant fixture checks schema, two null counts, two roles and two JSON strings, with separate checks for integer extrema, signed zero and null versus NaN. Other payload values, all-present and all-null cases and metadata combinations have narrower coverage. Python comparisons share ordinary finite producer values. Qualify the stated transport guarantees and host limits independently of financial model accuracy, including empty nullable columns, all declared roles, omitted/empty and nested metadata, and retention across supported consumers. Qualify contractual-Money precision at the producer boundary separately; Float64 plus currency metadata does not establish lossless monetary export. Records: [001](arrow-interchange/01-typed-values-and-null-semantics.md), [002](arrow-interchange/02-schema-order-and-metadata.md).
+[Three accepted records](arrow-interchange/README.md). No active items.
+The [adapter tests](../../../finstack-quant/arrow-interchange/src/lib.rs) cover
+the UTF-8 byte limit, all twelve variants and metadata. The
+[consumer tests](../../../finstack-quant-py/tests/test_arrow_interchange.py)
+check exact monetary text, repeated streams and IPC restoration.

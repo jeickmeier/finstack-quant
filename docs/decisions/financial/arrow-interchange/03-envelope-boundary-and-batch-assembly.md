@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17 for checked single-batch export and UTF-8 size validation.
 
-**Implementation status:** Single-batch assembly and error mapping are implemented. Arrow revalidates the core envelope before allocation. The UTF-8 size limit is tracked separately.
+**Implementation status:** The adapter validates the envelope and checks each string column before allocating arrays. It returns one batch or a validation error for rejected input.
 
-**Validation status:** Both Arrow batch unit tests and all seven core table unit tests passed on 2026-11-17. The UTF-8 overflow path was verified in pinned dependency source. On 2026-12-30 all four Arrow tests passed. Core rejects invalid restored shapes before they reach Arrow.
+**Validation status:** The 2026-12-30 tests check the exact signed offset limit and the first excess byte using bounded input storage. Typed empty columns and zero-column batches retain their shape.
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Scope and exact coverage](README.md).
 
@@ -16,45 +16,25 @@
 
 ## Choice, domain and rationale
 
-The exporter calls TableEnvelope::validate before allocating fields or arrays. Private state prevents unchecked field mutation by callers.
-
-Passing the explicit row count lets Arrow construct a 0×0 batch. Owned arrays give the resulting batch an independent lifetime. Core owns table-name and shape invariants. The Arrow boundary owns representability in its `Utf8` arrays.
+The core envelope owns name and shape invariants. The Arrow adapter owns representability in `Utf8`. Passing an explicit row count supports 0×0 batches and owned arrays give each batch an independent lifetime.
 
 ## Ordered computation and actual controls
 
-1. **Upstream checked path:** `TableEnvelope::new` derives row count from the first column, or zero for no columns. Core validation checks matching lengths, unique exact nonblank names, and zero rows for tables with no columns. Custom serde invokes those checks at serialization and restoration. The exporter repeats these checks before allocating.
-2. **Materialize columns:** Allocate vectors for fields and arrays, then convert columns in declaration order using [ARROW-001](01-typed-values-and-null-semantics.md). The exporter copies payloads and serializes annotations before validating the overall batch. It therefore may allocate all column buffers before rejecting an inconsistent declared row count.
-3. **Create schema:** Assemble ordered fields and metadata using [ARROW-002](02-schema-order-and-metadata.md). The pinned `arrow-schema` constructor stores the supplied fields; it does not reject duplicate names.
-4. **Fix row count:** Set `RecordBatchOptions::new().with_row_count(Some(table.get_row_count()))`. A no-column, zero-row envelope yields an empty batch; restoring a positive count without columns fails. Zero-row tables with typed columns retain their schema. Nonempty tables must have each array length equal to the supplied row count.
-5. **Validate batch:** Pinned Arrow 57.3.2 `RecordBatch::try_new_impl` checks field/array counts, presence of a row-count source, nonnullable fields versus null counts, column lengths versus selected row count, and array/field type consistency. The adapter generates matching types and nullability together. Arrow catches raw length and row-count mismatches, while an equal-length raw envelope with duplicate or blank names can pass this path.
-6. **Map errors and return:** A metadata serialization error stops at its column or table stage. A returned Arrow error becomes `Error::Validation("arrow record batch construction: …")`. No partial batch, truncation, deduplication, null filling, type widening or fallback result is returned. Python `from_envelope` passes this error through `core_to_py`, whose validation mapping is `ValueError`; panics and process allocation failures do not traverse that mapping.
-
-The function has no runtime options besides the envelope. Row count is a `usize`; no adapter-specific row, column or total-memory cap exists. The one-batch method does not stream or chunk input.
+1. Call [`TableEnvelope::validate`](../../../../finstack-quant/core/src/table.rs) before allocating fields or arrays. Core also validates construction and restoration and keeps envelope state private.
+2. Preflight every `String` and `NullableString` column. Start each offset at zero, skip missing values and use checked conversion and addition of UTF-8 byte lengths into an `i32`. An unrepresentable length or sum returns `Error::Validation` naming the column and byte limit.
+3. Materialize [typed arrays](01-typed-values-and-null-semantics.md) and [schema metadata](02-schema-order-and-metadata.md) in declaration order. Supply `table.get_row_count()` through `RecordBatchOptions`.
+4. Call `RecordBatch::try_new_with_options` for final consistency checks. Map returned Arrow and serialization errors to core validation errors. The [Python wrapper](../../../../finstack-quant-py/src/bindings/core/table.rs) uses [`core_to_py`](../../../../finstack-quant-py/src/errors.rs) to map validation failures to `ValueError`.
 
 ## Resource and failure boundary
 
-Both string arms select `StringArray`/`Utf8` with signed 32-bit offsets. Pinned Arrow 57.3.2 checks accumulated byte length in `GenericByteArray::from_iter_values` with `expect("offset overflow")`. Nullable collection checks the offset in `GenericByteBuilder::next_offset`. A column above the byte limit can currently panic before `RecordBatch::try_new_with_options`. The accepted preflight will return a validation error at that boundary. The overflow path was established by source inspection.
+Each column can contain up to 2,147,483,647 present UTF-8 bytes. The preflight reads string lengths without copying payloads. This avoids offset overflow in Arrow constructors, the risk identified in the November review of Arrow 57.3.2. The [current lockfile](../../../../Cargo.lock) selects Arrow 60.2.0.
 
-The input's checked constructor validates names and lengths, not this string-size boundary. Consequently even a constructor-produced envelope is not guaranteed to export through a returned `Result` in all resource states. Rust `deny(clippy::panic)` on this crate does not remove dependency panics. The nonnullable iterator is a mapped vector iterator with an upper size bound, so Arrow's separate unsized-iterator panic is not an additional reachable concern for this call site.
-
-The export copies numeric vectors and string contents; subsequent `Arc` ownership does not make envelope-to-Arrow conversion zero-copy. The inspected Python C-stream wrapper clones a completed batch and shares its buffers for consumers; that later handoff has a different ownership boundary. No full consumer-memory benchmark or end-to-end zero-copy assertion is made here.
+The exporter copies typed data into a single batch. The Python C stream can subsequently share its buffers. The byte check imposes no total memory cap and gives no guarantee against allocator exhaustion.
 
 ## Supported direction, alternatives and tradeoffs
 
-The Rust crate exports only. It has no Arrow-to-envelope conversion, import casting, IPC encoding/decoding or schema negotiation. Python `ArrowTable` has separate IPC methods and C-stream behavior in its own binding file; those do not expand this crate's API. There is no supported inverse round trip on which to claim exporter idempotence.
-
-Reusing core validation aligns checked construction, wire restoration and Arrow admission. The byte limit preserves the agreed `Utf8` schema and single-batch API. Larger offsets would change the field type, and chunking would change the return contract.
+The Rust adapter exports only. Larger offsets would change the agreed field type and chunking would change the return contract. IPC and stream consumption belong to Python's separate `ArrowTable` API.
 
 ## Evidence and limitations
 
-- **Owned source:** [complete adapter](../../../../finstack-quant/arrow-interchange/src/lib.rs), including the post-test README-doctest item at lines 303–311, which adds no production algorithm.
-- **Admission evidence:** [core `TableEnvelope` fields, checked serde and constructor](../../../../finstack-quant/core/src/table.rs). Core tests cover constructor rejection of inconsistent lengths and duplicate names, and rejection of malformed restored or mutated state through serde.
-- **Dependency evidence:** [Cargo.lock](../../../../Cargo.lock) pins `arrow-array`/`arrow-schema` 57.3.2. The inspected Arrow sources include `arrow-array/src/record_batch.rs:302–368`, `array/byte_array.rs:217–242`, and `builder/generic_bytes_builder.rs:92–119` for consistency and offset checks.
-- **Adapter test evidence:** Both tests passed. `to_record_batch_preserves_row_count_for_zero_column_table` covers constructor-produced 0×0, and the nine-column fixture covers a valid two-row batch. Typed empty columns retain their field.
-- **Host boundary:** [Python wrapper](../../../../finstack-quant-py/src/bindings/core/table.rs) and [error mapping](../../../../finstack-quant-py/src/errors.rs); [Python interop tests](../../../../finstack-quant-py/tests/test_arrow_interchange.py) exercise ordinary statement/portfolio outputs and reuse. IPC methods were located to distinguish scope, not audited as part of this owned algorithm.
-- **Step verdict:** Existing assembly matches the accepted single-batch path. The separate UTF-8 limit is outside the core shape check.
-
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are
-tracked in the [Arrow-interchange follow-ups](../FOLLOW_UPS.md#arrow-interchange).
+[Adapter tests](../../../../finstack-quant/arrow-interchange/src/lib.rs) export both string variants and exercise the production offset check with repeated references to a 64 KiB multibyte block. The check accepts the exact limit with and without nulls and empty strings, then reports the offending column for one additional byte. The tests avoid constructing a multi-gigabyte batch. They also cover 0×0 batches, typed empty columns and populated batches. [Core tests](../../../../finstack-quant/core/src/table.rs) cover invalid names, inconsistent lengths and malformed restored state.

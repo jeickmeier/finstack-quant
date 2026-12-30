@@ -92,13 +92,15 @@ values and annotations. IPC byte ordering is unspecified.
 - Zero rows with columns export with the schema preserved.
 - The exported batch receives the envelope's explicit row count. The core
   table contract requires zero rows for a table with no columns.
-- `TableEnvelope::new` and envelope serde validate names and shape. Callers
-  passing a table assembled through public fields must validate it before
-  export until the adapter enforces core admission itself.
-- String columns use signed 32-bit offsets. Keep the total present UTF-8 bytes
-  in each column within `i32::MAX` to avoid an Arrow construction panic. The
-  accepted preflight and its column-specific validation error are tracked in
+- Core validates names and shape at construction and restoration.
+  `to_record_batch` revalidates the envelope before allocating arrays.
+- Both string variants use signed 32-bit offsets. The adapter checks each
+  column for at most `i32::MAX` present UTF-8 bytes before building any arrays.
+  Empty strings and nulls contribute zero bytes. Overflow returns
+  `Error::Validation` naming the column. See
   [ARROW-003](../../docs/decisions/financial/arrow-interchange/03-envelope-boundary-and-batch-assembly.md).
+- Producers choose monetary precision. Statements long format supplies exact
+  decimal text in `amount` with `currency`. Float64 values alone can lose cents.
 
 ## Quick start
 
@@ -127,7 +129,8 @@ fn export() -> finstack_quant_core::Result<()> {
 Rust producers build a `TableEnvelope`; the Python binding converts it with
 `to_record_batch` and wraps the batch as `finstack_quant.core.table.ArrowTable`,
 which implements the Arrow PyCapsule C-stream protocol
-(`__arrow_c_stream__`). Host tools consume it zero-copy:
+(`__arrow_c_stream__`). PyArrow can read annotations from the schema.
+DataFrame consumers can read the values and may copy data or drop annotations.
 
 ```python
 import pyarrow as pa
@@ -144,12 +147,12 @@ arrow_table.num_columns  # int
 arrow_table.column_names()  # list[str], declaration order
 ```
 
-Producers that return an `ArrowTable`:
+Examples of producers that return an `ArrowTable`
 
 | Python method | Owner |
 |---------------|-------|
-| `to_arrow_long()`, `to_arrow_wide()` | `finstack_quant.statements.StatementResult` |
-| `to_arrow_positions()` | `finstack_quant.portfolio.PortfolioValuation` |
+| `to_arrow(orient="long")`, `to_arrow(orient="wide")` | `finstack_quant.statements.StatementResult` |
+| `to_arrow()` | `finstack_quant.portfolio.PortfolioValuation` |
 | `to_arrow(...)` | `finstack_quant.analytics.Performance` |
 | `to_arrow(metrics)` | `finstack_quant.statements_analytics.ScenarioResults` |
 
@@ -167,17 +170,15 @@ type rather than a binding of the Rust envelope types. See
 ## Verification
 
 ```bash
-cargo fmt -p finstack-quant-arrow
-cargo clippy -p finstack-quant-arrow --all-features -- -D warnings
-cargo nextest run -p finstack-quant-arrow
-RUSTDOCFLAGS='-D warnings' cargo doc -p finstack-quant-arrow --no-deps
+mise run rust-lint-crate -- finstack-quant-arrow
+mise run rust-test-crate -- finstack-quant-arrow
 ```
 
-Doctests for this crate run as part of the workspace doctest pass (`mise run
-rust-test --doctest`); the project rule is to avoid invoking bare `cargo test`.
-
-Python host-interop (optional, after `mise run python-build`):
+The workspace doctest pass includes the crate examples. For Python host
+interoperability, run `mise run python-build` followed by
 
 ```bash
-uv run pytest finstack-quant-py/tests/test_arrow_interchange.py finstack-quant-py/tests/test_to_arrow_producers.py
+uv run pytest finstack-quant-py/tests/test_arrow_interchange.py \
+  finstack-quant-py/tests/test_core_table_arrow.py \
+  finstack-quant-py/tests/test_to_arrow_producers.py
 ```

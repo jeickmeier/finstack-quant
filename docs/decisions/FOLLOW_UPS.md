@@ -1727,9 +1727,9 @@ requiring reproduction, adoption choices and missing validation are distinct.
   parameter and registry versions, collateral/netting scope, risk allocation,
   estimator and horizon conventions, and regulatory/XVA approximation domains.
   Their implemented formulas and labels do not establish current compliance.
-- **Features and Arrow interchange (covenants closed 2026-12-28):** review
-  panel and window semantics, nonfinite/missing-value behavior, numerical
-  transform domains, and export schema/precision/metadata contracts. Keep
+- **Features (covenants closed 2026-12-28):** review
+  panel and window semantics, nonfinite/missing-value behavior, and numerical
+  transform domains. Keep
   checked-construction guarantees distinct from public-field, deserialization
   and downstream validation paths. The 13 covenants methodology records and
   their backlog items were implemented, reconciled, and closed on 2026-12-28;

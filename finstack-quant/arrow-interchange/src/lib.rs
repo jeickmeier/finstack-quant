@@ -69,6 +69,21 @@ pub const ROLE_METADATA_KEY: &str = "finstack:role";
 /// value is the table-level `TableEnvelope::metadata` map.
 pub const METADATA_KEY: &str = "finstack:metadata";
 
+// Utf8 stores cumulative byte offsets in i32. Check the whole envelope
+// before asking Arrow to allocate any arrays.
+fn check_utf8_offsets<'a>(name: &str, values: impl Iterator<Item = Option<&'a str>>) -> Result<()> {
+    let end = values.flatten().try_fold(0_i32, |offset, value| {
+        offset.checked_add(i32::try_from(value.len()).ok()?)
+    });
+    if end.is_none() {
+        return Err(Error::Validation(format!(
+            "column '{name}': Utf8 payload exceeds {} bytes",
+            i32::MAX
+        )));
+    }
+    Ok(())
+}
+
 /// Build the Arrow field + array for one envelope column.
 fn column_to_arrow(column: &TableColumn) -> Result<(Field, ArrayRef)> {
     let (data_type, nullable, array): (DataType, bool, ArrayRef) = match &column.data {
@@ -177,7 +192,8 @@ fn column_to_arrow(column: &TableColumn) -> Result<(Field, ArrayRef)> {
 /// # Errors
 ///
 /// Returns [`Error::Validation`] if envelope validation, metadata serialization
-/// or Arrow record batch construction fails.
+/// or Arrow record batch construction fails, or if the present strings in
+/// any one column exceed [`i32::MAX`] UTF-8 bytes in total.
 ///
 /// # Examples
 ///
@@ -194,6 +210,17 @@ fn column_to_arrow(column: &TableColumn) -> Result<(Field, ArrayRef)> {
 /// ```
 pub fn to_record_batch(table: &TableEnvelope) -> Result<RecordBatch> {
     table.validate()?;
+    for column in table.get_columns() {
+        match &column.data {
+            TableColumnData::String(values) => {
+                check_utf8_offsets(&column.name, values.iter().map(|s| Some(s.as_str())))?;
+            }
+            TableColumnData::NullableString(values) => {
+                check_utf8_offsets(&column.name, values.iter().map(Option::as_deref))?;
+            }
+            _ => {}
+        }
+    }
     let mut fields = Vec::with_capacity(table.get_columns().len());
     let mut arrays: Vec<ArrayRef> = Vec::with_capacity(table.get_columns().len());
     for column in table.get_columns() {
@@ -217,9 +244,13 @@ pub fn to_record_batch(table: &TableEnvelope) -> Result<RecordBatch> {
 
 #[cfg(test)]
 mod tests {
-    use super::{METADATA_KEY, ROLE_METADATA_KEY, to_record_batch};
-    use arrow::array::{BooleanArray, Date32Array};
-    use arrow::datatypes::DataType;
+    use super::{check_utf8_offsets, to_record_batch};
+    use arrow::array::{
+        Array, AsArray, BooleanArray, Date32Array, Float64Array, Int64Array, StringArray,
+        UInt32Array,
+    };
+    use arrow::datatypes::{DataType, Float64Type, Int64Type, UInt32Type};
+    use finstack_quant_core::Error;
     use finstack_quant_core::dates::parse_iso_date;
     use finstack_quant_core::table::{
         TableColumn, TableColumnData, TableColumnRole, TableEnvelope,
@@ -241,11 +272,14 @@ mod tests {
 
         TableEnvelope::new(
             vec![
-                TableColumn::new("id", TableColumnData::String(vec!["a".into(), "b".into()]))
-                    .with_role(TableColumnRole::Dimension),
+                TableColumn::new(
+                    "id",
+                    TableColumnData::String(vec!["東京".into(), "é".into()]),
+                )
+                .with_role(TableColumnRole::Dimension),
                 TableColumn::new(
                     "label",
-                    TableColumnData::NullableString(vec![Some("x".into()), None]),
+                    TableColumnData::NullableString(vec![Some(String::new()), None]),
                 )
                 .with_role(TableColumnRole::Attribute),
                 TableColumn::new("pv", TableColumnData::Float64(vec![1.5, -2.25]))
@@ -310,77 +344,234 @@ mod tests {
             assert_eq!(field.is_nullable(), *nullable, "field {name}");
         }
 
+        for (index, role) in [
+            (0, "dimension"),
+            (1, "attribute"),
+            (2, "measure"),
+            (6, "index"),
+        ] {
+            assert_eq!(schema.field(index).metadata()["finstack:role"], role);
+        }
+        assert_eq!(schema.field(0).metadata().len(), 1);
+        assert!(schema.field(3).metadata().is_empty());
         assert_eq!(
-            schema.field(0).metadata().get(ROLE_METADATA_KEY),
-            Some(&"dimension".to_string())
+            serde_json::from_str::<serde_json::Value>(
+                &schema.field(2).metadata()["finstack:metadata"]
+            )
+            .unwrap(),
+            json!({"unit": "USD", "scale": 2})
         );
         assert_eq!(
-            schema.field(6).metadata().get(ROLE_METADATA_KEY),
-            Some(&"index".to_string())
+            serde_json::from_str::<serde_json::Value>(&schema.metadata()["finstack:metadata"])
+                .unwrap(),
+            json!({"kind": "unit_test", "orientation": "long"})
         );
-        let pv_meta = schema.field(2).metadata().get(METADATA_KEY).unwrap();
-        assert_eq!(pv_meta, r#"{"unit":"USD","scale":2}"#);
-        let table_meta = schema.metadata().get(METADATA_KEY).unwrap();
-        assert_eq!(table_meta, r#"{"kind":"unit_test","orientation":"long"}"#);
-        // Nulls became validity-bitmap nulls.
-        assert_eq!(batch.column(1).null_count(), 1);
-        assert_eq!(batch.column(3).null_count(), 1);
-
-        let flag = batch
-            .column(9)
-            .as_any()
-            .downcast_ref::<BooleanArray>()
-            .unwrap();
-        assert_eq!(flag.iter().collect::<Vec<_>>(), vec![Some(false), None]);
-        let date = batch
-            .column(10)
-            .as_any()
-            .downcast_ref::<Date32Array>()
-            .unwrap();
-        assert_eq!(date.values().as_ref(), &[-1, 0]);
-        let date_opt = batch
-            .column(11)
-            .as_any()
-            .downcast_ref::<Date32Array>()
-            .unwrap();
-        assert_eq!(date_opt.iter().collect::<Vec<_>>(), vec![None, Some(0)]);
     }
 
     #[test]
-    fn arrow_preserves_full_signed_counts_and_distinguishes_nan_from_null() {
-        use arrow::array::{Array, Float64Array, Int64Array};
+    fn every_variant_preserves_values_and_validity_in_row_order() {
+        let batch = to_record_batch(&full_envelope()).unwrap();
+        let expected: [&dyn Array; 12] = [
+            &StringArray::from(vec!["東京", "é"]),
+            &StringArray::from(vec![Some(""), None]),
+            &Float64Array::from(vec![1.5, -2.25]),
+            &Float64Array::from(vec![Some(0.5), None]),
+            &UInt32Array::from(vec![1, 2]),
+            &UInt32Array::from(vec![None, Some(7)]),
+            &Int64Array::from(vec![-5, 5]),
+            &Int64Array::from(vec![Some(-1), None]),
+            &BooleanArray::from(vec![true, false]),
+            &BooleanArray::from(vec![Some(false), None]),
+            &Date32Array::from(vec![-1, 0]),
+            &Date32Array::from(vec![None, Some(0)]),
+        ];
+        for (index, array) in expected.into_iter().enumerate() {
+            assert_eq!(batch.column(index).as_ref(), array, "column {index}");
+        }
+    }
+
+    #[test]
+    fn full_width_integers_and_nonfinite_values_remain_present() {
+        use TableColumnData as Data;
         let table = TableEnvelope::new(
             vec![
+                TableColumn::new("signed", Data::Int64(vec![i64::MIN, i64::MAX, 0, -1, 1])),
                 TableColumn::new(
-                    "count",
-                    TableColumnData::NullableInt64(vec![Some(i64::MIN), None, Some(i64::MAX)]),
+                    "signed_opt",
+                    Data::NullableInt64(vec![Some(i64::MIN), None, Some(i64::MAX), None, None]),
+                ),
+                TableColumn::new("unsigned", Data::UInt32(vec![0, u32::MAX, 1, 2, 3])),
+                TableColumn::new(
+                    "unsigned_opt",
+                    Data::NullableUInt32(vec![Some(u32::MAX), None, Some(0), None, None]),
                 ),
                 TableColumn::new(
                     "value",
-                    TableColumnData::NullableFloat64(vec![Some(f64::NAN), None, Some(-0.0)]),
+                    Data::Float64(vec![f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -0.0, 0.0]),
+                ),
+                TableColumn::new(
+                    "value_opt",
+                    Data::NullableFloat64(vec![
+                        Some(f64::NAN),
+                        Some(f64::INFINITY),
+                        Some(f64::NEG_INFINITY),
+                        Some(-0.0),
+                        None,
+                    ]),
                 ),
             ],
             Default::default(),
         )
         .unwrap();
         let batch = to_record_batch(&table).unwrap();
-        let counts = batch
-            .column(0)
-            .as_any()
-            .downcast_ref::<Int64Array>()
-            .unwrap();
+        let signed = batch.column(0).as_primitive::<Int64Type>();
+        let signed_opt = batch.column(1).as_primitive::<Int64Type>();
+        let unsigned = batch.column(2).as_primitive::<UInt32Type>();
+        let unsigned_opt = batch.column(3).as_primitive::<UInt32Type>();
+        assert_eq!(signed.values().as_ref(), &[i64::MIN, i64::MAX, 0, -1, 1]);
         assert_eq!(
-            counts.iter().collect::<Vec<_>>(),
-            [Some(i64::MIN), None, Some(i64::MAX)]
+            signed_opt.iter().collect::<Vec<_>>(),
+            [Some(i64::MIN), None, Some(i64::MAX), None, None]
         );
-        let values = batch
-            .column(1)
-            .as_any()
-            .downcast_ref::<Float64Array>()
-            .unwrap();
-        assert!(values.is_valid(0) && values.value(0).is_nan());
-        assert!(values.is_null(1));
-        assert_eq!(values.value(2).to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(unsigned.values().as_ref(), &[0, u32::MAX, 1, 2, 3]);
+        assert_eq!(
+            unsigned_opt.iter().collect::<Vec<_>>(),
+            [Some(u32::MAX), None, Some(0), None, None]
+        );
+        let required = batch.column(4).as_primitive::<Float64Type>();
+        let optional = batch.column(5).as_primitive::<Float64Type>();
+        for values in [required, optional] {
+            assert!(values.is_valid(0) && values.value(0).is_nan());
+            assert!(values.is_valid(1) && values.value(1) == f64::INFINITY);
+            assert!(values.is_valid(2) && values.value(2) == f64::NEG_INFINITY);
+            assert!(values.is_valid(3) && values.value(3).to_bits() == (-0.0_f64).to_bits());
+        }
+        assert_eq!(required.value(4).to_bits(), 0);
+        assert!(optional.is_null(4));
+    }
+
+    #[test]
+    fn nullable_fields_keep_their_types_when_empty_all_null_or_all_present() {
+        use TableColumnData as Data;
+        let epoch = parse_iso_date("1970-01-01").unwrap();
+        let cases = [
+            (
+                DataType::Utf8,
+                Data::NullableString(vec![]),
+                Data::NullableString(vec![None]),
+                Data::NullableString(vec![Some("é".into())]),
+            ),
+            (
+                DataType::Float64,
+                Data::NullableFloat64(vec![]),
+                Data::NullableFloat64(vec![None]),
+                Data::NullableFloat64(vec![Some(0.0)]),
+            ),
+            (
+                DataType::UInt32,
+                Data::NullableUInt32(vec![]),
+                Data::NullableUInt32(vec![None]),
+                Data::NullableUInt32(vec![Some(0)]),
+            ),
+            (
+                DataType::Int64,
+                Data::NullableInt64(vec![]),
+                Data::NullableInt64(vec![None]),
+                Data::NullableInt64(vec![Some(-1)]),
+            ),
+            (
+                DataType::Boolean,
+                Data::NullableBoolean(vec![]),
+                Data::NullableBoolean(vec![None]),
+                Data::NullableBoolean(vec![Some(false)]),
+            ),
+            (
+                DataType::Date32,
+                Data::NullableDate(vec![]),
+                Data::NullableDate(vec![None]),
+                Data::NullableDate(vec![Some(epoch)]),
+            ),
+        ];
+        for (dtype, empty, missing, present) in cases {
+            for (data, rows, nulls) in [(empty, 0, 0), (missing, 1, 1), (present, 1, 0)] {
+                let table =
+                    TableEnvelope::new(vec![TableColumn::new("field", data)], IndexMap::new())
+                        .unwrap();
+                let batch = to_record_batch(&table).unwrap();
+                assert_eq!(batch.num_rows(), rows);
+                assert_eq!(batch.column(0).null_count(), nulls);
+                assert_eq!(batch.column(0).data_type(), &dtype);
+                assert!(batch.schema().field(0).is_nullable());
+                assert!(batch.schema().field(0).metadata().is_empty());
+                assert!(batch.schema().metadata().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn repeated_exports_keep_nested_metadata_scoped_and_embedded_text_literal() {
+        let field_meta = IndexMap::from([
+            ("finstack:role".into(), json!("inner")),
+            (
+                "details".into(),
+                json!({"tags": [true, null, "東京"], "text": "{invalid"}),
+            ),
+        ]);
+        let table_meta = IndexMap::from([("details".into(), json!({"tags": [], "scale": null}))]);
+        let table = TableEnvelope::new(
+            vec![
+                TableColumn::new("Price", TableColumnData::UInt32(vec![7]))
+                    .with_role(TableColumnRole::Measure)
+                    .with_metadata(field_meta.clone()),
+                TableColumn::new("price", TableColumnData::Boolean(vec![false]))
+                    .with_metadata(IndexMap::from([("source".into(), json!(null))])),
+                TableColumn::new("other", TableColumnData::Boolean(vec![true]))
+                    .with_metadata(IndexMap::new()),
+            ],
+            table_meta.clone(),
+        )
+        .unwrap();
+        let batch = to_record_batch(&table).unwrap();
+        assert_eq!(batch, to_record_batch(&table).unwrap());
+        let schema = batch.schema();
+        assert_eq!(schema.field(0).name(), "Price");
+        assert_eq!(schema.field(1).name(), "price");
+        assert_eq!(schema.field(0).metadata()["finstack:role"], "measure");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(
+                &schema.field(0).metadata()["finstack:metadata"]
+            )
+            .unwrap(),
+            json!(field_meta)
+        );
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&schema.metadata()["finstack:metadata"])
+                .unwrap(),
+            json!(table_meta)
+        );
+        assert_eq!(schema.field(1).metadata().len(), 1);
+        assert_eq!(
+            schema.field(1).metadata()["finstack:metadata"],
+            r#"{"source":null}"#
+        );
+        assert!(schema.field(2).metadata().is_empty());
+    }
+
+    #[test]
+    fn utf8_offsets_count_present_bytes_and_reject_the_first_byte_past_i32_max() {
+        // Borrow one 64 KiB block repeatedly. 32,767 blocks and a 65,535-byte
+        // tail reach the exact limit without allocating a multi-gigabyte array.
+        let block = "é".repeat(32_768);
+        let tail = "x".repeat(65_535);
+        let at_limit =
+            std::iter::repeat_n(Some(block.as_str()), 32_767).chain([Some(tail.as_str())]);
+        for padding in [vec![], vec![None, Some(""), None]] {
+            let values = at_limit.clone().chain(padding);
+            check_utf8_offsets("names", values.clone()).unwrap();
+            let error = check_utf8_offsets("names", values.chain([Some("x")])).unwrap_err();
+            assert!(matches!(error, Error::Validation(message)
+                if message == "column 'names': Utf8 payload exceeds 2147483647 bytes"));
+        }
     }
 
     #[test]

@@ -8,6 +8,7 @@ values of the existing pandas exports exactly, including null handling.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 import json
 import math
 
@@ -17,6 +18,7 @@ import pytest
 
 from finstack_quant import analytics, statements
 from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio import Portfolio, value_portfolio
 
@@ -121,11 +123,44 @@ def test_polars_roundtrip_matches_values_exactly() -> None:
     assert df_pl.get_column("amount").null_count() == df_pl.height
 
 
-def test_arrow_table_is_reusable_across_consumers() -> None:
-    at = _statement_result().to_arrow("long")
-    first = pa.table(at)
-    second = pa.table(at)  # fresh stream per __arrow_c_stream__ call
-    assert first.equals(second)
+def test_statement_money_and_roles_survive_repeated_streams_and_ipc() -> None:
+    # At 2**53 adjacent binary64 values are two dollars apart. The cent
+    # belongs to the exact amount string and cannot survive in "value".
+    builder = statements.ModelBuilder("precise")
+    builder.periods("2025Q1..2025Q1")
+    builder.value_money("cash", [("2025Q1", Money.from_decimal(Decimal("9007199254740992.01"), "USD"))])
+    exported = statements.Evaluator().evaluate(builder.build()).to_arrow("long")
+    first = pa.table(exported)
+    roles = {
+        "node_id": b"dimension",
+        "period_id": b"index",
+        "status": b"attribute",
+        "value": b"measure",
+        "amount": b"measure",
+        "currency": b"attribute",
+        "value_type": b"attribute",
+        "reason": b"attribute",
+        "source": b"attribute",
+    }
+    assert first.column_names == list(roles)
+    for field in first.schema:
+        assert field.metadata == {b"finstack:role": roles[field.name]}
+    assert json.loads(first.schema.metadata[b"finstack:metadata"]) == {"layout": "long", "source": "statement_result"}
+    assert first.schema.field("amount").type == pa.string()
+    assert first.schema.field("amount").nullable
+    assert first.schema.field("value").type == pa.float64()
+    assert first.column("amount").to_pylist() == ["9007199254740992.01"]
+    assert first.column("currency").to_pylist() == ["USD"]
+    assert first.column("value").to_pylist() == [9007199254740992.0]
+
+    for table in (exported, ArrowTable.from_ipc(exported.to_ipc())):
+        assert first.equals(pa.table(table), check_metadata=True)
+        assert first.equals(table.to_pyarrow(), check_metadata=True)
+        for frame in (pl.DataFrame(table), table.to_pandas()):
+            assert list(frame.columns) == list(roles)
+            assert frame["amount"].to_list() == ["9007199254740992.01"]
+            assert frame["currency"].to_list() == ["USD"]
+            assert frame["value"].to_list() == [9007199254740992.0]
 
 
 def test_to_arrow_wide_shape() -> None:

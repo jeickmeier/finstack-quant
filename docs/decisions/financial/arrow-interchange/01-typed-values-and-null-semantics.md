@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17 for typed Arrow export and preservation of missing and nonfinite results.
 
-**Implementation status:** Both Float64 JSON variants preserve nonfinite values. Direct Arrow conversion retains the validity bitmap.
+**Implementation status:** All twelve column variants export with the declared type and nullability. Both Float64 JSON variants preserve nonfinite values.
 
-**Validation status:** Both Arrow batch unit tests and the core nonnullable Float64 nonfinite round-trip regression passed on 2026-11-17. Nullable Float64 JSON behavior was reviewed in source. Payload edge cases and host fidelity remain to be qualified.
+**Validation status:** On 2026-12-30 the adapter tests covered every payload type and all six nullable variants. Python tests covered exact monetary text, host scalar fidelity and IPC.
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. [Scope and exact coverage](README.md).
 
@@ -22,36 +22,26 @@ The [crate contract](../../../../finstack-quant/arrow-interchange/README.md) sel
 
 ## Ordered conversion and selection
 
-1. Match `TableColumnData` exhaustively. `String` and `NullableString` produce `Utf8`; `Float64` variants produce `Float64`; `UInt32` variants produce `UInt32`; `Int64` variants produce `Int64`; `Boolean` produces `Boolean`. There is no nullable Boolean variant in the input enum, no unsupported-type fallback, and no sampling-based inference.
-2. Traverse each string vector in source order. Nonnullable strings use `StringArray::from_iter_values`; nullable strings map `Option<String>` to `Option<&str>` and collect an array. Text is copied into Arrow storage. Empty text remains an empty string; `None` is distinct from empty text. Rust strings already have UTF-8 validity; the adapter performs no text normalization.
-3. Clone each numeric/Boolean vector into the corresponding Arrow array constructor. Source `u32` and `i64` retain their integer widths and signs; integers never pass through `f64`, including `i64` values beyond binary64's exact-integer range. Floating values remain binary64; no cast, rounding, currency quantization or compensated accumulation occurs. Primitive bit patterns are handed to Arrow without arithmetic; bit-pattern preservation through every downstream consumer is not independently qualified here.
-4. Set field nullability from the enum arm, not the values. `NullableFloat64([Some(x)])` remains a nullable field; an empty nullable column also retains that declaration. Each `None` becomes an invalid/null slot. `Some(NaN)`, `Some(+∞)` and `Some(−∞)` remain valid/present floating slots; nonnullable Float64 likewise allows them. Neither zero nor NaN is synthesized for a missing value. Physical values under null slots are not a consumer-facing payload guarantee.
-5. Hand the typed array and field to [schema construction](02-schema-order-and-metadata.md) and [batch assembly](03-envelope-boundary-and-batch-assembly.md). Every column has the same row order as its input; the adapter performs no alignment, filtering or imputation.
+1. Match `TableColumnData` exhaustively. Each required and nullable pair selects one of `Utf8`, `Float64`, `UInt32`, `Int64`, `Boolean` and `Date32`. The [type map](../../../../finstack-quant/arrow-interchange/README.md#column-type-map) lists all twelve variants.
+2. Copy strings in source order after the [UTF-8 preflight](03-envelope-boundary-and-batch-assembly.md). Empty text remains present. Rust strings contain valid UTF-8 and the adapter applies no normalization.
+3. Copy numbers and Booleans directly. Unsigned 32-bit and signed 64-bit integers keep their widths, including integers outside the exact range of binary64. Convert calendar dates to signed days since 1970-01-01.
+4. Set field nullability from the variant even for empty, all-null and all-present columns. Only `None` clears validity. NaN, infinities and signed zeros remain present. Physical values under null slots have no consumer-facing meaning.
+5. Pass each field and array to [schema construction](02-schema-order-and-metadata.md) in declaration order. Rows stay in producer order.
 
 ## Precision, time and JSON boundaries
 
-The envelope has no Date, Timestamp, Duration, Decimal, Binary, list, struct, categorical or extension-type variant. A date-looking string remains `Utf8`; an epoch-like `Int64` remains an integer with no inferred time unit or timezone. The inspected statements producer formats `PeriodId` as text before calling this boundary. No day-count or calendar operation occurs here.
+Only calendar date variants become `Date32`. A date-looking string stays text and an integer has no inferred time unit. The adapter applies no day count, timezone conversion or financial convention.
 
-Float64 columns do not acquire Decimal precision from a currency label. The inspected portfolio producer calls `Money::amount()` before constructing its floating column; this adapter cannot recover precision already lost upstream. Contractual amount fidelity and rounding must be qualified at that producer boundary under ADR 0020. Similarly, metadata such as `unit`, `currency` or `scale` is copied, not enforced.
+The [Statements long export](../../../../finstack-quant/statements/src/evaluator/export.rs) supplies normalized exact decimal text in `amount` alongside `currency` and an analytical Float64 `value`. A USD input of `9007199254740992.01` retains its cent in the text. At that magnitude binary64 spacing is two dollars, so the numeric field holds `9007199254740992.0`. Consumers requiring contractual precision need the amount and currency together. The [portfolio position export](../../../../finstack-quant/portfolio/src/dataframe/valuation.rs) calls `Money::amount()` upstream. Its Float64 columns and currency labels cannot recover discarded precision.
 
-Direct export builds Arrow arrays from typed values. The [JSON adapters](../../../../finstack-quant/core/src/table.rs) encode present NaN and infinities as sentinel strings and reserve null for missing values in nullable columns.
+The [core JSON adapters](../../../../finstack-quant/core/src/table.rs) encode present nonfinite values with sentinel strings. Direct Arrow export takes typed inputs without a JSON conversion.
 
 ## Alternatives, limitations and failures
 
-Plain Float64 preserves model outputs, including undefined values, without deciding their financial validity. Mapping NaN to null would merge distinct states unless a producer explicitly selects that policy; rejecting all nonfinite values would also exclude outputs that legitimately report undefined results. ADR 0009 requires a stated policy at the owning operation, not either global replacement.
-
-Decimal and temporal Arrow types would express richer contracts but require corresponding canonical envelope variants and explicit producer conventions. They cannot safely be inferred from a column name or metadata. Lossless text representations are another producer-level choice with different host arithmetic behavior. Neither alternative is selected here.
-
-Supported primitive values have no adapter range check beyond their Rust type; no finite-value error is returned. UTF-8 storage limits and allocation failures occur during array construction and are addressed in ARROW-003. There is no import adapter to establish Arrow-to-envelope round-trip or idempotence; repeated direct exports are read-only reconstructions, not a transform that consumes its own output.
+Replacing NaN with null would merge states a producer may distinguish. Rejecting all nonfinite values would exclude legitimate undefined results. ADR 0009 assigns availability and validity to the owning operation. Decimal and timestamp fields would require explicit envelope variants and producer conventions. Metadata alone cannot select those representations.
 
 ## Evidence and limitations
 
-- **Implementation:** [adapter `column_to_arrow`, lines 75–124](../../../../finstack-quant/arrow-interchange/src/lib.rs), [core variants and serde attributes, lines 236–271](../../../../finstack-quant/core/src/table.rs), [statement producer](../../../../finstack-quant/statements/src/evaluator/export.rs), and [portfolio producer](../../../../finstack-quant/portfolio/src/dataframe/valuation.rs). These establish transformation and responsibility boundaries.
-- **Local test evidence:** `to_record_batch_maps_types_nullability_and_metadata` in [adapter tests](../../../../finstack-quant/arrow-interchange/src/lib.rs) constructs all nine variants and asserts their types/nullability, but only checks null counts for the nullable string and Float64 columns. It does not assert all array values or integer extrema.
-- **Host evidence:** [Python tests](../../../../finstack-quant-py/tests/test_arrow_interchange.py) compare ordinary finite statement values between Arrow and pandas/Polars and check scalar-null columns. These comparisons share producer data; they are not independent financial reference values or exhaustive transport qualification.
-- **Step verdict:** Enum dispatch and copying match the direct export contract by inspection. The 2026-12-30 core tests distinguish missing values from all three nonfinite sentinels.
-
-## Follow-up tracking
-
-Further transport qualification is tracked in the
-[Arrow-interchange follow-ups](../FOLLOW_UPS.md#arrow-interchange).
+- [Rust adapter tests](../../../../finstack-quant/arrow-interchange/src/lib.rs) compare every array with fixed values, including dates before the epoch, Unicode, empty text and missing entries. Additional cases cover integer extrema, signed zeros, NaN, both infinities and nullable columns with no rows, no nulls or only nulls.
+- [Statement producer tests](../../../../finstack-quant-py/tests/test_arrow_interchange.py) pass an exact Decimal through the evaluator, export, repeated C streams and IPC. [Host tests](../../../../finstack-quant-py/tests/test_core_table_arrow.py) use independently supplied IPC values to check full-width integers, nulls, signed zero and nonfinite values through PyArrow, Polars, native dictionaries and pandas.
+- These checks qualify transport. They make no claim about pricing accuracy, preservation of NaN payload bits or an inverse Arrow-to-envelope conversion.

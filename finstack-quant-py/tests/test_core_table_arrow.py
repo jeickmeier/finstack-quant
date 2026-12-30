@@ -144,6 +144,53 @@ def _native_arrow_table(table: pa.Table) -> ArrowTable:
     return ArrowTable.from_ipc(sink.getvalue().to_pybytes())
 
 
+def test_arrow_ipc_and_stream_keep_nested_metadata_and_empty_nullable_fields() -> None:
+    schema = pa.schema(
+        [
+            pa.field("label", pa.string(), metadata={b"finstack:metadata": b'{"tags":[null,{"code":"A"}]}'}),
+            pa.field("units", pa.int64()),
+            pa.field("available", pa.bool_()),
+            pa.field("as_of", pa.date32()),
+            pa.field("count", pa.uint32()),
+            pa.field("value", pa.float64()),
+        ],
+        metadata={b"finstack:metadata": b'{"tags":{"source":null}}'},
+    )
+    empty = _native_arrow_table(schema.empty_table())
+    for table in (empty, ArrowTable.from_ipc(empty.to_ipc())):
+        assert pa.table(table).schema.equals(schema, check_metadata=True)
+        assert table.num_rows == 0
+        assert table.to_polars().dtypes == [pl.String, pl.Int64, pl.Boolean, pl.Date, pl.UInt32, pl.Float64]
+        assert list(table.to_pandas().columns) == schema.names
+
+
+def test_host_conversions_distinguish_nan_null_and_signed_zero() -> None:
+    table = _native_arrow_table(
+        pa.table({
+            "label": ["", None, "東京", "é", "a"],
+            "units": pa.array([-9223372036854775808, None, 9007199254740993, 0, 9223372036854775807], pa.int64()),
+            "value": [math.nan, None, -0.0, math.inf, -math.inf],
+        })
+    )
+    restored = ArrowTable.from_ipc(table.to_ipc())
+    pandas = restored.to_pandas()
+    for columns, missing in (
+        (pa.table(restored).to_pydict(), None),
+        (restored.to_polars().to_dict(as_series=False), None),
+        (restored.to_dict(), None),
+        (pandas, pd.NA),
+    ):
+        assert list(columns["label"]) == ["", missing, "東京", "é", "a"]
+        assert list(columns["units"]) == [-9223372036854775808, missing, 9007199254740993, 0, 9223372036854775807]
+        values = columns["value"]
+        assert math.isnan(values[0])
+        assert values[1] is missing
+        assert values[2] == 0.0
+        assert math.copysign(1.0, values[2]) == -1.0
+        assert values[3] == math.inf
+        assert values[4] == -math.inf
+
+
 def test_arrow_table_native_exports_preserve_scalars(monkeypatch: pytest.MonkeyPatch) -> None:
     """All three native exports preserve scale, precision, dates, and nulls."""
     large_signed = 2**53 + 1
