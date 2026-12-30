@@ -1,0 +1,181 @@
+{
+  "$defs": {
+    "VineFamily": {
+      "description": "Bivariate copula families. Rotation reflects the root at 90 degrees,\nboth margins at 180 and the child at 270. Rotated strengths are positive.",
+      "oneOf": [
+        {
+          "const": "independence",
+          "description": "Independent uniforms, no fitted parameter.",
+          "type": "string"
+        },
+        {
+          "const": "gaussian",
+          "description": "Gaussian copula with fitted correlation.",
+          "type": "string"
+        },
+        {
+          "const": "student_t",
+          "description": "Student t copula with fitted correlation and caller-specified degrees of freedom.",
+          "type": "string"
+        },
+        {
+          "const": "clayton",
+          "description": "Lower-tail Clayton.",
+          "type": "string"
+        },
+        {
+          "const": "clayton90",
+          "description": "Clayton with reflected root.",
+          "type": "string"
+        },
+        {
+          "const": "clayton180",
+          "description": "Survival Clayton with both margins reflected.",
+          "type": "string"
+        },
+        {
+          "const": "clayton270",
+          "description": "Clayton with reflected child.",
+          "type": "string"
+        },
+        {
+          "const": "gumbel",
+          "description": "Upper-tail Gumbel.",
+          "type": "string"
+        },
+        {
+          "const": "gumbel90",
+          "description": "Gumbel with reflected root.",
+          "type": "string"
+        },
+        {
+          "const": "gumbel180",
+          "description": "Survival Gumbel with both margins reflected.",
+          "type": "string"
+        },
+        {
+          "const": "gumbel270",
+          "description": "Gumbel with reflected child.",
+          "type": "string"
+        },
+        {
+          "const": "frank",
+          "description": "Frank with signed dependence parameter.",
+          "type": "string"
+        }
+      ]
+    },
+    "VineSelection": {
+      "description": "Choice of family at each conditional pair.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Fit one specified family per edge.",
+          "properties": {
+            "families": {
+              "description": "Triangular rows of lengths k−1 down to one. Row i links root i\nto each subsequent column conditional on all preceding columns.",
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/VineFamily"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "mode": {
+              "const": "per_edge",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode",
+            "families"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Select the smallest training AIC on each edge independently.",
+          "properties": {
+            "families": {
+              "description": "Nonempty distinct families. Exact AIC ties favor the first listed.",
+              "items": {
+                "$ref": "#/$defs/VineFamily"
+              },
+              "type": "array"
+            },
+            "mode": {
+              "const": "automatic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode",
+            "families"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/vine_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Ordered columns, training cutoff, conditional pair families and fixed Student t degrees of freedom when requested.",
+  "examples": [
+    {
+      "names": [
+        "a",
+        "b",
+        "c"
+      ],
+      "selection": {
+        "families": [
+          "independence",
+          "gaussian",
+          "student_t",
+          "clayton",
+          "gumbel",
+          "frank"
+        ],
+        "mode": "automatic"
+      },
+      "student_df": 5.0,
+      "training": 8
+    }
+  ],
+  "properties": {
+    "names": {
+      "description": "Distinct labels in root order, target last.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "selection": {
+      "$ref": "#/$defs/VineSelection",
+      "description": "Edge-specific family assignments or a shared candidate set."
+    },
+    "student_df": {
+      "description": "Common fixed Student t degrees of freedom, greater than two. Required\nexactly when Student t is requested. Omit for other families.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "training": {
+      "description": "Formation prefix length, greater than column count and leaving a holdout.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "names",
+    "training",
+    "selection"
+  ],
+  "title": "VineSpec",
+  "type": "object"
+}

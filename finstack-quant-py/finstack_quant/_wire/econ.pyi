@@ -11993,26 +11993,27 @@ class SingularBlockVar(TypedDict):
     Maximum absolute companion root of the assembled system.
     """
 
-class SparseFit(TypedDict):
+SparseSearch: TypeAlias = Literal["exhaustive", "forward"]
+"""
+Subset search for continuously weighted baskets.
+"""
+
+class SparseSpec(TypedDict):
     """
-    Continuous sparse basket, forward inclusion order and one-step fitted variance shares.
+    Column labels, subset size and exhaustive or forward continuous search.
     """
 
-    lower_bound: float
+    max_legs: int
     """
-    Unrestricted fitted variance share, a lower bound for every subset.
+    Maximum support size, from two through the column count.
     """
-    path: list[float]
+    names: list[str]
     """
-    Fitted variance share for each support size from two to the requested cap.
+    Distinct nonempty security names in panel order.
     """
-    selected: list[str]
+    search: SparseSearch
     """
-    Selected column names in order of inclusion.
-    """
-    weights: list[float]
-    """
-    Full column-order weights, zero outside the subset, largest magnitude normalized to +1.
+    Exact enumeration or greedy expansion from the best pair.
     """
 
 class SpectrumFit(TypedDict):
@@ -14396,6 +14397,25 @@ class VecmSystemSpec(TypedDict):
     Fixed rank or a sequential rule applied before any restrictions.
     """
 
+VineFamily: TypeAlias = Literal[
+    "independence",
+    "gaussian",
+    "student_t",
+    "clayton",
+    "clayton90",
+    "clayton180",
+    "clayton270",
+    "gumbel",
+    "gumbel90",
+    "gumbel180",
+    "gumbel270",
+    "frank",
+]
+"""
+Bivariate copula families. Rotation reflects the root at 90 degrees,
+both margins at 180 and the child at 270. Rotated strengths are positive.
+"""
+
 class VineFit(TypedDict):
     """
     Gaussian C-vine partial correlations and conditional target probabilities.
@@ -14409,6 +14429,57 @@ class VineFit(TypedDict):
     probabilities: list[float]
     """
     Conditional probabilities for the last column, starting at the first held-out row.
+    """
+
+class VineSelectionPerEdge(TypedDict):
+    """
+    Fit one specified family per edge.
+    """
+
+    families: list[list[VineFamily]]
+    """
+    Triangular rows of lengths k−1 down to one. Row i links root i
+    to each subsequent column conditional on all preceding columns.
+    """
+    mode: Literal["per_edge"]
+
+class VineSelectionAutomatic(TypedDict):
+    """
+    Select the smallest training AIC on each edge independently.
+    """
+
+    families: list[VineFamily]
+    """
+    Nonempty distinct families. Exact AIC ties favor the first listed.
+    """
+    mode: Literal["automatic"]
+
+VineSelection: TypeAlias = VineSelectionPerEdge | VineSelectionAutomatic
+"""
+Choice of family at each conditional pair.
+"""
+
+class VineSpec(TypedDict):
+    """
+    Ordered columns, training cutoff, conditional pair families and fixed Student t degrees of freedom when requested.
+    """
+
+    names: list[str]
+    """
+    Distinct labels in root order, target last.
+    """
+    selection: VineSelection
+    """
+    Edge-specific family assignments or a shared candidate set.
+    """
+    student_df: NotRequired[float | None]
+    """
+    Common fixed Student t degrees of freedom, greater than two. Required
+    exactly when Student t is requested. Omit for other families.
+    """
+    training: int
+    """
+    Formation prefix length, greater than column count and leaving a holdout.
     """
 
 class VintageBridgeFit(TypedDict):
@@ -22470,6 +22541,40 @@ class SmoothTransitionSpec(TypedDict):
     Consecutive finite levels, oldest first.
     """
 
+class SparseFit(TypedDict):
+    """
+    Continuous basket with selected subsets, search counts and fitted variance shares at every size.
+    """
+
+    evaluated: list[int]
+    """
+    Subsets evaluated at each size from two through the requested cap.
+    """
+    lower_bound: float
+    """
+    Unrestricted fitted variance share, a lower bound for every subset.
+    """
+    path: list[float]
+    """
+    Fitted variance share for each support size from two to the requested cap.
+    """
+    search: SparseSearch
+    """
+    Search method used at every size.
+    """
+    selected: list[str]
+    """
+    Final selected names in column order for exhaustive search or order of inclusion for forward search.
+    """
+    supports: list[list[str]]
+    """
+    Selected names at each size, aligned with path. Exhaustive subsets need not be nested.
+    """
+    weights: list[float]
+    """
+    Full column-order weights, zero outside the subset, largest magnitude normalized to +1.
+    """
+
 class SpreadStudyDict(TypedDict):
     """
     Training hedge, frozen weights and out-of-sample spread diagnostics.
@@ -23509,6 +23614,32 @@ class VarianceTestsSpec(TypedDict):
     y: list[float]
     """
     Equally spaced levels in chronological order. Use log prices for log returns.
+    """
+
+class VineEdge(TypedDict):
+    """
+    Winning conditional pair estimated on the formation prefix.
+    """
+
+    aic: float
+    """
+    Edge pseudo-AIC, counting one free parameter except for independence.
+    """
+    at_bound: bool
+    """
+    True when an estimated parameter equals a numerical search endpoint.
+    """
+    family: VineFamily
+    """
+    Selected or caller-specified family.
+    """
+    log_likelihood: float
+    """
+    Sum of log copula densities on the training prefix.
+    """
+    parameter: NotRequired[float | None]
+    """
+    Fitted correlation or Archimedean strength. Absent for independence.
     """
 
 class VolatilityForecast(TypedDict):
@@ -25117,6 +25248,32 @@ class MidasFit(TypedDict):
     Upper Gaussian prediction limits in forecast-period order.
     """
 
+class MixedVineFit(TypedDict):
+    """
+    Conditional pair families, fitted parameters, edge scores and held-out target probabilities.
+    """
+
+    edges: list[list[VineEdge]]
+    """
+    Triangular rows in root order. Each row links that root to later columns.
+    """
+    names: list[str]
+    """
+    Column labels in conditioning order with target last.
+    """
+    probabilities: list[float]
+    """
+    Target conditional CDF for every row after the training cutoff.
+    """
+    student_df: NotRequired[float | None]
+    """
+    Fixed degrees of freedom if Student t was among the requested families.
+    """
+    training: int
+    """
+    Number of formation rows.
+    """
+
 class NardlFit(TypedDict):
     """
     Signed response paths, symmetry tests and supported long-run effects in outcome units per driver unit.
@@ -26719,6 +26876,7 @@ __all__ = [
     "MixedVarFit",
     "MixedVarParameters",
     "MixedVarSpec",
+    "MixedVineFit",
     "ModelConfidenceSetFit",
     "ModelConfidenceSetSpec",
     "ModelSearchFit",
@@ -26984,6 +27142,8 @@ __all__ = [
     "SmoothTransitionFit",
     "SmoothTransitionSpec",
     "SparseFit",
+    "SparseSearch",
+    "SparseSpec",
     "SpectrumFit",
     "SpectrumSpec",
     "SplineFit",
@@ -27089,7 +27249,11 @@ __all__ = [
     "VecmSpec",
     "VecmSystemFit",
     "VecmSystemSpec",
+    "VineEdge",
+    "VineFamily",
     "VineFit",
+    "VineSelection",
+    "VineSpec",
     "VintageBridgeFit",
     "VintageBridgeSpec",
     "VolatilityDistribution",

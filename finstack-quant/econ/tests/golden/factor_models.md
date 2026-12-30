@@ -191,8 +191,8 @@ addition to white measurement noise. Gaussian intervals condition
 on fitted parameters. Statsmodels covers the monthly EM smoother
 and mixed-frequency two-step estimates. The joint mixed-frequency
 EM control uses dense R algebra.
-Live Julia comparison and browser resource measurements are outside
-these controls.
+The [Julia comparison](julia/latent_extended.md) covers the paired
+impulse panel, its rank selection and its static reconstruction.
 
 The 2026-12-29 scoped Rust run passed all thirteen
 `factor_models` controls and all nine existing `factors` unit tests.

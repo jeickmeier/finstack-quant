@@ -1,0 +1,34 @@
+name: Econ R comparisons
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reference:
+    name: Stage ${{ matrix.stage }}
+    runs-on: macos-15
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [8, 9, 10]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install CRAN R with macOS binary package support
+        run: brew install --cask r
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+        with:
+          install_args: uv python rust@1.100.1
+          cache: false
+      - name: Build Quant for the fractional and Census comparisons
+        if: matrix.stage == 10
+        run: |
+          mise run --skip-tools python-sync
+          mise run --skip-tools python-build
+      - name: Run R package comparisons
+        run: mise run --skip-tools econ-r-test --stage "${{ matrix.stage }}" --install

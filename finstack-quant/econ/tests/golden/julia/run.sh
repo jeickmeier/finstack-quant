@@ -27,7 +27,11 @@ for name in "${studies[@]}"; do
 done
 if [[ "$list" == true ]]; then exit 0; fi
 
-if ! command -v julia >/dev/null; then
+# An installed optional mise tool can have a shim but no global default.
+if julia_home=$(mise where julia@1.13.5 2>/dev/null); then
+  export PATH="$julia_home/bin:$PATH"
+fi
+if ! julia --version >/dev/null 2>&1; then
   echo "Julia 1.13.5 is required. Run mise run --tool julia@1.13.5 econ-julia-test with the same flags." >&2
   exit 1
 fi

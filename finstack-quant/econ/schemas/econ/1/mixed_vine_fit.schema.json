@@ -1,0 +1,204 @@
+{
+  "$defs": {
+    "VineEdge": {
+      "additionalProperties": false,
+      "description": "Winning conditional pair estimated on the formation prefix.",
+      "properties": {
+        "aic": {
+          "description": "Edge pseudo-AIC, counting one free parameter except for independence.",
+          "format": "double",
+          "type": "number"
+        },
+        "at_bound": {
+          "description": "True when an estimated parameter equals a numerical search endpoint.",
+          "type": "boolean"
+        },
+        "family": {
+          "$ref": "#/$defs/VineFamily",
+          "description": "Selected or caller-specified family."
+        },
+        "log_likelihood": {
+          "description": "Sum of log copula densities on the training prefix.",
+          "format": "double",
+          "type": "number"
+        },
+        "parameter": {
+          "description": "Fitted correlation or Archimedean strength. Absent for independence.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "family",
+        "log_likelihood",
+        "aic",
+        "at_bound"
+      ],
+      "type": "object"
+    },
+    "VineFamily": {
+      "description": "Bivariate copula families. Rotation reflects the root at 90 degrees,\nboth margins at 180 and the child at 270. Rotated strengths are positive.",
+      "oneOf": [
+        {
+          "const": "independence",
+          "description": "Independent uniforms, no fitted parameter.",
+          "type": "string"
+        },
+        {
+          "const": "gaussian",
+          "description": "Gaussian copula with fitted correlation.",
+          "type": "string"
+        },
+        {
+          "const": "student_t",
+          "description": "Student t copula with fitted correlation and caller-specified degrees of freedom.",
+          "type": "string"
+        },
+        {
+          "const": "clayton",
+          "description": "Lower-tail Clayton.",
+          "type": "string"
+        },
+        {
+          "const": "clayton90",
+          "description": "Clayton with reflected root.",
+          "type": "string"
+        },
+        {
+          "const": "clayton180",
+          "description": "Survival Clayton with both margins reflected.",
+          "type": "string"
+        },
+        {
+          "const": "clayton270",
+          "description": "Clayton with reflected child.",
+          "type": "string"
+        },
+        {
+          "const": "gumbel",
+          "description": "Upper-tail Gumbel.",
+          "type": "string"
+        },
+        {
+          "const": "gumbel90",
+          "description": "Gumbel with reflected root.",
+          "type": "string"
+        },
+        {
+          "const": "gumbel180",
+          "description": "Survival Gumbel with both margins reflected.",
+          "type": "string"
+        },
+        {
+          "const": "gumbel270",
+          "description": "Gumbel with reflected child.",
+          "type": "string"
+        },
+        {
+          "const": "frank",
+          "description": "Frank with signed dependence parameter.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/mixed_vine_fit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Conditional pair families, fitted parameters, edge scores and held-out target probabilities.",
+  "examples": [
+    {
+      "edges": [
+        [
+          {
+            "aic": 0.0,
+            "at_bound": false,
+            "family": "independence",
+            "log_likelihood": 0.0
+          },
+          {
+            "aic": -0.884497785912,
+            "at_bound": false,
+            "family": "gaussian",
+            "log_likelihood": 1.44224889296,
+            "parameter": -0.688134823528
+          }
+        ],
+        [
+          {
+            "aic": -7.33764623178,
+            "at_bound": false,
+            "family": "gumbel",
+            "log_likelihood": 4.66882311589,
+            "parameter": 2.97674707585
+          }
+        ]
+      ],
+      "names": [
+        "a",
+        "b",
+        "c"
+      ],
+      "probabilities": [
+        0.0161446824948,
+        0.990738284929,
+        0.466803501682,
+        0.000264376820868
+      ],
+      "student_df": 5.0,
+      "training": 8
+    }
+  ],
+  "properties": {
+    "edges": {
+      "description": "Triangular rows in root order. Each row links that root to later columns.",
+      "items": {
+        "items": {
+          "$ref": "#/$defs/VineEdge"
+        },
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "names": {
+      "description": "Column labels in conditioning order with target last.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "probabilities": {
+      "description": "Target conditional CDF for every row after the training cutoff.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "student_df": {
+      "description": "Fixed degrees of freedom if Student t was among the requested families.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "training": {
+      "description": "Number of formation rows.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "names",
+    "training",
+    "edges",
+    "probabilities"
+  ],
+  "title": "MixedVineFit",
+  "type": "object"
+}

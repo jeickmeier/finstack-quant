@@ -38,8 +38,9 @@ add 25 manual pages, 15 export groups and one public group. Together these
 reference 125 manual pages, 84 export groups and one public group. Stages
 8 through 10 have a cited case in each row. P001 covers the typed seasonal
 adjustment and serialization examples only.
-Live Julia comparisons for the new variants, browser runs and release
-qualification are still open. No cited case means that the
+The [combined replay](2026-12-29-stage8-10.md) covers the expanded Julia
+studies, R package comparisons and the shared Chrome suite. Differences
+between estimators, untested variants and release qualification remain open. No cited case means that the
 evidence record gives no explicit mapping for that ID. Related code
 can exist elsewhere.
 

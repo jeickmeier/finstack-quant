@@ -13,6 +13,8 @@ specification fields retain their Rust names.
 
 To choose an estimator or pass a real fit between the three languages,
 follow the [installation and replay guide](examples/README.md).
+The [stages 8–10 comparisons](tests/golden/2026-12-29-stage8-10.md)
+give the R and Julia commands, host replay results and known differences.
 The [Econ notebook guide](../../finstack-quant-py/examples/notebooks/08_econometrics/README.md)
 maps every public operation to a runnable Jupyter example. Start with
 [borrower credit](../../finstack-quant-py/examples/notebooks/08_econometrics/borrower_credit.ipynb)
@@ -391,13 +393,51 @@ partial = econ.partial_cointegration(
 later_transient = partial["transient"][10:]
 percentiles = econ.vine_scores(panel, names, training=8)["probabilities"]
 groups = econ.pair_clusters(panel[:8], names, cutoff=0.5)
-continuous = econ.sparse_basket(panel[:8], names, max_legs=2)
+continuous = econ.sparse_basket(panel[:8], {"names": names, "max_legs": 3, "search": "exhaustive"})
 errors = econ.kernel_residuals(panel, names, training=8, bandwidth=1, penalty=0.1)
 ```
 
 The last column is the target for the vine and kernel models. The groups
 and continuous weights above are independent screens. Use the exact grid
 method when exposure or turnover constraints must hold.
+
+For tail-sensitive conditional probabilities, use `mixed_vine`. The first
+row assigns the pairs A–B and A–C. The second assigns B–C given A.
+With four columns the rows have lengths three, two and one. Alternatively,
+let training AIC choose each edge from a specified list.
+
+```python
+manual = econ.mixed_vine(
+    panel,
+    {
+        "names": names,
+        "training": 8,
+        "student_df": 5,
+        "selection": {
+            "mode": "per_edge",
+            "families": [["student_t", "clayton90"], ["gumbel"]],
+        },
+    },
+)
+automatic = econ.mixed_vine(
+    panel,
+    {
+        "names": names,
+        "training": 8,
+        "student_df": 5,
+        "selection": {
+            "mode": "automatic",
+            "families": ["independence", "gaussian", "student_t", "clayton90", "gumbel", "frank"],
+        },
+    },
+)
+```
+
+The [four-leg example](../../finstack-quant-py/examples/notebooks/08_econometrics/credit_relative_value.ipynb)
+compares both vine modes and both sparse search methods. For continuous
+weights, `search="exhaustive"` compares all subsets at every requested size.
+Choose `"forward"` for greedy expansion of the best pair. An excessive search
+returns a validation error. Check `supports`, `evaluated` and `path` together.
 
 For an OU spread, use `ou_fit` to estimate equilibrium, speed and diffusion
 on formation data, or supply those coefficients directly. This example uses

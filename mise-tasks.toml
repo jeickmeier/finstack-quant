@@ -249,6 +249,16 @@ if [ "${usage_coverage:-false}" = "true" ]; then
 fi
 '''
 
+[econ-r-test]
+description = "Check Econ reference packages in R and compare the Census X-13 tables"
+usage = '''
+flag "--stage <number>" help="Run only stage 8, 9 or 10"
+flag "--install" help="Install missing R dependencies under target/econ-r before testing"
+'''
+run = '''
+exec bash finstack-quant/econ/tests/golden/run_r.sh "${usage_stage:-all}" "${usage_install:-false}"
+'''
+
 [econ-julia-test]
 description = "Run the pinned Econ Julia reference studies in isolated processes"
 usage = '''

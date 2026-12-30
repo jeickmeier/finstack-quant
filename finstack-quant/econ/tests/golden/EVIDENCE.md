@@ -12,6 +12,8 @@ The original controls use synthetic inputs. The [empirical extension](2026-12-29
 connects all nine milestones to independent controls and two held-out comparisons.
 The [latent model evidence](2026-12-29-stage10.md) covers the state, volatility,
 factor and nowcast controls and records the release-by-release growth comparison.
+The [combined replay](2026-12-29-stage8-10.md) records expanded Julia,
+R, Chrome, Node and Python results with reproduction commands.
 See the [method records](../../../../docs/decisions/financial/econ/README.md)
 and [published references](../../../../docs/REFERENCES.md#econometrics).
 

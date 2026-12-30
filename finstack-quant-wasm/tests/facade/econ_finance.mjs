@@ -96,6 +96,69 @@ export const financeCases = {
     close(fit.predictability, 0.17622251878464326);
     close(fit.lower_bound, 5.656469250114321e-5);
   },
+  'four-leg vine and exact subsets match independent R controls'(econ) {
+    const names = ['a', 'b', 'c', 'd'];
+    const x = [
+      [3, 3, 11, 13],
+      [18, 16, 1, 6],
+      [2, 2, 12, 9],
+      [5, 15, 2, 16],
+      [12, 3, 17, 8],
+      [13, 9, 12, 7],
+      [10, 7, 3, 10],
+      [6, 9, 18, 17],
+      [10, 4, 15, 18],
+      [10, 2, 3, 8],
+      [6, 12, 18, 10],
+      [16, 9, 17, 11],
+      [16, 11, 6, 17],
+      [3, 7, 10, 12],
+      [4, 13, 8, 2],
+      [3, 5, 10, 13],
+    ];
+    const fit = econ.mixedVine(x, {
+      names,
+      training: 12,
+      student_df: 5,
+      selection: {
+        mode: 'per_edge',
+        families: [['student_t', 'gaussian', 'frank'], ['student_t', 'clayton'], ['gumbel']],
+      },
+    });
+    equal(fit.edges[0][0].family, 'student_t');
+    equal(fit.probabilities.length, 4);
+    equal(Math.abs(fit.probabilities[1] - 0.3530410737594892) < 5e-7, true);
+    const auto = econ.mixedVine(x, {
+      names,
+      training: 12,
+      student_df: 5,
+      selection: {
+        mode: 'automatic',
+        families: [
+          'independence',
+          'gaussian',
+          'student_t',
+          'clayton',
+          'gumbel',
+          'frank',
+          'clayton90',
+          'clayton180',
+          'clayton270',
+          'gumbel90',
+          'gumbel180',
+          'gumbel270',
+        ],
+      },
+    });
+    equal(auto.edges[0][2].family, 'clayton90');
+    equal(auto.edges[2][0].family, 'independence');
+    close(auto.edges[0][2].aic, -4.8910391127696);
+    equal(Math.abs(auto.probabilities[1] - 0.224218110376211) < 5e-7, true);
+    const sparse = econ.sparseBasket(x, { names, max_legs: 3, search: 'exhaustive' });
+    equal(JSON.stringify(sparse.evaluated), '[6,4]');
+    equal(JSON.stringify(sparse.selected), '["b","c","d"]');
+    close(sparse.path[1], 0.0118652883755105);
+  },
   'relative value methods match independent R controls'(econ) {
     const names = ['a', 'b', 'c'];
     const x = [
@@ -128,7 +191,7 @@ export const financeCases = {
     const cycle = econ.ouThresholds(0, 1, 1, 0.5);
     close(cycle.exit, 0.7786247197212174);
     close(cycle.cycle_time, 6.871890462090074);
-    const sparse = econ.sparseBasket(x, names, 2);
+    const sparse = econ.sparseBasket(x, { names, max_legs: 2, search: 'forward' });
     equal(JSON.stringify(sparse.selected), '["a","c"]');
     close(sparse.weights[0], 0.7306148841409833);
     const groups = econ.pairClusters(x, names, 0.501);

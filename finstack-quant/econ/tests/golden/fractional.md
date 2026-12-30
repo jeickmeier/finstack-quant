@@ -84,18 +84,20 @@ uv run --no-sync python "$golden/fractional_check.py" |
   Rscript --vanilla "$golden/fractional_check.R"
 ```
 
-| Comparison | Matched choices | Maximum absolute error for Quant against base R |
-| --- | --- | ---: |
-| GPH order and asymptotic standard error | 12 levels, bins 1–5, no trimming | 1.12e−16 or less |
-| Conditional innovations, d = 0.25 | Mean 0.75, no AR or MA terms, all 11 available lags | 2.23e−16 or less |
-| Conditional innovations, d = −0.3 | Same levels, mean and lag range | 4.45e−16 or less |
+| Comparison | Matched choices | Quant vs base R, max absolute error | fracdiff vs base R, max absolute error |
+| --- | --- | ---: | ---: |
+| GPH order and asymptotic standard error | 12 levels, bins 1–5, no trimming | ≤ 1.12e−16 | ≤ 1.12e−16 |
+| Conditional innovations, d = 0.25 | Mean 0.75, no AR or MA terms, all 11 available lags | ≤ 2.23e−16 | ≤ 8.89e−16 |
+| Conditional innovations, d = −0.3 | Same levels, mean and lag range | ≤ 4.45e−16 | ≤ 8.89e−16 |
 
-The 29 December 2026 run used Quant 0.11.0, Python 3.14.9, R 4.6.1
-and jsonlite 2.0.0. The three Quant checks passed. The command then
-exited with an error because the configured R libraries lacked fracdiff.
-**Direct package results remain unverified.** The local environment also
-lacked an executable Julia runtime. The [pinned Julia studies](julia/README.md)
-cover separate examples.
+All six comparisons passed on 29 December 2026 with Quant 0.11.0,
+Python 3.14.9, R 4.6.1, jsonlite 2.0.0 and
+[fracdiff 1.5-4](https://github.com/cran/fracdiff/tree/1.5-4).
+The temporary R library used the CRAN mirror's tagged sources. The
+package metadata, code and help files matched the published MD5 manifest.
+The [Julia memory checks](julia/latent_extended_check.jl) also passed all
+12 assertions under Julia 1.13.5 and MacroEconometricModels.jl 2.1.0,
+including trimmed and untrimmed GPH and untrimmed local Whittle.
 
 For [fdGPH](https://search.r-project.org/CRAN/refmans/fracdiff/html/fdGPH.html)
 the bandwidth exponent 0.67 selects five bins. The supplementary regression

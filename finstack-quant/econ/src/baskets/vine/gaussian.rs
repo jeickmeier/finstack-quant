@@ -1,5 +1,6 @@
-//! Ordered Gaussian C-vine with the target as the last leaf.
+//! Normal-score correlations and conditional Gaussian probabilities.
 
+use super::margins;
 use crate::{check_work, check_workspace};
 use finstack_quant_core::{
     Error, Result,
@@ -42,7 +43,7 @@ pub struct VineFit {
 /// Rejects missing holdout rows, constant or singular training margins,
 /// malformed inputs, excessive work and unresolved numerical operations.
 pub fn vine_scores(x: &[f64], names: &[String], training: usize) -> Result<VineFit> {
-    let (n, k) = super::dimensions(x, names)?;
+    let (n, k) = super::super::dimensions(x, names)?;
     if training <= k || training >= n {
         return Err(Error::Validation(
             "Vine needs more training rows than legs and a holdout".into(),
@@ -54,29 +55,19 @@ pub fn vine_scores(x: &[f64], names: &[String], training: usize) -> Result<VineF
             .saturating_mul(k.saturating_add(n.ilog2() as usize + 1)),
         "Gaussian vine",
     )?;
-    let mut scores = Vec::with_capacity(k);
-    for j in 0..k {
-        let mut sorted: Vec<_> = x.chunks_exact(k).take(training).map(|row| row[j]).collect();
-        sorted.sort_unstable_by(f64::total_cmp);
-        let mut column = x
-            .chunks_exact(k)
-            .map(|row| {
-                let below = sorted.partition_point(|v| *v < row[j]);
-                let through = sorted.partition_point(|v| *v <= row[j]);
-                standard_normal_inv_cdf(
-                    (below as f64 + through as f64 + 1.) / (2. * (training + 1) as f64),
-                )
-            })
-            .collect::<Result<Vec<_>>>()?;
+    let mut scores = margins(x, k, training)?;
+    for column in &mut scores {
+        for z in column.iter_mut() {
+            *z = standard_normal_inv_cdf(*z)?;
+        }
         // Tied margins have unequal empirical score variances. Partial
         // correlations require unit-variance regression residuals during
         // estimation. Held-out quantiles retain their standard normal scale
         // for the fitted conditional CDF.
-        let moments = super::spread_scale(&column[..training])?;
+        let moments = super::super::spread_scale(&column[..training])?;
         for z in &mut column[..training] {
-            *z = super::score(&moments, *z)?;
+            *z = super::super::score(&moments, *z)?;
         }
-        scores.push(column);
     }
     let mut correlations = Vec::with_capacity(k - 1);
     for i in 0..k - 1 {

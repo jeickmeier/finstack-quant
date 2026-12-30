@@ -2093,6 +2093,7 @@
       "mixedEffects",
       "mixedEffectsTable",
       "mixedVar",
+      "mixedVine",
       "modelConfidenceSet",
       "modelConfidenceSetTable",
       "modelSearch",
@@ -2962,6 +2963,9 @@
     "kind": "function"
   },
   "econ.vineScores": {
+    "kind": "function"
+  },
+  "econ.mixedVine": {
     "kind": "function"
   },
   "econ.ouPassage": {

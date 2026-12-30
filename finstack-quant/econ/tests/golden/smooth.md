@@ -148,8 +148,9 @@ describes density, kernel regression, LOWESS, spline and cutoff estimators.
 Quant takes explicit numeric arrays and grids in caller order. It has
 no automatic plotting, panel selector syntax or smoothing confidence
 bands. The [earlier Julia cutoff study](julia/README.md#regression-discontinuity)
-documents the observed differences in the linear design. No live pinned
-Julia runtime is available for the new cases. The nonparametric cases
+documents the observed differences in the linear design. The
+[quadratic controls](julia/empirical.md) cover two kernels, conventional
+sharp and fuzzy jumps and sharp bias correction. The nonparametric cases
 and the automatic cutoff selector still require that comparison. Browser
 replay of the 14 detailed cases, installed release qualification and
 performance measurements remain separate from the development checks.

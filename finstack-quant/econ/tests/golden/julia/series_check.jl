@@ -1,6 +1,7 @@
-# Stage 9. Inputs and independent fixed targets are shared with the Rust
-# integration cases listed in series.md. All tolerances are absolute.
+# Stage 9. Independent references and matched samples are listed in series.md.
+# All tolerances are absolute.
 using Test
+using DataFrames: DataFrame
 import MacroEconometricModels as M
 
 @assert VERSION == v"1.13.5" && pkgversion(M) == v"2.1.0"
@@ -37,6 +38,35 @@ end
     @test bk.valid_range == 3:6
     check_series(bk.cycle, [-0.779466588262586, 1.1928518785301243,
                             2.6386683081342284, -0.9954136145843975], 2e-13)
+end
+
+@testset "9.1 consecutive calendar kernels" begin
+    z = Float64[1 4; 3 0; 5 2; 8 1; 2 6; 9 3; 4 5]
+    for (kernel, target) in (
+        (:tukey_hanning, [4.5792793627735096 2.3527766717591012;
+                          2.3527766717591021 3.5397392275788606]),
+        (:quadratic_spectral, [4.3150163945382234 2.5234871175708831;
+                               2.5234871175708835 2.8598788319819684]),
+    )
+        fit = M.lrcov(z; kernel=kernel, bandwidth=3, prewhiten=false, demean=true)
+        check_series(fit, target, 1e-13)
+    end
+end
+
+@testset "9.1 spectral units and phase order" begin
+    sine = Float64[0, 1, 0, -1]
+    cosine = Float64[1, 0, -1, 0]
+    p = M.periodogram(sine; window=:rectangular)
+    check_series(p.freq, [0.0, 1.5707963267948966, 3.141592653589793], 2e-12)
+    check_series(p.density, [0.0, 0.15915494309189535, 0.0], 2e-12)
+    for (x, y, phase) in ((cosine, sine, -1.5707963267948966),
+                          (sine, cosine, 1.5707963267948966))
+        pair = @test_logs (:warn, r"Squared coherence") M.cross_spectrum(
+            x, y; window=:rectangular, segment_length=4, overlap=0.0)
+        @test pair.phase[2] ≈ phase atol=2e-12 rtol=0
+        check_series(pair.coherence, [0.0, 1.0, 0.0], 2e-12)
+        check_series(pair.gain, [0.0, 1.0, 0.0], 2e-12)
+    end
 end
 
 @testset "9.2 fixed-order root statistics" begin
@@ -91,6 +121,78 @@ end
     check_series(shares[:, :, 1], [1.0 0.0; 0.01637818338143242 0.9836218166185676], 1e-11)
     check_series(shares[:, :, 2], [0.9991879306866206 0.0008120693133794762;
                                    0.01653996823661603 0.983460031763384], 1e-11)
+end
+
+@testset "9.7 invertible, reciprocal and mixed shocks" begin
+    y = reshape(Float64[1, 0, -1, 0, 1, 0, -1, 0], 8, 1)
+    reps = M.blaschke_representations([[0.5;;]], [1.0;;]; tol=1e-6)
+    @test length(reps) == 2
+    @test reps[1].regime == :fundamental
+    @test reps[2].regime == :purely_nonfundamental
+    @test only(reps[2].Theta) ≈ 2.0 atol=1e-9 rtol=0
+    @test only(reps[2].Sigma) ≈ 0.25 atol=1e-9 rtol=0
+    for (ma, impact, target) in (
+        ([0.5;;], [1.0;;], [-0.5, -0.75, 0.375, 0.8125, -0.40625, -0.796875]),
+        ([2.0;;], [0.5;;], [-0.8125, -0.375, 0.75, 0.5, -1.0, 0.0]),
+    )
+        filtered = M.ssvarma_filter_shocks(y, [ma], impact; tol=1e-6)
+        check_series(filtered.shocks[2:7, 1], target, 1e-9)
+    end
+    u = Float64[0 1; -0.5 0.25; 0 0; 2 1; -2.5 -0.75; 1.5 -0.25]
+    ma = [Float64[2 0.5; 0 0.25]]
+    C = Float64[1 0; 0 1]
+    @test M.fundamentalness_regime(ma, C; tol=1e-6).regime == :mixed_nonfundamental
+    @test length(M.blaschke_representations(ma, C; tol=1e-6)) == 4
+    check_series(M.ssvarma_filter_shocks(u, ma, C; tol=1e-6).shocks,
+                 Float64[0 1; -1 0; 2 0; -2 1; 1 -1; 0 0], 1e-9)
+    flips = M.blaschke_representations([Float64[0 -0.5; 0.5 0]], C; tol=1e-6)
+    @test length(flips) == 2
+    @test flips[2].n_nonfundamental == 2
+    @test flips[2].Theta[2, 1, 1] ≈ 2.0 atol=1e-9 rtol=0
+    @test flips[2].Sigma[1, 1] ≈ 0.25 atol=1e-9 rtol=0
+    @test_throws M.IdentificationError M.blaschke_representations([[1.0000001;;]], [1.0;;]; tol=1e-6)
+end
+
+@testset "9.7 sufficient information by shock" begin
+    u = Float64[1 -1; -1 2; 0 1; 2 0; -2 -2; 1 -1; -1 2; 2 -1; -2 1; 1 -2; 0 0; -1 1]
+    f = reshape(Float64[2, 1, 0, -2, -1, 0, 1, 2, 3, -2, 0, 1], 12, 1)
+    for (j, stat, prob) in (
+        (1, 0.156441717791412, 0.858090040947299),
+        (2, 0.0817889945541744, 0.922333883038497),
+    )
+        fit = M.test_sufficient_information(u[:, [j]], f; r_max=1, p_f=2)
+        @test only(fit.f_statistics) ≈ stat atol=1e-9 rtol=0
+        @test only(fit.f_pvalues) ≈ prob atol=1e-9 rtol=0
+    end
+end
+
+@testset "9.8 complete local projections with one lag" begin
+    x = Float64[-1, 2, 0, 1, -2, 3, -1, 2, 1, -3, 0, 1, -1, 2, 0, -2, 3, -1, 1, 2]
+    y = Float64[2, 7, 3, 7, -1, 6, 2, 8, 4, -1, 3, 4, 1, 6, 2, -2, 10, 2, 5, 8]
+    fit = M.estimate_lp(hcat(y, x), 2, 2; lags=1, response_vars=[1], cov_type=:white)
+    @test fit.T_eff == [19, 18, 17]
+    check_series([b[2, 1] for b in fit.B],
+                 [1.8530384147772123, -1.1475261668319849, 0.5231108725472652], 2e-9)
+    check_series([v[2, 2] for v in fit.vcov],
+                 [0.038020405529936074, 0.24436552140748047, 0.12935066117756946], 2e-9)
+end
+
+@testset "9.8 heterogeneous panel causality" begin
+    reader = raw"""
+        panel <- jsonlite::read_json(commandArgs(TRUE)[1], simplifyVector=TRUE)
+        cat(panel$entities, "\n", panel$periods, "\n", panel$values[,1], "\n", panel$values[,2])
+    """
+    fixture = joinpath(@__DIR__, "..", "panel_var.json")
+    data = readchomp(Cmd(["Rscript", "--vanilla", "-e", reader, fixture]))
+    unit, date, a, b = [parse.(Int, split(line)) for line in split(data, '\n')]
+    pd = M.xtset(DataFrame(; unit, date, a, b), :unit, :date)
+    fit = M.test_dh_causality(pd, :a, :b; lags=1, n_boot=0, seed=37)
+    @test fit.N == 8
+    @test fit.n_skipped == 0
+    @test fit.W_i[1] ≈ 1.1049921787038524 atol=2e-9 rtol=0
+    @test fit.Wbar ≈ 3.286344034453574 atol=2e-9 rtol=0
+    @test fit.Zbar ≈ 4.572688068907148 atol=2e-9 rtol=0
+    @test fit.Ztilde ≈ 1.506377555607358 atol=2e-9 rtol=0
 end
 
 @testset "9.9 matched six-origin point scores" begin

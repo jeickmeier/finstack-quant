@@ -363,9 +363,10 @@ pub use systems::{
 };
 
 pub use baskets::{
-    BasketExposure, BasketFit, BasketSpec, BasketTurnover, ClusterFit, OuBands, PartialFit,
-    SparseFit, VineFit, band_positions, basket_spread, constrained_basket, kernel_residuals,
-    least_predictable_basket, ou_passage, ou_thresholds, pair_clusters, pair_distances,
+    BasketExposure, BasketFit, BasketSpec, BasketTurnover, ClusterFit, MixedVineFit, OuBands,
+    PartialFit, SparseFit, SparseSearch, SparseSpec, VineEdge, VineFamily, VineFit, VineSelection,
+    VineSpec, band_positions, basket_spread, constrained_basket, kernel_residuals,
+    least_predictable_basket, mixed_vine, ou_passage, ou_thresholds, pair_clusters, pair_distances,
     partial_cointegration, rolling_spread_scores, sparse_basket, spread_scores, vine_scores,
 };
 pub use bayesian::{BvarDraw, BvarFit, BvarSpec, bvar};

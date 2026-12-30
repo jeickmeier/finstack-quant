@@ -143,7 +143,9 @@ projection or automatic bandwidth selection is applied.
 
 ## Qualification
 
-Live Julia comparison remains open. Match estimators, lag order, endpoint
+The [pinned Julia cases](julia/series.md) compare the consecutive
+unwhitened kernels and a rectangular quadrature pair. For additional
+variants match estimators, lag order, endpoint
 and taper treatment, noise null, continuous density versus power per bin,
 and prewhitening row divisor before comparing. The Fisher law and Bartlett
 calibration above apply to a raw Gaussian white-noise sample. Residual

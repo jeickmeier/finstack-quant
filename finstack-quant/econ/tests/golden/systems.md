@@ -58,6 +58,53 @@ N/(N−p) multiplier to coefficient covariance, where N counts stacked
 outcomes. The REML display retains the fixed covariance scale. The identical
 designs also matched the two ordinary `lm` regressions directly.
 
+## Direct checks in Julia
+
+The [pinned Julia 1.13.5 study](julia/empirical_check.jl) calls
+[estimate_sur](https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/regression/systems/sur.jl)
+and [estimate_3sls](https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/regression/systems/threesls.jl).
+Reproduce it with `mise run --tool julia@1.13.5 econ-julia-test --stage 8`.
+Both the R worksheet and Julia study ran on 29 December 2026.
+
+For single-update, identical-design, equal-slope and unrestricted iterated
+SUR, and both 3SLS designs, all four coefficients, the full 4×4
+coefficient covariance and the 2×2 estimation covariance agreed with
+the fixed R controls within 2e−10. The supply residuals matched in both
+3SLS fits. Julia warned about weak instruments in the common design.
+R's `summary(lm(w ~ a + b))$fstatistic` gives 2.98933 on 2 and 5 degrees
+of freedom. Agreement on this example does not establish strong
+identification.
+
+For one update, Julia retains the pilot covariance in McElroy R² and
+the SUR log likelihood. The worksheet and Quant recompute that matrix
+from final structural residuals. Both diagnostics agree for identical
+designs and unrestricted iterated SUR. The latter took 32 updates in
+Julia with an absolute maximum step threshold, compared with 30 for
+the relative criterion in R. Both used 1e−12.
+
+| Design | Julia R² | R reference R² | Julia log likelihood | R reference log likelihood |
+| --- | ---: | ---: | ---: | ---: |
+| Single-update SUR | 0.70558146 | 0.68978149 | −26.48114055 | −26.34197465 |
+| Equal slopes | 0.69767377 | 0.68262664 | −26.48114055 | −26.53985072 |
+| Common instruments | 0.68295440 | 0.66202841 | — | — |
+| Distinct instruments | 0.69516660 | 0.67410253 | — | — |
+| Iterated affine SUR | 0.53145222 | 0.60814155 | −26.31718049 | −29.12702256 |
+
+For the affine case, Julia performs 32 unrestricted updates and then
+imposes both restrictions once. Its reported covariance of equation
+errors still matches the unrestricted R fit. The demand and supply
+coefficient pairs are (4.20253545, 1.14220126) and (2.79746455, 0.64220126).
+R and Quant impose the restrictions at every step. R reaches
+(4.26254424, 1.17475213) and (2.73745576, 0.67475213) after 103 updates.
+The demand intercept variance is 0.07046248 in Julia and 0.11379632 in R.
+The study reports this difference separately from the six matched fits.
+
+Julia warns and returns first-update coefficients when the unrestricted
+iteration budget is one. Quant returns an error. Julia rejects unequal
+row counts, a restriction of the wrong width, too few instruments and
+a single matrix passed in per-equation mode. Both an orthogonal excluded
+instrument and duplicated constant instruments raise `IdentificationError`.
+
 ## External replay
 
 Append `--systemfit` to the generator command for coefficient and
@@ -66,5 +113,6 @@ Select `methodResidCov = "noDfCor"`, `residCovRestricted = FALSE` and
 `method3sls = "GLS"`. The package checks a Euclidean relative change,
 while Quant checks the largest absolute step relative to the previous
 coefficient infinity norm with a unit floor. Compare converged estimates
-at a common tight tolerance. Pinned Julia and R systemfit runtime comparisons
-remain open because neither package was available here.
+at a common tight tolerance. The [R source replay](2026-12-29-stage8-10.md#r-references)
+matched the selected coefficients and SUR covariance row. The full
+installed-package comparison remains open.

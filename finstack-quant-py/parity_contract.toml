@@ -1871,6 +1871,7 @@ public = [
     "constrained_basket",
     "partial_cointegration",
     "vine_scores",
+    "mixed_vine",
     "ou_passage",
     "ou_thresholds",
     "sparse_basket",

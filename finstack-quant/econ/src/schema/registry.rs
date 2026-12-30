@@ -13,34 +13,33 @@ use crate::{
     ArchLmSpec, ArchLmTest, ArdlFit, ArdlPrediction, ArdlPredictionSpec, ArdlSimulation,
     ArdlSimulationSpec, ArdlSpec, ArimaFit, ArimaSpec, AttentionFit, AttentionLogitFit,
     AttentionLogitSpec, AttentionSpec, AutocovarianceFit, AutocovarianceSpec, BaconFit, BaconSpec,
-    BalanceFit, BalanceSpec, BasketFit, BasketSpec, BellmanFit, BellmanSpec, BinscatterFit,
-    BinscatterSpec, BreaksFit, BreaksSpec, BvarFit, BvarSpec, CensoredFit, CensoredSpec, ChoiceFit,
-    ChoiceSpec, ChowTest, ClusterFit, CombinationResult, CombinationSpec, ComparisonFit,
-    ComparisonSpec, CompetingRisksFit, CompetingRisksSpec, ConditionalVarFit, ConditionalVarSpec,
-    CorrelogramFit, CorrelogramSpec, CountFit, CountSpec, Covariance, CustomCovarianceFit,
-    CustomCovarianceSpec, CusumTest, DccFit, DccSpec, DecompositionFit, DecompositionSpec,
-    DeflatedSharpe, DeflatedSharpeSpec, DensityFit, DensityJumpFit, DensityJumpSpec, DensitySpec,
-    DiagnosticFit, DiagnosticSpec, DidFit, DidSpec, DiscontinuityFit, DiscontinuitySpec,
-    DistributionFit, DistributionSpec, DriverSpliceSpec, DynamicFactorFit, DynamicFactorSpec,
-    DynamicPanelFit, DynamicPanelSpec, DynamicRegressionFit, DynamicRegressionSpec, EcmFit,
-    EcmSpec, EconomySpec, EncompassingFit, EncompassingSpec, EngleGrangerSpec, EngleGrangerTest,
-    EquilibriumFit, EvaluateMigrationFit, EvaluateMigrationSpec, EvaluateSignalsFit,
-    EvaluateSignalsSpec, EvaluateSurvivalFit, EvaluateSurvivalSpec, EventEvaluation,
-    EventEvaluationSpec, EventStudyFit, EventStudySpec, ExplanationSpec, FacilityPathFit,
-    FacilityPathSpec, FactorNowcastFit, FactorNowcastSpec, FamaMacBethFit, FamaMacBethSpec, FeFit,
-    FeSpec, FoldsFit, FoldsSpec, ForecastEvaluation, ForecastEvaluationSpec, ForecastExplanation,
-    ForwardReturns, ForwardSpec, GarchFit, GarchSpec, GmmFit, GmmSpec, GoodnessFit, GoodnessSpec,
-    HalfLifeInterval, HalfLifeSpec, HeckmanFit, HeckmanSpec, HpFit, HpSpec, HurstFit,
-    InstrumentTest, IoFit, IoSpec, IvFit, IvSpec, JohansenSpec, JohansenTest, JointMetricSpec,
-    JointMetricTest, KClassFit, KClassSpec, KalmanFit, KalmanSpec, KpssSpec, KpssTest,
-    LagSelection, LinearFit, LinearSpec, LocalProjectionSpec, LocalSmoothFit, LocalSmoothSpec,
-    LogitFit, LogitSpec, MeanReversion, MetricSpec, MetricTest, MigrationFit, MigrationSpec,
-    MixedEffectsFit, MixedEffectsSpec, ModelConfidenceSetFit, ModelConfidenceSetSpec,
-    ModelSearchFit, ModelSearchSpec, MomentFit, MomentSpec, NardlFit, NardlSpec, NewsFit, NewsSpec,
-    NormalityFit, NormalitySpec, NowcastFit, NowcastSpec, OuBands, OuFit, PanelArdlFit,
-    PanelArdlSpec, PanelChoiceFit, PanelChoiceSpec, PanelDependence, PanelErrorsFit,
+    BalanceFit, BalanceSpec, BellmanFit, BellmanSpec, BinscatterFit, BinscatterSpec, BreaksFit,
+    BreaksSpec, BvarFit, BvarSpec, CensoredFit, CensoredSpec, ChoiceFit, ChoiceSpec, ChowTest,
+    CombinationResult, CombinationSpec, ComparisonFit, ComparisonSpec, CompetingRisksFit,
+    CompetingRisksSpec, ConditionalVarFit, ConditionalVarSpec, CorrelogramFit, CorrelogramSpec,
+    CountFit, CountSpec, Covariance, CustomCovarianceFit, CustomCovarianceSpec, CusumTest, DccFit,
+    DccSpec, DecompositionFit, DecompositionSpec, DeflatedSharpe, DeflatedSharpeSpec, DensityFit,
+    DensityJumpFit, DensityJumpSpec, DensitySpec, DiagnosticFit, DiagnosticSpec, DidFit, DidSpec,
+    DiscontinuityFit, DiscontinuitySpec, DistributionFit, DistributionSpec, DriverSpliceSpec,
+    DynamicFactorFit, DynamicFactorSpec, DynamicPanelFit, DynamicPanelSpec, DynamicRegressionFit,
+    DynamicRegressionSpec, EcmFit, EcmSpec, EconomySpec, EncompassingFit, EncompassingSpec,
+    EngleGrangerSpec, EngleGrangerTest, EquilibriumFit, EvaluateMigrationFit,
+    EvaluateMigrationSpec, EvaluateSignalsFit, EvaluateSignalsSpec, EvaluateSurvivalFit,
+    EvaluateSurvivalSpec, EventEvaluation, EventEvaluationSpec, EventStudyFit, EventStudySpec,
+    ExplanationSpec, FacilityPathFit, FacilityPathSpec, FactorNowcastFit, FactorNowcastSpec,
+    FamaMacBethFit, FamaMacBethSpec, FeFit, FeSpec, FoldsFit, FoldsSpec, ForecastEvaluation,
+    ForecastEvaluationSpec, ForecastExplanation, ForwardReturns, ForwardSpec, GarchFit, GarchSpec,
+    GmmFit, GmmSpec, GoodnessFit, GoodnessSpec, HalfLifeInterval, HalfLifeSpec, HeckmanFit,
+    HeckmanSpec, HpFit, HpSpec, HurstFit, InstrumentTest, IoFit, IoSpec, IvFit, IvSpec,
+    JohansenSpec, JohansenTest, JointMetricSpec, JointMetricTest, KClassFit, KClassSpec, KalmanFit,
+    KalmanSpec, KpssSpec, KpssTest, LagSelection, LinearFit, LinearSpec, LocalProjectionSpec,
+    LocalSmoothFit, LocalSmoothSpec, LogitFit, LogitSpec, MeanReversion, MetricSpec, MetricTest,
+    MigrationFit, MigrationSpec, MixedEffectsFit, MixedEffectsSpec, ModelConfidenceSetFit,
+    ModelConfidenceSetSpec, ModelSearchFit, ModelSearchSpec, MomentFit, MomentSpec, NardlFit,
+    NardlSpec, NewsFit, NewsSpec, NormalityFit, NormalitySpec, NowcastFit, NowcastSpec, OuFit,
+    PanelArdlFit, PanelArdlSpec, PanelChoiceFit, PanelChoiceSpec, PanelDependence, PanelErrorsFit,
     PanelErrorsSpec, PanelIvFit, PanelIvSpec, PanelProjectionSpec, PanelTestFit, PanelTestSpec,
-    PartialFit, PcaFit, PcaSpec, PenalizedFit, PenalizedSpec, PenaltyPathFit, PenaltyPathSpec,
+    PcaFit, PcaSpec, PenalizedFit, PenalizedSpec, PenaltyPathFit, PenaltyPathSpec,
     PredictMigrationFit, PredictMigrationSpec, PredictMixedFit, PredictMixedSpec,
     PredictPenalizedFit, PredictPenalizedSpec, PredictSurvivalFit, PredictSurvivalSpec, Prediction,
     PredictiveFit, PredictiveSpec, ProjectionFit, QuantileFit, QuantileInferenceFit,
@@ -49,11 +48,10 @@ use crate::{
     ResistantSpec, ReversionReport, ReversionSpec, RiskBacktest, RiskReplay, RiskReplaySpec,
     RiskSpec, RobustFit, RobustSpec, RollingFit, RollingSpec, Sample, SampleSpec, SandwichFit,
     SandwichSpec, SelectionSpec, SelectionTest, SharpeSpec, SharpeTest, SignalSpec, SignalStudy,
-    SmmSpec, SparseFit, SpectrumFit, SpectrumSpec, SplineFit, SplineSpec, SpreadStudy,
-    SpreadStudySpec, StaticPanelFit, StaticPanelSpec, SurvivalFit, SurvivalSpec, SystemFit,
-    SystemGmmFit, SystemGmmSpec, SystemSpec, ThresholdFit, ThresholdSpec, VarFit, VarSpec,
-    VarianceRatioTest, VecmFit, VecmSpec, VineFit, VolatilityForecast, VolatilitySpec, WaldSpec,
-    WaldTest, WildClusterSpec, WildClusterTest,
+    SmmSpec, SpectrumFit, SpectrumSpec, SplineFit, SplineSpec, StaticPanelFit, StaticPanelSpec,
+    SurvivalFit, SurvivalSpec, SystemFit, SystemGmmFit, SystemGmmSpec, SystemSpec, ThresholdFit,
+    ThresholdSpec, VarFit, VarSpec, VarianceRatioTest, VecmFit, VecmSpec, VolatilityForecast,
+    VolatilitySpec, WaldSpec, WaldTest, WildClusterSpec, WildClusterTest,
 };
 
 macro_rules! econ_schema {
@@ -249,20 +247,6 @@ const BASE: &[SchemaArtifact] = &[
         macro_econ::balance_spec()
     ),
     econ_schema!(
-        BasketFit,
-        "basket_fit",
-        Output,
-        "Best feasible unit-gross grid basket with attained limits, predictability and unrestricted lower bound.",
-        crate::constrained_basket(&finance::BASKET_LEVELS, &finance::basket_spec())?
-    ),
-    econ_schema!(
-        BasketSpec,
-        "basket_spec",
-        Input,
-        "Ordered legs, signed integer weight grid, gross, net, cardinality, dispersion, exposure and turnover limits.",
-        finance::basket_spec()
-    ),
-    econ_schema!(
         BellmanFit,
         "bellman_fit",
         Output,
@@ -361,7 +345,6 @@ const BASE: &[SchemaArtifact] = &[
             },
         )?
     ),
-    econ_schema!(ClusterFit,"cluster_fit",Output,"Formation distance correlations and single-linkage group labels.",crate::pair_clusters(&finance::BASKET_LEVELS,&["a".into(),"b".into(),"c".into()],0.5)?),
     econ_schema!(
         CombinationResult,
         "combination_result",
@@ -1297,7 +1280,6 @@ const BASE: &[SchemaArtifact] = &[
         "Vintage-aligned quarterly and monthly releases, bridge rules and estimation cutoff.",
         forecast::nowcast_spec()
     ),
-    econ_schema!(OuBands,"ou_bands",Output,"Optimal long-spread OU cycle with fixed round-trip cost and continuous monitoring.",crate::ou_thresholds(0.,1.,1.,0.5)?),
     econ_schema!(
         OuFit,
         "ou_fit",
@@ -1389,7 +1371,6 @@ const BASE: &[SchemaArtifact] = &[
         "Test entity effects, slope consistency, serial dependence or unequal unit variances in a static panel.",
         super::static_panel::panel_test()
     ),
-    econ_schema!(PartialFit,"partial_fit",Output,"Partial cointegration hedge, variance decomposition and sequentially filtered states.",crate::partial_cointegration(&finance::Y,&finance::X,7,&[-0.5,0.,0.5,0.8],&[0.,0.25,0.5,0.75,1.])?),
     econ_schema!(
         PcaFit,
         "pca_fit",
@@ -1782,7 +1763,6 @@ const BASE: &[SchemaArtifact] = &[
         "Fit simulated moments under common random numbers.",
         super::moments::smm()
     ),
-    econ_schema!(SparseFit,"sparse_fit",Output,"Continuous sparse basket, forward inclusion order and one-step fitted variance shares.",crate::sparse_basket(&finance::BASKET_LEVELS,&["a".into(),"b".into(),"c".into()],2)?),
     econ_schema!(
         SpectrumFit,
         "spectrum_fit",
@@ -1810,20 +1790,6 @@ const BASE: &[SchemaArtifact] = &[
         Input,
         "Fit a clamped B-spline with optional linear controls and smoothing penalty.",
         super::smooth::spline()
-    ),
-    econ_schema!(
-        SpreadStudy,
-        "spread_study",
-        Output,
-        "Training hedge, frozen weights and out-of-sample spread diagnostics.",
-        finance::spread_study()?
-    ),
-    econ_schema!(
-        SpreadStudySpec,
-        "spread_study_spec",
-        Input,
-        "Dated training boundary, leg names and holdout diagnostic settings.",
-        finance::spread_spec()
     ),
     econ_schema!(
         StaticPanelFit,
@@ -1930,7 +1896,6 @@ const BASE: &[SchemaArtifact] = &[
         "Consecutive labelled series in levels, lag order, cointegrating rank and forecast horizon in periods.",
         series::vecm_example()
     ),
-    econ_schema!(VineFit,"vine_fit",Output,"Gaussian C-vine partial correlations and conditional target probabilities.",crate::vine_scores(&finance::BASKET_LEVELS,&["a".into(),"b".into(),"c".into()],8)?),
     econ_schema!(
         VolatilityForecast,
         "volatility_forecast",
@@ -1983,11 +1948,14 @@ const BASE: &[SchemaArtifact] = &[
 pub const ARTIFACTS: &[SchemaArtifact] = &{
     const SERIES: &[SchemaArtifact] = super::time_series::ARTIFACTS;
     const LATENT: &[SchemaArtifact] = super::latent::ARTIFACTS;
-    let mut entries = [BASE[0]; BASE.len() + SERIES.len() + LATENT.len()];
+    const BASKETS: &[SchemaArtifact] = super::baskets::ARTIFACTS;
+    let mut entries = [BASE[0]; BASE.len() + SERIES.len() + LATENT.len() + BASKETS.len()];
     let (base, rest) = entries.split_at_mut(BASE.len());
-    let (series, latent) = rest.split_at_mut(SERIES.len());
+    let (series, rest) = rest.split_at_mut(SERIES.len());
+    let (latent, baskets) = rest.split_at_mut(LATENT.len());
     base.copy_from_slice(BASE);
     series.copy_from_slice(SERIES);
     latent.copy_from_slice(LATENT);
+    baskets.copy_from_slice(BASKETS);
     entries
 };

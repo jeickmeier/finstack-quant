@@ -106,4 +106,5 @@ tests. Structural percentile bands pool complete reidentified paths,
 applying scaling and cumulation before empirical quantiles. The original
 point estimate remains unadjusted. Supplied factors cannot be reidentified
 after resampling. Weak-proxy conditional ratio sets are reported separately
-from the percentile intervals. No direct Julia runtime comparison was run.
+from the percentile intervals. The [pinned Julia study](julia/series.md)
+checks recursive impact and variance shares only.

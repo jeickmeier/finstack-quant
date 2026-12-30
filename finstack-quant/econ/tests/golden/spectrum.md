@@ -51,8 +51,8 @@ segment length times the discrete taper energy as divisor. Bins at zero
 and at the Nyquist frequency for even lengths are not doubled.
 The estimate includes no linear detrending or missing-value interpolation.
 
-Fresh Julia execution remains open. Check whether its public methods
-interpolate DC, normalize the taper using the discrete weights, use a
-modified Daniell kernel, and report phase for the same input order.
+The [pinned Julia comparison](julia/series.md) checks rectangular
+density including DC and both phase directions. The taper and Daniell
+kernel conventions require separate comparison.
 AR spectra, frequency-domain band-pass reconstruction and periodogram
 tests are separate variants.

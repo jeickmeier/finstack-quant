@@ -4,7 +4,10 @@ The capture process uses only the external executable. The comparison
 process uses only stored reference files and the installed production API.
 """
 
+from __future__ import annotations
+
 import argparse
+from collections.abc import Mapping
 import hashlib
 import json
 import math
@@ -13,12 +16,15 @@ import re
 import subprocess
 import sys
 import textwrap
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from finstack_quant._wire.econ import SeasonalSpec
 
 # Explicit quarterly observations used in the independent R worksheet.
-QUARTERS = [12, 15, 17, 14, 14, 17, 20, 16, 15, 19, 22, 18, 17, 20, 24, 19, 18, 23, 26, 21, 20, 25, 28, 23]
+QUARTERS: list[float] = [12, 15, 17, 14, 14, 17, 20, 16, 15, 19, 22, 18, 17, 20, 24, 19, 18, 23, 26, 21, 20, 25, 28, 23]
 # Synthetic monthly flow, Jan 2019 through Dec 2024.
-MONTHS = [
+MONTHS: list[float] = [
     value
     for year in [
         [99, 91, 109, 105, 111, 104, 91, 102, 100, 96, 107, 114],
@@ -63,22 +69,23 @@ def _census(name: str) -> str:
             "transform { function=none }",
             "arima { model=(0 1 1)(0 1 1) ma=(0.5f 0.6f) }",
             "estimate { }",
-            "forecast { maxlead=12 appendfcst=no save=fct }",
-            "seats { noadmiss=no save=(s10 s11 s12 s13) }",
+            "forecast { maxlead=12 save=fct }",
+            "seats { noadmiss=no appendfcst=no save=(s10 s11 s12 s13) }",
         ]
     else:
         log = name == "logarithmic"
         lines.append("transform { function=log }" if log else "transform { function=none }")
         if name == "easter":
-            lines.append("regression { variables=(easter[8]) eastermeans=yes b=(1f) save=a7 }")
+            lines.append("regression { variables=(easter[8]) eastermeans=yes b=(1f) save=hol }")
         lines += [
             "arima { model=(0 0 0)(0 1 0) }",
             "estimate { }",
             "forecast {",
             "  maxlead=96 maxback=96" if name == "easter" else "  maxlead=32 maxback=32",
-            "  appendfcst=no appendbcst=no lognormal=no save=(fct bct)",
+            "  lognormal=no save=(fct bct)",
             "}",
             "x11 {",
+            "  appendfcst=no appendbcst=no",
             "  mode=logadd" if log else "  mode=add",
             "  trendma=13" if name == "easter" else "  trendma=5",
             "  seasonalma=s3x5 sigmalim=(20 30) save=(d10 d11 d12 d13)",
@@ -87,9 +94,9 @@ def _census(name: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _production(name: str, window: int = 8) -> dict[str, Any]:
+def _production(name: str, window: int = 8) -> SeasonalSpec:
     values, start, period = INPUTS[name]
-    series: dict[str, Any] = {
+    series: SeasonalSpec = {
         "y": values,
         "period": period,
         "start_year": start,
@@ -133,7 +140,7 @@ def _production(name: str, window: int = 8) -> dict[str, Any]:
     return series
 
 
-def _fit(name: str, window: int = 8) -> dict[str, Any]:
+def _fit(name: str, window: int = 8) -> Mapping[str, Any]:
     from finstack_quant import econ
 
     spec = _production(name, window)
@@ -197,7 +204,7 @@ def _controls() -> bool:
 def _tables(name: str) -> list[str]:
     if name == "airline":
         return ["fct", *SEATS]
-    extras = ["a7"] if name == "easter" else []
+    extras = ["hol"] if name == "easter" else []
     return [*extras, "bct", "fct", *X11]
 
 
@@ -285,7 +292,7 @@ def _verify(directory: Path) -> bool:
         components = fit["components"]
         for table in _tables(name):
             target = _reference(directory, name, table)
-            if table == "a7":
+            if table == "hol":
                 values = components["calendar"]
             elif table == "fct":
                 values = fit["forecasts"]
@@ -293,7 +300,7 @@ def _verify(directory: Path) -> bool:
                 values = fit["backcasts"]
             else:
                 values = components[(SEATS if name == "airline" else X11)[table]]
-            tol = DIRECT if table in ("a7", "fct", "bct") else SIGNALS
+            tol = DIRECT if table in ("hol", "fct", "bct") else SIGNALS
             checks.append(_compare(f"{name}.{table}", values, target, tol))
         if name == "quarterly":
             checks.append(

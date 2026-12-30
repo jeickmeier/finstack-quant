@@ -5,8 +5,8 @@ Quant 0.11.0 development. The comparison target is
 The [inventory](INVENTORY.md) now links cases for all 57 stage 8 rows.
 Each row remains partial. The new evidence covers 37 additional public
 operations plus the [wild cluster extension](2026-12-29-inference.md).
-The [earlier Julia observations](julia/README.md) apply only to their
-original inputs and conventions.
+The [Julia controls](julia/empirical.md) and [comparison record](julia/README.md)
+apply only to their stated inputs and conventions.
 
 ## Evidence by milestone
 
@@ -18,13 +18,13 @@ uses examples supplied by the request schemas.
 
 | Milestone and inventory | Implemented operations and controls | Qualification limits and next comparison |
 | --- | --- | --- |
-| 8.1 · D001, E077, E107, E110 | [Pivoted omission and model search](model_search.md), [wild inference](2026-12-29-inference.md), [custom covariance](custom.md), [multiway and Conley](#multiway-and-conley) | Compare CR1 intersection adjustments with sandwich and reproduce enumeration on the pinned Julia package. Wild inversion reports tested grid points only. |
+| 8.1 · D001, E077, E107, E110 | [Pivoted omission and model search](model_search.md), [wild inference](2026-12-29-inference.md), [custom covariance](custom.md), [multiway and Conley](#multiway-and-conley) | Julia reproduces the R enumeration counts with a plus-one correction to tail probabilities. Check CR1 intersections separately. Wild inversion reports tested grid points only. |
 | 8.1 · D002–D005, E048, E052, E087, E089, E117 | [Regression, distribution and normality tests](diagnostics.md), [comparisons](comparisons.md). Aligned rows, fitted OLS and GARCH innovations, nested restrictions, fitted nulls, rank ties and reference laws. | Repeat the lmtest comparisons locally. Durbin–Watson is descriptive and fitted Lilliefors is limited to normal and exponential nulls. |
-| 8.2 · D006–D007, E111, E115 | [Multiple endogenous columns, LIML, Fuller and confidence sets](instruments.md), [SUR, restrictions and 3SLS](systems.md). Includes empty and disconnected sets, singularity and nonconvergence. | Check systemfit with matching pilot and covariance divisors. Robust and panel intervals use explicit grids. Cragg–Donald and Sargan assume classical errors. |
+| 8.2 · D006–D007, E111, E115 | [Multiple endogenous columns, LIML, Fuller and confidence sets](instruments.md), [SUR, restrictions and 3SLS](systems.md). Includes empty and disconnected sets, singularity and nonconvergence. | Julia matches the 2SLS and HC1 k-class controls and six equation-system designs. Iterated affine restrictions differ. The systemfit source replay matched the selected SUR and 3SLS controls. Robust and panel intervals use explicit grids. Cragg–Donald and Sargan assume classical errors. |
 | 8.3 · D008–D009, E040, E081 | [Generalized and simulated moments](moments.md), bounded parameters, rank and conditioning, common innovations, serial dependence and influence rows. The published 200-row linear example uses a consistent pilot and centered scores through the callback API. | Reproduce the live gmm fit with the same pilot. The dedicated linear API retains its three weight choices. The general API also admits supplied, optimal, iterated and continuously updated weights. |
-| 8.4 · D010–D012, E083 | [Static fits and diagnostics](static_panel.md), [dependence, overlap and transformed IV](panel_errors.md). Compared the Grunfeld panel, time gaps, fixed effects, singleton removal and rank loss. | Repeat with local plm. Categorical effects use a bounded direct SVD. Acceleration is inactive. |
-| 8.5 · D013–D014, E042, E119 | [Difference and system GMM](system_gmm.md), [panel ARDL](panel_ardl.md). Instruments, collapse and PCA, corrected covariance, serial tests, adjustment and pooling restrictions. | Repeat new pgmm designs with matching initial weights. Long-run ratios and Hausman inference require identification and usable covariance differences. |
-| 8.6 · D015–D022, E105–E106, E113, E116 | [Pooled choice](choice.md), [panel choice and rational inattention](panel_choice.md), [censoring, truncation, selection and counts](limited.md). R MASS, nnet and survival controls plus a published sampleSelection example. | Repeat joint selection with the package. Compare conditional group removal, normalization and attention policy support in Julia. |
+| 8.4 · D010–D012, E083 | [Static fits and diagnostics](static_panel.md), [dependence, overlap and transformed IV](panel_errors.md). Compared the Grunfeld panel, time gaps, fixed effects, singleton removal and rank loss. | Julia matches within and between slopes and adds an intercept in differences. Categorical effects use a bounded direct SVD. Acceleration is inactive. |
+| 8.5 · D013–D014, E042, E119 | [Difference and system GMM](system_gmm.md), [panel ARDL](panel_ardl.md). Instruments, collapse and PCA, corrected covariance, serial tests, adjustment and pooling restrictions. | Julia matches difference GMM slopes and corrected errors, MG and DFE long-run slopes and variances. System instruments and Hansen weights differ. Julia PMG did not converge. Long-run ratios and Hausman inference require identification and usable covariance differences. |
+| 8.6 · D015–D022, E105–E106, E113, E116 | [Pooled choice](choice.md), [panel choice and rational inattention](panel_choice.md), [censoring, truncation, selection and counts](limited.md). R MASS, nnet and survival controls plus a published sampleSelection example. | Repeat joint selection with the package. Julia matches conditional group removal, likelihood and symmetric attention policies. The conditional slope misses the 1e−6 limit. |
 | 8.7 · D023–D025, E108, E112, E114 | [Quantile inference and M/S/MM](resistant.md), [penalty paths](model_search.md). Compare objectives in nonunique problems, training-only scaling, fold membership and convergence. | Repeat adaptive paths in glmnet and the new inference cases in quantreg. Information criteria count active coefficients, which can favor weak ridge penalties. |
 | 8.8 · D026–D030, E096, E109 | [Smoothing and cutoff designs](smooth.md). Fourteen controls include fixed-bandwidth rdrobust fits, automatic pilot selection, counts, retained rows and boundary points. | Compare automatic bandwidth selection separately. Fixed bandwidth agreement does not certify selectors or resolve earlier differences in bias correction. |
 | 8.9 · D031–D032, E084 | [Adoption, switching, local projections and sensitivity](adoption.md). Compare support, clean controls, aggregation and joint covariance. Simultaneous bands covered 481 of 512 whole paths under the specified null, within the predeclared 465–503 range. | Repeat live did and HonestDiD comparisons. The conservative smoothness intervals use the last pre-period slope. Full optimization over pre-period weights remains outside this result. |
@@ -80,12 +80,13 @@ linked records.
   identical keys, sequence lengths, integer and categorical results, with
   absolute tolerance 1e−10 plus 1e−8 times the magnitude for floating values.
 * The [browser runner](../../../../finstack-quant-wasm/tests/browser/econ.html)
-  includes the shared checks. Browser execution remains open for every row.
-  Local HTTP binding and Chromium process registration were denied.
-  The [pinned Julia project](julia/README.md#reproduction) lacks a local
-  executable. No fresh Julia comparison is claimed for any row. Repeat the
-  family cases against the pinned public methods, matching sample, weights,
-  calibration, and tie conventions. Requalify on installed release artifacts.
+  passed the shared cases in Chrome with [bundled imports](2026-12-29-stage8-10.md#host-replay).
+  Separate Node callback tests remain outside the browser suite.
+* `mise run --tool julia@1.13.5 econ-julia-test --stage 8` ran eight
+  [pinned studies](julia/README.md#reproduction). The [empirical controls](julia/empirical.md)
+  distinguish matched estimates from the differences in estimands,
+  instrument designs, convergence and stopping criteria. Requalify on
+  installed release artifacts.
 
 ## Resource observations
 
@@ -119,7 +120,7 @@ Input bytes count serialized arguments except for the numeric buffers of
 `95413442e84f36aae4c1b2ec4ff091f38da868b33c0a49a6f8eeebcce8b0fcc5`.
 Small designs measure call overhead and exercise the reference controls.
 Peak scratch, retained storage, exact copy counts, serial versus parallel
-workloads and browser timings still need separate instrumentation before
+workloads and per-estimator browser profiles still need separate instrumentation before
 setting production limits.
 
 ## Reproduction inputs
@@ -177,7 +178,8 @@ records.
 | [golden/wild.R](../golden/wild.R) | `378654d644176ee53c38d0fd22f728b126d043971d8f13b27b4834f115502137` |
 | [golden/wild.json](../golden/wild.json) | `7d08529f8177f98069423334956f6e2951cf3644fcecd066e5452ac1fbd1f7ea` |
 | [host_check.py](host_check.py) | `0ee7ac44560a09ab35479bb791ae109658f5e3ddc82e6ca8f0f67057cdcfefe7` |
-| [wild_check.jl](julia/wild_check.jl) | `54fb1328224c6fe4235f2b06519f71b24079d2598441aa1d2def6363f704581c` |
+| [empirical_check.jl](julia/empirical_check.jl) | `5a0bb4420b01fcf9d75db40b34727fe97b7d88e80b5009580fbebd8ec8e42d97` |
+| [wild_check.jl](julia/wild_check.jl) | `4ebacbbaec0f3bf5fbf4b3746a8ce482bfca0560e24bc026c0f070fbd9df1bcf` |
 | [bootstrap.json](../data/bootstrap.json) | `43451c6f8e38bd2a7b5788ce5ba5e045bb1adcc402168b402a9d6e42f9c87b4f` |
 | [wild.rs](../regression/wild.rs) | `10c0c7d8b917e6d9b0523d851caf9abcceab3e1bbafe1e82c60bb7ce45f71016` |
 | [correlogram.rs](../series/correlogram.rs) | `63160373b1bfc16803b10c33376f162ca2483e0a9c6c6c17866e27aeb725dcd7` |

@@ -314,13 +314,28 @@ pub(super) fn ou_thresholds<'py>(
 #[pyfunction]
 pub(super) fn sparse_basket<'py>(
     py: Python<'py>,
-    x: &Bound<'_, PyAny>,
-    names: Vec<String>,
-    #[pyo3(from_py_with = integer)] max_legs: usize,
+    x: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let x = model_rows(x, "x", names.len())?;
+    let spec: econ::SparseSpec = py_to_serde(py, spec, "SparseSpec")?;
+    let x = model_rows(x, "x", spec.names.len())?;
     let result = py
-        .detach(|| econ::sparse_basket(&x, &names, max_legs))
+        .detach(|| econ::sparse_basket(&x, &spec))
+        .map_err(core_to_py)?;
+    serde_to_py(py, &result)
+}
+
+#[doc = pydoc!("finstack_quant.econ._spreads", "mixed_vine")]
+#[pyfunction]
+pub(super) fn mixed_vine<'py>(
+    py: Python<'py>,
+    x: &Bound<'py, PyAny>,
+    spec: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let spec: econ::VineSpec = py_to_serde(py, spec, "VineSpec")?;
+    let x = model_rows(x, "x", spec.names.len())?;
+    let result = py
+        .detach(|| econ::mixed_vine(&x, &spec))
         .map_err(core_to_py)?;
     serde_to_py(py, &result)
 }

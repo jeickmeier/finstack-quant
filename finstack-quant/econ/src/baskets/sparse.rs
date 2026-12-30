@@ -1,4 +1,4 @@
-//! Continuous support search using a common lag space and small projected blocks.
+//! Exact or forward continuous support search with one common lag space.
 
 use super::{direction, project_basket};
 use crate::{check_work, cointegration::decompose};
@@ -9,11 +9,39 @@ use finstack_quant_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Continuous Box–Tiao solution on a greedily selected subset.
+/// Subset search for continuously weighted baskets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SparseSearch {
+    /// Independently enumerate all subsets at each size, in column order.
+    Exhaustive,
+    /// Start from the best pair and greedily add one leg per step.
+    Forward,
+}
+
+/// Formation column order and subset search policy.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SparseSpec {
+    /// Distinct nonempty security names in panel order.
+    pub names: Vec<String>,
+    /// Maximum support size, from two through the column count.
+    pub max_legs: usize,
+    /// Exact enumeration or greedy expansion from the best pair.
+    pub search: SparseSearch,
+}
+
+/// Continuous Box–Tiao solution on the selected subset.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SparseFit {
-    /// Selected column names in order of inclusion.
+    /// Search method used at every size.
+    pub search: SparseSearch,
+    /// Selected names at each size, aligned with path. Exhaustive subsets need not be nested.
+    pub supports: Vec<Vec<String>>,
+    /// Subsets evaluated at each size from two through the requested cap.
+    pub evaluated: Vec<usize>,
+    /// Final selected names in column order for exhaustive search or order of inclusion for forward search.
     pub selected: Vec<String>,
     /// Full column-order weights, zero outside the subset, largest magnitude normalized to +1.
     pub weights: Vec<f64>,
@@ -30,29 +58,80 @@ struct Candidate {
     score: f64,
 }
 
-/// Select a sparse continuous basket using [forward selection](https://arxiv.org/abs/0708.3048).
+// Walk sorted combinations in lexicographic order, retaining one subset at a time.
+fn combinations(
+    k: usize,
+    size: usize,
+    mut visit: impl FnMut(Vec<usize>) -> Result<()>,
+) -> Result<()> {
+    let mut columns: Vec<_> = (0..size).collect();
+    loop {
+        visit(columns.clone())?;
+        let Some(i) = (0..size).rev().find(|&i| columns[i] < k - size + i) else {
+            return Ok(());
+        };
+        columns[i] += 1;
+        for j in i + 1..size {
+            columns[j] = columns[j - 1] + 1;
+        }
+    }
+}
+
+// Check all requested sizes before running even the first projection. The
+// binomial recurrence uses a wider accumulator than the supported work cap.
+fn counts(k: usize, max_legs: usize, search: SparseSearch) -> Result<Vec<usize>> {
+    let mut count = k as u128;
+    let mut work = 0usize;
+    let mut out = Vec::with_capacity(max_legs - 1);
+    for size in 2..=max_legs {
+        count = if size == 2 || search == SparseSearch::Exhaustive {
+            count * (k - size + 1) as u128 / size as u128
+        } else {
+            (k - size + 1) as u128
+        };
+        let steps = usize::try_from(count)
+            .map_err(|_| Error::Validation("Sparse subset count exceeds platform range".into()))?;
+        work = work.saturating_add(
+            steps
+                .saturating_mul(k)
+                .saturating_mul(size)
+                .saturating_mul(size)
+                .saturating_mul(5),
+        );
+        check_work(work, "Sparse basket selection")?;
+        out.push(steps);
+    }
+    Ok(out)
+}
+
+/// Select continuous weights minimizing fitted variance share on each support.
 ///
-/// Compare every pair, then add the best remaining leg at each step. Refit
-/// all active coefficients at each step with every lagged column predicting.
-/// The best pair is exhaustive. Larger supports are heuristic. A coefficient
-/// within the selected support may be zero. No exposure or turnover bounds.
+/// Exhaustive search refits every subset at every requested size. [Forward
+/// selection](https://arxiv.org/abs/0708.3048) starts with the best pair and
+/// greedily expands it. All lagged legs remain predictors. Exact ties retain
+/// the first subset visited. Weights on selected columns may be zero.
+/// Exposure and turnover limits belong to the separate integer grid optimizer.
 ///
 /// # Arguments
 ///
-/// * `x` - Finite consecutive equally spaced formation levels, oldest row first
-///   flattened in fixed units per leg. Supply at least 2k + 2 rows for k legs.
-/// * `names` - Unique nonempty labels in column order.
-/// * `max_legs` - Requested support size between two and the column count.
+/// * `x` - Finite equally spaced formation levels, oldest row first, flattened
+///   in fixed units per leg. Supply at least 2k + 2 rows for k columns.
+/// * `spec` - Column labels, requested support size and explicit search method.
 ///
 /// # Errors
 ///
 /// Rejects invalid or rank-deficient panels, unidentified winning directions,
-/// excessive work and unresolved numerical decompositions.
-pub fn sparse_basket(x: &[f64], names: &[String], max_legs: usize) -> Result<SparseFit> {
+/// excessive search work and unresolved numerical decompositions. No partial
+/// solution or automatic change of method is returned on budget exhaustion.
+pub fn sparse_basket(x: &[f64], spec: &SparseSpec) -> Result<SparseFit> {
+    let names = &spec.names;
+    let max_legs = spec.max_legs;
     let k = names.len();
     if !(2..=k).contains(&max_legs) {
         return Err(Error::Validation("Invalid sparse basket size".into()));
     }
+    super::dimensions(x, names)?;
+    let evaluated = counts(k, max_legs, spec.search)?;
     let p = project_basket(x, names)?;
     let n = x.len() / k - 1;
     let missing = || Error::Computation("Missing sparse basket basis".into());
@@ -69,23 +148,10 @@ pub fn sparse_basket(x: &[f64], names: &[String], max_legs: usize) -> Result<Spa
         .tr_mul(p.response.u().ok_or_else(missing)?)
         * &r;
     let lower_bound = powi(p.model.singular_values()[k - 1], 2);
-    let mut work = 0usize;
+    let mut supports = Vec::new();
     let mut selected = Vec::new();
     let mut path = Vec::new();
     for size in 2..=max_legs {
-        let count = if size == 2 {
-            k * (k - 1) / 2
-        } else {
-            k - size + 1
-        };
-        work = work.saturating_add(
-            count
-                .saturating_mul(k)
-                .saturating_mul(size)
-                .saturating_mul(size)
-                .saturating_mul(5),
-        );
-        check_work(work, "Sparse basket selection")?;
         let mut best: Option<Candidate> = None;
         let mut consider = |indices: Vec<usize>| -> Result<()> {
             let response = decompose(r.select_columns(&indices), true)?;
@@ -113,12 +179,8 @@ pub fn sparse_basket(x: &[f64], names: &[String], max_legs: usize) -> Result<Spa
             }
             Ok(())
         };
-        if size == 2 {
-            for i in 0..k {
-                for j in i + 1..k {
-                    consider(vec![i, j])?;
-                }
-            }
+        if size == 2 || spec.search == SparseSearch::Exhaustive {
+            combinations(k, size, consider)?;
         } else {
             for j in 0..k {
                 if !selected.contains(&j) {
@@ -131,6 +193,8 @@ pub fn sparse_basket(x: &[f64], names: &[String], max_legs: usize) -> Result<Spa
         let candidate = best.ok_or_else(missing)?;
         path.push(candidate.score);
         selected = candidate.indices;
+        let labels: Vec<_> = selected.iter().map(|&j| names[j].clone()).collect();
+        supports.push(labels.clone());
         if size == max_legs {
             let scales: Vec<_> = selected.iter().map(|&i| p.scales[i]).collect();
             let active = direction(&candidate.response, &candidate.model, &scales, n)?;
@@ -139,7 +203,10 @@ pub fn sparse_basket(x: &[f64], names: &[String], max_legs: usize) -> Result<Spa
                 weights[j] = w;
             }
             return Ok(SparseFit {
-                selected: selected.iter().map(|&j| names[j].clone()).collect(),
+                selected: labels,
+                search: spec.search,
+                supports,
+                evaluated,
                 weights,
                 path,
                 lower_bound,

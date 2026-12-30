@@ -109,6 +109,7 @@ mod qualification;
 mod quantile;
 #[path = "causal/rd.rs"]
 mod rd;
+mod relative_value;
 #[path = "forecast/replay.rs"]
 mod replay;
 #[path = "series/reversion.rs"]

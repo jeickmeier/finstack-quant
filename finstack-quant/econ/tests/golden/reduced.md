@@ -89,10 +89,9 @@ estimates are separate. Work and tensor sizes are checked before allocation.
 | reduced.json | `9024a4cc173927e50b29885098a00657eb7921b0d75e554cb27c3d932518260c` |
 
 The [saved inputs and outputs](reduced.json) were generated in R 4.6.1
-with jsonlite 2.0.0. Live Julia comparison remains open. The local depot
-has no executable or package sources. Compare the same consecutive rows,
-lag and deterministic conventions against the pinned v2.1.0 public
-interface when available. The joint forecast does not integrate a
+with jsonlite 2.0.0. The [pinned Julia cases](julia/series.md) check
+the dated quarterly VAR forecasts and order choice. The remaining
+reduced-form cases require separate comparison. The joint forecast does not integrate a
 Bayesian posterior over coefficient draws.
 
 ## Development verification

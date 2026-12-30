@@ -156,7 +156,9 @@ The [installed Python cases](../../../../finstack-quant-py/tests/test_econ_empir
 and [Node and browser cases](../../../../finstack-quant-wasm/tests/facade/econ_empirical.mjs)
 exercise scalar reciprocal filtering, explicit caps, spectral bandwidth and
 sample length. The [shared ordered Schur check](../../../../finstack-quant-wasm/tests/facade/econ_cases.mjs)
-compares all 18 coupled shock entries to planted values. The Julia runtime was unavailable.
+compares all 18 coupled shock entries to planted values. The [pinned Julia checks](julia/series.md)
+cover the two-variable mixed case, root flips, reciprocal filtering
+and individual sufficient-information tests.
 The rendered manual's finite-order skew and kurtosis bootstrap is distinct
 from the primary paper's generalized spectrum. Embedded PCA extraction,
 extra marginal families, stochastic multistarts, intercept estimation,

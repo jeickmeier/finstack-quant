@@ -7320,6 +7320,7 @@
     "series",
     "target"
   ],
+  "MixedVineFit": ["edges", "names", "probabilities", "student_df", "training"],
   "ModelConfidenceSetFit": ["groups"],
   "ModelConfidenceSetSpec": ["evaluation", "level"],
   "ModelConfig": [
@@ -10563,7 +10564,9 @@
   "SourceRowRef": ["label", "node", "row", "section"],
   "SourceSection": ["headers", "id", "rows"],
   "SourceTable": ["sections"],
-  "SparseFit": ["lower_bound", "path", "selected", "weights"],
+  "SparseFit": ["evaluated", "lower_bound", "path", "search", "selected", "supports", "weights"],
+  "SparseSearch": [],
+  "SparseSpec": ["max_legs", "names", "search"],
   "SpecialServicingSpec": ["appraisal_reduction_pct"],
   "SpectrumFit": [
     "coherence",
@@ -11866,7 +11869,11 @@
     "normalization",
     "rank"
   ],
+  "VineEdge": ["aic", "at_bound", "family", "log_likelihood", "parameter"],
+  "VineFamily": [],
   "VineFit": ["correlations", "probabilities"],
+  "VineSelection": ["families", "mode"],
+  "VineSpec": ["names", "selection", "student_df", "training"],
   "VintageBridgeFit": [
     "cutoff",
     "equations",

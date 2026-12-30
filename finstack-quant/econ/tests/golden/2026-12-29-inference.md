@@ -98,6 +98,31 @@ The Rust tests also compare an intercept conditional on two slopes,
 a slope conditional on another, and through-origin fits to R offset
 regressions. The six main cases passed on all three tested surfaces.
 
+### Julia enumeration and inversion
+
+The [Julia 1.13.5 replay](julia/wild_check.jl) checks both pilots against
+the same five R nulls. The estimate, CR1 slope standard error and
+observed t statistics agree
+within 2e−12. All 16 draws are finite. Julia enumerates clusters in order
+of appearance, so the sign vectors have a different ordering. Its
+[inclusive tail](https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/src/regression/linear/wildboot.jl)
+uses a tolerance of 1e−9 times the larger of one and the absolute
+observed statistic. Both conventions give the R exceedance counts above.
+For count c, Quant reports c/16. Julia reports (c+1)/17 even with full
+enumeration. The replay compares these Julia probabilities exactly to
+fixed fractions tabulated offline from the R counts. Julia filters
+nonfinite draws whereas Quant rejects a failed studentization.
+
+At 90% Julia accepts p ≥ 0.10, searching 25 points within six standard
+errors of the estimate and bisecting boundary crossings. The restricted
+search reaches both edges without a crossing and reports two NaNs.
+Unrestricted bounds are 0.38439100189 and 2.71084709335. Quant's
+75% grid retains only 1.5 and 1.7 for both exact pilots. It reports no
+interpolated endpoints. Julia rejects forced enumeration with 15 draws
+or Webb weights. Seed 42 reproduces the 31 Julia Webb draws exactly
+within Julia. The API accepts no explicit schedule for replaying the
+six fixed Webb rows or Quant's stream.
+
 ### D037, E078, E097 and E077 · Identical values, different time indices
 
 The sorted y and x in [series.json](series.json) have seven observations.
@@ -113,8 +138,10 @@ ACF and portmanteau target use R stats, order 3, one fitted parameter.
 | Row | 7, 6, 5, 4 | −0.30395137 | 1.97448980 | 1.78380102 | 1.66842670 |
 | Calendar | 7, 5, 4, 4 | −0.09194529 | 1.93367347 | 1.36926020 | Unavailable |
 
-The [prior Julia observation](julia/README.md) agrees with row adjacency
-at the reported precision. No fresh Julia run is claimed. For the
+The [pinned Julia replay](julia/correlogram_check.jl) reproduces the
+row-order ACF, Bartlett and Parzen cross covariances and Ljung–Box
+statistic at the reported precision. The caller supplies sorted values,
+so the missing date does not remove any row pairs in Julia. For the
 separate eight-row regression with chronological dates −2, −1, 1, 4,
 5, 6, 7, 8, the bandwidth-two Bartlett slope variance is
 0.00834204776644849. Duplicate dates fail validation.
@@ -130,8 +157,8 @@ a restricted Webb example for Python and the shared JavaScript facade.
 | Rust | [Wild tests](../regression/wild.rs), [calendar controls](../series/correlogram.rs) and [regression HAC](../hac.rs) passed. Full Econ run passed 631 with five skipped. |
 | Python | [Econ tests](../../../../finstack-quant-py/tests/test_econ.py) passed 68. Reran the focused cases against an isolated development wheel. |
 | Node | [Shared facade](../../../../finstack-quant-wasm/tests/facade/econ_cases.mjs) passed locally and through the packed development web build. [Full replay](host_check.py) matched 1,900 calls across 110 operations against the wheel using the existing cross-host tolerances. |
-| Browser | [Shared page](../../../../finstack-quant-wasm/tests/browser/econ.html) pending. Chromium process registration and local HTTP binding were denied. Rerun in an environment with both available. |
-| Julia | [Public call probe](julia/wild_check.jl) unexecuted. The cached 1.13.5 tree lacks a Julia executable. Run in the [pinned project](julia/README.md#reproduction), confirm keyword support, compare enumeration, ties, CR1, interval conventions and rejection behaviour. Explicit Webb replay is open. |
+| Browser | [Shared page](../../../../finstack-quant-wasm/tests/browser/econ.html) passed in [Chrome with bundled workers](2026-12-29-stage8-10.md#host-replay). |
+| Julia | [Wild cluster controls](julia/wild_check.jl) passed 56 checks with `mise run --tool julia@1.13.5 econ-julia-test --stage 8`. The [enumeration and inversion comparison](#julia-enumeration-and-inversion) records the different corrections, search rules and Webb replay limits. |
 
 This is grid inversion only. Continuous endpoints, additional resampling
 laws, weighted or panel models and
@@ -158,7 +185,7 @@ the nuisance slope and the dense CR1 calculation above gave growth
 
 The draw loop is serial and stores counts per candidate without retaining
 draw results. The 64-group enumeration guard was exercised. Direct scratch,
-copy and retained-byte profiling, browser timings, release budgets and
+copy and retained-byte profiling, isolated browser benchmarks, release budgets and
 parallel qualification remain open.
 
 ### SHA-256 inputs and offline references

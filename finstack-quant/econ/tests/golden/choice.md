@@ -22,7 +22,7 @@ as unavailable, never as a zero statistic.
 ## Reference preparation and checks
 
 The scope index pins MacroEconometricModels.jl to
-`6df1a43128650bef96b84d5391a6262bd93b30b9`. Julia was unavailable.
+`6df1a43128650bef96b84d5391a6262bd93b30b9`. The six choice cases still need a direct Julia comparison.
 R 4.6.1, MASS 7.3-65 and nnet 7.3-20 supply separate estimates.
 The six cases use one complete predictor and 30 rows. Quasi-Newton order
 is slope then cuts for ordered responses, and intercept then slope for each

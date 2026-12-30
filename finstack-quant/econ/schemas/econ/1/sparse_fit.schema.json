@@ -1,26 +1,70 @@
 {
+  "$defs": {
+    "SparseSearch": {
+      "description": "Subset search for continuously weighted baskets.",
+      "oneOf": [
+        {
+          "const": "exhaustive",
+          "description": "Independently enumerate all subsets at each size, in column order.",
+          "type": "string"
+        },
+        {
+          "const": "forward",
+          "description": "Start from the best pair and greedily add one leg per step.",
+          "type": "string"
+        }
+      ]
+    }
+  },
   "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_fit.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Continuous sparse basket, forward inclusion order and one-step fitted variance shares.",
+  "description": "Continuous basket with selected subsets, search counts and fitted variance shares at every size.",
   "examples": [
     {
+      "evaluated": [
+        3,
+        1
+      ],
       "lower_bound": 0.0000565646925012,
       "path": [
-        0.0363487735713
+        0.0363487735713,
+        0.0000565646925012
       ],
+      "search": "exhaustive",
       "selected": [
         "a",
+        "b",
         "c"
       ],
+      "supports": [
+        [
+          "a",
+          "c"
+        ],
+        [
+          "a",
+          "b",
+          "c"
+        ]
+      ],
       "weights": [
-        0.730614884141,
-        0.0,
+        0.801524155469,
+        -0.306518611947,
         1.0
       ]
     }
   ],
   "properties": {
+    "evaluated": {
+      "description": "Subsets evaluated at each size from two through the requested cap.",
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
     "lower_bound": {
       "description": "Unrestricted fitted variance share, a lower bound for every subset.",
       "format": "double",
@@ -34,10 +78,24 @@
       },
       "type": "array"
     },
+    "search": {
+      "$ref": "#/$defs/SparseSearch",
+      "description": "Search method used at every size."
+    },
     "selected": {
-      "description": "Selected column names in order of inclusion.",
+      "description": "Final selected names in column order for exhaustive search or order of inclusion for forward search.",
       "items": {
         "type": "string"
+      },
+      "type": "array"
+    },
+    "supports": {
+      "description": "Selected names at each size, aligned with path. Exhaustive subsets need not be nested.",
+      "items": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
       },
       "type": "array"
     },
@@ -51,6 +109,9 @@
     }
   },
   "required": [
+    "search",
+    "supports",
+    "evaluated",
     "selected",
     "weights",
     "path",

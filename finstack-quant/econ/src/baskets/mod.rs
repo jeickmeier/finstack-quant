@@ -18,5 +18,7 @@ pub use grid::{BasketExposure, BasketFit, BasketSpec, BasketTurnover, constraine
 pub use nonlinear::{ClusterFit, kernel_residuals, pair_clusters};
 pub use partial::{PartialFit, partial_cointegration};
 pub use passage::{OuBands, ou_passage, ou_thresholds};
-pub use sparse::{SparseFit, sparse_basket};
-pub use vine::{VineFit, vine_scores};
+pub use sparse::{SparseFit, SparseSearch, SparseSpec, sparse_basket};
+pub use vine::{
+    MixedVineFit, VineEdge, VineFamily, VineFit, VineSelection, VineSpec, mixed_vine, vine_scores,
+};

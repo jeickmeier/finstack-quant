@@ -61,9 +61,8 @@ auxiliary regression with no residual variance has no test statistic.
 | limited.R | `b30d76d270929cba6badb48458cbd4500401b0ce47bf6b3e52b8f5052eb75bea` |
 | limited.json | `fe087e44c2b98f0cd2f2da94faa3ac7f52d6753af10fa3fe3bdda29185505765` |
 
-Julia comparison remains open. The pinned project is present, but the local
-Julia installation lacks its executable and package sources. The next check
-is to run the same samples using its public APIs and compare limits, intercept
+The [pinned Julia study](julia/empirical.md) tested constant-rate Poisson
+with exposure. The remaining comparisons concern limits, intercept
 handling, extreme-value orientation and dispersion conventions. Host smoke
 cases exercise the symmetric Gaussian, constant Poisson rate and corrected
 two-step examples. The independent numerical references run in Rust.

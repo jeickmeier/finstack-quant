@@ -1,0 +1,60 @@
+{
+  "$defs": {
+    "SparseSearch": {
+      "description": "Subset search for continuously weighted baskets.",
+      "oneOf": [
+        {
+          "const": "exhaustive",
+          "description": "Independently enumerate all subsets at each size, in column order.",
+          "type": "string"
+        },
+        {
+          "const": "forward",
+          "description": "Start from the best pair and greedily add one leg per step.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Column labels, subset size and exhaustive or forward continuous search.",
+  "examples": [
+    {
+      "max_legs": 3,
+      "names": [
+        "a",
+        "b",
+        "c"
+      ],
+      "search": "exhaustive"
+    }
+  ],
+  "properties": {
+    "max_legs": {
+      "description": "Maximum support size, from two through the column count.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "names": {
+      "description": "Distinct nonempty security names in panel order.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "search": {
+      "$ref": "#/$defs/SparseSearch",
+      "description": "Exact enumeration or greedy expansion from the best pair."
+    }
+  },
+  "required": [
+    "names",
+    "max_legs",
+    "search"
+  ],
+  "title": "SparseSpec",
+  "type": "object"
+}

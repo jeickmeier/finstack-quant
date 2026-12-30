@@ -10,16 +10,18 @@ includes reproducing documented differences.
 
 ## Expanded studies · 2026-12-29
 
-The three new scripts below are pending their first Julia run. The
-historical results in the following sections apply to the earlier cases.
-Each new study lists its fixed independent controls and explicitly
-separates differences in methodology from common numerical targets.
+Julia 1.13.5 completed all 16 studies with the pinned project. The
+[combined evidence](../2026-12-29-stage8-10.md) includes the corresponding
+R, Python and WASM runs. The counts below include checks of documented
+differences. Read the reported convergence and comparison flags alongside
+the assertions.
 
 | Stage | Study | Reference notes |
 | --- | --- | --- |
-| 8 | [Regression, IV, panels, count models, selection and cutoff designs](empirical_check.jl) | [Empirical controls](empirical.md) |
-| 9 | [Filters, roots, cointegration, VAR, VECM, shocks and accuracy](series_check.jl) | [Time series controls](series.md) |
-| 10 | [Filtering, memory, X-11, thresholds, volatility, Bayesian VAR, factors and bridge vintages](latent_extended_check.jl) | [Latent model controls](latent_extended.md) |
+| 8 | [Wild bootstrap and grid inversion](wild_check.jl) | [56 checks](../2026-12-29-inference.md#julia-enumeration-and-inversion) |
+| 8 | [Regression, IV, systems, panels, count models, selection and cutoff designs](empirical_check.jl) | [137 checks](empirical.md) |
+| 9 | [Filters, roots, cointegration, VAR, VECM, shocks and accuracy](series_check.jl) | [100 checks](series.md) |
+| 10 | [Filtering, memory, X-11, thresholds, volatility, Bayesian VAR, factors and bridge vintages](latent_extended_check.jl) | [123 checks](latent_extended.md) |
 
 ## Results for policy studies
 
@@ -150,7 +152,8 @@ mise run econ-julia-test --stage 10
 mise run econ-julia-test
 ```
 
-Use Julia 1.13.5 on PATH or run
+The runner uses Julia 1.13.5 installed through mise or on PATH.
+Run
 `mise run --tool julia@1.13.5 econ-julia-test` to provision it for this
 task. The [project](Project.toml) pins the revision and the
 [manifest](Manifest.toml) fixes its dependency graph, including DataFrames

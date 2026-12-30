@@ -3334,6 +3334,13 @@
             "bytes": 11554
           },
           {
+            "path": "schemas/econ/1/mixed_vine_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/mixed_vine_fit.schema.json",
+            "type_name": "MixedVineFit",
+            "kind": "output",
+            "bytes": 5524
+          },
+          {
             "path": "schemas/econ/1/model_confidence_set_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/model_confidence_set_fit.schema.json",
             "type_name": "ModelConfidenceSetFit",
@@ -4199,7 +4206,14 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_fit.schema.json",
             "type_name": "SparseFit",
             "kind": "output",
-            "bytes": 1476
+            "bytes": 2973
+          },
+          {
+            "path": "schemas/econ/1/sparse_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_spec.schema.json",
+            "type_name": "SparseSpec",
+            "kind": "input",
+            "bytes": 1513
           },
           {
             "path": "schemas/econ/1/spectrum_fit.schema.json",
@@ -4550,6 +4564,13 @@
             "type_name": "VineFit",
             "kind": "output",
             "bytes": 1286
+          },
+          {
+            "path": "schemas/econ/1/vine_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/vine_spec.schema.json",
+            "type_name": "VineSpec",
+            "kind": "input",
+            "bytes": 5100
           },
           {
             "path": "schemas/econ/1/vintage_bridge_fit.schema.json",
@@ -10250,6 +10271,14 @@
           },
           {
             "domain": "econ",
+            "path": "schemas/econ/1/mixed_vine_fit.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/mixed_vine_fit.schema.json",
+            "type_name": "MixedVineFit",
+            "kind": "output",
+            "bytes": 5524
+          },
+          {
+            "domain": "econ",
             "path": "schemas/econ/1/model_confidence_set_fit.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/model_confidence_set_fit.schema.json",
             "type_name": "ModelConfidenceSetFit",
@@ -11238,7 +11267,15 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_fit.schema.json",
             "type_name": "SparseFit",
             "kind": "output",
-            "bytes": 1476
+            "bytes": 2973
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/sparse_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_spec.schema.json",
+            "type_name": "SparseSpec",
+            "kind": "input",
+            "bytes": 1513
           },
           {
             "domain": "econ",
@@ -11639,6 +11676,14 @@
             "type_name": "VineFit",
             "kind": "output",
             "bytes": 1286
+          },
+          {
+            "domain": "econ",
+            "path": "schemas/econ/1/vine_spec.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/econ/1/vine_spec.schema.json",
+            "type_name": "VineSpec",
+            "kind": "input",
+            "bytes": 5100
           },
           {
             "domain": "econ",

@@ -392,6 +392,26 @@ pub(crate) fn predictive_example() -> PredictiveSpec {
     }
 }
 
+pub(super) fn vine_spec() -> crate::VineSpec {
+    use crate::VineFamily::{Clayton, Frank, Gaussian, Gumbel, Independence, StudentT};
+    crate::VineSpec {
+        names: vec!["a".into(), "b".into(), "c".into()],
+        training: 8,
+        selection: crate::VineSelection::Automatic {
+            families: vec![Independence, Gaussian, StudentT, Clayton, Gumbel, Frank],
+        },
+        student_df: Some(5.),
+    }
+}
+
+pub(super) fn sparse_spec() -> crate::SparseSpec {
+    crate::SparseSpec {
+        names: vec!["a".into(), "b".into(), "c".into()],
+        max_legs: 3,
+        search: crate::SparseSearch::Exhaustive,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

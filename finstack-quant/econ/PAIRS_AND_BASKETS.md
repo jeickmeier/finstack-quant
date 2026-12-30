@@ -1,6 +1,6 @@
 # Pairs, baskets and mean reversion
 
-29 December 2026 · Finstack Quant economics · Baseline `ec6b346fdc` plus the fourteen methods described here.
+29 December 2026 · Finstack Quant economics · Baseline `ec6b346fdc` plus the fifteen methods described here.
 
 ## Subject
 
@@ -39,7 +39,7 @@ This review follows an aligned security panel through hedge formation, out-of-sa
 | 3. How long does decay take? | **Direct** [mean_reversion](src/series/reversion.rs), [ou_fit and half_life_interval](src/persistence/). | Retain unbounded upper intervals and distinguish parameter uncertainty from uncertainty in selecting the spread. State the observation interval. |
 | 3. Did the relationship change? | **Direct** [Chow and CUSUM](src/regression/inference.rs), [stability](src/stability.rs), [multiple breaks](src/structural_change/breaks.rs), [threshold and switching models](src/switching/). | A searched split needs a different reference law from a prespecified split. [Gregory–Hansen](https://www.sciencedirect.com/science/article/pii/0304407669416857) permits a shifted relationship. SETAR permits different dynamics on opposite sides. |
 | 4. How far from equilibrium? | **Direct** [spread_study](src/diagnostic.rs), [spread_scores and rolling_spread_scores](src/baskets/formation.rs). | Frozen normalization tests the original premise. Rolling normalization can absorb a permanent break. A single later level can be scored without fitting a holdout model. |
-| 4. Is the target unusual given peers? | **Direct** [vine_scores](src/baskets/vine.rs) and [kernel_residuals](src/baskets/nonlinear.rs). | Both require observed contemporaneous peers. Evaluate calibration separately from subsequent reversal. |
+| 4. Is the target unusual given peers? | **Direct** [vine_scores](src/baskets/vine/gaussian.rs), [mixed_vine](src/baskets/vine/mixed.rs) and [kernel_residuals](src/baskets/nonlinear.rs). | All three require observed contemporaneous peers. Evaluate calibration separately from subsequent reversal. |
 | 4. How sensitive are extreme scores? | **Direct** [rolling, EWMA and median/MAD feature scores](../features/src/timeseries.rs). | The feature rolling score includes the current print and uses sample dispersion. With six observations its absolute maximum is about 2.04. The new prior-only population score has no such cap. Never transfer a threshold between these conventions without revalidation. |
 | 5. When does a target change? | **Direct** [band_positions](src/baskets/formation.rs). **Direct** [ou_passage and ou_thresholds](src/baskets/passage.rs) for a continuous OU model. **Open** for general stopping policies and sizing. | The band rule gives direction only. Optimal boundaries depend on the objective and stopping assumptions. See [Bertram](https://www.sciencedirect.com/science/article/abs/pii/S0378437110001019) and [Leung and Li](https://arxiv.org/abs/1411.5062). |
 | 6. Does performance survive a search? | **Direct** [joint metrics](src/joint.rs), [Reality Check, SPA and deflated Sharpe](src/selection.rs). **Compose** with independently recorded net outcomes. | Separate pairwise multiplicity from the global null in [White's Reality Check](https://users.ssc.wisc.edu/~behansen/718/White2000.pdf). Resample dates jointly across candidates sharing legs. |
@@ -115,7 +115,32 @@ Only the training prefix determines parameters. Filtered components start at row
 
 `vine_scores` fits an ordered [Gaussian C-vine](https://hudsonthames.org/copula-for-statistical-arbitrage-a-c-vine-copula-trading-strategy/) with the target in the last column. At training size n, assign (count below + half the ties + ½)/(n+1) on both training and later rows. Convert to normal quantiles. Center and scale the training scores to unit variance for partial correlation estimation because ties can give margins different dispersions. Use the original normal quantiles on held-out rows. For each root r, estimate the correlation c with each remaining column z using formation rows only. Apply the [conditional transformation](https://vinecopulas.readthedocs.io/en/latest/bivariatecopulas.html) (z−cr)/√(1−c²) before fitting the next tree. The final normal CDF gives the held-out target percentile. For a pair, reverse the columns to condition the other way.
 
-A low percentile means unusually low relative to observed peers. It gives no reversal probability or trade size. Check empirical tail frequencies and lag dependence on held-out rows, especially with ties. Gaussian edges cannot model asymmetric tail dependence. Accumulation, resets and tail-family selection require separate policy choices.
+A low percentile means unusually low relative to observed peers. It gives no reversal probability or trade size. Check empirical tail frequencies and lag dependence on held-out rows, especially with ties. Gaussian edges cannot model asymmetric tail dependence. Choose an accumulation and reset policy separately.
+
+#### Mixed-family conditional pairs
+
+`mixed_vine` uses the same frozen empirical margins and caller-specified root order. With k legs it fits k(k−1)/2 [conditional pairs](https://vinecopulas.readthedocs.io/en/latest/bivariatecopulas.html). Tree i connects root i to every later column given all previous roots. For four names A, B, C and D, supply these family rows in `per_edge` mode.
+
+| Tree | Edges in order |
+| --- | --- |
+| 1 | A–B, A–C, A–D |
+| 2 | B–C given A, B–D given A |
+| 3 | C–D given A and B |
+
+The target is D. For each root value u and child v, replace v by ∂C(u,v)/∂u for the next tree. The simplified vine holds each pair parameter fixed across values of the previous roots. Intermediate probabilities are clipped to [10⁻¹², 1−10⁻¹²] for later quantiles. The final conditional CDF receives no further clipping.
+
+| Family | Meaning and fitted range |
+| --- | --- |
+| `independence` | Passes through the child percentile, with zero free parameters. |
+| `gaussian` | Correlation in [−0.999, 0.999]. Likelihood-based estimates can differ from the normal-score correlations used by `vine_scores`. |
+| `student_t` | Correlation in [−0.999, 0.999]. Supply a common fixed `student_df` above two whenever requested. Conditional t has one additional degree of freedom. |
+| `clayton` | Lower-tail dependence, strength in [0, 30]. Zero is independence. |
+| `gumbel` | Upper-tail dependence, strength in [1, 30]. One is independence. |
+| `frank` | Symmetric signed dependence in [−35, 35]. Zero is independence. |
+
+For Clayton and Gumbel, suffix `90` reflects the root, `180` both uniforms and `270` the child. For example, `clayton90` links high root values with low child values. Reported strengths are nonnegative even for those opposite-tail rotations. The [pair kernels](src/baskets/vine/pair.rs) use log densities and explicit conditional distributions.
+
+Both modes maximize formation pseudo-likelihood numerically over bounded parameters. The scalar search compares 33 evenly spaced points including endpoints and refines the best neighborhood by golden section. Inspect `at_bound` before treating a parameter as well determined. In `automatic` mode, compare [AIC](https://search.r-project.org/CRAN/refmans/VineCopula/help/BiCopSelect.html) = 2p − 2ℓ on each edge. Here p is one except for independence. Exact ties favor the first supplied candidate. Selection is local to each edge and tree order. No global structure or degrees-of-freedom search is implied. Include independence to allow an edge to disappear. Compare holdout calibration across target orderings and family sets on unseen data.
 
 ### 3. First passage and symmetric OU cycles
 
@@ -127,9 +152,9 @@ Assumptions include continuous monitoring, immediate execution, fixed parameters
 
 ### 4. Sparse continuous hedges
 
-`sparse_basket` follows [forward selection](https://arxiv.org/abs/0708.3048). It compares all pairs, adds the leg minimizing the refitted variance share and repeats until the requested support size. All lagged columns remain predictors. The response SVD reduces each candidate to a small matrix. Coefficients can be zero even on the selected support. The largest absolute coefficient is normalized to +1, as in `least_predictable_basket`. A smaller fitted share can simply reflect more flexibility.
+`sparse_basket` takes a specification with `names`, `max_legs` and an explicit `search`. For every size s from two through the cap, `"exhaustive"` solves the continuous fitted variance minimization independently for each of the C(k,s) supports. The winning support at size s can drop members of the previous winner. [Forward selection](https://arxiv.org/abs/0708.3048) with `"forward"` compares all pairs and then adds only the best next leg. Its guarantee covers the initial pair. Larger supports are heuristic. The work budget is checked before projections. An excessive request returns an error without falling back to forward selection.
 
-The reported path is exact for the first pair. Subsequent additions are greedy and the continuous unrestricted lower bound quantifies the room for improvement. Full enumeration of pairs and the full-rank formation requirement limit scale. Use `constrained_basket` when gross, exposure, dispersion or turnover limits must hold. A global continuous solution under those joint constraints remains open.
+The fitted lag space always includes all k securities. The response SVD reduces each candidate to a small matrix. `path`, `supports` and `evaluated` refer to the same sizes. Exact ties retain the first visited subset. The largest absolute coefficient is normalized to +1 and selected columns may have zero weight. Use `constrained_basket` for joint integer weight, exposure, dispersion and turnover limits. A continuous solver with those joint limits remains a separate extension.
 
 ### 5. Nonlinear similarity and learned residuals
 
@@ -162,3 +187,9 @@ Offline R 4.6.1 calculations supplied the fixed values in the native and host te
 | OU cycle | For μ = 0, κ = σ = 1, C = 0.5 use R integrate and uniroot on the unscaled derivative. Separately integrate the passage density factor using pnorm. | Half-width 0.7786247197, cycle 6.8718904621, passage from −0.5 to 1 takes 4.7313927611 |
 | Sparse | Fit all responses with R lm on all lagged legs plus intercept. For every support solve the generalized eigenproblem using sample covariances of fitted and realized responses. | Best pair A and C, share 0.03634877357. All three attain 0.00005656469 |
 | Nonlinear | Form distances with R dist and multiply on both sides by I−11′/n. For ridge, use the first eight rows, h=1 and penalty 0.1. Solve a single bordered linear system with an intercept constraint. | A–C distance correlation 0.5014455373. First held-out residual −0.9110789200 |
+
+### Four-leg reference study
+
+The [fixed four-leg panel](tests/relative_value.rs) uses 16 rows. Independent R 4.6.1 controls used the first 12 for the vine. R `optimize` maximized direct bivariate log densities, using ordinary powers for Clayton and Gumbel and `qt`, `pt` and the joint t density for five degrees of freedom. The assigned family rows were [Student t, Gaussian, Frank], [Student t, Clayton], [Gumbel]. The first two holdout percentiles were 0.9909265944 and 0.3530410738. With all 12 candidates, AIC chose [Gumbel, independence, Clayton90], [independence, Clayton], [independence]. The corresponding percentiles were 0.9850987994 and 0.2242181104. The tests also check each individual family and holdout prefix invariance.
+
+For sparse selection the full panel is a separate formation example. R fitted the four responses on the lagged panel with an intercept, enumerated every subset with `combn` and solved the generalized eigenproblem on the corresponding covariance blocks. Both methods chose A and D first. Forward selection added B for a fitted share of 0.0294045490. Exhaustive selection compared all four trios and chose B, C and D at 0.0118652884. All four legs reach 0.0059720472. These are in-sample predictability measures. They provide no trading-return evidence.

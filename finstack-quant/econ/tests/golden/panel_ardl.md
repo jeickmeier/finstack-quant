@@ -114,10 +114,9 @@ validation. On both hosts the two-driver fit took 18 steps and returned
 log likelihood −413.5495680767409. Rescaling the single driver retained
 eight PMG iterations and gave slope 1.9398143087600846e−10.
 
-The pinned Julia observation remains open because the local depot lacks the runtime
-and package sources. Compare the same observations through both the
-vector and labelled panel forms of `estimate_pmg`. Request p=q=1 and
-`:constant` with each of `:mg`, `:pmg` and `:dfe`. Compare
+The [pinned Julia vector study](julia/empirical.md) matched the MG and
+DFE long-run slopes for p=q=1 with a constant. Julia PMG failed to converge
+near a lower local maximum. The labelled panel form remains open. Compare
 `test_hausman` with MG as the second argument. For the two-driver case,
 align p=q=2 and retain the x, z column order. Quant's `linear` option
 corresponds to Julia's `:trend` when fitting the ARDL(2,0) example.

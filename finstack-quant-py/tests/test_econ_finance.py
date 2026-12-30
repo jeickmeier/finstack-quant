@@ -564,7 +564,7 @@ def test_relative_value_methods_match_independent_r_controls() -> None:
     cycle = econ.ou_thresholds(0, 1, 1, 0.5)
     _check_wire("ou_bands", cycle)
     assert cycle["exit"] == pytest.approx(0.7786247197212174, abs=1e-10, rel=0)
-    sparse = econ.sparse_basket(x, names, 2)
+    sparse = econ.sparse_basket(x, {"names": names, "max_legs": 2, "search": "forward"})
     _check_wire("sparse_fit", sparse)
     assert sparse["selected"] == ["a", "c"]
     assert sparse["weights"] == pytest.approx([0.7306148841409833, 0, 1], abs=1e-10, rel=0)
@@ -580,3 +580,81 @@ def test_relative_value_methods_match_independent_r_controls() -> None:
         econ.kernel_residuals(x, names, 8, 1, 0)
     with pytest.raises(ValueError, match="round-trip cost"):
         econ.ou_thresholds(0, 1, 1, 0)
+
+
+def test_four_leg_vine_and_exhaustive_subset_selection() -> None:
+    # R controls in PAIRS_AND_BASKETS.md. The last four rows are out of sample for the vine.
+    panel = [
+        [3, 3, 11, 13],
+        [18, 16, 1, 6],
+        [2, 2, 12, 9],
+        [5, 15, 2, 16],
+        [12, 3, 17, 8],
+        [13, 9, 12, 7],
+        [10, 7, 3, 10],
+        [6, 9, 18, 17],
+        [10, 4, 15, 18],
+        [10, 2, 3, 8],
+        [6, 12, 18, 10],
+        [16, 9, 17, 11],
+        [16, 11, 6, 17],
+        [3, 7, 10, 12],
+        [4, 13, 8, 2],
+        [3, 5, 10, 13],
+    ]
+    names = ["a", "b", "c", "d"]
+    manual: wire.VineSpec = {
+        "names": names,
+        "training": 12,
+        "student_df": 5,
+        "selection": {
+            "mode": "per_edge",
+            "families": [["student_t", "gaussian", "frank"], ["student_t", "clayton"], ["gumbel"]],
+        },
+    }
+    automatic: wire.VineSpec = {
+        "names": names,
+        "training": 12,
+        "student_df": 5,
+        "selection": {
+            "mode": "automatic",
+            "families": [
+                "independence",
+                "gaussian",
+                "student_t",
+                "clayton",
+                "gumbel",
+                "frank",
+                "clayton90",
+                "clayton180",
+                "clayton270",
+                "gumbel90",
+                "gumbel180",
+                "gumbel270",
+            ],
+        },
+    }
+    fixed = econ.mixed_vine(panel, manual)
+    selected = econ.mixed_vine(panel, automatic)
+    _check_wire("vine_spec", manual)
+    _check_wire("vine_spec", automatic)
+    _check_wire("mixed_vine_fit", fixed)
+    _check_wire("mixed_vine_fit", selected)
+    assert fixed["edges"][0][0]["family"] == "student_t"
+    assert fixed["probabilities"] == pytest.approx(
+        [0.9909265943529148, 0.3530410737594892, 0.00056771015505181, 0.4339093556042225], abs=5e-7, rel=0
+    )
+    assert selected["edges"][0][2]["family"] == "clayton90"
+    assert selected["edges"][2][0]["family"] == "independence"
+    assert selected["probabilities"][1] == pytest.approx(0.224218110376211, abs=5e-7, rel=0)
+    spec: wire.SparseSpec = {"names": names, "max_legs": 3, "search": "exhaustive"}
+    fit = econ.sparse_basket(panel, spec)
+    _check_wire("sparse_spec", spec)
+    _check_wire("sparse_fit", fit)
+    assert fit["evaluated"] == [6, 4]
+    assert fit["supports"] == [["a", "d"], ["b", "c", "d"]]
+    assert fit["path"] == pytest.approx([0.044352403972117, 0.0118652883755105], abs=1e-10, rel=0)
+    with pytest.raises(ValueError, match="triangular"):
+        econ.mixed_vine(panel, {**manual, "selection": {"mode": "per_edge", "families": [["student_t"]]}})
+    with pytest.raises(ValueError, match="student_df"):
+        econ.mixed_vine(panel, {**automatic, "student_df": 2})

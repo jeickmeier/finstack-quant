@@ -5,8 +5,10 @@
     <title>Econ WASM facade checks</title>
   </head>
   <body>
-    <pre id="results" data-status="running">Loading the Econ package…</pre>
+    <pre id="summary">Loading the Econ package…</pre>
+    <pre id="results" data-status="running"></pre>
     <script type="module">
+      const summary = document.querySelector('#summary');
       const results = document.querySelector('#results');
       try {
         const replay = () =>
@@ -34,15 +36,25 @@
         const { boundedDraws } = await import('../facade/econ_dated.mjs');
         const { financeCases } = await import('../facade/econ_finance.mjs');
         const { memory } = await init();
+        const start = performance.now();
+        const initial = memory.buffer.byteLength;
         boundedDraws(econ, memory);
         results.textContent += 'Draw batch memory check passed\n';
-        for (const [name, check] of Object.entries({ ...econCases, ...financeCases })) {
+        const cases = [...Object.entries(econCases), ...Object.entries(financeCases)];
+        for (const [name, check] of cases) {
           results.textContent += `${name} … `;
+          const before = performance.now();
           check(econ);
-          results.textContent += 'passed\n';
+          results.textContent += `passed in ${(performance.now() - before).toFixed(1)} ms\n`;
         }
+        const elapsed = (performance.now() - start).toFixed(1);
+        summary.textContent =
+          `${cases.length} facade cases passed in ${elapsed} ms, including draw preflight.\n` +
+          `WASM capacity grew from ${initial} to ${memory.buffer.byteLength} bytes.\n` +
+          'One worker and two concurrent workers returned identical results.';
         results.dataset.status = 'passed';
       } catch (error) {
+        summary.textContent = 'Econ checks failed';
         results.dataset.status = 'failed';
         results.textContent += `failed\n${error.stack || error}`;
         throw error;

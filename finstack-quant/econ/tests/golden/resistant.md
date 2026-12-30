@@ -116,8 +116,7 @@ SHA-256 digests of offline references
 | `quantile.json` | `a3235ba71379b66586a1b184cdd58368ef40790c784f8393aacdfcfe8e8ddaad` |
 
 The [frozen inventory](../../../../docs/plans/todo/ECON-2026-12-13-COVERAGE.csv)
-sets the revision. The Julia executable was unavailable and the rendered
-API could not be reached. Julia comparison remains open for constructor
+sets the revision. Julia comparison remains open for constructor
 defaults, ties, scaling, kernel conventions, S search and random draws.
 The next check is to run the public operations with matched samples and
 explicit settings in the [pinned environment](julia/README.md).
@@ -129,7 +128,7 @@ explicit settings in the [pinned environment](julia/README.md).
 | Rust | All 12 [integration tests](../resistant.rs) passed for the estimates, ordering, covariance, bootstrap, convergence and resource checks above. |
 | Python | [Installed-package checks](../../../../finstack-quant-py/tests/test_econ_empirical.py) passed for the median and bisquare examples and rejected zero probability and zero tolerance. |
 | Node | [Facade cases](../../../../finstack-quant-wasm/tests/facade/econ_empirical.mjs) passed both examples and their invalid inputs in the 198-case Node run. |
-| Browser | [Shared page](../../../../finstack-quant-wasm/tests/browser/econ.html) requires a browser runtime. Execution remains unverified for these cases. |
+| Browser | [Shared page](../../../../finstack-quant-wasm/tests/browser/econ.html) passed the [shared examples in Chrome](2026-12-29-stage8-10.md#host-replay). |
 
 Direct verification on the development Python extension and the public
 Node facade used tolerance 1e−9 and limit 500, with 32 starts and seed 7

@@ -140,7 +140,8 @@ B = 19. The fixed stream gives repeatable discrete tail counts.
 This controls simulation reproducibility only. It leaves sampling
 uncertainty and the quality of the block approximation unresolved.
 
-Live Julia and external-package replays, browser behavior and release
+The [pinned Julia cases](julia/series.md) include the Engle–Granger
+residual test. Broader package replays, browser behavior and release
 resource measurements remain unverified. The panel methods require
 a balanced common time axis and Fisher tests rank zero.
 

@@ -62,5 +62,6 @@ Append `--pgmm` to the R command for new
 [plm comparisons](https://rdrr.io/cran/plm/man/pgmm.html) with individual
 effects and explicit G and GI initial weights. For the no-control system,
 the extra date-2 level row in plm has no instrument support and contributes
-zero under GI. The new pgmm runs and pinned Julia execution remain open
-because the local environment lacks these packages.
+zero under GI. The [pgmm checks](stage8_packages.R) require an installed
+plm package. The [pinned Julia comparison](julia/empirical.md) matched
+difference GMM slopes and errors. Level instruments and Hansen weights differ.

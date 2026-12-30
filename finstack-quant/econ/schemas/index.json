@@ -1990,6 +1990,15 @@
       "type_name": "MixedVarSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/mixed_vine_fit.schema.json",
+      "bytes": 5524,
+      "kind": "output",
+      "path": "schemas/econ/1/mixed_vine_fit.schema.json",
+      "summary": "Conditional pair families, fitted parameters, edge scores and held-out target probabilities.",
+      "title": "MixedVineFit",
+      "type_name": "MixedVineFit"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/model_confidence_set_fit.schema.json",
       "bytes": 4971,
       "kind": "output",
@@ -3098,12 +3107,21 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_fit.schema.json",
-      "bytes": 1476,
+      "bytes": 2973,
       "kind": "output",
       "path": "schemas/econ/1/sparse_fit.schema.json",
-      "summary": "Continuous sparse basket, forward inclusion order and one-step fitted variance shares.",
+      "summary": "Continuous basket with selected subsets, search counts and fitted variance shares at every size.",
       "title": "SparseFit",
       "type_name": "SparseFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/sparse_spec.schema.json",
+      "bytes": 1513,
+      "kind": "input",
+      "path": "schemas/econ/1/sparse_spec.schema.json",
+      "summary": "Column labels, subset size and exhaustive or forward continuous search.",
+      "title": "SparseSpec",
+      "type_name": "SparseSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/spectrum_fit.schema.json",
@@ -3554,6 +3572,15 @@
       "summary": "Gaussian C-vine partial correlations and conditional target probabilities.",
       "title": "VineFit",
       "type_name": "VineFit"
+    },
+    {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/vine_spec.schema.json",
+      "bytes": 5100,
+      "kind": "input",
+      "path": "schemas/econ/1/vine_spec.schema.json",
+      "summary": "Ordered columns, training cutoff, conditional pair families and fixed Student t degrees of freedom when requested.",
+      "title": "VineSpec",
+      "type_name": "VineSpec"
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/vintage_bridge_fit.schema.json",

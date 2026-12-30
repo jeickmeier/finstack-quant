@@ -114,6 +114,7 @@ used the same R values and numerical tolerance as the Rust tests.
   The latter can lie outside [0,1]. Orthogonality, stability and causal
   interpretation require substantive identifying assumptions. The fitted
   history has finite support. Its remainder retains omitted contributions.
-- The frozen Julia package cannot be executed here. Exact equivalence
+- The [pinned Julia checks](julia/series.md) match slopes and HC0
+  variances on complete dates at horizons 0–2. Exact equivalence
   of default choices, LP-FEVD corrections and public dispatch forms
   remains unverified. The Node replay does not establish browser compatibility.

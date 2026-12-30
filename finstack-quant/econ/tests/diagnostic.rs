@@ -1,9 +1,9 @@
 use finstack_quant_econ::{
     AdfRegression, BasketExposure, BasketSpec, BasketTurnover, HalfLifeSpec, ReversionSpec,
-    SpreadStudySpec, StationarityEvidence, band_positions, basket_spread, constrained_basket,
-    kernel_residuals, least_predictable_basket, ou_passage, ou_thresholds, pair_clusters,
-    pair_distances, partial_cointegration, reversion_report, rolling_spread_scores, sparse_basket,
-    spread_scores, spread_study, vine_scores,
+    SparseSearch, SparseSpec, SpreadStudySpec, StationarityEvidence, band_positions, basket_spread,
+    constrained_basket, kernel_residuals, least_predictable_basket, ou_passage, ou_thresholds,
+    pair_clusters, pair_distances, partial_cointegration, reversion_report, rolling_spread_scores,
+    sparse_basket, spread_scores, spread_study, vine_scores,
 };
 
 const LEVELS: [f64; 32] = [
@@ -533,21 +533,29 @@ fn ou_passage_and_optimal_cycle_match_independent_integrals() {
 #[test]
 fn sparse_path_matches_all_pair_generalized_eigenproblems() {
     let names = grid_spec().names;
-    let pair = sparse_basket(&BASKET_PANEL, &names, 2).unwrap();
+    let mut spec = SparseSpec {
+        names,
+        max_legs: 2,
+        search: SparseSearch::Forward,
+    };
+    let pair = sparse_basket(&BASKET_PANEL, &spec).unwrap();
     assert_eq!(pair.selected, ["a", "c"]);
     close(pair.weights[0], 0.7306148841409833);
     close(pair.weights[1], 0.);
     close(pair.weights[2], 1.);
     close(pair.path[0], 0.03634877357132063);
     close(pair.lower_bound, 0.00005656469250132677);
-    let all = sparse_basket(&BASKET_PANEL, &names, 3).unwrap();
+    spec.max_legs = 3;
+    let all = sparse_basket(&BASKET_PANEL, &spec).unwrap();
     assert_eq!(all.selected, ["a", "c", "b"]);
     close(all.weights[0], 0.8015241554693521);
     close(all.weights[1], -0.3065186119474819);
     close(all.weights[2], 1.);
     close(all.path[1], 0.00005656469250132677);
-    assert!(sparse_basket(&BASKET_PANEL, &names, 1).is_err());
-    assert!(sparse_basket(&BASKET_PANEL, &names, 4).is_err());
+    spec.max_legs = 1;
+    assert!(sparse_basket(&BASKET_PANEL, &spec).is_err());
+    spec.max_legs = 4;
+    assert!(sparse_basket(&BASKET_PANEL, &spec).is_err());
 }
 
 #[test]

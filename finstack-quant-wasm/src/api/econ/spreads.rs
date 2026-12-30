@@ -361,21 +361,34 @@ pub fn ou_thresholds(
     to_js_value(&econ::ou_thresholds(mean, speed, diffusion, cost).map_err(to_js_err)?)
 }
 
-/// Select a continuous basket by exhaustive pair comparison and greedy forward inclusion.
-/// @param x - Finite observations in chronological rows and fixed units per column, aligned across securities. JavaScript also accepts flat row-major buffers.
-/// @param names - Distinct nonempty column names in panel order, at least two.
-/// @param maxLegs - Support size from two through the column count. For k securities supply at least 2k + 2 formation rows.
-/// @returns Selected names, full weights with largest magnitude normalized to +1, fitted variance shares and unrestricted lower bound. Every lagged column predicts. Supports above two are heuristic and have no turnover or neutrality constraint.
-/// @throws Error - Throws for invalid inputs, rank loss or an unidentified winning direction, excessive work or unresolved arithmetic.
+/// Minimize one-step fitted variance share by exhaustive or forward subset selection.
+/// @param x - Chronological formation levels in fixed units per column as rows or a flat row-major buffer. Supply at least 2k + 2 finite rows for k legs.
+/// @param spec - Column names, maximum support size from two through k and search policy. Exhaustive refits every subset at each size. Forward expands the best pair greedily.
+/// @returns Full column weights with largest absolute weight normalized to +1, chosen subsets, counts, score path and unrestricted lower bound. No neutrality or turnover limits apply.
+/// @throws Error - Throws for invalid settings, rank loss, excessive work, an unidentified winning direction or unresolved arithmetic.
 #[wasm_bindgen(js_name = sparseBasket, unchecked_return_type = "generated.econ.SparseFit")]
 pub fn sparse_basket(
     #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericMatrix")] x: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "readonly string[]")] names: JsValue,
-    #[wasm_bindgen(js_name = maxLegs, unchecked_param_type = "number")] max_legs: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.SparseSpec")] spec: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let (x, names) = super::input::prediction_inputs(&x, &names)?;
-    let max_legs = js_uint(&max_legs, "maxLegs")?;
-    to_js_value(&econ::sparse_basket(&x, &names, max_legs).map_err(to_js_err)?)
+    let spec: econ::SparseSpec = specification(&spec)?;
+    let x = matrix(&x, "x", spec.names.len(), None)?;
+    to_js_value(&econ::sparse_basket(&x, &spec).map_err(to_js_err)?)
+}
+
+/// Estimate an ordered mixed-family C-vine and score the last column given all earlier columns.
+/// @param x - Aligned finite chronological observations in consistent units per column, as rows or a flat row-major buffer.
+/// @param spec - Unique names in conditioning order, target last. Training must exceed the number of legs and leave a holdout. Supply per-edge families in triangular order or a candidate list for training-only AIC. Supply student_df above two exactly when Student t is requested.
+/// @returns Triangular fitted copulas, parameter bound flags, training pseudo-likelihoods, AIC and conditional probabilities for later rows. Intermediate probabilities are clipped at 1e-12 from each endpoint.
+/// @throws Error - Throws for malformed families or panels, constant margins, invalid degrees of freedom, excessive work or unresolved probabilities.
+#[wasm_bindgen(js_name = mixedVine, unchecked_return_type = "generated.econ.MixedVineFit")]
+pub fn mixed_vine(
+    #[wasm_bindgen(unchecked_param_type = "NumericArray | NumericMatrix")] x: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.VineSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let spec: econ::VineSpec = specification(&spec)?;
+    let x = matrix(&x, "x", spec.names.len(), None)?;
+    to_js_value(&econ::mixed_vine(&x, &spec).map_err(to_js_err)?)
 }
 
 /// Group securities by single linkage on biased sample distance correlation.

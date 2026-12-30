@@ -79,7 +79,9 @@ algebra. Both give projector entry (2,2) 0.7930484704 and product entry
 (1,2) 3.8189087306. Tests compare the invariant matrices, lag coefficients,
 root modulus and forecasts to these fixed references. The optional
 `--urca` run for the twelve-date case needs an installed urca package.
-It was unavailable locally. No fresh urca or Julia result is claimed.
+The [urca source replay](stage9_packages.md) matched both statistics
+in all three deterministic cases. The [pinned Julia study](julia/series.md)
+checks a separate quarterly rank-one VECM forecast.
 
 ## Restrictions and structural controls
 

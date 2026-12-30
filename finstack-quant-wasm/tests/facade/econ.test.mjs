@@ -208,3 +208,32 @@ test('econ: relative value methods preserve numeric and validation errors', () =
     { kind: 'validation' }
   );
 });
+
+test('econ: mixed vine rejects incomplete triangular trees and duplicate candidates', () => {
+  const x = [
+    [1, 2, 3],
+    [2, 4, 3],
+    [3, 5, 2],
+    [4, 2, 1],
+    [1, 3, 4],
+  ];
+  const names = ['a', 'b', 'c'];
+  assert.throws(
+    () =>
+      econ.mixedVine(x, {
+        names,
+        training: 4,
+        selection: { mode: 'per_edge', families: [['gaussian']] },
+      }),
+    { kind: 'validation', message: /triangular/ }
+  );
+  assert.throws(
+    () =>
+      econ.mixedVine(x, {
+        names,
+        training: 4,
+        selection: { mode: 'automatic', families: ['frank', 'frank'] },
+      }),
+    { kind: 'validation', message: /distinct/ }
+  );
+});

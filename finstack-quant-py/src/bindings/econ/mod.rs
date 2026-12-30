@@ -241,6 +241,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(spreads::constrained_basket, &m)?)?;
     m.add_function(wrap_pyfunction!(spreads::partial_cointegration, &m)?)?;
     m.add_function(wrap_pyfunction!(spreads::vine_scores, &m)?)?;
+    m.add_function(wrap_pyfunction!(spreads::mixed_vine, &m)?)?;
     m.add_function(wrap_pyfunction!(spreads::ou_passage, &m)?)?;
     m.add_function(wrap_pyfunction!(spreads::ou_thresholds, &m)?)?;
     m.add_function(wrap_pyfunction!(spreads::sparse_basket, &m)?)?;
@@ -457,6 +458,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "constrained_basket",
             "partial_cointegration",
             "vine_scores",
+            "mixed_vine",
             "ou_passage",
             "ou_thresholds",
             "sparse_basket",

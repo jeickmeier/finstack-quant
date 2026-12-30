@@ -1250,6 +1250,23 @@ export type MixedVarParameters =
       minnesota: MinnesotaPrior;
     };
 /**
+ * Bivariate copula families. Rotation reflects the root at 90 degrees,
+ * both margins at 180 and the child at 270. Rotated strengths are positive.
+ */
+export type VineFamily =
+  | "independence"
+  | "gaussian"
+  | "student_t"
+  | "clayton"
+  | "clayton90"
+  | "clayton180"
+  | "clayton270"
+  | "gumbel"
+  | "gumbel90"
+  | "gumbel180"
+  | "gumbel270"
+  | "frank";
+/**
  * Gaussian information score using n log(RSS/n) plus a penalty for k fitted
  * coefficients including the intercept. Common likelihood terms are omitted.
  */
@@ -1741,6 +1758,10 @@ export type ShockSource =
  */
 export type TransitionFamily = "auto" | "lstr1" | "lstr2" | "estr";
 /**
+ * Subset search for continuously weighted baskets.
+ */
+export type SparseSearch = "exhaustive" | "forward";
+/**
  * Penalty added to the residual sum of squares on original response units.
  */
 export type SplinePenalty =
@@ -1915,6 +1936,25 @@ export type VarianceShiftMethod =
  * Independent Kim wild-bootstrap multiplier for each demeaned increment.
  */
 export type VarianceWild = "normal" | "rademacher";
+/**
+ * Choice of family at each conditional pair.
+ */
+export type VineSelection =
+  | {
+      /**
+       * Triangular rows of lengths k−1 down to one. Row i links root i
+       * to each subsequent column conditional on all preceding columns.
+       */
+      families: VineFamily[][];
+      mode: "per_edge";
+    }
+  | {
+      /**
+       * Nonempty distinct families. Exact AIC ties favor the first listed.
+       */
+      families: VineFamily[];
+      mode: "automatic";
+    };
 /**
  * Cluster multiplier schedule for the wild bootstrap.
  */
@@ -16334,6 +16374,56 @@ export interface MixedVarSpec {
   target?: MixedTarget | null;
 }
 /**
+ * Conditional pair families, fitted parameters, edge scores and held-out target probabilities.
+ */
+export interface MixedVineFit {
+  /**
+   * Triangular rows in root order. Each row links that root to later columns.
+   */
+  edges: VineEdge[][];
+  /**
+   * Column labels in conditioning order with target last.
+   */
+  names: string[];
+  /**
+   * Target conditional CDF for every row after the training cutoff.
+   */
+  probabilities: number[];
+  /**
+   * Fixed degrees of freedom if Student t was among the requested families.
+   */
+  student_df?: number | null;
+  /**
+   * Number of formation rows.
+   */
+  training: number;
+}
+/**
+ * Winning conditional pair estimated on the formation prefix.
+ */
+export interface VineEdge {
+  /**
+   * Edge pseudo-AIC, counting one free parameter except for independence.
+   */
+  aic: number;
+  /**
+   * True when an estimated parameter equals a numerical search endpoint.
+   */
+  at_bound: boolean;
+  /**
+   * Selected or caller-specified family.
+   */
+  family: VineFamily;
+  /**
+   * Sum of log copula densities on the training prefix.
+   */
+  log_likelihood: number;
+  /**
+   * Fitted correlation or Archimedean strength. Absent for independence.
+   */
+  parameter?: number | null;
+}
+/**
  * Model elimination sequence and retained competitors on matched dates, or reasons the test is unavailable.
  */
 export interface ModelConfidenceSetFit {
@@ -21951,9 +22041,13 @@ export interface SmoothTransitionSpec {
   y: number[];
 }
 /**
- * Continuous sparse basket, forward inclusion order and one-step fitted variance shares.
+ * Continuous basket with selected subsets, search counts and fitted variance shares at every size.
  */
 export interface SparseFit {
+  /**
+   * Subsets evaluated at each size from two through the requested cap.
+   */
+  evaluated: number[];
   /**
    * Unrestricted fitted variance share, a lower bound for every subset.
    */
@@ -21963,13 +22057,38 @@ export interface SparseFit {
    */
   path: number[];
   /**
-   * Selected column names in order of inclusion.
+   * Search method used at every size.
+   */
+  search: SparseSearch;
+  /**
+   * Final selected names in column order for exhaustive search or order of inclusion for forward search.
    */
   selected: string[];
+  /**
+   * Selected names at each size, aligned with path. Exhaustive subsets need not be nested.
+   */
+  supports: string[][];
   /**
    * Full column-order weights, zero outside the subset, largest magnitude normalized to +1.
    */
   weights: number[];
+}
+/**
+ * Column labels, subset size and exhaustive or forward continuous search.
+ */
+export interface SparseSpec {
+  /**
+   * Maximum support size, from two through the column count.
+   */
+  max_legs: number;
+  /**
+   * Distinct nonempty security names in panel order.
+   */
+  names: string[];
+  /**
+   * Exact enumeration or greedy expansion from the best pair.
+   */
+  search: SparseSearch;
 }
 /**
  * One-sided Fourier powers, optional cross spectrum, phase, gain and coherence.
@@ -24731,6 +24850,28 @@ export interface VineFit {
    * Conditional probabilities for the last column, starting at the first held-out row.
    */
   probabilities: number[];
+}
+/**
+ * Ordered columns, training cutoff, conditional pair families and fixed Student t degrees of freedom when requested.
+ */
+export interface VineSpec {
+  /**
+   * Distinct labels in root order, target last.
+   */
+  names: string[];
+  /**
+   * Edge-specific family assignments or a shared candidate set.
+   */
+  selection: VineSelection;
+  /**
+   * Common fixed Student t degrees of freedom, greater than two. Required
+   * exactly when Student t is requested. Omit for other families.
+   */
+  student_df?: number | null;
+  /**
+   * Formation prefix length, greater than column count and leaving a holdout.
+   */
+  training: number;
 }
 /**
  * Monthly source IDs in row order, interpolation and carry dates, training quarters, fitted coefficients, exclusions and the median estimate in target units, null without eligible equations.

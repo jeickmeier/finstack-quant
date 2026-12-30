@@ -306,6 +306,7 @@ export const econ = {
   constrainedBasket: wasm.constrainedBasket,
   partialCointegration: wasm.partialCointegration,
   vineScores: wasm.vineScores,
+  mixedVine: wasm.mixedVine,
   ouPassage: wasm.ouPassage,
   ouThresholds: wasm.ouThresholds,
   sparseBasket: wasm.sparseBasket,

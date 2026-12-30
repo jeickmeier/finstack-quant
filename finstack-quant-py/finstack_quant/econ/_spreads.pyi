@@ -14,6 +14,9 @@ from finstack_quant._wire.econ import (
     OuBands,
     PartialFit,
     SparseFit,
+    SparseSpec,
+    VineSpec,
+    MixedVineFit,
     VineFit,
     EngleGrangerSpec,
     EngleGrangerTest,
@@ -977,22 +980,75 @@ def ou_thresholds(mean: float, speed: float, diffusion: float, cost: float) -> O
     """
     ...
 
-def sparse_basket(x: MatrixInput, names: Sequence[str], max_legs: int) -> SparseFit:
-    """Select a continuous basket by exhaustive pair comparison and greedy forward inclusion.
+def mixed_vine(x: MatrixInput, spec: VineSpec) -> MixedVineFit:
+    """Fit a mixed-family C-vine and score the last column given its peers.
 
     Parameters
     ----------
     x : MatrixInput
-        Finite observations in chronological rows and fixed units per column, aligned across securities.
-    names : Sequence[str]
-        Distinct nonempty column names in panel order, at least two.
-    max_legs : int
-        Support size from two through the column count. For k securities supply at least 2k + 2 formation rows.
+        Aligned finite observations in chronological rows, in fixed units per column.
+        Use returns or comparable stationary measures. The last column is the target.
+    spec : VineSpec
+        Unique names in conditioning order, at least two. The training prefix must exceed
+        the column count and leave at least one later row. Use selection mode 'per_edge'
+        with triangular rows of lengths k-1 down to one, or 'automatic' with distinct
+        candidates for training-only AIC. Families include independence, gaussian, student_t,
+        frank, clayton and gumbel. Suffix 90 reflects the root, 180 both and 270 the child
+        for Clayton and Gumbel. Supply student_df above two exactly when using student_t.
+
+    Returns
+    -------
+    MixedVineFit
+        Fitted edge families and parameters in tree order, training log likelihoods, AIC,
+        search boundary flags and conditional CDFs on held-out rows. The search uses
+        correlations in [-0.999, 0.999], Clayton in [0, 30], Gumbel in [1, 30] and Frank
+        in [-35, 35]. Intermediate probabilities are clipped 1e-12 from the endpoints.
+
+    Raises
+    ------
+    TypeError
+        An argument has an incompatible type.
+    ValueError
+        Invalid settings, constant training margins, malformed panel or excessive work.
+    RuntimeError
+        A likelihood or conditional probability cannot be resolved.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> rows = [[1, 2, 4], [2, 4, 3], [3, 5, 6], [5, 2, 2], [2, 7, 8], [6, 8, 4]]
+    >>> fit = econ.mixed_vine(
+    ...     rows,
+    ...     {
+    ...         "names": ["a", "b", "c"],
+    ...         "training": 5,
+    ...         "selection": {"mode": "per_edge", "families": [["gaussian", "clayton90"], ["frank"]]},
+    ...     },
+    ... )
+    >>> fit["edges"][1][0]["family"]
+    'frank'
+    """
+    ...
+
+def sparse_basket(x: MatrixInput, spec: SparseSpec) -> SparseFit:
+    """Select continuous basket weights by exhaustive or forward subset search.
+
+    Parameters
+    ----------
+    x : MatrixInput
+        Finite chronological formation observations in fixed units per column.
+        For k legs supply at least 2k + 2 aligned rows.
+    spec : SparseSpec
+        Distinct names in column order and max_legs between two and the column count.
+        Set search to 'exhaustive' to refit all subsets at every size or 'forward' to
+        add one leg greedily to the best pair. Work limits never change the search method.
 
     Returns
     -------
     SparseFit
-        Selected names, full weights with largest magnitude normalized to +1, fitted variance shares and unrestricted lower bound. Every lagged column predicts. Supports above two are heuristic and have no turnover or neutrality constraint.
+        Chosen subsets, counts and fitted variance share at each size, unrestricted lower
+        bound and final weights with largest magnitude normalized to +1. Every lagged column
+        predicts. There are no turnover or neutrality constraints.
 
     Raises
     ------
@@ -1021,7 +1077,7 @@ def sparse_basket(x: MatrixInput, names: Sequence[str], max_legs: int) -> Sparse
     ...     [2, 8, 2],
     ... ]
     >>> names = ["a", "b", "c"]
-    >>> econ.sparse_basket(x, names, 2)["selected"]
+    >>> econ.sparse_basket(x, {"names": names, "max_legs": 2, "search": "exhaustive"})["selected"]
     ['a', 'c']
     """
     ...

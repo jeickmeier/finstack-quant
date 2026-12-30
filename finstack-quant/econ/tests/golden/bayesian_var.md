@@ -3,8 +3,8 @@
 Development version 0.11.0. The inventory covers D098, E013, E057 and E059.
 Identification and forecasting share D181, E010, E060 and E067 with stage 9.
 The [pinned Julia catalogue](https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/6df1a43128650bef96b84d5391a6262bd93b30b9/docs/src/multivariate/bvar.md)
-defines the comparison scope. The numerical references use R. A live
-comparison against Julia is still open.
+defines the comparison scope. The numerical references use R. The [matched Julia study](julia/latent_extended.md)
+compares both samplers and documents the Gibbs covariance difference.
 
 ## Model and conventions
 

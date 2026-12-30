@@ -40,5 +40,5 @@ that return errors. The installed extension
 constant-only case with large identifiers, isolated reentrant callbacks,
 original exception identity, malformed results and asynchronous rejection.
 The nested estimator supplies the independently known HC1 variance of 1.
-The pinned Julia runtime was unavailable locally. This evidence covers the
+The Julia callback comparison remains open. This evidence covers the
 custom estimator contract only.

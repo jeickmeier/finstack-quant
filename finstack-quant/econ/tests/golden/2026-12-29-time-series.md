@@ -33,16 +33,17 @@ At zero bandwidth the independent HC0 target is 0.01655801209372641.
 Compare the small dense products to 1e−13 relative to max(1, magnitude)
 and regression and binding results to 2e−12 absolute for solve and reduction
 roundoff. Require exact calendar pair counts and absent Ljung–Box inference
-on the gapped sample. Prewhitening remains open.
+on the gapped sample. The [VAR(1) controls](frequency.md) cover prewhitening
+on complete rows and rejection of gaps.
 
 ## D036, E097, E098, E100 · Historical trends
 
 The [HP controls](hp.md) exercise ordinary and fixed-pass boosted smoothing.
 The [Rust tests](../series/hp.rs) include affine data, a one-row shock,
 quarterly penalty, invalid dates and both endpoints. Read trend and cycle
-directly from the fit. This is partial coverage of component access. BIC
-and ADF stopping rules, Hamilton, Baxter–King, Beveridge–Nelson and other
-component decompositions remain open.
+directly from the fit. The [additional filter cases](filters.md)
+cover BIC and ADF stopping, Hamilton, Baxter–King, Beveridge–Nelson
+and conditional component decomposition.
 
 ## D038, D039, E097 · Frequency analysis
 
@@ -51,7 +52,8 @@ tapering, Welch averaging, circular Daniell smoothing and paired series.
 The [Rust tests](../series/spectrum.rs) include four cycles in 32 periods,
 swapped-series phase, zero power, discarded tails and a missing date.
 The frequency axis uses cycles per observation. Power is per bin.
-AR spectra, frequency-domain filtering and periodogram tests remain open.
+The [frequency controls](frequency.md) extend this to AR spectra,
+frequency-domain filtering and periodogram tests.
 
 ## Host controls
 
@@ -85,12 +87,12 @@ It compares raw and cycle power on seven complete 52-week segments.
   operations. The maximum absolute difference across the replay was
   6.70552e−8. Floating comparisons use 1e−10 plus 1e−8 times the target
   magnitude. Keys, lengths, integer results and strings must match exactly.
-- Live Julia, browser execution and release resource measurements remain
-  open. The pinned Julia executable is unavailable locally. The shared
-  browser suite needs loopback HTTP access and browser startup permission.
-  Repeat the dated cases with matching kernel scales and period labels.
-  For spectra, check DC, normalization, taper energy and phase sign before
-  comparing ordinates. For HP, match penalty, pass count and endpoints.
+- The [pinned Julia cases](julia/series.md) compared both kernels on the
+  complete calendar, rectangular spectral density and phase in both input
+  orders, fixed HP endpoints, Hamilton and Baxter–King. Tapered spectra,
+  automated stopping and prewhitened estimates need separate matching.
+- [Chrome passed the shared suite](2026-12-29-stage8-10.md#host-replay)
+  with bundled workers. Release resource measurements remain open.
 
 ### Additional inputs
 

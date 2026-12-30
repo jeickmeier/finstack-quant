@@ -1,6 +1,7 @@
 //! Published econometric specifications, results and examples.
 
 mod adoption;
+mod baskets;
 pub(crate) mod causal;
 mod choice;
 mod comparisons;

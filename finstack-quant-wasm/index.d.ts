@@ -5453,6 +5453,14 @@ export interface EconNamespace {
    */
   readonly vineScores: typeof wasm.vineScores;
   /**
+   * Estimate an ordered mixed-family C-vine and score the last column given all earlier columns.
+   * @param x - Aligned finite chronological observations in consistent units per column, as rows or a flat row-major buffer.
+   * @param spec - Unique names in conditioning order, target last. Training must exceed the number of legs and leave a holdout. Supply per-edge families in triangular order or a candidate list for training-only AIC. Supply student_df above two exactly when Student t is requested.
+   * @returns Triangular fitted copulas, parameter bound flags, training pseudo-likelihoods, AIC and conditional probabilities for later rows. Intermediate probabilities are clipped at 1e-12 from each endpoint.
+   * @throws Error - Throws for malformed families or panels, constant margins, invalid degrees of freedom, excessive work or unresolved probabilities.
+   */
+  readonly mixedVine: typeof wasm.mixedVine;
+  /**
    * Compute mean first hitting time for a continuously monitored Ornstein–Uhlenbeck spread.
    * @param start - Finite initial spread level in the same units as the mean.
    * @param target - Finite absorbing spread level in the same units as the initial level.
@@ -5474,12 +5482,11 @@ export interface EconNamespace {
    */
   readonly ouThresholds: typeof wasm.ouThresholds;
   /**
-   * Select a continuous basket by exhaustive pair comparison and greedy forward inclusion.
-   * @param x - Finite observations in chronological rows and fixed units per column, aligned across securities. JavaScript also accepts flat row-major buffers.
-   * @param names - Distinct nonempty column names in panel order, at least two.
-   * @param maxLegs - Support size from two through the column count. For k securities supply at least 2k + 2 formation rows.
-   * @returns Selected names, full weights with largest magnitude normalized to +1, fitted variance shares and unrestricted lower bound. Every lagged column predicts. Supports above two are heuristic and have no turnover or neutrality constraint.
-   * @throws Error - Throws for invalid inputs, rank loss or an unidentified winning direction, excessive work or unresolved arithmetic.
+   * Minimize one-step fitted variance share by exhaustive or forward subset selection.
+   * @param x - Chronological formation levels in fixed units per column as rows or a flat row-major buffer. Supply at least 2k + 2 finite rows for k legs.
+   * @param spec - Column names, maximum support size from two through k and search policy. Exhaustive refits every subset at each size. Forward expands the best pair greedily.
+   * @returns Full column weights with largest absolute weight normalized to +1, chosen subsets, counts, score path and unrestricted lower bound. No neutrality or turnover limits apply.
+   * @throws Error - Throws for invalid settings, rank loss, excessive work, an unidentified winning direction or unresolved arithmetic.
    */
   readonly sparseBasket: typeof wasm.sparseBasket;
   /**
