@@ -20,7 +20,7 @@ goldens. Each directory is split by instrument, such as `bond/`, `fra/` and
 `swaption/`. Bloomberg screenshots stay beside their fixtures in `screenshots/`.
 
 Closed-form SABR smile fixtures use the same schema. They are in
-`finstack-quant/models/tests/data/market_data/sabr/`.
+[models/sabr/](../models/sabr/).
 
 Fixtures with an envelope market calibrate their curves first, so they also
 exercise calibration. There are no calibration-only fixtures.

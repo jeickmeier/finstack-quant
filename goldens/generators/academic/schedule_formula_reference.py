@@ -1,4 +1,4 @@
-"""Cited-rule schedules for ``core/tests/golden/data/schedule_formula.json``.
+"""Cited-rule schedules for ``goldens/data/core/schedule_formula.json``.
 
 Run from the repository root with
 ``uv run --no-sync python goldens/generators/academic/schedule_formula_reference.py --write``.
@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-FIXTURE = REPO_ROOT / "finstack-quant/core/tests/golden/data/schedule_formula.json"
+FIXTURE = REPO_ROOT / "goldens/data/core/schedule_formula.json"
 GENERATED = "2026-12-28"
 RECORD = "CORE-CONVENTIONS-008"
 MAX_DATES = 100_000

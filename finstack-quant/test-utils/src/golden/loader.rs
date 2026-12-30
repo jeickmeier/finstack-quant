@@ -36,7 +36,7 @@ use std::path::Path;
 /// }
 ///
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// let suite = load_suite_from_path::<MyTestCase>("tests/golden/data/my_suite.json")?;
+/// let suite = load_suite_from_path::<MyTestCase>("my_suite.json")?;
 /// for case in &suite.cases {
 ///     println!("{}: {}", case.id, case.expected);
 /// }
@@ -84,46 +84,6 @@ where
     serde_json::from_str::<GoldenSuite<T>>(json).map_err(|error| {
         Error::Validation(format!("Failed to parse canonical golden suite: {error}"))
     })
-}
-
-/// Construct a path to a golden data file relative to CARGO_MANIFEST_DIR.
-///
-/// This is typically used in test code:
-///
-/// ```
-/// use finstack_quant_test_utils::golden::golden_path;
-///
-/// let path = golden_path(env!("CARGO_MANIFEST_DIR"), "data/my_suite.json");
-/// assert!(path.ends_with("tests/golden/data/my_suite.json"));
-/// ```
-///
-/// # Arguments
-///
-/// * `manifest_dir` - Calling crate's manifest directory, normally
-///   `env!("CARGO_MANIFEST_DIR")`.
-/// * `relative_path` - Path relative to that crate's `tests/golden` directory.
-pub fn golden_path(manifest_dir: &str, relative_path: &str) -> std::path::PathBuf {
-    std::path::PathBuf::from(manifest_dir)
-        .join("tests")
-        .join("golden")
-        .join(relative_path)
-}
-
-/// Macro to construct a path to a golden file relative to the calling crate.
-///
-/// # Usage
-///
-/// ```
-/// use finstack_quant_test_utils::golden_path;
-///
-/// let path = golden_path!("data/my_suite.json");
-/// // Expands to: finstack_quant_test_utils::golden::golden_path(env!("CARGO_MANIFEST_DIR"), "data/my_suite.json")
-/// ```
-#[macro_export]
-macro_rules! golden_path {
-    ($relative:expr_2021) => {
-        $crate::golden::golden_path(env!("CARGO_MANIFEST_DIR"), $relative)
-    };
 }
 
 #[cfg(test)]

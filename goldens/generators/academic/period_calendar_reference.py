@@ -1,4 +1,4 @@
-"""Independent reference for ``core/tests/golden/data/period_calendar_reference.json``.
+"""Independent reference for ``goldens/data/core/period_calendar_reference.json``.
 
 Run from the repository root with
 ``uv run --no-sync python -m goldens.generators.academic.period_calendar_reference``.
@@ -45,7 +45,7 @@ import json
 from pathlib import Path
 import re
 
-OUT = Path("finstack-quant/core/tests/golden/data/period_calendar_reference.json")
+OUT = Path("goldens/data/core/period_calendar_reference.json")
 MODULE = "goldens.generators.academic.period_calendar_reference"
 
 CYCLE_YEARS = 400

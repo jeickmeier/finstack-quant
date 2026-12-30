@@ -1,4 +1,4 @@
-"""Offline 60-digit Decimal references for ``core/tests/golden/data/irr_reference.json``.
+"""Offline 60-digit Decimal references for ``goldens/data/core/irr_reference.json``.
 
 Run from the repository root with
 ``uv run --no-sync python -m goldens.generators.academic.irr_reference``.
@@ -40,7 +40,7 @@ from pathlib import Path
 import sys
 
 PRECISION = 60
-OUT = Path("finstack-quant/core/tests/golden/data/irr_reference.json")
+OUT = Path("goldens/data/core/irr_reference.json")
 MODULE = "goldens.generators.academic.irr_reference"
 GRID_STEPS = 4000
 BISECT_TOLERANCE = Decimal("1e-45")

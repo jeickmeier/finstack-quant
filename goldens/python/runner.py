@@ -48,9 +48,10 @@ REPORT_HEADER = [
 REPORT_LOCK_TIMEOUT_SECONDS = 30.0
 REPORT_LOCK_POLL_SECONDS = 0.01
 
+# Folders whose every JSON file is a `finstack_quant.golden/1` fixture.
 DATA_ROOTS = {
     "pricing": DATA,
-    "market_data": WORKSPACE_ROOT / "finstack-quant/models/tests/data",
+    "models/sabr": DATA,
 }
 KNOWN_DISCREPANCIES_PATH = DATA.parent / "known_discrepancies.json"
 VALID_SOURCES = {
@@ -162,12 +163,12 @@ _DOMAIN_RUNNERS = {
 
 
 def _data_root_for(relative_path: str) -> Path:
-    top = relative_path.split("/", 1)[0]
-    if top not in DATA_ROOTS:
-        known = ", ".join(sorted(DATA_ROOTS))
-        msg = f"path '{relative_path}' does not start with a known top-level domain ({known})"
-        raise ValueError(msg)
-    return DATA_ROOTS[top]
+    for domain, root in DATA_ROOTS.items():
+        if Path(relative_path).is_relative_to(domain):
+            return root
+    known = ", ".join(sorted(DATA_ROOTS))
+    msg = f"path '{relative_path}' does not start with a known top-level domain ({known})"
+    raise ValueError(msg)
 
 
 def fixture_path(relative_path: str) -> Path:

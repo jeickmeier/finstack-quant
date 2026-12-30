@@ -213,14 +213,14 @@ These date formulas alone do not certify a trade's contractual maturity or exerc
 
 ## Independent qualification, 2026-12-28
 
-The [roll-date runner](../../../../finstack-quant/core/tests/golden/roll_date_reference_tests.rs) calls the public functions of `dates::imm` on every case of two fixtures. A `{"error": "validation"}` expectation requires `Error::Validation`. No expected value is computed in Rust.
+The [roll-date runner](../../../../goldens/rust/tests/core/roll_date.rs) calls the public functions of `dates::imm` on every case of two fixtures. A `{"error": "validation"}` expectation requires `Error::Validation`. No expected value is computed in Rust.
 
-- [`roll_date_quantlib.json`](../../../../finstack-quant/core/tests/golden/data/roll_date_quantlib.json), 98 cases, produced by [`generate_roll_date_quantlib.py`](../../../../finstack-quant/core/tests/golden/generate_roll_date_quantlib.py) with QuantLib 1.44.1:
+- [`roll_date_quantlib.json`](../../../../goldens/data/core/roll_date_quantlib.json), 98 cases, produced by [`generate_roll_date_quantlib.py`](../../../../goldens/data/core/generate_roll_date_quantlib.py) with QuantLib 1.44.1:
   - 32 `third_friday` and 30 `third_wednesday` cases from `Date.nthWeekday`;
   - 13 strict `next_imm` cases from `IMM.nextDate(date, True)`;
   - 14 `is_imm_date` cases from `IMM.isIMMdate(date, True)`;
   - 9 strict `next_third_friday` cases.
-- [`roll_date_formula.json`](../../../../finstack-quant/core/tests/golden/data/roll_date_formula.json), 56 cases, from the [cited-formula script](../../../../goldens/generators/academic/roll_date_formula_reference.py). It cites:
+- [`roll_date_formula.json`](../../../../goldens/data/core/roll_date_formula.json), 56 cases, from the [cited-formula script](../../../../goldens/generators/academic/roll_date_formula_reference.py). It cites:
   - the ISDA 2009 standard CDS contract specifications (20 March, June, September and December);
   - ISDA's December 2015 semiannual roll (20 March and 20 September rolls, 20 June and 20 December maturities);
   - CME's IMM dates;

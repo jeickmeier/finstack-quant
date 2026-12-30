@@ -2,7 +2,7 @@
 
 Run with ``uv run --no-sync python goldens/generators/academic/money_decimal_reference.py``
 to print the reference values; add ``--write`` to refresh
-``finstack-quant/core/tests/golden/data/money_decimal.json``.
+``goldens/data/core/money_decimal.json``.
 
 Record CORE-CONVENTIONS-012 fixes the rules. A Decimal is a 96-bit coefficient
 ``|c| <= 2^96 - 1`` scaled by ``10^-s`` with ``0 <= s <= 28``. Every expected
@@ -63,7 +63,7 @@ from pathlib import Path
 import random
 
 ROOT = Path(__file__).resolve().parents[3]
-FIXTURE = ROOT / "finstack-quant/core/tests/golden/data/money_decimal.json"
+FIXTURE = ROOT / "goldens/data/core/money_decimal.json"
 
 MAX_COEFFICIENT = 2**96 - 1
 MAX_SCALE = 28

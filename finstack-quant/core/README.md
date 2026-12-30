@@ -356,7 +356,7 @@ authority on what the namespaces must contain.
 ## Testing and benchmarks
 
 - Integration tests: [`tests/README.md`](tests/README.md)
-- Golden fixtures: [`tests/golden/README.md`](tests/golden/README.md)
+- Goldens: [`goldens/data/core/README.md`](../../goldens/data/core/README.md)
 - Criterion suites: [`benches/README.md`](benches/README.md)
 
 ## Verification

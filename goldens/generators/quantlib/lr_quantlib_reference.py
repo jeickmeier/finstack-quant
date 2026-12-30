@@ -55,7 +55,7 @@ def main() -> None:
         "exercise_days": exercise_days,
         "cases": cases,
     }
-    path = Path(__file__).resolve().parents[3] / "finstack-quant/models/tests/fixtures/production_lr_quantlib.json"
+    path = Path(__file__).resolve().parents[3] / "goldens/data/models/production_lr_quantlib.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(output, indent=2) + "\n")
 

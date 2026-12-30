@@ -2,7 +2,7 @@
 
 Implements the cited rules on its own, with 40-digit decimals and payments
 settled to 1e-20, and shares no code with the engine. Run it from the repository
-root, then move the output to ``finstack-quant/models/tests/fixtures/``:
+root, then move the output to ``goldens/data/models/``:
 
     uv run --no-sync python -m goldens.generators.academic.entity_recovery_reference > entity_recovery.json
 

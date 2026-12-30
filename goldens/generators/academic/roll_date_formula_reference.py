@@ -1,4 +1,4 @@
-"""Cited-formula roll dates for ``core/tests/golden/data/roll_date_formula.json``.
+"""Cited-formula roll dates for ``goldens/data/core/roll_date_formula.json``.
 
 Run from the repository root with
 ``uv run --no-sync python goldens/generators/academic/roll_date_formula_reference.py --write``.
@@ -43,7 +43,7 @@ import json
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-FIXTURE = REPO_ROOT / "finstack-quant/core/tests/golden/data/roll_date_formula.json"
+FIXTURE = REPO_ROOT / "goldens/data/core/roll_date_formula.json"
 GENERATED = "2026-12-28"
 MIN_YEAR, MAX_YEAR = -9999, 9999
 QUARTERLY = (3, 6, 9, 12)

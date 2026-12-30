@@ -18,7 +18,7 @@ weighting/formula policy.
 ## Independent qualification, 2026-12-28
 
 Qualified against tables derived by hand from the published long-term symbol lists (S&P Global Ratings 2024, Moody's Investors Service 2024, Fitch Ratings 2025) and the accepted rules #1–#5 and #9. The derivation script does not import the engine.
-[Fixture](../../../../finstack-quant/core/tests/golden/data/rating_reference.json) · [Reference](../../../../goldens/generators/academic/rating_reference.py) · [Test](../../../../finstack-quant/core/tests/golden/rating_reference_tests.rs)
+[Fixture](../../../../goldens/data/core/rating_reference.json) · [Reference](../../../../goldens/generators/academic/rating_reference.py) · [Test](../../../../goldens/rust/tests/core/rating.rs)
 
 - **Ladder and grades (23 labels).** Ladder position, investment and speculative grade, the D marker, `bucket` and Moody's rendering for AAA through D and NR. D renders no Moody's grade; NR renders as status text.
 - **Comparison and notches (529 ordered pairs).** `partial_cmp` and `notches_to` for every pair: rated pairs follow the ladder, NR versus rated is incomparable, NR/NR is equal, and every distance involving NR is an error.

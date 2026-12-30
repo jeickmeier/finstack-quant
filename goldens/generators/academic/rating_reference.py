@@ -1,4 +1,4 @@
-"""Hand-derived references for ``core/tests/golden/data/rating_reference.json``.
+"""Hand-derived references for ``goldens/data/core/rating_reference.json``.
 
 Run from the repository root with
 ``uv run --no-sync python -m goldens.generators.academic.rating_reference``.
@@ -40,7 +40,7 @@ import json
 import math
 from pathlib import Path
 
-OUT = Path("finstack-quant/core/tests/golden/data/rating_reference.json")
+OUT = Path("goldens/data/core/rating_reference.json")
 MODULE = "goldens.generators.academic.rating_reference"
 
 GENERIC = [

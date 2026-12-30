@@ -18,12 +18,8 @@ import pytest
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.curve_fit import Diagnostics, FittedModel, ModelSpec, PublishedCurve, fit
 
-REFERENCE_PATH = (
-    Path(__file__).resolve().parents[2] / "finstack-quant/curve_fit/tests/data/reference/categorical_fit.json"
-)
-REFERENCE: dict[str, Any] = json.loads(REFERENCE_PATH.read_text())
-INPUTS: dict[str, Any] = REFERENCE["inputs"]
-EXPECTED: dict[str, Any] = REFERENCE["expected"]
+ROWS_PATH = Path(__file__).resolve().parents[2] / "finstack-quant/curve_fit/tests/data/pooled_rows.json"
+INPUTS: dict[str, Any] = json.loads(ROWS_PATH.read_text())
 SUMMARY_KEYS = {
     "cohort",
     "outcome",
@@ -43,7 +39,7 @@ SUMMARY_KEYS = {
 
 
 def spec_dict() -> dict[str, Any]:
-    """Return the pooled spec the reference fixture was fitted with."""
+    """Return a pooled spec for the fixture's rows."""
     return {
         "schema": "finstack_quant.curve_fit_spec/1",
         "cohort": {"mode": "pooled", "label": "ALL"},
@@ -104,12 +100,10 @@ def by_rating() -> tuple[ModelSpec, pd.DataFrame]:
     return ModelSpec(spec), frame
 
 
-def assert_matches_reference(predicted: list[float]) -> None:
-    scale = max(abs(value) for value in EXPECTED["fitted"])
-    tolerance = REFERENCE["tolerance"]["relative"] * scale
-    assert len(predicted) == len(EXPECTED["fitted"])
-    for ours, reference in zip(predicted, EXPECTED["fitted"], strict=True):
-        assert abs(ours - reference) <= tolerance
+def pandas_fit() -> list[float]:
+    """Return the fitted values from a plain pandas frame, which the goldens check."""
+    frame = pd.DataFrame(columns())
+    return fit(ModelSpec(spec_dict()), frame).predict(frame)
 
 
 def arrow_table(data: dict[str, list[Any]]) -> ArrowTable:
@@ -123,16 +117,13 @@ def arrow_table(data: dict[str, list[Any]]) -> ArrowTable:
 
 @pytest.mark.parametrize(
     "build",
-    [pd.DataFrame, pl.DataFrame, pa.table, arrow_table],
-    ids=["pandas", "polars", "pyarrow", "arrow_table"],
+    [pl.DataFrame, pa.table, arrow_table],
+    ids=["polars", "pyarrow", "arrow_table"],
 )
-def test_a_fit_from_each_table_type_equals_the_reference(build: Any) -> None:
+def test_the_table_type_does_not_reach_the_numbers(build: Any) -> None:
     table = build(columns())
     model = fit(ModelSpec(spec_dict()), table)
-    predicted = model.predict(table)
-    assert_matches_reference(predicted)
-    # The table type does not reach the numbers.
-    assert predicted == fit(ModelSpec(spec_dict()), pd.DataFrame(columns())).predict(pd.DataFrame(columns()))
+    assert model.predict(table) == pandas_fit()
 
 
 def test_only_the_columns_the_spec_names_are_converted() -> None:
@@ -143,13 +134,14 @@ def test_only_the_columns_the_spec_names_are_converted() -> None:
         flag=True,
     )
     spec = ModelSpec(spec_dict())
-    assert_matches_reference(fit(spec, wide).predict(wide))
+    expected = pandas_fit()
+    assert fit(spec, wide).predict(wide) == expected
     # predict needs neither the response nor the weights.
-    assert_matches_reference(fit(spec, frame).predict(frame[["x", "level"]]))
+    assert fit(spec, frame).predict(frame[["x", "level"]]) == expected
     # It does not convert them when they are there, whatever they hold.
     unreadable = frame.assign(y=dt.date(2026, 1, 2), w=[{"nested": index} for index in range(len(frame))])
     for build in (pd.DataFrame, pl.from_pandas, pa.Table.from_pandas):
-        assert_matches_reference(fit(spec, frame).predict(build(unreadable)))
+        assert fit(spec, frame).predict(build(unreadable)) == expected
     with pytest.raises(TypeError, match="y must contain numeric values"):
         fit(spec, unreadable)
 
@@ -167,17 +159,16 @@ def test_only_the_columns_the_spec_names_are_converted() -> None:
 def test_every_arrow_text_type_is_read_as_text(encode: Any) -> None:
     spec = ModelSpec(spec_dict())
     data = columns()
-    frame = pd.DataFrame(data)
-    assert_matches_reference(fit(spec, frame).predict(frame))
+    expected = pandas_fit()
     levels = encode(pa.array(data["level"]))
     numbers = {name: data[name] for name in ("x", "y", "w")}
     table = pa.table({**numbers, "level": levels})
-    assert_matches_reference(fit(spec, table).predict(table))
+    assert fit(spec, table).predict(table) == expected
     # In several chunks, one of them empty.
-    middle = len(frame) // 2
+    middle = table.num_rows // 2
     chunked = pa.concat_tables([table.slice(0, middle), table.slice(middle, 0), table.slice(middle)])
     assert chunked.column("level").num_chunks == 3
-    assert_matches_reference(fit(spec, chunked).predict(chunked))
+    assert fit(spec, chunked).predict(chunked) == expected
     # A null level is a missing cell, named with its row.
     holed = list(data["level"])
     holed[5] = None
@@ -274,7 +265,7 @@ def test_diagnostics_report_every_declared_cohort() -> None:
         "tabulation_error": None,
     }
     assert fitted["min_curve_value"] > 0.0
-    assert 0.0 <= fitted["tabulation_error"] < 1e-11 * max(EXPECTED["fitted"])
+    assert 0.0 <= fitted["tabulation_error"] < 1e-11 * max(model.predict(frame))
     # No term is shared by cohorts that are fitted one at a time.
     assert diagnostics.shared_degrees_of_freedom is None
 
@@ -299,39 +290,17 @@ def test_diagnostics_are_a_value_with_a_wire_form() -> None:
         Diagnostics()  # type: ignore[call-arg]
 
 
-def test_a_joint_fit_equals_the_reference_and_counts_its_shared_term_once() -> None:
-    reference = json.loads((REFERENCE_PATH.parent / "joint_fit.json").read_text())
-    inputs, expected = reference["inputs"], reference["expected"]
+def test_the_shared_degrees_of_freedom_belong_to_a_joint_fit_that_converged() -> None:
     spec = spec_dict()
-    spec["cohort"] = {"mode": "joint", "column": "rating", "levels": inputs["cohorts"]}
-    spec["terms"][0]["knots"]["values"] = inputs["knots"]
+    spec["cohort"] = {"mode": "joint", "column": "rating", "levels": ["A", "BBB"]}
     spec["terms"][1].update(scope="shared", unseen="error")
-    spec["search"]["values"] = {
-        "lambda": {"per_cohort": inputs["lambda_spline"]},
-        "ridge": {"scalar": inputs["lambda_ridge"]},
-    }
-    spec["control"].update(tolerance=inputs["tolerance"], max_iterations=inputs["max_iterations"])
-    frame = pd.DataFrame({
-        "rating": inputs["cohort"],
-        "x": inputs["x"],
-        "y": inputs["y"],
-        "w": inputs["weight"],
-        "level": inputs["level"],
-    })
+    data = columns()
+    half = len(data["x"])
+    frame = pd.DataFrame({name: values * 2 for name, values in data.items()})
+    frame["rating"] = ["A"] * half + ["BBB"] * half
     model = fit(ModelSpec(spec), frame)
-    relative = reference["tolerance"]["relative"]
-    size = max(abs(value) for value in expected["fitted"])
-    assert model.predict(frame) == pytest.approx(expected["fitted"], rel=0, abs=relative * size)
-
-    # The degrees of freedom are split: each cohort's own, and the shared
-    # term's once, beside them.
     diagnostics = model.get_diagnostics()
-    edf = expected["degrees_of_freedom"]
-    assert [cohort["cohort"] for cohort in diagnostics.cohorts] == inputs["cohorts"]
-    for cohort in diagnostics.cohorts:
-        assert cohort["outcome"] == {"status": "converged"}
-        assert cohort["degrees_of_freedom"] == pytest.approx(edf[cohort["cohort"]], rel=relative)
-    assert diagnostics.shared_degrees_of_freedom == pytest.approx(edf["shared"], rel=relative)
+    assert diagnostics.shared_degrees_of_freedom is not None
     again = Diagnostics.from_json(diagnostics.to_json())
     assert again == diagnostics
     assert again.shared_degrees_of_freedom == diagnostics.shared_degrees_of_freedom
@@ -341,17 +310,15 @@ def test_a_joint_fit_equals_the_reference_and_counts_its_shared_term_once() -> N
     published = model.publish(dt.date(2026, 6, 30))
     first, second = (cohort["curve"]["effects"] for cohort in published.cohorts)
     assert first == second
-    assert [effect["level"] for effect in first] == expected["levels"]
-    assert [effect["value"] for effect in first] == pytest.approx(expected["effects"], rel=0, abs=relative * size)
     assert published.shared_degrees_of_freedom == diagnostics.shared_degrees_of_freedom
     stored = PublishedCurve.from_json(published.to_json())
     assert stored.shared_degrees_of_freedom == published.shared_degrees_of_freedom
 
     # A joint fit that did not converge has no shared number, and a curve
     # that claims one for it does not load.
-    spec["loss"] = {"kind": "huber", "multiple": 1.345, "floor": 0.01, "burn_in": 1}
+    spec["loss"] = {"kind": "huber", "multiple": 1.0, "floor": 0.01, "burn_in": 1}
     spec["control"]["max_iterations"] = 2
-    stalled = fit(ModelSpec(spec), frame.assign(y=inputs["y_huber"]))
+    stalled = fit(ModelSpec(spec), frame)
     assert [cohort["outcome"] for cohort in stalled.get_diagnostics().cohorts] == [{"status": "not_converged"}] * 2
     assert stalled.get_diagnostics().shared_degrees_of_freedom is None
     unpublished = stalled.publish(dt.date(2026, 6, 30))
@@ -687,7 +654,7 @@ def test_a_solve_the_constraints_defeat_is_that_cohorts_outcome_and_the_others_a
     assert repr(model) == "FittedModel(cohorts=2, converged=1)"
 
     # The other cohort is the fit it would have been, and is served.
-    assert_matches_reference(model.predict(frame[frame["rating"] == "BBB"]))
+    assert model.predict(frame[frame["rating"] == "BBB"]) == pytest.approx(pandas_fit(), rel=1e-12)
     with pytest.raises(ValueError, match=r"cohort 'A', which has no converged fit \(outcome: solve_failed\)"):
         model.predict(frame)
     curve = model.publish(dt.date(2026, 6, 30))

@@ -1,4 +1,4 @@
-"""Offline 60-digit Decimal references for ``core/tests/golden/data/flat_discount_factor.json``.
+"""Offline 60-digit Decimal references for ``goldens/data/core/flat_discount_factor.json``.
 
 Run from the repository root with
 ``uv run --no-sync python -m goldens.generators.academic.flat_discount_reference``.
@@ -28,7 +28,7 @@ from pathlib import Path
 import sys
 
 PRECISION = 60
-OUT = Path("finstack-quant/core/tests/golden/data/flat_discount_factor.json")
+OUT = Path("goldens/data/core/flat_discount_factor.json")
 MODULE = "goldens.generators.academic.flat_discount_reference"
 
 # Each case lists id, continuous rate, horizon in years and a description.

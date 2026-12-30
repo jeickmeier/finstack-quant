@@ -43,15 +43,13 @@
 //! The data model comprises [`GoldenSuite`], [`SuiteMeta`],
 //! [`ReferenceSource`], [`GeneratedInfo`], [`ValidatedInfo`], [`Expectation`],
 //! and [`Tolerance`]. [`load_suite_from_path`] and [`load_suite_from_str`] load
-//! the envelope; [`golden_path`] and `golden_path!` resolve crate-local fixture
-//! paths. [`GoldenAssert`] compares results while retaining suite and case
-//! context for diagnostics.
+//! the envelope. [`GoldenAssert`] compares results while retaining suite and
+//! case context for diagnostics.
 //!
 //! # Example
 //!
 //! ```no_run
 //! use finstack_quant_test_utils::golden::{load_suite_from_path, Expectation, GoldenAssert};
-//! use finstack_quant_test_utils::golden_path;
 //! use serde::Deserialize;
 //!
 //! #[derive(Deserialize)]
@@ -67,7 +65,7 @@
 //! }
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! let suite = load_suite_from_path::<VarianceCase>(golden_path!("data/variance.json"))?;
+//! let suite = load_suite_from_path::<VarianceCase>("variance.json")?;
 //! for case in &suite.cases {
 //!     let check = GoldenAssert::new(&suite.meta, &case.id);
 //!     check.expected("variance", variance(&case.inputs), &case.expected)?;
@@ -84,6 +82,6 @@ pub use types::{
     Expectation, GeneratedInfo, GoldenSuite, ReferenceSource, SuiteMeta, Tolerance, ValidatedInfo,
 };
 
-pub use loader::{golden_path, load_suite_from_path, load_suite_from_str};
+pub use loader::{load_suite_from_path, load_suite_from_str};
 
 pub use compare::GoldenAssert;

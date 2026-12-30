@@ -5,7 +5,6 @@ mod contract;
 mod dates;
 mod e2e_perf_invariants;
 mod expr;
-mod golden;
 mod infrastructure;
 mod market_data;
 mod math;

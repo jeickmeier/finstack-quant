@@ -213,9 +213,9 @@ Calendar completeness limits whether a rolled date can be treated as a certified
 
 ## Independent qualification, 2026-12-28
 
-The [business-day runner](../../../../finstack-quant/core/tests/golden/business_day_quantlib_tests.rs) runs the 214 cases of [`business_day_quantlib.json`](../../../../finstack-quant/core/tests/golden/data/business_day_quantlib.json) through the public `adjust`, `DateExt::add_business_days`, `DateExt::add_weekdays` and `HolidayCalendar::count_business_days`. [`generate_business_day_quantlib.py`](../../../../finstack-quant/core/tests/golden/generate_business_day_quantlib.py) produced every expected value with QuantLib 1.44.1. Each case names one of three calendar kinds:
+The [business-day runner](../../../../goldens/rust/tests/core/business_day.rs) runs the 214 cases of [`business_day_quantlib.json`](../../../../goldens/data/core/business_day_quantlib.json) through the public `adjust`, `DateExt::add_business_days`, `DateExt::add_weekdays` and `HolidayCalendar::count_business_days`. [`generate_business_day_quantlib.py`](../../../../goldens/data/core/generate_business_day_quantlib.py) produced every expected value with QuantLib 1.44.1. Each case names one of three calendar kinds:
 
-- a registered calendar that [`calendar_quantlib.json`](../../../../finstack-quant/core/tests/golden/data/calendar_quantlib.json) pins to QuantLib (`target2`, `gblo`, `usny`, `nyse`, `weekends_only`);
+- a registered calendar that [`calendar_quantlib.json`](../../../../goldens/data/core/calendar_quantlib.json) pins to QuantLib (`target2`, `gblo`, `usny`, `nyse`, `weekends_only`);
 - a `JoinHolidays` joint (`gblo+target2`, `gblo+nyse`);
 - a custom calendar closing weekends and listed ranges, paired with a QuantLib `BespokeCalendar`.
 

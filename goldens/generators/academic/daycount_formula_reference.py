@@ -1,4 +1,4 @@
-"""Cited-formula day counts for ``core/tests/golden/data/daycount_formula.json``.
+"""Cited-formula day counts for ``goldens/data/core/daycount_formula.json``.
 
 Run from the repository root with
 ``uv run --no-sync python goldens/generators/academic/daycount_formula_reference.py --write``.
@@ -49,7 +49,7 @@ import json
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-FIXTURE = REPO_ROOT / "finstack-quant/core/tests/golden/data/daycount_formula.json"
+FIXTURE = REPO_ROOT / "goldens/data/core/daycount_formula.json"
 RETRIEVED = "2026-12-28"
 
 ISDA_2006 = "2006 ISDA Definitions section 4.16"

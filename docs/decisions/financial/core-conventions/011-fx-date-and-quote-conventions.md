@@ -197,12 +197,12 @@ as the final calendar unless stated otherwise.
 ## Independent qualification, 2026-12-28
 
 The public Rust operations are now checked against two independent references.
-Tests are in [fx_forward_quantlib_tests.rs](../../../../finstack-quant/core/tests/golden/fx_forward_quantlib_tests.rs)
-and [fx_quote_units_tests.rs](../../../../finstack-quant/core/tests/golden/fx_quote_units_tests.rs).
+Tests are in [fx_forward.rs](../../../../goldens/rust/tests/core/fx_forward.rs)
+and [fx_quote_units.rs](../../../../goldens/rust/tests/core/fx_quote_units.rs).
 
 - **Forward value dates (QuantLib 1.44.1).**
-  [fx_forward_quantlib.json](../../../../finstack-quant/core/tests/golden/data/fx_forward_quantlib.json)
-  holds 4,160 rows from [generate_fx_forward_quantlib.py](../../../../finstack-quant/core/tests/golden/generate_fx_forward_quantlib.py).
+  [fx_forward_quantlib.json](../../../../goldens/data/core/fx_forward_quantlib.json)
+  holds 4,160 rows from [generate_fx_forward_quantlib.py](../../../../goldens/data/core/generate_fx_forward_quantlib.py).
   - Natural rows use QuantLib `Calendar.adjust(spot + tenor)`. Preserved rows use `Calendar.advance(..., endOfMonth=True)`, which applies the business month-end test and returns the last business day of the target month.
   - Each row is a spot on the last or second-to-last business day of a month: 2024–2025 on `target2` (TARGET) and `target2+usny` (joint TARGET and Federal Reserve). It covers tenors 1D, 1W, 1M, 3M and 1Y, all five conventions, and both preservation flags for month and year tenors.
   - A weekends-only bespoke calendar closes 29–30 September and all of November 2025. On it, a preserved month end lands on 26 September and a Natural Following roll crosses the closed month into December.
@@ -215,7 +215,7 @@ and [fx_quote_units_tests.rs](../../../../finstack-quant/core/tests/golden/fx_qu
   - a `jpto` target past its 2150 coverage, which reports the uncovered date;
   - a 1D tenor from `Date::MAX`.
 - **Quote units and reciprocals (cited formula).**
-  [fx_quote_units.json](../../../../finstack-quant/core/tests/golden/data/fx_quote_units.json) is written by
+  [fx_quote_units.json](../../../../goldens/data/core/fx_quote_units.json) is written by
   [fx_quote_units_reference.py](../../../../goldens/generators/academic/fx_quote_units_reference.py). It uses exact decimal arithmetic on #1–#4, the CME quotation convention and Clark (2011, ch. 1).
   - Five rate-point cases include EUR/USD +50 pips at 0.0001 = 0.005 and a negative USD/JPY case. The supplied order is preserved. Each result is within four ulps of the exact value.
   - Five reciprocals include 1/150.

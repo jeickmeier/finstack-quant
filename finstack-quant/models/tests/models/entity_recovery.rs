@@ -1,8 +1,8 @@
 //! Recoveries on claims against groups of legal entities.
 //!
 //! Expected amounts in the named cases are worked by hand in the comments.
-//! `entity_recovery.json` comes from
-//! `goldens/generators/academic/entity_recovery_reference.py`.
+//! `recovery_groups.json` holds inputs only. The `entity_recovery` golden checks
+//! the amounts of the same groups against an independent calculation.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
@@ -323,158 +323,23 @@ fn no_entity_pays_a_cent_it_does_not_have() {
     assert_balanced(&thirds, "separate obligors");
 }
 
-#[derive(serde::Deserialize)]
-struct ReferenceCase {
-    group: ReferenceGroup,
-    expected: Expected,
-}
-
-#[derive(serde::Deserialize)]
-struct Expected {
-    claims: Vec<String>,
-    intercompany: Vec<String>,
-    outside_equity: String,
-    costs: String,
-}
-
-#[derive(serde::Deserialize)]
-struct ReferenceGroup {
-    entities: Vec<ReferenceEntity>,
-    pools: Vec<ReferencePool>,
-    claims: Vec<ReferenceClaim>,
-    intercompany: Vec<ReferenceLoan>,
-}
-
-#[derive(serde::Deserialize)]
-struct ReferenceEntity {
-    id: String,
-    assets: f64,
-    cost: f64,
-    owner: Option<String>,
-}
-
-#[derive(serde::Deserialize)]
-struct ReferencePool {
-    id: String,
-    entity: String,
-    value: f64,
-}
-
-#[derive(serde::Deserialize)]
-struct ReferenceClaim {
-    id: String,
-    amount: f64,
-    liens: Vec<ClaimLien>,
-    obligors: Vec<ReferenceObligor>,
-}
-
-#[derive(serde::Deserialize)]
-struct ReferenceObligor {
-    entity: String,
-    rank: u32,
-    cap: Option<f64>,
-}
-
-#[derive(serde::Deserialize)]
-struct ReferenceLoan {
-    id: String,
-    lender: String,
-    borrower: String,
-    amount: f64,
-    rank: u32,
-}
-
-impl ReferenceGroup {
-    fn structure(self) -> RecoveryStructure {
-        RecoveryStructure {
-            entities: self
-                .entities
-                .into_iter()
-                .map(|item| RecoveryEntity {
-                    id: item.id,
-                    assets: usd(item.assets),
-                    administrative_cost: Some(usd(item.cost)),
-                    owner: item.owner,
-                })
-                .collect(),
-            pools: self
-                .pools
-                .into_iter()
-                .map(|item| CollateralPool {
-                    id: item.id,
-                    entity: item.entity,
-                    value: usd(item.value),
-                    haircut: 0.0,
-                })
-                .collect(),
-            claims: self
-                .claims
-                .into_iter()
-                .map(|item| EntityClaim {
-                    id: item.id,
-                    amount: usd(item.amount),
-                    liens: item.liens,
-                    obligors: item
-                        .obligors
-                        .into_iter()
-                        .map(|obligor| ClaimObligor {
-                            entity: obligor.entity,
-                            rank: obligor.rank,
-                            cap: obligor.cap.map(usd),
-                        })
-                        .collect(),
-                })
-                .collect(),
-            intercompany: self
-                .intercompany
-                .into_iter()
-                .map(|item| IntercompanyClaim {
-                    id: item.id,
-                    lender: item.lender,
-                    borrower: item.borrower,
-                    amount: usd(item.amount),
-                    rank: item.rank,
-                })
-                .collect(),
-        }
-    }
-}
-
-fn references() -> Vec<ReferenceCase> {
-    serde_json::from_str(include_str!("../fixtures/entity_recovery.json")).expect("references")
+/// Randomly drawn groups with pools, shared obligors and intercompany loans.
+fn random_groups() -> Vec<RecoveryStructure> {
+    serde_json::from_str(include_str!("../fixtures/recovery_groups.json")).expect("groups")
 }
 
 #[test]
-fn random_groups_match_the_independent_references() {
-    // Within two cents: a claim sums payments that are each rounded to a cent.
-    let near = |actual: Money, expected: &str, what: String| {
-        let expected: f64 = expected.parse().expect("number");
-        assert!(
-            (actual.amount() - expected).abs() <= 0.02,
-            "{what}: {actual} against {expected}"
-        );
-    };
-    for (index, case) in references().into_iter().enumerate() {
-        let structure = case.group.structure();
-        let result = solve(&structure);
-        for (row, expected) in result.claims.iter().zip(&case.expected.claims) {
-            near(row.recovered, expected, format!("group {index} {}", row.id));
+fn random_groups_add_up_exactly() {
+    for (index, structure) in random_groups().iter().enumerate() {
+        let result = solve(structure);
+        for row in &result.claims {
             assert!(row.recovered.amount_decimal() <= row.amount.amount_decimal());
         }
-        for (row, expected) in result.intercompany.iter().zip(&case.expected.intercompany) {
-            near(row.recovered, expected, format!("group {index} {}", row.id));
-        }
-        near(
-            result.outside_equity,
-            &case.expected.outside_equity,
-            format!("group {index} equity"),
-        );
+        assert_balanced(&result, &format!("group {index}"));
+        // Nothing is lost to rounding.
         let costs = usd(0.0)
             .checked_sum_exact(result.entities.iter().map(|row| row.administrative_cost))
             .expect("costs");
-        near(costs, &case.expected.costs, format!("group {index} costs"));
-        assert_balanced(&result, &format!("group {index}"));
-        // Nothing is lost to rounding.
         assert_eq!(
             result
                 .total_recovered
@@ -487,8 +352,7 @@ fn random_groups_match_the_independent_references() {
 
 #[test]
 fn the_order_of_the_inputs_changes_nothing() {
-    for case in references() {
-        let structure = case.group.structure();
+    for structure in random_groups() {
         let mut reversed = structure.clone();
         reversed.entities.reverse();
         reversed.pools.reverse();

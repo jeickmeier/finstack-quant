@@ -4,7 +4,7 @@ Run from the repository root with
 ``uv run --no-sync python -m goldens.generators.academic.sabr_smile_reference``.
 
 Verifies the three closed-form SABR smile golden fixtures under
-``finstack-quant/models/tests/data/market_data/sabr/``:
+``goldens/data/models/sabr/``:
 
 - ``beta0_normal_smile.json`` (normal vol, beta = 0 limit)
 - ``beta1_smile.json`` (Black lognormal vol, beta = 1)
@@ -32,7 +32,7 @@ from pathlib import Path
 import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SABR_DIR = REPO_ROOT / "finstack-quant/models/tests/data/market_data/sabr"
+SABR_DIR = REPO_ROOT / "goldens/data/models/sabr"
 SABR_CEV_REFERENCE = "MODELS-ANALYTIC-13; exact CEV distance and Hagan midpoint correction (80-digit Decimal)"
 Scalar = Decimal | int | float
 CubeQuote = Decimal | str
@@ -97,7 +97,7 @@ def sabr_float(
 
 def update_volatility_panel() -> None:
     """Refresh the SABR subsection without running the unrelated QuantLib generators."""
-    path = REPO_ROOT / "finstack-quant/models/tests/golden/data/vol_models_quantlib.json"
+    path = REPO_ROOT / "goldens/data/models/vol_models_quantlib.json"
     suite = json.loads(path.read_text(encoding="utf-8"))
     suite["meta"]["reference_source"]["extra"]["sabr_reference"] = SABR_CEV_REFERENCE
     suite["meta"]["extra"]["conventions"]["sabr"] = (

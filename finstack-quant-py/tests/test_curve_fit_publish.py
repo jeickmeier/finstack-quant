@@ -17,18 +17,15 @@ from finstack_quant.core.table import ArrowTable
 from finstack_quant.curve_fit import CurveQuery, FittedModel, ModelSpec, PublishedCurve, fit
 from finstack_quant.portfolio import ContractLimitExceededError, ContractValidationError
 
-REFERENCE_PATH = (
-    Path(__file__).resolve().parents[2] / "finstack-quant/curve_fit/tests/data/reference/serving_curve.json"
-)
-REFERENCE: dict[str, Any] = json.loads(REFERENCE_PATH.read_text())
-INPUTS: dict[str, Any] = REFERENCE["inputs"]
-EXPECTED: dict[str, Any] = REFERENCE["expected"]
+ROWS_PATH = Path(__file__).resolve().parents[2] / "finstack-quant/curve_fit/tests/data/pooled_rows.json"
+INPUTS: dict[str, Any] = json.loads(ROWS_PATH.read_text())
+LEVELS = ["EUR", "GBP", "USD"]
 AS_OF = dt.date(2026, 12, 12)
 MARKER = "finstack_quant.curve_fit_published_curve/1"
 
 
 def spec_dict(unseen: str = "zero") -> dict[str, Any]:
-    """Return the pooled spec the serving fixture was fitted with."""
+    """Return a pooled spec for the fixture's rows."""
     return {
         "schema": "finstack_quant.curve_fit_spec/1",
         "cohort": {"mode": "pooled", "label": "ALL"},
@@ -108,7 +105,7 @@ def test_value_equals_predict_past_the_range_on_both_sides() -> None:
     curve = model.publish(AS_OF)
     low, high = min(INPUTS["x"]), max(INPUTS["x"])
     grid = [low - 2.0 + (high - low + 4.0) * step / 80 for step in range(81)] + [low, high]
-    for level in [*EXPECTED["levels"], "JPY"]:
+    for level in [*LEVELS, "JPY"]:
         predicted = model.predict(pd.DataFrame({"x": grid, "level": [level] * len(grid)}))
         from_class = [curve.value(CurveQuery("ALL", x, {"ccy": level})) for x in grid]
         from_dict = [curve.value({"cohort": "ALL", "x": x, "levels": {"ccy": level}}) for x in grid]
@@ -117,20 +114,6 @@ def test_value_equals_predict_past_the_range_on_both_sides() -> None:
     # Flat outside the range.
     assert curve.value(CurveQuery("ALL", low - 50.0)) == curve.value(CurveQuery("ALL", low))
     assert curve.value(CurveQuery("ALL", high + 50.0)) == curve.value(CurveQuery("ALL", high))
-
-
-def test_value_equals_an_independent_interpolation_of_the_reference_fit() -> None:
-    curve = published()
-    relative = REFERENCE["tolerance"]["fit_relative"]
-    base = [curve.value(CurveQuery("ALL", x)) for x in INPUTS["query_x"]]
-    assert_close(base, EXPECTED["base_values"], relative)
-    for level in EXPECTED["levels"]:
-        served = [curve.value(CurveQuery("ALL", x, {"ccy": level})) for x in INPUTS["query_x"]]
-        assert_close(served, EXPECTED["level_values"][level], relative)
-    stored = curve.cohorts[0]["curve"]
-    assert [node["x"] for node in stored["nodes"]] == EXPECTED["node_x"]
-    assert (stored["x_min"], stored["x_max"]) == (EXPECTED["x_min"], EXPECTED["x_max"])
-    assert_close([node["value"] for node in stored["nodes"]], EXPECTED["node_values"], relative)
 
 
 @pytest.mark.parametrize(
@@ -167,15 +150,16 @@ def test_every_declared_cohort_is_listed_with_a_curve_only_when_it_converged() -
     assert curve.cohorts[1]["curve"] is None
     stored = curve.cohorts[0]["curve"]
     assert set(stored) == {"x_min", "x_max", "nodes", "effects"}
-    assert [effect["level"] for effect in stored["effects"]] == EXPECTED["levels"]
+    assert [effect["level"] for effect in stored["effects"]] == LEVELS
     assert {effect["term"] for effect in stored["effects"]} == {"ccy"}
     assert curve.spec == ModelSpec({
         **spec_dict(),
         "cohort": {"mode": "independent", "column": "rating", "levels": ["A", "BBB"]},
     })
     summary = curve.cohorts[0]["summary"]
-    assert summary["min_curve_value"] == pytest.approx(min(EXPECTED["node_values"]), rel=1e-6)
-    assert 0.0 <= summary["tabulation_error"] < 1e-11 * max(EXPECTED["node_values"])
+    values = [node["value"] for node in stored["nodes"]]
+    assert summary["min_curve_value"] == pytest.approx(min(values), rel=1e-6)
+    assert 0.0 <= summary["tabulation_error"] < 1e-11 * max(values)
     assert curve.cohorts[1]["summary"]["min_curve_value"] is None
     assert curve.cohorts[1]["summary"]["tabulation_error"] is None
 

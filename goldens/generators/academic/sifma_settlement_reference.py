@@ -1,4 +1,4 @@
-"""Strict-next SIFMA settlement cases for ``core/tests/golden/data/sifma_settlement_search.json``.
+"""Strict-next SIFMA settlement cases for ``goldens/data/core/sifma_settlement_search.json``.
 
 Run from the repository root with
 ``uv run --no-sync python goldens/generators/academic/sifma_settlement_reference.py --write``.
@@ -6,7 +6,7 @@ Without ``--write`` the script only prints the case count. It does not import
 the engine.
 
 The published dates come from the frozen transcription of SIFMA's workbook,
-``core/tests/golden/data/sifma_settlement_source.json``; the maintained
+``goldens/data/core/sifma_settlement_source.json``; the maintained
 per-class month ranges come from ``core/data/sifma_settlements.provenance.json``.
 Both files are pinned by SHA-256 in the output. Expected results apply the
 strict-next rule of CORE-CONVENTIONS-010 #4: the earliest published Settlement
@@ -36,9 +36,9 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[3]
-SOURCE = ROOT / "finstack-quant/core/tests/golden/data/sifma_settlement_source.json"
+SOURCE = ROOT / "goldens/data/core/sifma_settlement_source.json"
 PROVENANCE = ROOT / "finstack-quant/core/data/sifma_settlements.provenance.json"
-OUT = ROOT / "finstack-quant/core/tests/golden/data/sifma_settlement_search.json"
+OUT = ROOT / "goldens/data/core/sifma_settlement_search.json"
 CLASSES = ("a", "b", "c", "d")
 
 
@@ -261,7 +261,7 @@ def build() -> dict[str, Any]:
             "description": "Strict-next SIFMA settlement search and exact-lookup limits (CORE-CONVENTIONS-010 #2, #4, #11)",
             "generator": "goldens/generators/academic/sifma_settlement_reference.py",
             "inputs": {
-                "finstack-quant/core/tests/golden/data/sifma_settlement_source.json": sha256(SOURCE),
+                "goldens/data/core/sifma_settlement_source.json": sha256(SOURCE),
                 "finstack-quant/core/data/sifma_settlements.provenance.json": sha256(PROVENANCE),
             },
             "source_sha256": source["meta"]["sha256"],

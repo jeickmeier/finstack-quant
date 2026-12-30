@@ -2,7 +2,7 @@
 
 Run with ``uv run --no-sync python goldens/generators/academic/fx_quote_units_reference.py``
 to print the reference values; add ``--write`` to refresh
-``finstack-quant/core/tests/golden/data/fx_quote_units.json``.
+``goldens/data/core/fx_quote_units.json``.
 
 Record CORE-CONVENTIONS-011 #1-#4 fixes the formulas, following CME's FX quote
 conventions (https://www.cmegroup.com/education/courses/introduction-to-fx/understanding-fx-quote-conventions)
@@ -27,7 +27,7 @@ from pathlib import Path
 getcontext().prec = 40
 
 ROOT = Path(__file__).resolve().parents[3]
-FIXTURE = ROOT / "finstack-quant/core/tests/golden/data/fx_quote_units.json"
+FIXTURE = ROOT / "goldens/data/core/fx_quote_units.json"
 
 # (base, quote, pip_size, pips) -> pips * pip_size.
 RATE_POINTS = [

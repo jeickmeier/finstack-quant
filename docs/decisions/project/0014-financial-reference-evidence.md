@@ -57,7 +57,7 @@ Independent evidence and justified tolerances make a failure informative.
 
 ## Implementation notes and references
 
-The [core golden-test guide](../../../finstack-quant/core/tests/golden/README.md)
+The [core golden-test guide](../../../goldens/data/core/README.md)
 already describes provenance and review practices. Metadata or a `certified`
 label alone is not proof of independent calculation or authorization. A skip
 with an explanation alone does not authorize disabling a protected test.

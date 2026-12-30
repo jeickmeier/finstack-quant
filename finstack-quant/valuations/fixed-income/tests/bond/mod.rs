@@ -17,7 +17,7 @@ mod hazard_fixtures;
 mod helpers_tests;
 mod integration;
 mod merton_mc_convergence;
-mod merton_mc_reference;
+mod merton_mc_standard_error;
 mod metrics;
 mod pricing;
 mod redemption;

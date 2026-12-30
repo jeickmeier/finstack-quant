@@ -283,11 +283,11 @@ mode, a scale of -1) is now executed against production Rust; see
 ## Independent qualification, 2026-12-28
 
 The public Rust operations are now checked against two independent references.
-Tests are in [money_decimal_tests.rs](../../../../finstack-quant/core/tests/golden/money_decimal_tests.rs)
-and [iso_4217_six.rs](../../../../finstack-quant/core/tests/money/iso_4217_six.rs).
+Tests are in [money_decimal.rs](../../../../goldens/rust/tests/core/money_decimal.rs)
+and [currency.rs](../../../../goldens/rust/tests/core/currency.rs).
 
 - **Precision, rounding and conversion (cited formula).**
-  [money_decimal.json](../../../../finstack-quant/core/tests/golden/data/money_decimal.json)
+  [money_decimal.json](../../../../goldens/data/core/money_decimal.json)
   is written by [money_decimal_reference.py](../../../../goldens/generators/academic/money_decimal_reference.py).
   It applies this record's rules with exact rational arithmetic (`fractions`)
   and 80-digit `decimal` quantization, independent of `rust_decimal`, with
@@ -322,10 +322,10 @@ and [iso_4217_six.rs](../../../../finstack-quant/core/tests/money/iso_4217_six.r
   - 5 equality cases (#1): trailing-zero scales and signed zero are equal and
     hash alike.
 - **Currency catalogue (SIX lists).**
-  [normalize_iso_4217.py](../../../../finstack-quant/core/tests/money/normalize_iso_4217.py)
+  [normalize_iso_4217.py](../../../../goldens/data/core/normalize_iso_4217.py)
   checks the SHA-256 of List One (Pblshd 2026-09-17) and List Three (Pblshd
   2026-01-01) against [the provenance pins](../../../../finstack-quant/core/data/iso_4217.provenance.json)
-  and writes [iso_4217_six.csv](../../../../finstack-quant/core/tests/money/fixtures/iso_4217_six.csv)
+  and writes [iso_4217_six.csv](../../../../goldens/data/core/iso_4217_six.csv)
   (178 List One and 152 List Three entries; re-downloaded 2026-12-28, hashes
   unchanged). Against it:
   - each of the 155 supported current codes has List One's numeric code and

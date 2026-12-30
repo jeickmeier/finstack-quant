@@ -15,47 +15,47 @@ files = [
 [cited_formula.daycount_formula_reference]
 script = "goldens/generators/academic/daycount_formula_reference.py"
 files = [
-    "finstack-quant/core/tests/golden/data/daycount_formula.json",
+    "goldens/data/core/daycount_formula.json",
 ]
 
 [cited_formula.entity_recovery]
 script = "goldens/generators/academic/entity_recovery_reference.py"
 files = [
-    "finstack-quant/models/tests/fixtures/entity_recovery.json",
+    "goldens/data/models/entity_recovery.json",
 ]
 
 [cited_formula.flat_discount_reference]
 script = "goldens/generators/academic/flat_discount_reference.py"
 files = [
-    "finstack-quant/core/tests/golden/data/flat_discount_factor.json",
+    "goldens/data/core/flat_discount_factor.json",
 ]
 
 [cited_formula.fx_quote_units_reference]
 script = "goldens/generators/academic/fx_quote_units_reference.py"
 files = [
-    "finstack-quant/core/tests/golden/data/fx_quote_units.json",
+    "goldens/data/core/fx_quote_units.json",
 ]
 
 [cited_formula.irr_reference]
 script = "goldens/generators/academic/irr_reference.py"
 files = [
-    "finstack-quant/core/tests/golden/data/irr_reference.json",
+    "goldens/data/core/irr_reference.json",
 ]
 
 [cited_formula.money_decimal_reference]
 script = "goldens/generators/academic/money_decimal_reference.py"
 files = [
-    "finstack-quant/core/tests/golden/data/money_decimal.json",
+    "goldens/data/core/money_decimal.json",
 ]
 
 [cited_formula.period_calendar_reference]
 script = "goldens/generators/academic/period_calendar_reference.py"
-files = ["finstack-quant/core/tests/golden/data/period_calendar_reference.json"]
+files = ["goldens/data/core/period_calendar_reference.json"]
 
 [cited_formula.rating_reference]
 script = "goldens/generators/academic/rating_reference.py"
 files = [
-    "finstack-quant/core/tests/golden/data/rating_reference.json",
+    "goldens/data/core/rating_reference.json",
 ]
 
 [cited_formula.realized_variance_reference]
@@ -67,81 +67,81 @@ files = [
 [cited_formula.roll_date_formula_reference]
 script = "goldens/generators/academic/roll_date_formula_reference.py"
 files = [
-    "finstack-quant/core/tests/golden/data/roll_date_formula.json",
+    "goldens/data/core/roll_date_formula.json",
 ]
 
 [cited_formula.sabr_smile_reference]
 script = "goldens/generators/academic/sabr_smile_reference.py"
 files = [
-    "finstack-quant/models/tests/data/market_data/sabr/beta0_normal_smile.json",
-    "finstack-quant/models/tests/data/market_data/sabr/beta1_smile.json",
-    "finstack-quant/models/tests/data/market_data/sabr/beta_half_smile.json",
+    "goldens/data/models/sabr/beta0_normal_smile.json",
+    "goldens/data/models/sabr/beta1_smile.json",
+    "goldens/data/models/sabr/beta_half_smile.json",
 ]
 
 [cited_formula.schedule_formula_reference]
 script = "goldens/generators/academic/schedule_formula_reference.py"
 files = [
-    "finstack-quant/core/tests/golden/data/schedule_formula.json",
+    "goldens/data/core/schedule_formula.json",
 ]
 
 [cited_formula.sifma_settlement_reference]
 script = "goldens/generators/academic/sifma_settlement_reference.py"
 files = [
-    "finstack-quant/core/tests/golden/data/sifma_settlement_search.json",
+    "goldens/data/core/sifma_settlement_search.json",
 ]
 
 [external_generator.core_business_day_quantlib]
-script = "finstack-quant/core/tests/golden/generate_business_day_quantlib.py"
+script = "goldens/data/core/generate_business_day_quantlib.py"
 files = [
-    "finstack-quant/core/tests/golden/data/business_day_quantlib.json",
+    "goldens/data/core/business_day_quantlib.json",
 ]
 
 [external_generator.core_calendar_quantlib]
-script = "finstack-quant/core/tests/golden/generate_calendar_quantlib.py"
+script = "goldens/data/core/generate_calendar_quantlib.py"
 files = [
-    "finstack-quant/core/tests/golden/data/calendar_quantlib.json",
+    "goldens/data/core/calendar_quantlib.json",
 ]
 
 [external_generator.core_cashflow_quantlib]
-script = "finstack-quant/core/tests/golden/generate_cashflow_quantlib.py"
+script = "goldens/data/core/generate_cashflow_quantlib.py"
 files = [
-    "finstack-quant/core/tests/golden/data/icma_stub_quantlib.json",
-    "finstack-quant/core/tests/golden/data/npv_quantlib.json",
+    "goldens/data/core/icma_stub_quantlib.json",
+    "goldens/data/core/npv_quantlib.json",
 ]
 
 [external_generator.core_daycount_quantlib]
-script = "finstack-quant/core/tests/golden/generate_daycount_quantlib.py"
+script = "goldens/data/core/generate_daycount_quantlib.py"
 files = [
-    "finstack-quant/core/tests/golden/data/daycount_quantlib.json",
+    "goldens/data/core/daycount_quantlib.json",
 ]
 
 [external_generator.core_fx_forward_quantlib]
-script = "finstack-quant/core/tests/golden/generate_fx_forward_quantlib.py"
+script = "goldens/data/core/generate_fx_forward_quantlib.py"
 files = [
-    "finstack-quant/core/tests/golden/data/fx_forward_quantlib.json",
+    "goldens/data/core/fx_forward_quantlib.json",
 ]
 
 [external_generator.core_roll_date_quantlib]
-script = "finstack-quant/core/tests/golden/generate_roll_date_quantlib.py"
+script = "goldens/data/core/generate_roll_date_quantlib.py"
 files = [
-    "finstack-quant/core/tests/golden/data/roll_date_quantlib.json",
+    "goldens/data/core/roll_date_quantlib.json",
 ]
 
 [external_generator.core_schedule_quantlib]
-script = "finstack-quant/core/tests/golden/generate_schedule_quantlib.py"
+script = "goldens/data/core/generate_schedule_quantlib.py"
 files = [
-    "finstack-quant/core/tests/golden/data/schedule_quantlib.json",
+    "goldens/data/core/schedule_quantlib.json",
 ]
 
 [external_generator.curve_fit_reference]
-script = "finstack-quant/curve_fit/tests/data/reference/generate.R"
+script = "goldens/data/curve_fit/generate.R"
 files = [
-    "finstack-quant/curve_fit/tests/data/reference/categorical_fit.json",
-    "finstack-quant/curve_fit/tests/data/reference/constrained_fit.json",
-    "finstack-quant/curve_fit/tests/data/reference/huber_fit.json",
-    "finstack-quant/curve_fit/tests/data/reference/joint_fit.json",
-    "finstack-quant/curve_fit/tests/data/reference/serving_curve.json",
-    "finstack-quant/curve_fit/tests/data/reference/spline_fit.json",
+    "goldens/data/curve_fit/categorical_fit.json",
+    "goldens/data/curve_fit/constrained_fit.json",
+    "goldens/data/curve_fit/huber_fit.json",
+    "goldens/data/curve_fit/joint_fit.json",
+    "goldens/data/curve_fit/serving_curve.json",
+    "goldens/data/curve_fit/spline_fit.json",
 ]
 
 [external_generator.econ_julia_coverage]
@@ -376,13 +376,13 @@ files = [
 [external_generator.lr_quantlib]
 script = "goldens/generators/quantlib/lr_quantlib_reference.py"
 files = [
-    "finstack-quant/models/tests/fixtures/production_lr_quantlib.json",
+    "goldens/data/models/production_lr_quantlib.json",
 ]
 
 [external_generator.merton]
-script = "finstack-quant/models/tests/golden/data/gen_merton_golden.py"
+script = "goldens/data/models/gen_merton_golden.py"
 files = [
-    "finstack-quant/models/tests/golden/data/merton_reference.json",
+    "goldens/data/models/merton_reference.json",
 ]
 
 [external_generator.quantlib]
@@ -506,7 +506,7 @@ files = [
 [external_generator.quantlib_implied_vol]
 script = "goldens/generators/quantlib/implied_vol_reference.py"
 files = [
-    "finstack-quant/models/tests/fixtures/quantlib_implied_vol.json",
+    "goldens/data/models/quantlib_implied_vol.json",
 ]
 
 [external_generator.spx_intervals]
@@ -529,24 +529,24 @@ files = [
 ]
 
 [external_generator.vol_models]
-script = "finstack-quant/models/tests/golden/data/gen_vol_golden.py"
+script = "goldens/data/models/gen_vol_golden.py"
 files = [
-    "finstack-quant/models/tests/golden/data/vol_models_quantlib.json",
+    "goldens/data/models/vol_models_quantlib.json",
 ]
 
 [vendor]
 files = [
     "finstack-quant/core/tests/data/sobol_directions.csv",
     "finstack-quant/core/tests/data/sobol_joe_kuo_d2_40.txt",
-    "finstack-quant/core/tests/dates/fixtures/hong_kong_general_holidays.csv",
-    "finstack-quant/core/tests/dates/fixtures/japan_public_holidays.csv",
-    "finstack-quant/core/tests/dates/fixtures/japan_service_holidays.csv",
-    "finstack-quant/core/tests/dates/fixtures/published_holiday_sources.json",
-    "finstack-quant/core/tests/dates/fixtures/published_sessions.csv",
-    "finstack-quant/core/tests/dates/fixtures/published_weekday_closures.csv",
-    "finstack-quant/core/tests/golden/data/daycount_isda_30_360.json",
-    "finstack-quant/core/tests/golden/data/sifma_settlement_source.json",
-    "finstack-quant/core/tests/money/fixtures/iso_4217_six.csv",
+    "goldens/data/core/daycount_isda_30_360.json",
+    "goldens/data/core/hong_kong_general_holidays.csv",
+    "goldens/data/core/iso_4217_six.csv",
+    "goldens/data/core/japan_public_holidays.csv",
+    "goldens/data/core/japan_service_holidays.csv",
+    "goldens/data/core/published_holiday_sources.json",
+    "goldens/data/core/published_sessions.csv",
+    "goldens/data/core/published_weekday_closures.csv",
+    "goldens/data/core/sifma_settlement_source.json",
     "goldens/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json",
     "goldens/data/pricing/bloomberg/bond/ibm_eur_2034_callable_bloomberg.json",
     "goldens/data/pricing/bloomberg/cap_floor/usd_cap_5y_atm_black.json",
@@ -672,6 +672,7 @@ files = [
     "finstack-quant/core/tests/math/fixtures/online_pairs.json",
     "finstack-quant/core/tests/math/fixtures/pnl_2048.json",
     "finstack-quant/curve_fit/tests/data/model_spec.json",
+    "finstack-quant/curve_fit/tests/data/pooled_rows.json",
     "finstack-quant/econ/tests/data/quarterly_mixed_panel.json",
     "finstack-quant/econ/tests/golden/host_rejections.json",
     "finstack-quant/econ/tests/golden/investment_methods.json",
@@ -690,6 +691,7 @@ files = [
     "finstack-quant/models/src/rates/dtsm/fixtures/long.csv",
     "finstack-quant/models/src/rates/dtsm/fixtures/three_factor.csv",
     "finstack-quant/models/src/rates/dtsm/fixtures/three_factor_vectorized.csv",
+    "finstack-quant/models/tests/fixtures/recovery_groups.json",
     "finstack-quant/portfolio/tests/data/canonical/portfolio_materialization.json",
     "finstack-quant/portfolio/tests/data/simm_margin_without_bucketed_credit.json",
     "finstack-quant/scenarios/tests/data/canonical/scenario.json",

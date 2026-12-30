@@ -489,59 +489,6 @@ for (const [strike, expected] of [
   });
 }
 
-test('equity LR prices and implied volatility match independent QuantLib cases', () => {
-  const fixture = JSON.parse(
-    readFileSync(
-      new URL(
-        '../../../finstack-quant/valuations/tests/fixtures/production_equity.json',
-        import.meta.url
-      )
-    )
-  );
-  const oracle = JSON.parse(
-    readFileSync(
-      new URL(
-        '../../../finstack-quant/models/tests/fixtures/production_lr_quantlib.json',
-        import.meta.url
-      )
-    )
-  );
-  const spec = fixture.instrument.instrument.spec;
-  // Infer volatility from the independent QuantLib premium with an unrelated
-  // starting surface. Each forward pricing call sees only the quoted volatility.
-  fixture.market.surfaces[0].vols_row_major.fill(0.31);
-  const market = JSON.stringify(fixture.market);
-  for (const row of oracle.cases.filter((row) => row.style !== 'european')) {
-    spec.option_type = row.side;
-    spec.exercise_style = row.style;
-    spec.exercise_dates = ['2025-04-02', '2025-07-02', '2025-10-01', '2026-01-01'];
-    spec.instrument_pricing_overrides = {
-      market_quotes: { implied_volatility: row.volatility },
-      model_config: { tree_steps: row.steps },
-    };
-    const result = valuations.instruments.priceInstrument(
-      JSON.stringify(fixture.instrument),
-      market,
-      fixture.as_of,
-      'black76',
-      []
-    );
-    assert.ok(
-      Math.abs(Number(result.value.amount) - row.pv) < 1e-9,
-      `${row.style}/${row.side}/${row.steps}`
-    );
-    spec.instrument_pricing_overrides.market_quotes = { quoted_premium: row.pv };
-    const inversion = valuations.instruments.priceInstrument(
-      JSON.stringify(fixture.instrument),
-      market,
-      fixture.as_of,
-      'black76',
-      ['implied_vol']
-    );
-    assert.ok(Math.abs(inversion.measures.implied_vol - row.volatility) < 1e-7);
-  }
-});
-
 test('Bermudan exercise on the day after ex-dividend uses the ex-dividend spot', () => {
   const fixture = JSON.parse(
     readFileSync(

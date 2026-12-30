@@ -612,5 +612,5 @@ template and grid, knot candidates and count, Huber settings) are not chosen
 and have no default in the crate.
 
 Reference fits from R are described in
-[`tests/data/reference`](tests/data/reference/README.md), and timings and
+[`goldens/data/curve_fit`](../../goldens/data/curve_fit/README.md), and timings and
 iteration counts in [`benches`](benches/README.md).

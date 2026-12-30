@@ -320,7 +320,7 @@ ignore = [
 "docs-site/tests/**/*.py" = ["D103"]
 # Golden-fixture generation tooling (committed for provenance/regeneration, not library code).
 # N813: `import QuantLib as ql` is the universal QuantLib idiom.
-"finstack-quant/models/tests/golden/data/*.py" = ["T201", "ANN", "D103", "S101", "ERA001", "E402", "EXE001", "N813", "RUF046", "C408"]
+"goldens/data/models/*.py" = ["T201", "ANN", "D103", "S101", "ERA001", "E402", "EXE001", "N813", "RUF046", "C408"]
 
 # Configuration for pydocstyle (D rules)
 [tool.ruff.lint.pydocstyle]

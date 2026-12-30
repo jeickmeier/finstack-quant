@@ -456,8 +456,8 @@ mod tests {
 
     #[test]
     fn counts_match_published_sessions_across_word_boundaries() {
-        // Open days per ordinal range, counted from the session strings in
-        // tests/dates/fixtures/published_sessions.csv.
+        // Open days per ordinal range, counted from the published session
+        // strings that the `published_holidays` golden compares in full.
         for (cal, year, counts) in [
             (
                 &NYSE,

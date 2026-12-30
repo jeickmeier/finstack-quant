@@ -21,7 +21,7 @@ SWPM reports **market-normal-volatility vega of USD 2,659.46 per basis point**. 
 
 ## Native model checks
 
-The [HW1F reconciliation CSV](../../../../fixtures/usd_cap_5y_atm_black__hw1f.csv) records the Curve 490 analytical HW1F caplet breakdown as a regression pin alongside the separate [SWPM observations](usd_cap_5y_atm_black__cashflows.csv) (which remain the authoritative Bloomberg market comparison). The Curve 490 analytical HW1F calculation follows these steps:
+The [HW1F reconciliation CSV](../../../../../finstack-quant/valuations/tests/fixtures/usd_cap_5y_atm_black__hw1f.csv) records the Curve 490 analytical HW1F caplet breakdown as a regression pin alongside the separate [SWPM observations](usd_cap_5y_atm_black__cashflows.csv) (which remain the authoritative Bloomberg market comparison). The Curve 490 analytical HW1F calculation follows these steps:
 
 1. For each Treasury repo fixing interval of ACT/365F length `h`, use the discount factor ratio `R` from fixing to next business day. For each use of that fixing, weight the interval by actual accrual days divided by fixing interval days, `w`. Multiply the daily factors `g = 1 + w (R − 1)` to obtain growth `G`. Group all uses of the cutoff fixing and sum their log growth loadings `w R (1 − exp(−κh)) / (κ g)`.
 2. Work backward from the last fixing to valuation, starting with zero exposure and variance. Add each fixing's loading to exposure `E`. Over the preceding ACT/365F interval `t`, add `E² (1 − exp(−2κt)) / (2κ)` to variance, then multiply exposure by `exp(−κt)`.

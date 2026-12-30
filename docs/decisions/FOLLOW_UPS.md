@@ -484,7 +484,7 @@ resolve the stated scope question explicitly.
   case overrides and reasons for genuinely inapplicable fields. Preserve
   methodology, inputs, output units and tolerance rationale, including when
   fixtures are shared between hosts. The
-  [core golden guide](../../finstack-quant/core/tests/golden/README.md) now
+  [core golden guide](../../goldens/data/core/README.md) now
   ties `certified` promotion and skips to ADR 0014's independent evidence and
   authorization requirements, and records that an independent recomputation
   from the cited formulas reproduced all four realized-variance values. Still

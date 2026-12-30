@@ -35,8 +35,7 @@ finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0" }
 
 ## Public surface
 
-Everything lives under `finstack_quant_test_utils::golden`, except the
-`golden_path!` macro which is exported at the crate root.
+Everything below lives under `finstack_quant_test_utils::golden`.
 
 | Item | Role |
 |------|------|
@@ -49,8 +48,6 @@ Everything lives under `finstack_quant_test_utils::golden`, except the
 | `Tolerance` | `Abs`, `Rel`, `Bps`, `Pct` |
 | `load_suite_from_path` | Read + parse a fixture file into `GoldenSuite<T>` |
 | `load_suite_from_str` | Parse a fixture from an in-memory JSON string |
-| `golden_path` | `(manifest_dir, relative)` → `<crate>/tests/golden/<relative>` |
-| `golden_path!` | Macro wrapper that supplies `env!("CARGO_MANIFEST_DIR")` |
 | `GoldenAssert` | Assertion context bound to a `SuiteMeta` and case id |
 
 All fallible helpers return `Result<T, finstack_quant_test_utils::Error>`, where
@@ -150,13 +147,14 @@ for the workspace policy on golden data.
 
 ## Writing a golden test
 
-Fixtures live in `<crate>/tests/golden/data/`; the test module lives in
-`<crate>/tests/golden/`. `golden_path!` resolves against that layout.
+Fixtures live in `goldens/data/<domain>/` and tests in `goldens/rust/tests/`. The
+harness crate's `data_path` resolves a fixture; see the
+[goldens guide](../../goldens/README.md).
 
 ```rust
 use finstack_quant_core::math::stats::{realized_variance_ohlc, RealizedVarMethod};
+use finstack_quant_goldens::data_path;
 use finstack_quant_test_utils::golden::{load_suite_from_path, Expectation, GoldenAssert};
-use finstack_quant_test_utils::golden_path;
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
@@ -191,7 +189,7 @@ fn method_from_str(s: &str) -> RealizedVarMethod {
 
 #[test]
 fn realized_variance_matches_golden() {
-    let path = golden_path!("data/realized_variance.json");
+    let path = data_path("core/realized_variance.json");
     let suite = load_suite_from_path::<VarianceCase>(&path)
         .expect("should load realized_variance.json");
     assert!(!suite.cases.is_empty(), "suite should have cases");
@@ -236,7 +234,7 @@ fixture, not in this crate. Record the command in `meta.generated.command` and
 document the conventions next to the generator. Two existing patterns:
 
 - A generator script sitting beside the data, e.g.
-  [`gen_vol_golden.py`](../models/tests/golden/data/gen_vol_golden.py), run with
+  [`gen_vol_golden.py`](../../goldens/data/models/gen_vol_golden.py), run with
   `uv run --with QuantLib --with mpmath python gen_vol_golden.py`.
 - A workspace generator, for the valuations/Python golden layers:
   `uv run python -m goldens.generators.quantlib.generate --family pricing --product all` regenerates, and
@@ -252,7 +250,7 @@ see [INVARIANTS.md](../../INVARIANTS.md) and the testing standards.
 
 ```bash
 mise run rust-test-crate -- finstack-quant-test-utils
-mise run rust-test-filter -- finstack-quant-core golden:: --integration core
+mise run goldens --rust --filter core
 mise run rust-lint-crate -- finstack-quant-test-utils --all-features
 ```
 

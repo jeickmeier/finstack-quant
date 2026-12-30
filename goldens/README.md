@@ -138,12 +138,12 @@ fixture's inputs change; no gate calls them.
 
 | Script | Fixture / Scope | Basis |
 | --- | --- | --- |
-| `generators/quantlib/lr_quantlib_reference.py` | `finstack-quant/models/tests/fixtures/production_lr_quantlib.json` | QuantLib `BinomialVanillaEngine` (`lr`) |
-| `generators/quantlib/implied_vol_reference.py` | `finstack-quant/models/tests/fixtures/quantlib_implied_vol.json` | QuantLib `blackFormula` & `bachelierBlackFormula` |
+| `generators/quantlib/lr_quantlib_reference.py` | `goldens/data/models/production_lr_quantlib.json` | QuantLib `BinomialVanillaEngine` (`lr`) |
+| `generators/quantlib/implied_vol_reference.py` | `goldens/data/models/quantlib_implied_vol.json` | QuantLib `blackFormula` & `bachelierBlackFormula` |
 | `generators/quantlib/bermudan_hw1f_greeks.py` | Bermudan HW1F FD benchmarks (`production_audit.rs`, `metric_reuse.rs`) | QuantLib `FdHullWhiteSwaptionEngine` |
 | `generators/academic/cms_floorlet_reference.py` | ATM CMS-10Y floorlet (`usd_10y_cms_floorlet_atm_hagan_ref.json`) | Cited Hagan (2003) static replication + QuantLib `NumericHaganPricer` cross-check |
 | `generators/academic/realized_variance_reference.py` | `goldens/data/core/realized_variance.json` | Cited Parkinson (1980), Garman-Klass (1980), Rogers-Satchell (1991), Yang-Zhang (2000) |
-| `generators/academic/sabr_smile_reference.py` | `finstack-quant/models/tests/data/market_data/sabr/*.json` | Cited Hagan et al. (2002) & Obloj (2008) SABR closed form |
+| `generators/academic/sabr_smile_reference.py` | `goldens/data/models/sabr/*.json` | Cited Hagan et al. (2002) & Obloj (2008) SABR closed form |
 | `generators/academic/tranche_loss_reference.py` | `goldens/data/valuations/production_tranche_loss_reference.json` and, with `--distribution`, `pool_loss_distribution.json` | SciPy `binom` + `quad` and `quad_vec` (Vasicek 1987; Hull & White 2004) |
 
 ### Tranche numerical references

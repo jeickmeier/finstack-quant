@@ -1,4 +1,4 @@
-"""QuantLib verification for ``finstack-quant/models/tests/fixtures/quantlib_implied_vol.json``.
+"""QuantLib verification for ``goldens/data/models/quantlib_implied_vol.json``.
 
 Run from the repository root with
 ``uv run --no-sync python -m goldens.generators.quantlib.implied_vol_reference``.
@@ -18,7 +18,7 @@ import sys
 import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-FIXTURE = REPO_ROOT / "finstack-quant/models/tests/fixtures/quantlib_implied_vol.json"
+FIXTURE = REPO_ROOT / "goldens/data/models/quantlib_implied_vol.json"
 
 
 def _ql_premium(model: dict[str, object], vol: float) -> float:

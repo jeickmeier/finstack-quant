@@ -10,7 +10,6 @@ mod fit;
 mod identifiability;
 mod joint;
 mod knots;
-mod reference;
 mod robust;
 mod serving;
 mod spec;

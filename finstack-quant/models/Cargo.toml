@@ -34,6 +34,8 @@ rayon = "1.12"
 
 [dev-dependencies]
 criterion = { workspace = true }
+# Not used in code: keeps a scoped build of this crate on the features of the
+# workspace test build (scripts/tests/test_build_feature_alignment.py).
 finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0" }
 jsonschema = { version = "0.66", default-features = false }
 time = { workspace = true, features = ["macros"] }
