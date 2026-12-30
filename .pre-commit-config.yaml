@@ -169,7 +169,7 @@ repos:
         name: WASM lint and boundary (mise run wasm-lint)
         entry: mise run wasm-lint
         language: system
-        files: ^(finstack-quant-wasm/|scripts/checks/check_wasm_boundary\.py$)
+        files: ^(finstack-quant-wasm/|goldens/wasm/|scripts/checks/check_wasm_boundary\.py$)
         pass_filenames: false
 
   # ============================================

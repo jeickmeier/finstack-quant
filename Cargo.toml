@@ -40,11 +40,12 @@ members = [
     "finstack-quant-py",
     "finstack-quant-wasm",
     "finstack-quant-wasm/macros",
-    "finstack-quant"
+    "finstack-quant",
+    "goldens/rust"
 ]
 resolver = "2"
 
-# Exclude Python and WASM bindings from default builds and coverage
+# Exclude the Python and WASM bindings and the goldens harness from default builds
 default-members = [
     "finstack-quant/core",
     "finstack-quant/attribution",

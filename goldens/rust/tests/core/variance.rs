@@ -1,11 +1,11 @@
 //! Golden tests for realized variance estimators.
 //!
-//! These tests load expected values from `data/realized_variance.json` and
+//! These tests load expected values from `core/realized_variance.json` and
 //! compare against computed results from the `finstack_quant_core::math::stats` module.
 
 use finstack_quant_core::math::stats::{RealizedVarMethod, realized_variance_ohlc};
+use finstack_quant_goldens::data_path;
 use finstack_quant_test_utils::golden::{Expectation, GoldenAssert, load_suite_from_path};
-use finstack_quant_test_utils::golden_path;
 use serde::Deserialize;
 
 /// Input data for variance tests.
@@ -36,7 +36,7 @@ struct VarianceCase {
 
 #[test]
 fn test_realized_variance_golden() {
-    let path = golden_path!("data/realized_variance.json");
+    let path = data_path("core/realized_variance.json");
     let suite =
         load_suite_from_path::<VarianceCase>(&path).expect("should load realized_variance.json");
 

@@ -224,7 +224,7 @@ tolerance, and computed error, e.g.
 A second test asserting on `suite.meta` (suite id, non-empty
 `reference_source.name`, non-empty `generated.at`/`generated.by`, expected
 `status`) keeps provenance from rotting away — see
-[`variance_tests.rs`](../core/tests/golden/variance_tests.rs).
+[`variance.rs`](../../goldens/rust/tests/core/variance.rs).
 
 `GoldenAssert::expected(metric, actual, &Expectation::Exact { value, tolerance: Some(Tolerance::Abs(tol)), notes: None })`
 is the shortcut when the tolerance is hard-coded in the test rather than

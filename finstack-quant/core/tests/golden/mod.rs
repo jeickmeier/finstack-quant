@@ -5,8 +5,6 @@
 //!
 //! ## Available Test Suites
 //!
-//! - `variance_tests`: Realized variance estimator tests (Parkinson,
-//!   Garman-Klass, Rogers-Satchell, Yang-Zhang)
 //! - `daycount_reference_tests`: day counts against QuantLib, the ISDA 30/360
 //!   workbook and cited-formula references
 //! - `business_day_quantlib_tests`: QuantLib parity tests for business-day
@@ -41,4 +39,3 @@ mod rating_reference_tests;
 mod roll_date_reference_tests;
 mod schedule_reference_tests;
 mod sifma_reference_tests;
-mod variance_tests;

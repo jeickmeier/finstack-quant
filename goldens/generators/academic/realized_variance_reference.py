@@ -1,4 +1,4 @@
-"""Offline 60-digit Decimal reference values for ``core/tests/golden/data/realized_variance.json``.
+"""Offline 60-digit Decimal reference values for ``goldens/data/core/realized_variance.json``.
 
 Run from the repository root with
 ``uv run --no-sync python -m goldens.generators.academic.realized_variance_reference``.
@@ -6,7 +6,7 @@ The script reads no file, writes no file, and does not import the engine; every
 OHLC input is a hard-coded constant below. Arithmetic uses 60-digit Python
 ``decimal.Decimal`` logarithms and rounds once to IEEE binary64.
 
-Reproduces ``finstack-quant/core/tests/golden/data/realized_variance.json``:
+Reproduces ``goldens/data/core/realized_variance.json``:
 
 - ``parkinson_two_day``: 1.923463329931228
 - ``garman_klass_two_day``: 2.363437356527533

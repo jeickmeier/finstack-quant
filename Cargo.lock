@@ -1181,6 +1181,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "finstack-quant-goldens"
+version = "0.11.0"
+dependencies = [
+ "finstack-quant-core",
+ "finstack-quant-test-utils",
+ "serde",
+]
+
+[[package]]
 name = "finstack-quant-margin"
 version = "0.11.0"
 dependencies = [

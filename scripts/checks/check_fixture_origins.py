@@ -100,7 +100,6 @@ PENDING_MOVES: frozenset[str] = frozenset({
     "finstack-quant/core/tests/golden/data/npv_quantlib.json",
     "finstack-quant/core/tests/golden/data/period_calendar_reference.json",
     "finstack-quant/core/tests/golden/data/rating_reference.json",
-    "finstack-quant/core/tests/golden/data/realized_variance.json",
     "finstack-quant/core/tests/golden/data/roll_date_formula.json",
     "finstack-quant/core/tests/golden/data/roll_date_quantlib.json",
     "finstack-quant/core/tests/golden/data/schedule_formula.json",

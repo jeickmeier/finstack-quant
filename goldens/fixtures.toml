@@ -61,7 +61,7 @@ files = [
 [cited_formula.realized_variance_reference]
 script = "goldens/generators/academic/realized_variance_reference.py"
 files = [
-    "finstack-quant/core/tests/golden/data/realized_variance.json",
+    "goldens/data/core/realized_variance.json",
 ]
 
 [cited_formula.roll_date_formula_reference]

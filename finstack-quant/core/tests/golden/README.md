@@ -29,7 +29,6 @@ golden/
 ├── roll_date_reference_tests.rs
 ├── schedule_reference_tests.rs
 ├── sifma_reference_tests.rs
-├── variance_tests.rs
 └── data/
     ├── business_day_quantlib.json     214 cases
     ├── calendar_quantlib.json         10 cases
@@ -45,7 +44,6 @@ golden/
     ├── npv_quantlib.json              6 cases
     ├── period_calendar_reference.json 277 cases
     ├── rating_reference.json          rating ladder, aliases and scorecard bands
-    ├── realized_variance.json         4 cases
     ├── roll_date_formula.json         56 cases
     ├── roll_date_quantlib.json        98 cases
     ├── schedule_formula.json          68 cases
@@ -329,57 +327,17 @@ CORE-CONVENTIONS-010. It probes the first of each maintained month, the days
 around each settlement, equality and the month end, the month before each
 class's coverage, and lookups and searches at the -9999..9999 year limits.
 
-### `realized_variance.json` — 4 cases
-
-OHLC realized-variance estimators, checked against
-`finstack_quant_core::math::stats::realized_variance_ohlc`:
-
-| Case | Estimator |
-|------|-----------|
-| `parkinson_two_day` | Parkinson (1980), high-low range |
-| `garman_klass_two_day` | Garman-Klass (1980), OHLC |
-| `rogers_satchell_two_day` | Rogers-Satchell (1991) |
-| `yang_zhang_four_day` | Yang-Zhang (2000), drift-independent |
-
-#### OHLC reference procedure
-
-This is the one suite here that uses the shared `Expectation` type, so
-`GoldenAssert::expected` reads the tolerance out of the fixture.
-The original fixture used engine-generated targets. On 17 December 2026
-the four targets were recomputed independently with decimal logarithms at
-60 significant digits (`uv run --no-sync python -m goldens.generators.academic.realized_variance_reference`)
-and rounded once to binary64. The first three
-estimators average their two supplied OHLC bars. Apply
-the fixture's annualization factor in each case. For Yang–Zhang use
-previous close 101 followed by the three OHLC bars and sample variances of
-the three overnight and three intraday log returns, each with denominator
-two, the three-row Rogers–Satchell mean and the weight
-`0.34 / (1.34 + 4 / 2)`. The fixed 1e-10 absolute tolerance covers binary64
-logarithm and accumulation error on these annualized values.
-
-| Estimator | Independent annualized variance |
-| --- | ---: |
-| Parkinson | 1.92346332993122812350939565097 |
-| Garman–Klass | 2.36343735652753284336262857233 |
-| Rogers–Satchell | 2.30094856692133932981809032805 |
-| Yang–Zhang | 3.22689332155118798605351531032 |
-
-References: Parkinson (1980) *J. Business* 53(1) 61-65; Garman & Klass (1980)
-*J. Business* 53(1) 67-78; Rogers & Satchell (1991) *Ann. Appl. Probab.* 1(4)
-504-512; Yang & Zhang (2000) *J. Business* 73(3) 477-491.
-
 ## Running
 
 ```bash
 mise run rust-test-filter -- finstack-quant-core golden:: --integration core
 
 # one suite
-mise run rust-test-filter -- finstack-quant-core golden::variance_tests:: --integration core
+mise run rust-test-filter -- finstack-quant-core golden::irr_reference_tests:: --integration core
 ```
 
-These are part of `mise run rust-test`. The workspace `mise run goldens-*` tasks
-drive the `finstack-quant-valuations` pricing and attribution goldens and do not
-touch this directory.
+These are part of `mise run rust-test`. `mise run goldens` runs only the tests in
+[`goldens/`](../../../../goldens/README.md), so it does not run these.
 
 ## Adding or regenerating a fixture
 
@@ -402,7 +360,3 @@ touch this directory.
    evidence and explicit authorization under ADR 0014. A `skip` with an
    explanation does not authorize disabling a protected test; fix the root
    cause.
-
-The day-count and variance suites record their origin in `meta.generated.by`:
-`"Market Standards Audit - finstack"` for the day-count suite and
-`"Independent 48-digit Decimal worksheet"` for the variance suite.

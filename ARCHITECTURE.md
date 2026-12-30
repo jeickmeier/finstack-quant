@@ -47,6 +47,7 @@ domain crate as a module (`finstack_quant::core`, `finstack_quant::valuations`,
 | [`portfolio`](finstack-quant/portfolio/README.md) | Positions and books, base-currency rollups | attribution, calibration, factor, margin, scenarios, valuations, core, cashflows |
 | [`valuations/test-support`](finstack-quant/valuations/test-support/README.md) | Dev-only market builders, fixtures, tolerances | core, test-utils |
 | [`test-utils`](finstack-quant/test-utils/README.md) | Golden-test framework (dev-dependency only) | — |
+| [`goldens/rust`](goldens/README.md) at the repository root (package `finstack-quant-goldens`) | Public API results compared with external reference values; not published, not a default member | — |
 
 Bindings: `finstack-quant-py` depends on every domain crate plus
 `arrow-interchange`; `finstack-quant-wasm` on every domain crate, the
