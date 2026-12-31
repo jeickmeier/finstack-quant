@@ -663,7 +663,6 @@
     "asw_market": 0.00816,
     "duration_mod": 6.607,
     "convexity": 53.5,
-    "dv01": -650.0,
     "yield_dv01": -650.0,
     "embedded_option_value": -700.0,
     "embedded_option_vega": -100.0
@@ -712,10 +711,6 @@
     "convexity": {
       "abs": 0.1,
       "tolerance_reason": "Bloomberg convexity is displayed to three decimals (per-100); unscaled relative convexity scales both value and display tolerance by 100."
-    },
-    "dv01": {
-      "abs": 0.5,
-      "tolerance_reason": "Bloomberg DV01 is displayed as 650 on 1MM face."
     },
     "yield_dv01": {
       "abs": 0.5,

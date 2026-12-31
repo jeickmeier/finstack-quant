@@ -1426,7 +1426,8 @@ mod tests {
             .expect("weekend start must resolve preceding business day");
         // Preceding good business day is Friday 2025-01-03; 1-business-day span
         // [Fri, Mon) = 3 days at (1.04^(3/365) - 1) / (3/365). Over 2 days [Sat, Mon):
-        let expected = ((1.04_f64.powf(3.0 / 365.0) - 1.0) / 3.0) * 2.0;
+        // 2 * (1.04^(3/365) - 1) / 3 = 0.000214942660092513.
+        let expected = 0.000_214_942_660_092_513;
         assert!(
             (growth - expected).abs() < 1e-12,
             "growth={growth}, expected={expected}"
@@ -1498,8 +1499,10 @@ mod tests {
             Some((exit, &workout_flows)),
         )
         .expect("workout ASW terms");
-        let expected_principal_pv = 25.0 * 0.96 + 75.0 * 0.92;
-        let expected_coupon_pv = 6.0 * 0.96 + (4.5 + 2.0) * 0.92;
+        // Principal PV: 25 * 0.96 + 75 * 0.92 = 93.0.
+        // Coupon/premium PV: 6 * 0.96 + (4.5 + 2.0) * 0.92 = 11.74.
+        let expected_principal_pv = 93.0;
+        let expected_coupon_pv = 11.74;
         assert!(
             (terms.principal_pv - expected_principal_pv).abs() < 1e-10,
             "principal_pv={}, expected={expected_principal_pv}",
