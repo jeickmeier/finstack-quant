@@ -124,11 +124,11 @@ fn counted_registry_with_seed(
 
 fn counted_crn_dispatch(
     instrument: &dyn Instrument,
-    expected_seed: &'static str,
+    expected_seed: Option<&'static str>,
 ) -> (PricingDispatch, Arc<AtomicUsize>) {
     let model = instrument.default_model();
     let (registry, calls) =
-        counted_registry_with_seed(PricerKey::new(instrument.key(), model), Some(expected_seed));
+        counted_registry_with_seed(PricerKey::new(instrument.key(), model), expected_seed);
     (
         PricingDispatch::registered(model, Arc::new(registry)),
         calls,

@@ -77,6 +77,9 @@ pub(super) fn loan(quote: f64) -> TermLoan {
     overrides.market_quotes.quoted_clean_price_pct = Some(quote);
     overrides.model_config.tree_steps = Some(356);
     overrides.model_config.hw1f_sigma = Some(0.0);
+    overrides.model_config.hw1f_mean_reversion = Some(0.0);
+    overrides.model_config.hazard_sigma = Some(0.0);
+    overrides.model_config.hazard_mean_reversion = Some(0.0);
     loan
 }
 

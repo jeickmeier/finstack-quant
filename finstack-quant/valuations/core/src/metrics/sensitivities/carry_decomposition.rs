@@ -127,10 +127,6 @@ impl MetricCalculator for CarryDecompositionCalculator {
         let rolled_date = calculate_theta_date(context.as_of, period, expiry_date)?;
 
         if rolled_date <= context.as_of {
-            context
-                .computed
-                .entry(MetricId::ThetaPeriodDays)
-                .or_insert(0.0);
             context.computed.insert(MetricId::CouponIncome, 0.0);
             context.computed.insert(MetricId::PullToPar, 0.0);
             context.computed.insert(MetricId::RollDown, 0.0);
@@ -149,12 +145,25 @@ impl MetricCalculator for CarryDecompositionCalculator {
         let coupon_income = cash.income.amount();
         let principal_cash = cash.total.checked_sub(cash.income)?.amount();
 
-        // Condition curves onto `rolled_date` with coupon fixings crossed by the
-        // horizon held at their as-of projections, matching `theta.rs`.
+        // Condition curves from `start_date` onto `rolled_date` with coupon
+        // fixings crossed by the horizon held at their as-of projections and
+        // apply `theta_observed_state`, matching `theta.rs`.
         let held_market = context
             .fixings_held_market(rolled_date)?
-            .condition(rolled_date)?;
-        let curved_pv = context.reprice_money(&held_market, rolled_date)?.amount();
+            .condition_from(start_date, rolled_date)?;
+        let model = context
+            .pricing_model()
+            .unwrap_or_else(|| context.instrument.default_model());
+        let curved_pv = crate::metrics::sensitivities::theta::rolled_value(
+            context.instrument.as_ref(),
+            context.curves.as_ref(),
+            &held_market,
+            start_date,
+            rolled_date,
+            model,
+            &|inst, mkt, d| context.reprice_instrument_money(inst, mkt, d),
+        )?
+        .amount();
         let total_pv_change = curved_pv - base_pv;
 
         // `degenerate` is set when the pull-to-par / roll-down split cannot be
@@ -210,12 +219,6 @@ impl MetricCalculator for CarryDecompositionCalculator {
             MetricId::CarryDecompositionDegenerate,
             if degenerate { 1.0 } else { 0.0 },
         );
-        // A standalone carry calculation supplies its calendar horizon.
-        // An explicit theta may use a different clock and owns its horizon.
-        context
-            .computed
-            .entry(MetricId::ThetaPeriodDays)
-            .or_insert((rolled_date - start_date).whole_days() as f64);
 
         Ok(carry_total)
     }
@@ -234,4 +237,140 @@ fn compute_funding_cost(context: &MetricContext, rolled_date: Date) -> Result<f6
     let funding_curve = context.curves.get_discount(repo_curve_id.as_str())?;
     let horizon_df = funding_curve.df_between_dates(context.as_of, rolled_date)?;
     Ok(context.base_value.amount() * (1.0 / horizon_df - 1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::instruments::{Instrument, MarketDependencies};
+    use crate::pricer::InstrumentType;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::money::Money;
+    use finstack_quant_core::types::{Attributes, CurveId};
+    use std::sync::Arc;
+    use time::macros::date;
+
+    #[derive(Clone)]
+    struct ZeroCouponSettlementStub {
+        attrs: Attributes,
+        maturity: Date,
+        curve_id: CurveId,
+        observed_multiplier: f64,
+    }
+
+    crate::impl_empty_cashflow_provider!(
+        ZeroCouponSettlementStub,
+        finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+    );
+
+    impl Instrument for ZeroCouponSettlementStub {
+        fn includes_valuation_date_cashflows(&self) -> bool {
+            false
+        }
+        fn id(&self) -> &str {
+            "zc-settlement-stub"
+        }
+        fn key(&self) -> InstrumentType {
+            InstrumentType::Bond
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+        fn attributes(&self) -> &Attributes {
+            &self.attrs
+        }
+        fn attributes_mut(&mut self) -> &mut Attributes {
+            &mut self.attrs
+        }
+        fn market_dependencies(&self) -> Result<MarketDependencies> {
+            let mut deps = MarketDependencies::new();
+            deps.add_discount_curve(self.curve_id.clone());
+            Ok(deps)
+        }
+        fn last_payment_date(&self, _: &MarketContext, _: Date) -> Result<Option<Date>> {
+            Ok(Some(self.maturity))
+        }
+        fn theta_observed_state(
+            &self,
+            _: &MarketContext,
+            _: Date,
+            _: Date,
+            _: crate::pricer::ModelKey,
+        ) -> Result<Option<Box<dyn Instrument>>> {
+            let mut observed = self.clone();
+            observed.observed_multiplier = 1.5;
+            Ok(Some(Box::new(observed)))
+        }
+        fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
+            let df = market
+                .get_discount(self.curve_id.as_str())?
+                .df_between_dates(as_of, self.maturity)?;
+            Money::new(self.observed_multiplier * 100.0 * df, Currency::USD)
+        }
+        fn base_value_raw(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
+            let df = market
+                .get_discount(self.curve_id.as_str())?
+                .df_between_dates(as_of, self.maturity)?;
+            Ok(self.observed_multiplier * 100.0 * df)
+        }
+        fn clone_box(&self) -> Box<dyn Instrument> {
+            Box::new(self.clone())
+        }
+    }
+
+    #[test]
+    fn carry_decomposition_conditions_from_as_of_and_applies_observed_state() {
+        let curve_base = date!(2025 - 01 - 02);
+        let as_of = date!(2025 - 01 - 15);
+        let maturity = date!(2026 - 01 - 15);
+        // Sloped LogLinear curve anchored at curve_base (13d before as_of):
+        // log DF(0) = 0, log DF(1) = -0.02, log DF(2) = -0.10.
+        // Independently computed (Python math.exp, 2026-12-31):
+        // base_pv = 100 * DF(378/365) / DF(13/365) = 97.8106238717599865
+        // curved_pv (with theta_observed_state multiplier 1.5) = 146.7239752572561713
+        // carry_total = 48.9133513854961848 (vs 0.0053596330774752 without theta_observed_state).
+        let curve = DiscountCurve::builder("USD-OIS")
+            .base_date(curve_base)
+            .day_count(DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .knots([
+                (0.0, 1.0),
+                (1.0, (-0.02_f64).exp()),
+                (2.0, (-0.10_f64).exp()),
+            ])
+            .build()
+            .expect("sloped settlement-dated curve");
+        let market = Arc::new(MarketContext::new().insert(curve).expect("insert"));
+        let inst = Arc::new(ZeroCouponSettlementStub {
+            attrs: Attributes::default(),
+            maturity,
+            curve_id: CurveId::new("USD-OIS"),
+            observed_multiplier: 1.0,
+        });
+        let base_value = inst.value(&market, as_of).expect("base value");
+        let mut ctx = MetricContext::new(
+            inst,
+            market,
+            as_of,
+            base_value,
+            MetricContext::default_config(),
+        );
+        let carry = CarryDecompositionCalculator::default()
+            .calculate(&mut ctx)
+            .expect("carry decomposition must succeed via condition_from");
+        assert!(
+            (carry - 48.913_351_385_496_185).abs() < 1e-12,
+            "expected exact observed-state carry 48.913351385496185, got {carry}"
+        );
+        assert!(
+            !ctx.computed.contains_key(&MetricId::ThetaPeriodDays),
+            "CarryDecompositionCalculator must not write ThetaPeriodDays"
+        );
+    }
 }

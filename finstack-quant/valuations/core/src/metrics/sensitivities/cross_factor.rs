@@ -226,10 +226,13 @@ impl FactorBumper {
     /// * `as_of` - Valuation date used to probe FX pair availability.
     pub fn is_applicable(&self, market: &MarketContext, as_of: Date) -> bool {
         match self {
-            Self::ParallelCurve { curve_ids, .. } => curve_ids.iter().any(|curve_id| {
-                market.get_discount(curve_id.as_str()).is_ok()
-                    || market.get_forward(curve_id.as_str()).is_ok()
-            }),
+            Self::ParallelCurve { curve_ids, .. } => {
+                !curve_ids.is_empty()
+                    && curve_ids.iter().all(|curve_id| {
+                        market.get_discount(curve_id.as_str()).is_ok()
+                            || market.get_forward(curve_id.as_str()).is_ok()
+                    })
+            }
             Self::CreditQuote { curve_ids, .. } => curve_ids
                 .iter()
                 .all(|id| market.get_hazard(id.as_str()).is_ok()),
@@ -250,26 +253,30 @@ impl FactorBumper {
                         }))
             }
             Self::Spot { price_id, .. } => market.get_price(price_id).is_ok(),
-            Self::Fx { pairs, .. } => pairs.iter().any(|pair| {
-                market
-                    .fx()
-                    .and_then(|fx| {
-                        fx.rate(FxQuery::new(
-                            pair.base,
-                            pair.quote,
-                            as_of,
-                            FxConversionPolicy::CashflowDate,
-                        ))
-                        .ok()
+            Self::Fx { pairs, .. } => {
+                !pairs.is_empty()
+                    && pairs.iter().all(|pair| {
+                        market
+                            .fx()
+                            .and_then(|fx| {
+                                fx.rate(FxQuery::new(
+                                    pair.base,
+                                    pair.quote,
+                                    as_of,
+                                    FxConversionPolicy::CashflowDate,
+                                ))
+                                .ok()
+                            })
+                            .is_some()
                     })
-                    .is_some()
-            }),
+            }
         }
     }
 
     fn bump_instrument(
         &self,
         instrument: &dyn crate::instruments::Instrument,
+        as_of: Date,
         direction: f64,
     ) -> Result<Option<Box<dyn crate::instruments::Instrument>>> {
         match self {
@@ -278,6 +285,9 @@ impl FactorBumper {
                 bump_abs,
                 ..
             } => bumped_volatility_override_dyn(instrument, bump_abs * direction, true),
+            Self::Fx { bump_fraction, .. } => {
+                Ok(instrument.with_bumped_fx_quote(bump_fraction * direction, as_of))
+            }
             _ => Ok(None),
         }
     }
@@ -393,12 +403,8 @@ pub fn make_vol_bumper(context: &MetricContext) -> Result<Option<FactorBumper>> 
             "cross-gamma volatility must be finite and nonnegative".into(),
         ));
     }
-    let one_sided = minimum == 0.0;
-    let bump_abs = if one_sided {
-        defaults.vol_bump_decimal
-    } else {
-        defaults.vol_bump_decimal.min(minimum)
-    };
+    let one_sided = minimum < defaults.vol_bump_decimal;
+    let bump_abs = defaults.vol_bump_decimal;
     Ok(Some(FactorBumper::VolParallel {
         vol_surface_ids,
         vol_scalar_ids,
@@ -467,51 +473,65 @@ impl CrossFactorCalculator {
 
 impl MetricCalculator for CrossFactorCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let not_applicable = |reason: &str| finstack_quant_core::Error::MetricNotApplicable {
+            metric_id: format!("cross_factor ({reason})"),
+            instrument_type: context.instrument.key().to_string(),
+        };
         let Some(bumper_a) = (self.factory_a)(context)? else {
-            return Ok(0.0);
+            return Err(not_applicable("first risk factor unavailable"));
         };
         let Some(bumper_b) = (self.factory_b)(context)? else {
-            return Ok(0.0);
+            return Err(not_applicable("second risk factor unavailable"));
         };
 
         let market = context.curves.as_ref();
         let as_of = context.as_of;
         if !bumper_a.is_applicable(market, as_of) || !bumper_b.is_applicable(market, as_of) {
-            return Ok(0.0);
+            return Err(not_applicable("required market inputs missing"));
         }
 
         let h_abs = bumper_a.bump_size();
         let k_abs = bumper_b.bump_size();
 
-        if bumper_a.stencil().len() == 2 && bumper_b.stencil().len() == 2 {
-            return central_mixed(
+        let result = if bumper_a.stencil().len() == 2 && bumper_b.stencil().len() == 2 {
+            central_mixed(
                 || reprice_corner(context, market, as_of, &bumper_a, &bumper_b, 1.0, 1.0),
                 || reprice_corner(context, market, as_of, &bumper_a, &bumper_b, 1.0, -1.0),
                 || reprice_corner(context, market, as_of, &bumper_a, &bumper_b, -1.0, 1.0),
                 || reprice_corner(context, market, as_of, &bumper_a, &bumper_b, -1.0, -1.0),
                 h_abs,
                 k_abs,
-            );
-        }
-        let mut value = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-        for &(direction_a, weight_a) in bumper_a.stencil() {
-            for &(direction_b, weight_b) in bumper_b.stencil() {
-                value.add(
-                    weight_a
-                        * weight_b
-                        * reprice_corner(
-                            context,
-                            market,
-                            as_of,
-                            &bumper_a,
-                            &bumper_b,
-                            direction_a,
-                            direction_b,
-                        )?,
-                )?;
+            )?
+        } else {
+            let mut value = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+            for &(direction_a, weight_a) in bumper_a.stencil() {
+                for &(direction_b, weight_b) in bumper_b.stencil() {
+                    value.add(
+                        weight_a
+                            * weight_b
+                            * reprice_corner(
+                                context,
+                                market,
+                                as_of,
+                                &bumper_a,
+                                &bumper_b,
+                                direction_a,
+                                direction_b,
+                            )?,
+                    )?;
+                }
             }
+            finstack_quant_core::math::scaled::ScaledFloat::new(value.get_total()?)
+                .div_scaled(finstack_quant_core::math::scaled::ScaledFloat::new(h_abs))
+                .div_scaled(finstack_quant_core::math::scaled::ScaledFloat::new(k_abs))
+                .checked_value()?
+        };
+        if !result.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "cross-factor sensitivity produced non-finite result: {result}"
+            )));
         }
-        Ok(value.get_total()? / (h_abs * k_abs))
+        Ok(result)
     }
 
     fn dependencies(&self) -> &[MetricId] {
@@ -535,11 +555,11 @@ fn reprice_corner(
         let other = bumper_a.bump_market(market, as_of, direction_a)?;
         bumper_b.bump_market(&other, as_of, direction_b)?
     };
-    let instrument_a = bumper_a.bump_instrument(context.instrument.as_ref(), direction_a)?;
+    let instrument_a = bumper_a.bump_instrument(context.instrument.as_ref(), as_of, direction_a)?;
     let instrument_a = instrument_a
         .as_deref()
         .unwrap_or(context.instrument.as_ref());
-    let instrument_ab = bumper_b.bump_instrument(instrument_a, direction_b)?;
+    let instrument_ab = bumper_b.bump_instrument(instrument_a, as_of, direction_b)?;
     context.reprice_instrument_raw(
         instrument_ab.as_deref().unwrap_or(instrument_a),
         &bumped_ab,
@@ -722,5 +742,216 @@ mod tests {
         };
         assert_eq!(curve_ids, vec![CurveId::new("USD-OIS")]);
         Ok(())
+    }
+
+    #[test]
+    fn make_vol_bumper_uses_full_step_without_low_vol_shrink() -> finstack_quant_core::Result<()> {
+        use crate::instruments::{Instrument, MarketDependencies};
+        use crate::metrics::MetricContext;
+        use crate::pricer::InstrumentType;
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::money::Money;
+        use finstack_quant_core::types::Attributes;
+        use std::sync::Arc;
+        use time::macros::date;
+
+        #[derive(Clone, Default)]
+        struct VolStub {
+            attrs: Attributes,
+        }
+        crate::impl_empty_cashflow_provider!(
+            VolStub,
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        );
+        impl Instrument for VolStub {
+            fn includes_valuation_date_cashflows(&self) -> bool {
+                false
+            }
+            fn id(&self) -> &str {
+                "vol-stub"
+            }
+            fn key(&self) -> InstrumentType {
+                InstrumentType::EquityOption
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+            fn attributes(&self) -> &Attributes {
+                &self.attrs
+            }
+            fn attributes_mut(&mut self) -> &mut Attributes {
+                &mut self.attrs
+            }
+            fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
+                let mut deps = MarketDependencies::new();
+                deps.add_volatility_dependency(
+                    crate::instruments::dependencies::VolatilityDependency::new(
+                        CurveId::new("VOL"),
+                        None,
+                        None,
+                    ),
+                );
+                Ok(deps)
+            }
+            fn base_value(&self, _: &MarketContext, _: Date) -> finstack_quant_core::Result<Money> {
+                Money::new(0.0, Currency::USD)
+            }
+            fn clone_box(&self) -> Box<dyn Instrument> {
+                Box::new(self.clone())
+            }
+        }
+
+        let as_of = date!(2025 - 01 - 01);
+        for (vol, expected_one_sided) in [(0.0, true), (0.005, true), (0.01, false), (0.02, false)]
+        {
+            let market = Arc::new(MarketContext::new().insert_surface(flat_surface("VOL", vol)));
+            let context = MetricContext::new(
+                Arc::new(VolStub::default()),
+                market,
+                as_of,
+                Money::new(0.0, Currency::USD)?,
+                MetricContext::default_config(),
+            );
+            let Some(FactorBumper::VolParallel {
+                bump_abs,
+                one_sided,
+                ..
+            }) = super::make_vol_bumper(&context)?
+            else {
+                panic!("expected VolParallel bumper");
+            };
+            assert_eq!(bump_abs, 0.01, "vol={vol} must not shrink step");
+            assert_eq!(one_sided, expected_one_sided, "vol={vol}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn cross_factor_errors_when_factor_missing_or_partially_unavailable() {
+        use crate::instruments::{Instrument, MarketDependencies};
+        use crate::metrics::{MetricCalculator, MetricContext};
+        use crate::pricer::InstrumentType;
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_core::money::Money;
+        use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+        use finstack_quant_core::types::Attributes;
+        use std::sync::Arc;
+        use time::macros::date;
+
+        #[derive(Clone)]
+        struct PartialStub {
+            attrs: Attributes,
+            fx_override: Option<f64>,
+        }
+        crate::impl_empty_cashflow_provider!(
+            PartialStub,
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        );
+        impl Instrument for PartialStub {
+            fn includes_valuation_date_cashflows(&self) -> bool {
+                false
+            }
+            fn id(&self) -> &str {
+                "partial-stub"
+            }
+            fn key(&self) -> InstrumentType {
+                InstrumentType::FxOption
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+            fn attributes(&self) -> &Attributes {
+                &self.attrs
+            }
+            fn attributes_mut(&mut self) -> &mut Attributes {
+                &mut self.attrs
+            }
+            fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
+                Ok(MarketDependencies::new())
+            }
+            fn with_bumped_fx_quote(&self, relative: f64, _: Date) -> Option<Box<dyn Instrument>> {
+                self.fx_override.map(|q| {
+                    Box::new(Self {
+                        attrs: self.attrs.clone(),
+                        fx_override: Some(q * (1.0 + relative)),
+                    }) as Box<dyn Instrument>
+                })
+            }
+            fn base_value(&self, _: &MarketContext, _: Date) -> finstack_quant_core::Result<Money> {
+                Money::new(0.0, Currency::USD)
+            }
+            fn clone_box(&self) -> Box<dyn Instrument> {
+                Box::new(self.clone())
+            }
+        }
+
+        let as_of = date!(2025 - 01 - 01);
+        let disc = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc");
+        let fx = FxMatrix::new(Arc::new(SimpleFxProvider::new()), None);
+        fx.set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
+            .expect("fx");
+        let market = Arc::new(
+            MarketContext::new()
+                .insert(disc)
+                .expect("disc")
+                .insert_fx(fx),
+        );
+
+        // `.all()` applicability rejects partial curve and partial FX sets.
+        let partial_rates = FactorBumper::ParallelCurve {
+            curve_ids: vec![CurveId::new("USD-OIS"), CurveId::new("MISSING")],
+            bump_bp: 1.0,
+        };
+        assert!(!partial_rates.is_applicable(&market, as_of));
+
+        let partial_fx = FactorBumper::Fx {
+            pairs: vec![
+                super::FxPair::new(Currency::EUR, Currency::USD),
+                super::FxPair::new(Currency::GBP, Currency::USD),
+            ],
+            bump_fraction: 0.01,
+        };
+        assert!(!partial_fx.is_applicable(&market, as_of));
+
+        // FX quote override staging mutates cloned instrument quote.
+        let stub = PartialStub {
+            attrs: Attributes::default(),
+            fx_override: Some(1.20),
+        };
+        let bumped_inst = partial_fx
+            .bump_instrument(&stub, as_of, 1.0)
+            .expect("bump ok")
+            .expect("fx override staged");
+        let bumped_stub = bumped_inst
+            .as_any()
+            .downcast_ref::<PartialStub>()
+            .expect("stub");
+        assert!((bumped_stub.fx_override.expect("override") - 1.212).abs() < 1e-12);
+
+        // Missing factor returns MetricNotApplicable rather than silent Ok(0.0).
+        let mut ctx = MetricContext::new(
+            Arc::new(stub),
+            market,
+            as_of,
+            Money::new(0.0, Currency::USD).expect("money"),
+            MetricContext::default_config(),
+        );
+        let calc =
+            super::CrossFactorCalculator::new(super::make_rates_bumper, super::make_vol_bumper);
+        let err = calc
+            .calculate(&mut ctx)
+            .expect_err("missing factors must return MetricNotApplicable");
+        assert!(matches!(
+            err,
+            finstack_quant_core::Error::MetricNotApplicable { .. }
+        ));
     }
 }

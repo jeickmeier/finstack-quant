@@ -71,9 +71,15 @@ fn loan(maturity: Date, rate: RateSpec, call_rate: Option<CallRateModel>) -> Ter
         .attributes(Default::default())
         .build()
         .expect("loan fixture");
+    let has_credit = loan.credit_curve_id.is_some();
     let model = &mut loan.instrument_pricing_overrides.model_config;
     model.call_rate = call_rate;
     model.hw1f_sigma = Some(0.0);
+    model.hw1f_mean_reversion = Some(0.0);
+    if has_credit {
+        model.hazard_sigma = Some(0.0);
+        model.hazard_mean_reversion = Some(0.0);
+    }
     loan
 }
 
@@ -100,8 +106,14 @@ fn market(hazard: Option<f64>) -> MarketContext {
 }
 
 fn price(loan: &TermLoan, market: &MarketContext) -> f64 {
+    let mut prepared = loan.clone();
+    if prepared.credit_curve_id.is_some() {
+        let model = &mut prepared.instrument_pricing_overrides.model_config;
+        model.hazard_sigma.get_or_insert(0.0);
+        model.hazard_mean_reversion.get_or_insert(0.0);
+    }
     TermLoanTreePricer
-        .price_callable(loan, market, ISSUE)
+        .price_callable(&prepared, market, ISSUE)
         .expect("tree price")
         .amount()
 }
@@ -257,6 +269,9 @@ fn floating_loan_declines_uncovered_index_maturity_and_intervening_calls() {
         let model = &mut loan.instrument_pricing_overrides.model_config;
         model.tree_steps = Some(365);
         model.hw1f_sigma = Some(0.01);
+        model.hw1f_mean_reversion = Some(0.0);
+        model.hazard_sigma = Some(0.0);
+        model.hazard_mean_reversion = Some(0.0);
         let error = TermLoanTreePricer
             .price_callable(&loan, &market, ISSUE)
             .expect_err("index maturity outside lattice");
@@ -296,6 +311,9 @@ fn price_moves_smoothly_with_oas_through_the_call_price() {
     let model = &mut loan.instrument_pricing_overrides.model_config;
     model.tree_steps = Some(28);
     model.hw1f_sigma = Some(0.01);
+    model.hw1f_mean_reversion = Some(0.0);
+    model.hazard_sigma = Some(0.0);
+    model.hazard_mean_reversion = Some(0.0);
     let market = market(Some(0.03));
     let mut at = |oas_bp: i32| {
         loan.instrument_pricing_overrides.market_quotes.quoted_oas =
@@ -326,6 +344,9 @@ fn oas_reprices_the_quote_at_every_level() {
     let model = &mut loan.instrument_pricing_overrides.model_config;
     model.tree_steps = Some(28);
     model.hw1f_sigma = Some(0.01);
+    model.hw1f_mean_reversion = Some(0.0);
+    model.hazard_sigma = Some(0.0);
+    model.hazard_mean_reversion = Some(0.0);
     loan.settlement_days = 0;
     let market = market(Some(0.03));
     for clean_pct in [60.0, 75.0, 95.0, 99.9, 100.0, 100.1, 100.5] {
@@ -460,6 +481,9 @@ fn capture_reports_the_chance_of_a_call_instead_of_friction() {
     let model = &mut loan.instrument_pricing_overrides.model_config;
     model.tree_steps = Some(28);
     model.hw1f_sigma = Some(0.01);
+    model.hw1f_mean_reversion = Some(0.0);
+    model.hazard_sigma = Some(0.0);
+    model.hazard_mean_reversion = Some(0.0);
     let market = market(Some(0.03));
     let request = CaptureRequest {
         paths: None,

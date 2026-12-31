@@ -431,17 +431,19 @@ fn iterative_breakeven(
 
     check_target_moves_price(context, sensitivity, sensitivity_id, config.target)?;
 
-    let held_market = context.fixings_held_market(rolled_date)?;
+    let held_market = context
+        .fixings_held_market(rolled_date)?
+        .condition_from(context.as_of, rolled_date)?;
 
-    // Base PV at the horizon with current (un-bumped) curves.
-    let base_pv_at_horizon = context.reprice_money(&held_market, rolled_date)?.amount();
+    // Base PV at the horizon with unrounded raw pricing (no cent quantization).
+    let base_pv_at_horizon = context.reprice_raw(&held_market, rolled_date)?;
 
     let target = config.target;
 
     let objective = |delta: f64| -> Result<f64> {
         let bumped_market = bump_market_for_target(context, &held_market, delta, target)?;
-        let pv = context.reprice_money(&bumped_market, rolled_date)?;
-        Ok(carry_total + pv.amount() - base_pv_at_horizon)
+        let pv = context.reprice_raw(&bumped_market, rolled_date)?;
+        Ok(carry_total + pv - base_pv_at_horizon)
     };
 
     // No `BracketHint` is set deliberately. Core's hints are sized in absolute
@@ -454,14 +456,24 @@ fn iterative_breakeven(
     let coord_tol = (1e-10_f64)
         .min(1e-9 / sensitivity.abs().max(1.0))
         .max(1e-13);
-    BrentSolver::new(coord_tol, 60)?.solve(
+    let solved = BrentSolver::new(coord_tol, 60)?.solve(
         objective,
         initial_guess,
         -max_bound,
         max_bound,
         half_width,
         30,
-    )
+    )?;
+    // Post-solve cash residual gate on the actual returned shift.
+    let residual = objective(solved)?;
+    let cash_tolerance = 1.0e-6 * base_pv_at_horizon.abs().max(carry_total.abs()).max(1.0);
+    if !residual.is_finite() || residual.abs() > cash_tolerance {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "BreakevenMode::Iterative for {target:?} failed post-solve cash residual gate: \
+             residual={residual}, tolerance={cash_tolerance}, shift={solved}"
+        )));
+    }
+    Ok(solved)
 }
 
 #[cfg(test)]
@@ -723,6 +735,24 @@ mod tests {
         };
         let ids = ytm_curve_ids(&stub, &market)?;
         assert_eq!(ids, vec![CurveId::new("USD-OIS")]);
+        Ok(())
+    }
+
+    #[test]
+    fn iterative_breakeven_uses_unrounded_raw_pv_without_cent_quantization() -> Result<()> {
+        // Linear in vol: +1 vol point (0.01) adds 10.0 to raw PV.
+        // Choose carry = -0.0025 so exact root is delta = +0.00025 vol points.
+        // Cent-rounded Money would quantize 0.0025 -> 0.00, jumping the root away.
+        let (context, _) = vol_context(0.20, date!(2026 - 01 - 01));
+        let config = BreakevenConfig {
+            target: BreakevenTarget::ImpliedVol,
+            mode: BreakevenMode::Iterative,
+        };
+        let root = iterative_breakeven(&context, -0.0025, 10.0, &MetricId::Vega, &config)?;
+        assert!(
+            (root - 0.00025).abs() < 1e-10,
+            "expected exact raw-PV root 0.00025, got {root}"
+        );
         Ok(())
     }
 }

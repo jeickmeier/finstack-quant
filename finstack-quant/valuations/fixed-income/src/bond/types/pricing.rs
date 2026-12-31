@@ -647,6 +647,14 @@ mod tests {
         )
         .expect("valid deterministic credit bond");
         bond.credit_curve_id = Some("ACME-HZD".into());
+        bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
+        bond.instrument_pricing_overrides
+            .model_config
+            .hw1f_mean_reversion = Some(0.0);
+        bond.instrument_pricing_overrides.model_config.hazard_sigma = Some(0.0);
+        bond.instrument_pricing_overrides
+            .model_config
+            .hazard_mean_reversion = Some(0.0);
         let discount = DiscountCurve::flat(
             "USD-OIS",
             as_of,
@@ -900,6 +908,10 @@ mod tests {
         let mut legacy_vol = bond.clone();
         legacy_vol
             .instrument_pricing_overrides
+            .model_config
+            .hw1f_sigma = None;
+        legacy_vol
+            .instrument_pricing_overrides
             .market_quotes
             .implied_volatility = Some(0.20);
         let error = legacy_vol
@@ -936,10 +948,10 @@ mod tests {
             let model = &mut invalid.instrument_pricing_overrides.model_config;
             if rates {
                 model.hw1f_sigma = Some(0.01);
-                model.hw1f_mean_reversion = Some(1000.0)
+                model.hw1f_mean_reversion = Some(1000.0);
             } else {
                 model.hazard_sigma = Some(0.01);
-                model.hazard_mean_reversion = Some(1000.0)
+                model.hazard_mean_reversion = Some(1000.0);
             }
             let error = invalid
                 .value(&market, as_of)

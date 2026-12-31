@@ -218,22 +218,38 @@ const SIMM_CREDIT_VERTICES: [(&str, f64); 5] = [
 ///
 /// Returns `[(lower, w), (upper, 1 − w)]`; a tenor on a vertex (or outside
 /// the grid) puts weight 1 on that vertex and 0 on the other entry.
-fn split_on_vertices(years: f64, vertices: &[(&'static str, f64)]) -> [(&'static str, f64); 2] {
-    let (first, last) = (vertices[0], vertices[vertices.len() - 1]);
+///
+/// # Errors
+///
+/// Returns [`Error::Validation`] if `years` is not finite or `vertices` is empty.
+fn split_on_vertices(
+    years: f64,
+    vertices: &[(&'static str, f64)],
+) -> Result<[(&'static str, f64); 2]> {
+    if !years.is_finite() {
+        return Err(Error::Validation(format!(
+            "SIMM tenor years must be finite, got {years}"
+        )));
+    }
+    let (Some(&first), Some(&last)) = (vertices.first(), vertices.last()) else {
+        return Err(Error::Validation(
+            "SIMM vertex grid must be non-empty".into(),
+        ));
+    };
     if years <= first.1 {
-        return [(first.0, 1.0), (first.0, 0.0)];
+        return Ok([(first.0, 1.0), (first.0, 0.0)]);
     }
     if years >= last.1 {
-        return [(last.0, 1.0), (last.0, 0.0)];
+        return Ok([(last.0, 1.0), (last.0, 0.0)]);
     }
     for pair in vertices.windows(2) {
         let ((lo, lo_years), (hi, hi_years)) = (pair[0], pair[1]);
         if years <= hi_years {
             let upper = (years - lo_years) / (hi_years - lo_years);
-            return [(lo, 1.0 - upper), (hi, upper)];
+            return Ok([(lo, 1.0 - upper), (hi, upper)]);
         }
     }
-    [(last.0, 1.0), (last.0, 0.0)]
+    Ok([(last.0, 1.0), (last.0, 0.0)])
 }
 
 /// Split a key-rate sensitivity at `years_to_maturity` across the ISDA SIMM
@@ -244,14 +260,17 @@ fn split_on_vertices(years: f64, vertices: &[(&'static str, f64)]) -> [(&'static
 ///
 /// # Arguments
 ///
-/// * `years_to_maturity` - Key-rate tenor in years using the caller's day-count convention.
+/// * `years_to_maturity` - Finite key-rate tenor in years using the caller's day-count convention.
 ///
 /// # Returns
 ///
 /// Two `(vertex label, weight)` pairs whose weights sum to one; the second
 /// weight is zero when the tenor sits on a vertex.
-#[must_use]
-pub fn split_ir_tenor(years_to_maturity: f64) -> [(&'static str, f64); 2] {
+///
+/// # Errors
+///
+/// Returns [`Error::Validation`] if `years_to_maturity` is `NaN` or infinite.
+pub fn split_ir_tenor(years_to_maturity: f64) -> Result<[(&'static str, f64); 2]> {
     split_on_vertices(years_to_maturity, &SIMM_IR_VERTICES)
 }
 
@@ -261,13 +280,16 @@ pub fn split_ir_tenor(years_to_maturity: f64) -> [(&'static str, f64); 2] {
 ///
 /// # Arguments
 ///
-/// * `years_to_maturity` - Remaining protection tenor in years.
+/// * `years_to_maturity` - Finite remaining protection tenor in years.
 ///
 /// # Returns
 ///
 /// Two `(vertex label, weight)` pairs whose weights sum to one.
-#[must_use]
-pub fn split_credit_tenor(years_to_maturity: f64) -> [(&'static str, f64); 2] {
+///
+/// # Errors
+///
+/// Returns [`Error::Validation`] if `years_to_maturity` is `NaN` or infinite.
+pub fn split_credit_tenor(years_to_maturity: f64) -> Result<[(&'static str, f64); 2]> {
     split_on_vertices(years_to_maturity, &SIMM_CREDIT_VERTICES)
 }
 
@@ -296,20 +318,37 @@ mod tests {
     /// 5Y to 10Y, so 60% / 40% (it used to go wholly to "10Y").
     #[test]
     fn ir_tenor_split_uses_every_simm_vertex_linearly() {
-        assert_eq!(split_ir_tenor(0.25), [("1M", 0.0), ("3M", 1.0)]);
-        assert_eq!(split_ir_tenor(7.0), [("5Y", 0.6), ("10Y", 0.4)]);
-        assert_eq!(split_ir_tenor(1.0), [("6M", 0.0), ("1Y", 1.0)]);
-        assert_eq!(split_ir_tenor(0.01), [("2W", 1.0), ("2W", 0.0)]);
-        assert_eq!(split_ir_tenor(40.0), [("30Y", 1.0), ("30Y", 0.0)]);
-        assert_eq!(split_ir_tenor(0.75), [("6M", 0.5), ("1Y", 0.5)]);
+        assert_eq!(split_ir_tenor(0.25).unwrap(), [("1M", 0.0), ("3M", 1.0)]);
+        assert_eq!(split_ir_tenor(7.0).unwrap(), [("5Y", 0.6), ("10Y", 0.4)]);
+        assert_eq!(split_ir_tenor(1.0).unwrap(), [("6M", 0.0), ("1Y", 1.0)]);
+        assert_eq!(split_ir_tenor(0.01).unwrap(), [("2W", 1.0), ("2W", 0.0)]);
+        assert_eq!(split_ir_tenor(40.0).unwrap(), [("30Y", 1.0), ("30Y", 0.0)]);
+        assert_eq!(split_ir_tenor(0.75).unwrap(), [("6M", 0.5), ("1Y", 0.5)]);
     }
 
     #[test]
     fn credit_tenor_split_uses_credit_vertices() {
         // Hand values: 4Y is halfway from 3Y to 5Y; 12Y is beyond 10Y.
-        assert_eq!(split_credit_tenor(4.0), [("3Y", 0.5), ("5Y", 0.5)]);
-        assert_eq!(split_credit_tenor(12.0), [("10Y", 1.0), ("10Y", 0.0)]);
-        assert_eq!(split_credit_tenor(0.5), [("1Y", 1.0), ("1Y", 0.0)]);
+        assert_eq!(split_credit_tenor(4.0).unwrap(), [("3Y", 0.5), ("5Y", 0.5)]);
+        assert_eq!(
+            split_credit_tenor(12.0).unwrap(),
+            [("10Y", 1.0), ("10Y", 0.0)]
+        );
+        assert_eq!(split_credit_tenor(0.5).unwrap(), [("1Y", 1.0), ("1Y", 0.0)]);
+    }
+
+    #[test]
+    fn tenor_split_rejects_non_finite_values() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(
+                split_ir_tenor(bad).is_err(),
+                "split_ir_tenor({bad}) must fail instead of falling through to 30Y"
+            );
+            assert!(
+                split_credit_tenor(bad).is_err(),
+                "split_credit_tenor({bad}) must fail instead of falling through to 10Y"
+            );
+        }
     }
 
     #[test]

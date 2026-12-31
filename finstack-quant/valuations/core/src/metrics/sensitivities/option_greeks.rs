@@ -14,7 +14,7 @@ use crate::instruments::{
     OptionGreeksRequest,
 };
 use crate::metrics::sensitivities::theta::{GenericThetaAny, theta_period};
-use crate::metrics::{MetricCalculator, MetricContext, MetricId};
+use crate::metrics::{MetricCalculator, MetricContext};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Tenor;
 
@@ -121,9 +121,6 @@ where
             }
             value
         };
-        if self.kind == OptionGreekKind::Theta {
-            record_daily_theta(context, value);
-        }
         Ok(value)
     }
 }
@@ -163,22 +160,4 @@ impl NativeGreeks {
         .into_iter()
         .any(|other| other != kind && self.get(other).is_some())
     }
-}
-
-/// Daily analytical theta has no cashflow component and is entirely roll-down.
-fn record_daily_theta(context: &mut MetricContext, theta: f64) {
-    context.computed.entry(MetricId::ThetaCarry).or_insert(0.0);
-    context
-        .computed
-        .entry(MetricId::ThetaRollDown)
-        .or_insert(theta);
-    // One theta day on the configured basis, in calendar days: a
-    // trading-day theta (252/yr) covers 365/252 calendar days, so a
-    // consumer pairing it with a calendar window sees the mismatch.
-    let calendar_days = context
-        .get_metric_pricing_overrides()
-        .map_or(1.0, |overrides| 365.0 / overrides.theta_days_per_year());
-    context
-        .computed
-        .insert(MetricId::ThetaPeriodDays, calendar_days);
 }

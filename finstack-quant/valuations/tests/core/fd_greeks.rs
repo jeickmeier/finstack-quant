@@ -128,8 +128,9 @@ fn seed_scenario_lives_in_model_config() {
 fn combined_greeks_reuse_only_identical_seeded_prices() {
     // Independently tabulated with Python math.erfc for a one-year ATM
     // call at zero rates. USD per spot unit or volatility point. The 1%
-    // spot step is USD 1. Near zero, second derivatives narrow the vol
-    // step to half the initial volatility and vega becomes one-sided.
+    // spot step is USD 1. Symmetric second derivatives require min_vol >= bump
+    // (no implicit 0.5 * min_vol shrink), and vega becomes one-sided when
+    // min_vol <= bump.
     let cases = [
         (
             0.25,
@@ -144,32 +145,22 @@ fn combined_greeks_reuse_only_identical_seeded_prices() {
         ),
         (
             0.015,
-            11,
+            9,
             [
                 0.5023958273505826,
                 0.2565316741768413,
                 0.39892939819456075,
-                0.002300605979170219,
-                -0.000014959862192477482,
-            ],
-        ),
-        (
-            0.005,
-            10,
-            [
-                0.500134975588628,
-                0.6095510311277681,
-                0.3989368781051894,
-                0.0012297136201074787,
-                -0.0000049867614961840445,
+                // Full unshrunk ±0.01 vol stencil (Python math.erfc, 2026-12-31;
+                // previously shrank to 0.5 * 0.015 = 0.0075 and took 11 calls).
+                0.002234142807488904,
+                -0.000014959821257321,
             ],
         ),
     ];
     for (vol, expected_calls, [delta, gamma, vega, vanna, volga]) in cases {
         for reverse in [false, true] {
             let mut ctx = call_context(vol);
-            let (dispatch, calls) =
-                super::counted_crn_dispatch(ctx.instrument.as_ref(), "greeks_crn");
+            let (dispatch, calls) = super::counted_crn_dispatch(ctx.instrument.as_ref(), None);
             ctx.set_pricer_dispatch(dispatch);
             let mut checks: [(&dyn MetricCalculator, f64); 5] = [
                 (&GenericFdDelta, delta),
@@ -194,6 +185,10 @@ fn combined_greeks_reuse_only_identical_seeded_prices() {
             );
         }
     }
+    // Record 11 Cl. 2/6: symmetric volga/vanna refuse implicit 0.5 * min_vol shrink.
+    let mut low_ctx = call_context(0.005);
+    assert!(GenericFdVolga.calculate(&mut low_ctx).is_err());
+    assert!(GenericFdVanna.calculate(&mut low_ctx).is_err());
 }
 
 #[test]

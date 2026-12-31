@@ -151,7 +151,10 @@ mod tests {
             }],
         });
         let model = &mut loan.instrument_pricing_overrides.model_config;
+        model.hw1f_sigma = Some(0.0);
+        model.hw1f_mean_reversion = Some(0.0);
         model.hazard_sigma = Some(0.02);
+        model.hazard_mean_reversion = Some(0.0);
         model.tree_steps = Some(20);
         loan.instrument_pricing_overrides
             .market_quotes

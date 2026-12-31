@@ -410,7 +410,6 @@ fn eval_european_fd_second_order(
     use finstack_quant_models::closed_form::checked_closed_form_value;
     use finstack_quant_valuations_core::instruments::pricing::volatility::validate_sigma;
     use finstack_quant_valuations_core::metrics::VOL_POINTS_PER_ABSOLUTE_VOL;
-    use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::MIN_ABSOLUTE_BUMP;
 
     let EuropeanFdInputs {
         raw_spot,
@@ -424,25 +423,39 @@ fn eval_european_fd_second_order(
         unit_base_pv,
     } = inputs;
 
-    if !min_vol.is_finite() || min_vol <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(
-            "Central volatility Greeks require positive active volatility".into(),
-        ));
+    if !min_vol.is_finite() || min_vol < bumps.vol_bump_decimal {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Central volatility Greeks require active minimum volatility ({min_vol}) >= bump ({})",
+            bumps.vol_bump_decimal
+        )));
     }
-    let k_abs = bumps.vol_bump_decimal.min(min_vol * 0.5);
+    let k_abs = bumps.vol_bump_decimal;
     let sigma_up = validate_sigma((source_sigma + k_abs) * scale)?;
     let sigma_down = validate_sigma((source_sigma - k_abs) * scale)?;
 
     let value = match kind {
         OptionGreekKind::Vanna => {
-            let signed_relative = bumps.spot_bump_decimal.signum()
-                * (raw_spot * bumps.spot_bump_decimal)
-                    .abs()
-                    .max(MIN_ABSOLUTE_BUMP)
-                / raw_spot;
-            let h_abs = (raw_spot * signed_relative).abs();
-            let spot_up = raw_spot * (1.0 + signed_relative) - div_pv;
-            let spot_down = raw_spot * (1.0 - signed_relative) - div_pv;
+            let rel = bumps.spot_bump_decimal;
+            if !rel.is_finite() || !(rel > 0.0 && rel < 1.0) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "spot bump fraction must be finite and in (0, 1), got {rel}"
+                )));
+            }
+            let raw_up = raw_spot * (1.0 + rel);
+            let raw_down = raw_spot * (1.0 - rel);
+            if !raw_up.is_finite()
+                || !raw_down.is_finite()
+                || raw_down <= 0.0
+                || raw_down >= raw_spot
+                || raw_up <= raw_spot
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "spot bump fraction {rel} collapsed or inverted represented spot nodes around {raw_spot}"
+                )));
+            }
+            let spot_span = raw_up - raw_down;
+            let spot_up = raw_up - div_pv;
+            let spot_down = raw_down - div_pv;
             if !spot_up.is_finite() || spot_up <= 0.0 || !spot_down.is_finite() || spot_down <= 0.0
             {
                 return Ok(None);
@@ -466,7 +479,10 @@ fn eval_european_fd_second_order(
             let v_pm = price_at(spot_up, sigma_down)?;
             let v_mp = price_at(spot_down, sigma_up)?;
             let v_mm = price_at(spot_down, sigma_down)?;
-            (v_pp - v_pm - v_mp + v_mm) / (4.0 * h_abs * k_abs * VOL_POINTS_PER_ABSOLUTE_VOL)
+            let vol_span = 2.0 * k_abs * VOL_POINTS_PER_ABSOLUTE_VOL;
+            finstack_quant_valuations_core::metrics::central_mixed_spans(
+                v_pp, v_pm, v_mp, v_mm, spot_span, vol_span,
+            )?
         }
         OptionGreekKind::Volga => {
             let spot_base = raw_spot - div_pv;

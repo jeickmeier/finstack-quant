@@ -341,7 +341,10 @@ impl UnifiedDv01Calculator {
             };
             if !found {
                 missing_curves.push(id);
-            } else if !curves.iter().any(|(existing, _)| existing == &id) {
+            } else if !curves
+                .iter()
+                .any(|(existing, existing_kind)| existing == &id && existing_kind == &kind)
+            {
                 curves.push((id, kind));
             }
         }

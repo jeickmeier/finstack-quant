@@ -274,10 +274,6 @@ pub fn revert_scratch_bumps(
     Ok(())
 }
 
-/// Smallest bump width a central difference accepts when normalizing a
-/// finite difference; narrower widths are numerically degenerate.
-const MIN_FINITE_DIFF_WIDTH: f64 = 1e-12;
-
 /// Extract the numeric value from a scalar quote.
 ///
 /// # Arguments
@@ -342,25 +338,147 @@ pub fn replace_scalar_value(
 /// # Errors
 ///
 /// Returns [`InputError::NonPositiveValue`](finstack_quant_core::InputError::NonPositiveValue)
-/// if `width` is non-finite or its magnitude is at or below
-/// `MIN_FINITE_DIFF_WIDTH`. A degenerate bump width cannot yield a meaningful
-/// sensitivity; returning a silent `0.0` would be indistinguishable from a true
-/// zero Greek, so the degenerate case is surfaced as an error instead.
+/// if `width` is non-finite or zero, or if the resulting ratio is non-finite.
 #[inline]
 pub fn central_diff_by_width(
     pv_up: f64,
     pv_down: f64,
     width: f64,
 ) -> finstack_quant_core::Result<f64> {
-    if !width.is_finite() || width.abs() <= MIN_FINITE_DIFF_WIDTH {
+    if !width.is_finite() || width == 0.0 {
         tracing::warn!(
             width,
-            min_width = MIN_FINITE_DIFF_WIDTH,
             "finite-difference bump width is degenerate; cannot normalize sensitivity"
         );
         return Err(finstack_quant_core::InputError::NonPositiveValue.into());
     }
-    Ok((pv_up - pv_down) / width)
+    let result = (pv_up - pv_down) / width;
+    if !result.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "finite-difference quotient is not finite (pv_up={pv_up}, pv_down={pv_down}, width={width})"
+        )));
+    }
+    Ok(result)
+}
+
+/// First derivative at the base node from a three-node interpolant over
+/// represented nodes `x - c`, `x`, `x + a` with `a > 0`, `c > 0`.
+///
+/// Formula: `(c * d+ + a * d-) / (a + c)`, where `d+ = (v_up - v_base) / a`
+/// and `d- = (v_base - v_down) / c`.
+///
+/// # Arguments
+///
+/// * `v_down` - Present value at the lower represented node `x - c`.
+/// * `v_base` - Present value at the base node `x`.
+/// * `v_up` - Present value at the upper represented node `x + a`.
+/// * `down_width` - Positive distance `c = x - (x - c)`.
+/// * `up_width` - Positive distance `a = (x + a) - x`.
+///
+/// # Errors
+///
+/// Returns an error if either width is non-positive/non-finite or the result
+/// is non-finite.
+pub fn unequal_three_node_derivative(
+    v_down: f64,
+    v_base: f64,
+    v_up: f64,
+    down_width: f64,
+    up_width: f64,
+) -> finstack_quant_core::Result<f64> {
+    if !down_width.is_finite() || down_width <= 0.0 || !up_width.is_finite() || up_width <= 0.0 {
+        return Err(finstack_quant_core::InputError::NonPositiveValue.into());
+    }
+    let d_plus = (v_up - v_base) / up_width;
+    let d_minus = (v_base - v_down) / down_width;
+    let result = (down_width * d_plus + up_width * d_minus) / (up_width + down_width);
+    if !result.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "unequal three-node derivative is not finite".into(),
+        ));
+    }
+    Ok(result)
+}
+
+/// Second derivative (curvature) from a three-node interpolant over
+/// represented nodes `x - c`, `x`, `x + a` with `a > 0`, `c > 0`.
+///
+/// Formula: `2 * (d+ - d-) / (a + c)`, where `d+ = (v_up - v_base) / a`
+/// and `d- = (v_base - v_down) / c`.
+///
+/// # Arguments
+///
+/// * `v_down` - Present value at the lower represented node `x - c`.
+/// * `v_base` - Present value at the base node `x`.
+/// * `v_up` - Present value at the upper represented node `x + a`.
+/// * `down_width` - Positive distance `c = x - (x - c)`.
+/// * `up_width` - Positive distance `a = (x + a) - x`.
+///
+/// # Errors
+///
+/// Returns an error if either width is non-positive/non-finite or the result
+/// is non-finite.
+pub fn unequal_three_node_curvature(
+    v_down: f64,
+    v_base: f64,
+    v_up: f64,
+    down_width: f64,
+    up_width: f64,
+) -> finstack_quant_core::Result<f64> {
+    if !down_width.is_finite() || down_width <= 0.0 || !up_width.is_finite() || up_width <= 0.0 {
+        return Err(finstack_quant_core::InputError::NonPositiveValue.into());
+    }
+    let d_plus = (v_up - v_base) / up_width;
+    let d_minus = (v_base - v_down) / down_width;
+    let result = 2.0 * (d_plus - d_minus) / (up_width + down_width);
+    if !result.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "unequal three-node curvature is not finite".into(),
+        ));
+    }
+    Ok(result)
+}
+
+/// Four-corner mixed secant using actual represented axis spans and
+/// exponent-scaled division so tiny widths (e.g. `1e-200`) do not underflow.
+///
+/// Formula: `[(v_pp - v_pm) - (v_mp - v_mm)] / (span_x * span_y)`.
+///
+/// # Arguments
+///
+/// * `v_pp` - Value at `(x_up, y_up)`.
+/// * `v_pm` - Value at `(x_up, y_down)`.
+/// * `v_mp` - Value at `(x_down, y_up)`.
+/// * `v_mm` - Value at `(x_down, y_down)`.
+/// * `span_x` - Actual represented positive span `x_up - x_down`.
+/// * `span_y` - Actual represented positive span `y_up - y_down`.
+///
+/// # Errors
+///
+/// Returns an error if either span is non-positive/non-finite or the scaled
+/// result is outside finite binary64 range.
+pub fn central_mixed_spans(
+    v_pp: f64,
+    v_pm: f64,
+    v_mp: f64,
+    v_mm: f64,
+    span_x: f64,
+    span_y: f64,
+) -> finstack_quant_core::Result<f64> {
+    use finstack_quant_core::math::scaled::ScaledFloat;
+    if !span_x.is_finite() || span_x <= 0.0 || !span_y.is_finite() || span_y <= 0.0 {
+        return Err(finstack_quant_core::InputError::NonPositiveValue.into());
+    }
+    let numerator = (v_pp - v_pm) - (v_mp - v_mm);
+    if !numerator.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "central mixed numerator is not finite".into(),
+        ));
+    }
+    ScaledFloat::new(numerator)
+        .div_scaled(ScaledFloat::new(span_x))
+        .div_scaled(ScaledFloat::new(span_y))
+        .checked_value()
 }
 
 /// Compute a central sensitivity per basis point: `(pv_up - pv_down) / (2 * bump_bp)`.
@@ -541,6 +659,9 @@ pub(crate) fn bump_surfaces_vol_absolute(
 /// Compute a mixed partial derivative using central differences for two
 /// variables with absolute bump sizes `h` (first variable) and `k` (second).
 ///
+/// Uses exponent-scaled division so tiny widths (such as `1e-200`) do not
+/// underflow the `4 * h * k` product in binary64.
+///
 /// Returns `[f(+h,+k) - f(+h,-k) - f(-h,+k) + f(-h,-k)] / (4 h k)`.
 pub(crate) fn central_mixed<EEpp, EEpm, EEmp, Eemm>(
     eval_pp: EEpp,
@@ -556,6 +677,7 @@ where
     EEmp: FnOnce() -> finstack_quant_core::Result<f64>,
     Eemm: FnOnce() -> finstack_quant_core::Result<f64>,
 {
+    use finstack_quant_core::math::scaled::ScaledFloat;
     // Guard against invalid bump sizes
     if !h_abs.is_finite() || h_abs <= 0.0 {
         return Err(finstack_quant_core::InputError::NonPositiveValue.into());
@@ -567,7 +689,17 @@ where
     let v_pm = eval_pm()?;
     let v_mp = eval_mp()?;
     let v_mm = eval_mm()?;
-    Ok((v_pp - v_pm - v_mp + v_mm) / (4.0 * h_abs * k_abs))
+    let numerator = (v_pp - v_pm) - (v_mp - v_mm);
+    if !numerator.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "central mixed numerator is not finite".into(),
+        ));
+    }
+    ScaledFloat::new(numerator)
+        .div_scaled(ScaledFloat::new(4.0))
+        .div_scaled(ScaledFloat::new(h_abs))
+        .div_scaled(ScaledFloat::new(k_abs))
+        .checked_value()
 }
 
 #[cfg(test)]
@@ -693,7 +825,6 @@ mod tests {
         // `0.0` (which is indistinguishable from a true zero Greek).
         for err in [
             central_diff_by_width(2.0, 1.0, 0.0).expect_err("zero width must error"),
-            central_diff_by_width(2.0, 1.0, 1e-13).expect_err("sub-tolerance width must error"),
             central_diff_by_width(2.0, 1.0, f64::NAN).expect_err("non-finite width must error"),
             sensitivity_central_diff(2.0, 1.0, 0.0).expect_err("zero bump_bp must error"),
             scaled_central_diff_by_width(2.0, 1.0, 0.0, 1e-4).expect_err("zero width must error"),
@@ -705,6 +836,42 @@ mod tests {
                 e => panic!("unexpected error variant for degenerate width: {e:?}"),
             }
         }
+        // Record 09 Cl. 2: no absolute width floor (1e-13 is representable and valid).
+        assert!(
+            (central_diff_by_width(2.0e-13, 1.0e-13, 1e-13).expect("valid tiny width") - 1.0).abs()
+                < 1e-12
+        );
+    }
+
+    #[test]
+    fn central_mixed_handles_1e_200_widths_without_underflow() {
+        // Record 09 independent review evidence:
+        // numerator = 1e-300, h = k = 1e-200 -> 1e-300 / (4 * 1e-200 * 1e-200) = 2.5e99.
+        let result = central_mixed(
+            || Ok(1e-300),
+            || Ok(0.0),
+            || Ok(0.0),
+            || Ok(0.0),
+            1e-200,
+            1e-200,
+        )
+        .expect("scaled central mixed must not underflow 4*h*k");
+        assert!(
+            ((result - 2.5e99) / 2.5e99).abs() < 1e-12,
+            "got {result}, expected 2.5e99"
+        );
+    }
+
+    #[test]
+    fn unequal_three_node_stencils_match_independent_examples() {
+        // Record 09 independent review evidence:
+        // V(x) = x^2 at -1, 0, +2 (c = 1, a = 2):
+        // endpoint secant = 1, 3-node derivative at base = 0, curvature = 2.
+        let deriv = unequal_three_node_derivative(1.0, 0.0, 4.0, 1.0, 2.0).expect("deriv");
+        let curv = unequal_three_node_curvature(1.0, 0.0, 4.0, 1.0, 2.0).expect("curv");
+        assert!((deriv - 0.0).abs() < 1e-15);
+        assert!((curv - 2.0).abs() < 1e-15);
+        assert!((central_diff_by_width(4.0, 1.0, 3.0).expect("secant") - 1.0).abs() < 1e-15);
     }
 
     #[test]

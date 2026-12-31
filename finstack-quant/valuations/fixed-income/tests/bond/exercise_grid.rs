@@ -142,8 +142,9 @@ fn fixtures() -> [ExerciseCase; 6] {
     });
     let model = &mut rates_credit.instrument_pricing_overrides.model_config;
     model.hw1f_sigma = Some(0.01);
-    model.hw1f_mean_reversion = None;
+    model.hw1f_mean_reversion = Some(0.0);
     model.hazard_sigma = Some(0.02);
+    model.hazard_mean_reversion = Some(0.0);
     model.rate_credit_correlation = Some(0.25);
 
     [

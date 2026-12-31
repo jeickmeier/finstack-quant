@@ -142,7 +142,9 @@ fn a_quote_at_todays_strike_has_the_oas_of_the_bond_held() {
                 rights.clone(),
                 ModelConfig {
                     hw1f_sigma: Some(0.0),
+                    hw1f_mean_reversion: Some(0.0),
                     hazard_sigma: Some(hazard_sigma),
+                    hazard_mean_reversion: Some(0.0),
                     mc_paths: Some(500),
                     ..Default::default()
                 },
@@ -221,7 +223,9 @@ fn a_bond_called_today_at_its_quoted_oas_has_no_curve_risk() {
         rights,
         ModelConfig {
             hw1f_sigma: Some(0.0),
+            hw1f_mean_reversion: Some(0.0),
             hazard_sigma: Some(0.0),
+            hazard_mean_reversion: Some(0.0),
             ..Default::default()
         },
     );

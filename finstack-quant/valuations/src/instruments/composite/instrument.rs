@@ -85,7 +85,14 @@ impl CompositeRisk {
         horizon: Option<f64>,
         amount: f64,
     ) -> Result<()> {
-        if basis.aggregation == MetricAggregation::ThetaPeriodMoney {
+        if basis.aggregation == MetricAggregation::ThetaPeriodMoney
+            && matches!(
+                id,
+                id if *id == MetricId::Theta
+                    || *id == MetricId::ThetaCarry
+                    || *id == MetricId::ThetaRollDown
+            )
+        {
             self.admit_horizon(id, horizon, amount)?;
         }
         let existing_mismatch = match self.bases.get(id) {

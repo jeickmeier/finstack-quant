@@ -141,6 +141,19 @@ fn explicit_rates_credit_registry_values_calls_puts_and_raw_path() {
     let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("valid date");
     let exercise = Date::from_calendar_date(2027, Month::January, 1).expect("valid exercise date");
     let mut bullet = build_test_bond(issue, maturity);
+    bullet.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
+    bullet
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.0);
+    bullet
+        .instrument_pricing_overrides
+        .model_config
+        .hazard_sigma = Some(0.0);
+    bullet
+        .instrument_pricing_overrides
+        .model_config
+        .hazard_mean_reversion = Some(0.0);
     bullet.instrument_pricing_overrides.model_config.tree_steps = Some(20);
 
     let mut callable = bullet.clone();
@@ -224,7 +237,14 @@ fn stochastic_rates_credit_bullet_surfaces_reproducibility_diagnostics() {
     let issue = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let maturity = Date::from_calendar_date(2026, Month::January, 1).expect("valid date");
     let mut bond = build_test_bond(issue, maturity);
+    bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
+    bond.instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.0);
     bond.instrument_pricing_overrides.model_config.hazard_sigma = Some(0.01);
+    bond.instrument_pricing_overrides
+        .model_config
+        .hazard_mean_reversion = Some(0.0);
     bond.instrument_pricing_overrides.model_config.mc_paths = Some(8);
     bond.instrument_pricing_overrides.model_config.tree_steps = Some(4);
     let market = MarketContext::new()

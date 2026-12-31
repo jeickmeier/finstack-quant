@@ -44,8 +44,8 @@ impl MetricCalculator for GenericFdDelta {
         // Fixed bump size from `FinstackConfig` (user-facing, reproducible).
         let bump_fraction = defaults.spot_bump_decimal;
 
-        // Use the same effective bump in the market and denominator.
-        let bump = effective_spot_bump(current_spot, bump_fraction);
+        // Use the actual represented upper and lower widths in the denominator.
+        let bump = effective_spot_bump(current_spot, bump_fraction)?;
 
         let (pv_up, pv_down) = central_prices(
             context,
@@ -54,13 +54,11 @@ impl MetricCalculator for GenericFdDelta {
             bump.relative,
         )?;
 
-        // Central difference: delta = (PV_up - PV_down) / (2 * bump_size).
-        // Route through the guarded helper so a degenerate bump width is
-        // surfaced as an error rather than producing a silent NaN/∞.
+        // Endpoint secant: delta = (PV_up - PV_down) / (a + c).
         let delta = crate::metrics::finite_difference::central_diff_by_width(
             pv_up,
             pv_down,
-            2.0 * bump.absolute,
+            bump.up_width + bump.down_width,
         )?;
 
         ensure_finite(delta, "fd_delta")

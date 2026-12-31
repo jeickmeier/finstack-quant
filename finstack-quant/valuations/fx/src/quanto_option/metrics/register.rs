@@ -7,7 +7,6 @@ use finstack_quant_valuations_core::metrics::MetricCalculator;
 use finstack_quant_valuations_core::metrics::MetricContext;
 use finstack_quant_valuations_core::metrics::MetricRegistry;
 use finstack_quant_valuations_core::metrics::bump_scalar_price;
-use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
 
 /// Register quanto option metrics with the registry.
 pub(crate) fn register_quanto_option_metrics(
@@ -40,15 +39,17 @@ pub(crate) fn register_quanto_option_metrics(
 
 /// FX01 calculator for quanto options.
 ///
-/// Computes FX delta (FX rate sensitivity) using a central finite difference
-/// against a relative SPOT bump. Quanto options have payoffs dependent on an
-/// equity in one currency but settled in another; FX delta measures sensitivity
-/// to changes in the FX exchange rate between those currencies.
+/// Computes FX01 as a fixed ±1% relative FX scenario on unrounded raw prices:
+/// `(PV(+1%) - PV(-1%)) / 2`.
 pub struct Fx01Calculator;
+
+impl Fx01Calculator {
+    /// Fixed relative FX01 shock (1% = 0.01).
+    const FX01_BUMP: f64 = 0.01;
+}
 
 impl MetricCalculator for Fx01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let spot_bump = bump_config::resolve(context)?.spot_bump_decimal;
         let option: &QuantoOption = context.instrument_as()?;
         let as_of = context.as_of;
 
@@ -58,8 +59,8 @@ impl MetricCalculator for Fx01Calculator {
 
         let (market_up, market_down) = match option.fx_spot_id.as_ref() {
             Some(fx_spot_id) => (
-                bump_scalar_price(context.curves.as_ref(), fx_spot_id, spot_bump)?,
-                bump_scalar_price(context.curves.as_ref(), fx_spot_id, -spot_bump)?,
+                bump_scalar_price(context.curves.as_ref(), fx_spot_id, Self::FX01_BUMP)?,
+                bump_scalar_price(context.curves.as_ref(), fx_spot_id, -Self::FX01_BUMP)?,
             ),
             None => (
                 crate::market_inputs::fx_matrix_bumped_market(
@@ -67,23 +68,26 @@ impl MetricCalculator for Fx01Calculator {
                     option.base_currency,
                     option.quote_currency,
                     as_of,
-                    spot_bump,
+                    Self::FX01_BUMP,
                 )?,
                 crate::market_inputs::fx_matrix_bumped_market(
                     context.curves.as_ref(),
                     option.base_currency,
                     option.quote_currency,
                     as_of,
-                    -spot_bump,
+                    -Self::FX01_BUMP,
                 )?,
             ),
         };
-        let pv_up = option.value(&market_up, as_of)?.amount();
-        let pv_down = option.value(&market_down, as_of)?.amount();
+        let pv_up = option.value_raw(&market_up, as_of)?;
+        let pv_down = option.value_raw(&market_down, as_of)?;
 
-        // Fx01 is the cash P&L for a 1% relative FX move, not a derivative
-        // per one unit of spot: normalise the ±`spot_bump` central difference
-        // by the bump width expressed in 1% units (2.0 at the 1% default).
-        Ok((pv_up - pv_down) / (2.0 * spot_bump * 100.0))
+        let result = (pv_up - pv_down) / 2.0;
+        if !result.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "QuantoOption Fx01 produced non-finite result: {result}"
+            )));
+        }
+        Ok(result)
     }
 }

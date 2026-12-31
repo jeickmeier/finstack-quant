@@ -56,10 +56,26 @@ pub(crate) fn resolve_rates_credit_config(
         }
     }
 
-    let rate_vol = model.hw1f_sigma.unwrap_or(0.0);
-    let hazard_vol = model.hazard_sigma.unwrap_or(0.0);
-    let rate_mean_reversion = model.hw1f_mean_reversion.unwrap_or(0.0);
-    let hazard_mean_reversion = model.hazard_mean_reversion.unwrap_or(0.0);
+    let rate_vol = model.hw1f_sigma.ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "hw1f_sigma is required on the rates-credit path (pass explicit 0.0 for deterministic rates)".to_string(),
+        )
+    })?;
+    let hazard_vol = model.hazard_sigma.ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "hazard_sigma is required on the rates-credit path (pass explicit 0.0 for deterministic hazard)".to_string(),
+        )
+    })?;
+    let rate_mean_reversion = model.hw1f_mean_reversion.ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "hw1f_mean_reversion is required on the rates-credit path (pass explicit 0.0 for zero reversion)".to_string(),
+        )
+    })?;
+    let hazard_mean_reversion = model.hazard_mean_reversion.ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "hazard_mean_reversion is required on the rates-credit path (pass explicit 0.0 for zero reversion)".to_string(),
+        )
+    })?;
     let correlation = model.rate_credit_correlation;
 
     for (label, value) in [
@@ -692,20 +708,47 @@ mod tests {
         let mut overrides = InstrumentPricingOverrides::default();
         overrides.model_config.hw1f_sigma = rate_vol;
         overrides.model_config.hazard_sigma = hazard_vol;
+        overrides.model_config.hw1f_mean_reversion = Some(0.0);
+        overrides.model_config.hazard_mean_reversion = Some(0.0);
         overrides.model_config.rate_credit_correlation = correlation;
         overrides
     }
 
     #[test]
+    fn resolver_requires_all_four_explicit_parameters() {
+        for field in [
+            "hw1f_sigma",
+            "hazard_sigma",
+            "hw1f_mean_reversion",
+            "hazard_mean_reversion",
+        ] {
+            let mut overrides = rates_credit_overrides(Some(0.0), Some(0.0), None);
+            match field {
+                "hw1f_sigma" => overrides.model_config.hw1f_sigma = None,
+                "hazard_sigma" => overrides.model_config.hazard_sigma = None,
+                "hw1f_mean_reversion" => overrides.model_config.hw1f_mean_reversion = None,
+                _ => overrides.model_config.hazard_mean_reversion = None,
+            }
+            let error = super::resolve_rates_credit_config(&overrides, 32)
+                .expect_err("omitted rates-credit parameter must fail");
+            assert!(
+                error.to_string().contains(field),
+                "expected {field} in error: {error}"
+            );
+        }
+    }
+
+    #[test]
     fn resolver_maps_all_four_volatility_regimes() {
         for (rate, hazard, expected_rate, expected_hazard) in [
-            (None, None, 0.0, 0.0),
-            (Some(0.012), None, 0.012, 0.0),
-            (None, Some(0.02), 0.0, 0.02),
-            (Some(0.012), Some(0.02), 0.012, 0.02),
+            (0.0, 0.0, 0.0, 0.0),
+            (0.012, 0.0, 0.012, 0.0),
+            (0.0, 0.02, 0.0, 0.02),
+            (0.012, 0.02, 0.012, 0.02),
         ] {
+            let correlation = (rate > 0.0 && hazard > 0.0).then_some(0.0);
             let config = super::resolve_rates_credit_config(
-                &rates_credit_overrides(rate, hazard, rate.and(hazard).map(|_| 0.0)),
+                &rates_credit_overrides(Some(rate), Some(hazard), correlation),
                 64,
             )
             .expect("valid rates-credit regime");
@@ -719,7 +762,7 @@ mod tests {
     fn resolver_rejects_invalid_and_inert_inputs() {
         for (overrides, expected) in [
             (
-                rates_credit_overrides(Some(-0.01), None, None),
+                rates_credit_overrides(Some(-0.01), Some(0.0), None),
                 "hw1f_sigma",
             ),
             (
@@ -730,14 +773,17 @@ mod tests {
                 rates_credit_overrides(Some(0.01), Some(0.02), Some(1.5)),
                 "rate_credit_correlation",
             ),
-            (rates_credit_overrides(None, Some(0.02), Some(0.5)), "inert"),
+            (
+                rates_credit_overrides(Some(0.0), Some(0.02), Some(0.5)),
+                "inert",
+            ),
         ] {
             let error = super::resolve_rates_credit_config(&overrides, 32)
                 .expect_err("invalid rates-credit configuration must fail");
             assert!(error.to_string().contains(expected));
         }
 
-        let mut scheduled = rates_credit_overrides(Some(0.01), None, None);
+        let mut scheduled = rates_credit_overrides(Some(0.01), Some(0.0), None);
         scheduled.model_config.hw1f_sigma_schedule = Some(
             finstack_quant_core::math::piecewise::PiecewiseConstantCurve::new(
                 vec![0.0, 5.0],
@@ -796,6 +842,8 @@ mod tests {
         overrides.market_quotes.implied_volatility = Some(0.35);
         overrides.model_config.hw1f_sigma = Some(0.011);
         overrides.model_config.hw1f_mean_reversion = Some(0.05);
+        overrides.model_config.hazard_sigma = Some(0.0);
+        overrides.model_config.hazard_mean_reversion = Some(0.0);
         let config = super::resolve_rates_credit_config(&overrides, 48)
             .expect("canonical channels must take precedence");
         assert_eq!(config.rate_vol, 0.011);

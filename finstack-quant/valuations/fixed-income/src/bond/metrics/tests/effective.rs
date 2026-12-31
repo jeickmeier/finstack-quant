@@ -262,7 +262,9 @@ fn quoted_oas_risk_does_not_preprice_after_the_final_cashflow() {
     let maturity = as_of + time::Duration::days(1);
     let mut overrides = InstrumentPricingOverrides::default().with_quoted_oas(0.005);
     overrides.model_config.hw1f_sigma = Some(0.01);
+    overrides.model_config.hw1f_mean_reversion = Some(0.0);
     overrides.model_config.hazard_sigma = Some(0.01);
+    overrides.model_config.hazard_mean_reversion = Some(0.0);
     overrides.model_config.rate_credit_correlation = Some(0.0);
     let mut bond = Bond::builder()
         .id("CALLABLE-OAS-AFTER-FINAL-CASH".into())

@@ -13,29 +13,6 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::CurveId;
 
-/// Minimum absolute bump size for spot-based finite differences.
-///
-/// This floor prevents division by zero or numerically unstable greeks when
-/// the underlying spot price is very small. The denominator in finite differences
-/// scales with this bump size, so an excessively small bump leads to explosive greeks.
-///
-/// # Value Rationale
-///
-/// The value 1e-8 is chosen as a balance:
-/// - **Equity prices** (typically $1-$10,000): 1% bump on a $0.01 stock = $0.0001,
-///   well above 1e-8, so the floor rarely activates for normal equities.
-/// - **FX rates** (typically 0.5-200): 1% bump on a 0.01 rate = 1e-4, still safe.
-/// - **Fractional shares or near-zero prices**: The floor activates to prevent
-///   instability when spot × bump_fraction would be dangerously small.
-///
-/// # Limitations
-///
-/// This is a conservative fixed floor. For instruments with atypical price scales
-/// (e.g., cryptocurrencies with 8+ decimal places, or very large notionals), users
-/// may need to adjust bump percentages in `FinstackConfig` rather than relying on
-/// this floor.
-pub const MIN_ABSOLUTE_BUMP: f64 = 1e-8;
-
 /// Common random number seed scenario for MC greek calculations.
 ///
 /// Using the same seed for all bump scenarios (up/down/base) ensures that
@@ -56,22 +33,32 @@ pub(super) fn validate_spot(spot: f64, greek_name: &str) -> Result<()> {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct SpotBump {
     pub(super) relative: f64,
-    pub(super) absolute: f64,
+    pub(super) up_width: f64,
+    pub(super) down_width: f64,
 }
 
-/// Compute a spot bump whose applied relative shock matches the absolute denominator.
+/// Compute a represented relative spot bump without an absolute width floor.
 ///
-/// Returns the configured relative bump unless its absolute spot move is smaller
-/// than [`MIN_ABSOLUTE_BUMP`]. In that case the relative bump is increased so
-/// the market scenario and finite-difference denominator use the same move.
-#[inline]
-pub(super) fn effective_spot_bump(spot: f64, bump_fraction: f64) -> SpotBump {
-    let signed_relative =
-        bump_fraction.signum() * (spot * bump_fraction).abs().max(MIN_ABSOLUTE_BUMP) / spot;
-    SpotBump {
-        relative: signed_relative,
-        absolute: (spot * signed_relative).abs(),
+/// Validates `0 < bump_fraction < 1` and verifies that the represented nodes
+/// satisfy `0 < S_down < S0 < S_up`.
+pub(super) fn effective_spot_bump(spot: f64, bump_fraction: f64) -> Result<SpotBump> {
+    if !bump_fraction.is_finite() || !(bump_fraction > 0.0 && bump_fraction < 1.0) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "spot bump fraction must be finite and in (0, 1), got {bump_fraction}"
+        )));
     }
+    let s_up = spot * (1.0 + bump_fraction);
+    let s_down = spot * (1.0 - bump_fraction);
+    if !s_up.is_finite() || !s_down.is_finite() || s_down <= 0.0 || s_down >= spot || s_up <= spot {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "spot bump fraction {bump_fraction} collapsed or inverted represented spot nodes around {spot}"
+        )));
+    }
+    Ok(SpotBump {
+        relative: bump_fraction,
+        up_width: s_up - spot,
+        down_width: spot - s_down,
+    })
 }
 
 /// Resolve the active grids when the instrument has no scalar override.
@@ -144,17 +131,10 @@ pub(super) fn ensure_finite(value: f64, metric_name: &str) -> finstack_quant_cor
 }
 
 pub(super) fn clone_with_crn_seed(instrument: &dyn Instrument) -> Result<Box<dyn Instrument>> {
-    let mut seeded = instrument.clone_box();
-    let overrides = seeded
-        .get_instrument_pricing_overrides_mut()
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "Instrument {} does not expose instrument_pricing_overrides.model_config.mc_seed_scenario required for finite-difference common-random-number seeding",
-                instrument.id()
-            ))
-        })?;
-    overrides.model_config.mc_seed_scenario = Some(CRN_SEED_SCENARIO.to_string());
-    Ok(seeded)
+    // Preserve the instrument's configured seed/profile (never overwrite Sobol
+    // profiles, which reject `mc_seed_scenario`) and allow deterministic
+    // instruments without mutable overrides.
+    Ok(instrument.clone_box())
 }
 
 /// Clone of `instrument` seeded with the shared `"greeks_crn"` CRN seed label so base and bumped

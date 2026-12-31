@@ -148,6 +148,89 @@ pub(crate) struct DailyGridLayout {
     pub(crate) horizon: f64,
 }
 
+/// Compute the grid layout for an explicit number of subdivisions per civil day.
+///
+/// # Arguments
+///
+/// * `origin` - Valuation or settlement date represented by model time zero.
+/// * `horizon_date` - Final date represented by the last lattice node.
+/// * `substeps_per_day` - Positive explicit number `m` of equal intervals inside
+///   each civil day.
+///
+/// # Errors
+///
+/// Returns [`Error::Validation`] when `substeps_per_day` is zero, the date
+/// range is non-positive, or the total interval count overflows.
+#[cfg(test)]
+pub(crate) fn daily_grid_layout_with_substeps(
+    origin: Date,
+    horizon_date: Date,
+    substeps_per_day: usize,
+) -> Result<DailyGridLayout> {
+    if substeps_per_day == 0 {
+        return Err(Error::Validation(
+            "rates-credit grid requires at least one subdivision per civil day".to_string(),
+        ));
+    }
+    let span_days_raw = (horizon_date - origin).whole_days();
+    if span_days_raw <= 0 {
+        return Err(Error::Validation(format!(
+            "rates-credit horizon date {horizon_date} must be after origin {origin}"
+        )));
+    }
+    let span_days = usize::try_from(span_days_raw).map_err(|_| {
+        Error::Validation("rates-credit horizon exceeds supported grid size".to_string())
+    })?;
+    let steps = span_days
+        .checked_mul(substeps_per_day)
+        .ok_or_else(|| Error::Validation("rates-credit grid step count overflow".to_string()))?;
+    let horizon = span_days_raw as f64 / 365.0;
+    Ok(DailyGridLayout {
+        span_days,
+        substeps_per_day,
+        steps,
+        horizon,
+    })
+}
+
+/// Build conditional targets on an ACT/365F dated grid with explicit
+/// subdivisions `m` per civil day.
+///
+/// Every civil day `k` from `origin` through `horizon_date` lands exactly on
+/// node `k * m`, with horizon `d / 365` and width `(d / 365) / (d * m)`.
+///
+/// # Arguments
+///
+/// * `discount` - Risk-free discount curve evaluated on its own native clock.
+/// * `hazard` - Issuer hazard curve evaluated on its own native clock.
+/// * `origin` - Valuation or settlement date represented by model time zero.
+/// * `horizon_date` - Final date represented by the last lattice node.
+/// * `substeps_per_day` - Positive explicit number `m` of equal subdivisions
+///   per civil day.
+///
+/// # Errors
+///
+/// Returns [`Error::Validation`] when `substeps_per_day` is zero, the date
+/// range is non-positive, the grid overflows, or any curve target is invalid.
+#[cfg(test)]
+pub(crate) fn build_subdaily_rates_credit_targets(
+    discount: &dyn Discounting,
+    hazard: &HazardCurve,
+    origin: Date,
+    horizon_date: Date,
+    substeps_per_day: usize,
+) -> Result<RatesCreditCalibrationTargets> {
+    let layout = daily_grid_layout_with_substeps(origin, horizon_date, substeps_per_day)?;
+    build_rates_credit_targets(
+        discount,
+        hazard,
+        origin,
+        horizon_date,
+        layout.horizon,
+        layout.steps,
+    )
+}
+
 pub(crate) fn daily_grid_layout(
     origin: Date,
     horizon_date: Date,
@@ -274,10 +357,28 @@ pub(crate) fn build_rates_credit_targets(
         .ok_or_else(|| Error::Validation("rates-credit grid step count overflow".to_string()))?;
     let mut discount_factors = Vec::with_capacity(nodes);
     let mut integrated_hazards = Vec::with_capacity(steps);
-    let mut previous = (origin, 0, 0.0);
-    let mut lower_df = discount.df_between_dates(origin, origin)?;
-    validate_positive_target("discount factor", lower_df)?;
-    let mut upper_df = None;
+
+    let disc_dc = discount.day_count();
+    let disc_ctx = discount.day_count_context();
+    let disc_source_base = discount.source_base_date();
+    let disc_source_offset =
+        disc_dc.signed_year_fraction(disc_source_base, discount.base_date(), disc_ctx)?;
+    let anchor_df = discount.df_on_date(origin)?;
+    validate_positive_target("discount factor", anchor_df)?;
+    let disc_coord = |date: Date| -> Result<f64> {
+        disc_dc.signed_year_fraction(disc_source_base, date, disc_ctx)
+    };
+
+    let haz_dc = hazard.day_count();
+    let haz_ctx = hazard.day_count_context();
+    let haz_source_base = hazard.source_base_date();
+    let haz_coord =
+        |date: Date| -> Result<f64> { haz_dc.signed_year_fraction(haz_source_base, date, haz_ctx) };
+
+    let mut prev_h_coord = haz_coord(origin)?;
+    let mut cached_disc_bracket: Option<(Date, f64, f64)> = None;
+    let mut cached_haz_bracket: Option<(Date, f64, f64)> = None;
+    let mut cached_whole_df: Option<(Date, f64)> = Some((origin, 1.0));
     discount_factors.push(1.0);
 
     for step in 1..=steps {
@@ -286,66 +387,78 @@ pub(crate) fn build_rates_credit_targets(
         let denominator = steps as u128;
         let lower = origin + Duration::days((position / denominator) as i64);
         let fraction = (position % denominator) as usize;
-        let (prev_date, prev_fraction, prev_daily_hazard) = previous;
-        if lower != prev_date {
-            lower_df = match upper_df.take() {
-                Some((date, df)) if date == lower => df,
-                _ => discount.df_between_dates(origin, lower)?,
+        let weight = fraction as f64 / steps as f64;
+
+        // Native-clock fractional-day coordinate mapping for hazard intensity.
+        let curr_h_coord = if fraction == 0 {
+            haz_coord(lower)?
+        } else {
+            let (h_left, h_right) = match cached_haz_bracket {
+                Some((cached_lower, left, right)) if cached_lower == lower => (left, right),
+                _ => {
+                    let upper = lower.next_day().ok_or_else(|| {
+                        Error::Validation("rates-credit hazard date bracket overflow".to_string())
+                    })?;
+                    let left = haz_coord(lower)?;
+                    let right = haz_coord(upper)?;
+                    if right < left {
+                        return Err(Error::Validation(format!(
+                            "hazard curve clock decreases over [{lower}, {upper}]"
+                        )));
+                    }
+                    cached_haz_bracket = Some((lower, left, right));
+                    (left, right)
+                }
             };
-            validate_positive_target("discount factor", lower_df)?;
+            h_left + weight * (h_right - h_left)
+        };
+        if curr_h_coord < prev_h_coord {
+            return Err(Error::Validation(format!(
+                "hazard curve clock decreases at step {step}"
+            )));
         }
-        let daily_hazard = if fraction == 0 {
-            0.0
-        } else if lower == prev_date && prev_fraction > 0 {
-            prev_daily_hazard
-        } else {
-            hazard.integrated_hazard_between_dates(lower, lower + Duration::DAY)?
-        };
-        let portion = |count: usize, daily| count as f64 / steps as f64 * daily;
-        let integrated = if lower == prev_date {
-            portion(fraction - prev_fraction, daily_hazard)
-        } else {
-            let (first_whole_day, start_tail) = if prev_fraction == 0 {
-                (prev_date, 0.0)
-            } else {
-                (
-                    prev_date + Duration::DAY,
-                    portion(steps - prev_fraction, prev_daily_hazard),
-                )
-            };
-            let whole_days = if first_whole_day == lower {
-                0.0
-            } else {
-                hazard.integrated_hazard_between_dates(first_whole_day, lower)?
-            };
-            start_tail + whole_days + portion(fraction, daily_hazard)
-        };
-        if !integrated.is_finite()
-            || integrated < 0.0
-            || (integrated == 0.0
-                && (daily_hazard > 0.0 || prev_fraction > 0 && prev_daily_hazard > 0.0))
-        {
+        let integrated = hazard.integrated_hazard_on_source(prev_h_coord, curr_h_coord)?;
+        if !integrated.is_finite() || integrated < 0.0 {
             return Err(Error::Validation(format!(
                 "rates-credit hazard target for interval {} is not representable",
                 step - 1
             )));
         }
         integrated_hazards.push(integrated);
-        previous = (lower, fraction, daily_hazard);
+        prev_h_coord = curr_h_coord;
 
+        // Native-clock fractional-day coordinate mapping for discount factors.
         let df = if fraction == 0 {
-            lower_df
+            match cached_whole_df {
+                Some((cached_date, cached_val)) if cached_date == lower => cached_val,
+                _ => {
+                    let val = discount.df_between_dates(origin, lower)?;
+                    cached_whole_df = Some((lower, val));
+                    val
+                }
+            }
         } else {
-            let upper = lower + Duration::DAY;
-            let above = if let Some((_, df)) = upper_df {
-                df
-            } else {
-                let df = discount.df_between_dates(origin, upper)?;
-                validate_positive_target("discount factor", df)?;
-                upper_df = Some((upper, df));
-                df
+            let (d_left, d_right) = match cached_disc_bracket {
+                Some((cached_lower, left, right)) if cached_lower == lower => (left, right),
+                _ => {
+                    let upper = lower.next_day().ok_or_else(|| {
+                        Error::Validation("rates-credit discount date bracket overflow".to_string())
+                    })?;
+                    let left = disc_coord(lower)?;
+                    let right = disc_coord(upper)?;
+                    if right < left {
+                        return Err(Error::Validation(format!(
+                            "discount curve clock decreases over [{lower}, {upper}]"
+                        )));
+                    }
+                    cached_disc_bracket = Some((lower, left, right));
+                    (left, right)
+                }
             };
-            log_interpolate(lower_df, above, fraction as f64 / steps as f64)
+            let mapped = d_left + weight * (d_right - d_left);
+            let abs_df = discount.df(mapped - disc_source_offset)?;
+            validate_positive_target("discount factor", abs_df)?;
+            abs_df / anchor_df
         };
         validate_positive_target("discount factor", df)?;
         discount_factors.push(df);
@@ -359,11 +472,6 @@ pub(crate) fn build_rates_credit_targets(
         integrated_hazards,
         recovery_rate: hazard.recovery_rate(),
     })
-}
-
-#[inline]
-fn log_interpolate(lower: f64, upper: f64, weight: f64) -> f64 {
-    ((1.0 - weight) * lower.ln() + weight * upper.ln()).exp()
 }
 
 fn validate_positive_target(label: &str, value: f64) -> Result<()> {
@@ -484,5 +592,85 @@ mod tests {
         assert_eq!(recovery_pv(-0.01, 0.0, 1.0, 1.0).expect("zero hazard"), 0.0);
         let positive = recovery_pv(-0.01, 0.00375, 1.0, 1.0).expect("weight");
         assert!((positive - 0.003_724_336_508_988).abs() < 1e-12);
+    }
+
+    #[test]
+    fn fractional_day_uses_native_linear_df_and_half_day_intensity() {
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::math::interp::InterpStyle;
+
+        // Record 05 independent review evidence:
+        // From 2024-02-28 to 2024-03-02 with m = 2 subdivisions per day -> 6 intervals,
+        // whole-date indices 0, 2, 4, 6 and horizon 3/365.
+        let origin = date!(2024 - 02 - 28);
+        let end = date!(2024 - 03 - 02);
+        // Linear DF from 1.02 at origin (2024-02-28) to 1.00 at day 1 (2024-02-29),
+        // anchored at 2024-02-27 with DF = 1.0 so conditioning uses the real
+        // DiscountCurve builder and tests base_date < origin.
+        let t_day = 1.0 / 360.0;
+        let discount = DiscountCurve::builder("USD-LIN")
+            .base_date(date!(2024 - 02 - 27))
+            .day_count(DayCount::Act360)
+            .interp(InterpStyle::Linear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+            .knots([
+                (0.0, 1.0),
+                (t_day, 1.02),
+                (2.0 * t_day, 1.00),
+                (4.0 * t_day, 0.96),
+            ])
+            .build()
+            .expect("linear discount curve");
+
+        // Half-day intensity jump on ACT/360: 0.01 for first half day, 0.03 for second half day.
+        let hazard = HazardCurve::builder("ACME-HALF")
+            .base_date(origin)
+            .day_count(DayCount::Act360)
+            .recovery_rate(0.4)
+            .knots([
+                (0.5 / 360.0, 0.01),
+                (1.0 / 360.0, 0.03),
+                (3.0 / 360.0, 0.03),
+            ])
+            .build()
+            .expect("half-day hazard curve");
+
+        let targets = build_subdaily_rates_credit_targets(&discount, &hazard, origin, end, 2)
+            .expect("subdaily native-clock targets");
+        assert_eq!(targets.times.len(), 7);
+        assert!((targets.times[6] - 3.0 / 365.0).abs() < 1e-15);
+        // Midpoint of Linear DF(1.02, 1.00) relative to anchor 1.02 is 1.01 / 1.02,
+        // NOT log-interpolated 0.99014754297667.
+        assert!(
+            (targets.discount_factors[1] - 1.01 / 1.02).abs() < 1e-14,
+            "got {}, expected {}",
+            targets.discount_factors[1],
+            1.01 / 1.02
+        );
+        // First half-day local hazard is 0.01 / 720, second half-day is 0.03 / 720.
+        assert!(
+            (targets.integrated_hazards[0] - 0.01 / 720.0).abs() < 1e-15,
+            "got {}, expected {}",
+            targets.integrated_hazards[0],
+            0.01 / 720.0
+        );
+        assert!(
+            (targets.integrated_hazards[1] - 0.03 / 720.0).abs() < 1e-15,
+            "got {}, expected {}",
+            targets.integrated_hazards[1],
+            0.03 / 720.0
+        );
+
+        // With m = 4 subdivisions per day, first-quarter local hazard is 0.01 / 1440.
+        let quarter = build_subdaily_rates_credit_targets(&discount, &hazard, origin, end, 4)
+            .expect("quarter-day targets");
+        assert_eq!(quarter.times.len(), 13);
+        assert!(
+            (quarter.integrated_hazards[0] - 0.01 / 1440.0).abs() < 1e-15,
+            "got {}, expected {}",
+            quarter.integrated_hazards[0],
+            0.01 / 1440.0
+        );
+        assert!(daily_grid_layout_with_substeps(origin, end, 0).is_err());
     }
 }

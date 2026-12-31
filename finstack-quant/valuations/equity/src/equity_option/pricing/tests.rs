@@ -767,7 +767,7 @@ fn native_greeks_cache_is_scoped_to_market_and_theta_horizon() {
     let mut deltas = Vec::new();
     for spot in [95.0, 105.0] {
         let curves = market(as_of, spot, 0.20, 0.03, 0.01);
-        for (tenor, days) in [(Tenor::daily(), 1.0), (Tenor::weekly(), 7.0)] {
+        for (tenor, expected_days) in [(Tenor::daily(), None), (Tenor::weekly(), Some(7.0))] {
             opt.metric_pricing_overrides.theta_period = Some(tenor);
             let price = |ids: &[MetricId]| {
                 opt.price_with_metrics(&curves, as_of, ids, PricingOptions::default())
@@ -786,7 +786,7 @@ fn native_greeks_cache_is_scoped_to_market_and_theta_horizon() {
                 let result = price(&ids);
                 assert_eq!(result.metric(MetricId::Delta), Some(delta));
                 assert_eq!(result.metric(MetricId::Theta), Some(theta));
-                assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(days));
+                assert_eq!(result.metric(MetricId::ThetaPeriodDays), expected_days);
             }
             deltas.push(delta);
         }

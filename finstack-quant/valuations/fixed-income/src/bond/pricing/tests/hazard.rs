@@ -200,7 +200,14 @@ fn stochastic_quoted_oas_surfaces_reproducibility_diagnostics() {
         settlement_days: 2,
         ..Default::default()
     });
+    bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
+    bond.instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.0);
     bond.instrument_pricing_overrides.model_config.hazard_sigma = Some(0.01);
+    bond.instrument_pricing_overrides
+        .model_config
+        .hazard_mean_reversion = Some(0.0);
     bond.instrument_pricing_overrides.model_config.mc_paths = Some(32);
     bond.instrument_pricing_overrides.model_config.tree_steps = Some(4);
     bond.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.0025);

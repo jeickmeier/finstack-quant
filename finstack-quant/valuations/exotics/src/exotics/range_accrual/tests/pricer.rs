@@ -221,7 +221,7 @@ fn live_central_volatility_greeks_require_positive_active_volatility() {
             .price_with_metrics(&market(as_of), as_of, &[id], PricingOptions::default())
             .expect_err("no symmetric vol stencil at zero");
         assert!(
-            err.to_string().contains("positive active volatility"),
+            err.to_string().contains("full downward volatility bump"),
             "{err}"
         );
     }
