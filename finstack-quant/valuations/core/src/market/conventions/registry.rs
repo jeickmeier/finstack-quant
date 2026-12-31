@@ -145,6 +145,11 @@ impl ConventionRegistry {
     ) -> bool {
         let mut cursor = req_from;
         for row in rows {
+            if let (Some(rt), Some(c)) = (row.effective_to, cursor)
+                && rt <= c
+            {
+                continue;
+            }
             let covers_start = match (row.effective_from, cursor) {
                 (None, _) => true,
                 (Some(rf), Some(c)) => rf <= c,
@@ -748,6 +753,65 @@ mod tests {
                 EMPTY_XCCY_JSON,
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn interval_coverage_skips_disjoint_prior_intervals_without_rewinding_cursor() {
+        let gapped_rate_index = RATE_INDEX_JSON
+            .replace(
+                "\"effective_to\": \"2023-06-30\"",
+                "\"effective_to\": \"2022-01-01\"",
+            )
+            .replace(
+                "\"effective_from\": \"2023-06-30\"",
+                "\"effective_from\": \"2023-01-01\"",
+            );
+        let swaption_in_later_interval = r#"{
+            "schema": "finstack_quant.instruments.swaption.conventions.registry.v1",
+            "namespace": "instruments.swaption.market_conventions",
+            "version": 2,
+            "entries": [{
+                "ids": ["USD"],
+                "effective_from": "2023-01-01",
+                "effective_to": "2025-01-01",
+                "provenance": { "authority": "ISDA", "source_version": "v1", "scope": "test" },
+                "record": {
+                    "calendar_id": "usny",
+                    "settlement_days": 2,
+                    "business_day_convention": "modified_following",
+                    "fixed_leg_frequency": "1Y",
+                    "fixed_leg_day_count": "act_360",
+                    "float_leg_index": "USD-TEST"
+                }
+            }]
+        }"#;
+        assert!(
+            ConventionRegistry::from_json_sources(
+                &gapped_rate_index,
+                EMPTY_CDS_JSON,
+                swaption_in_later_interval,
+                EMPTY_INFLATION_JSON,
+                EMPTY_IR_FUTURE_JSON,
+                EMPTY_XCCY_JSON,
+            )
+            .is_ok(),
+            "disjoint prior [2020, 2022) must not rewind cursor for [2023, 2025)"
+        );
+
+        let swaption_across_gap =
+            swaption_in_later_interval.replace("\"2023-01-01\"", "\"2021-01-01\"");
+        assert!(
+            ConventionRegistry::from_json_sources(
+                &gapped_rate_index,
+                EMPTY_CDS_JSON,
+                &swaption_across_gap,
+                EMPTY_INFLATION_JSON,
+                EMPTY_IR_FUTURE_JSON,
+                EMPTY_XCCY_JSON,
+            )
+            .is_err(),
+            "interval spanning gap [2022, 2023) must be rejected"
         );
     }
 

@@ -14,8 +14,8 @@ True
 >>> registry = ConventionRegistry()
 >>> registry.require_rate_index("USD-SOFR").currency
 'USD'
->>> registry.primary_cds_family("USD")
-'isda_na'
+>>> registry.resolve_cds("USD", "isda_na").calendar_id
+'usny'
 """
 
 from __future__ import annotations
