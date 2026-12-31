@@ -294,6 +294,14 @@ impl VarResult {
                     "VaR P&L distribution contains non-finite values (NaN or inf)".to_string(),
                 ));
             }
+            if let Some(prov) = &provenance
+                && entry.date > prov.as_of
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "VarResult scenario date ({}) exceeds provenance as_of ({})",
+                    entry.date, prov.as_of
+                )));
+            }
             if let Some(id) = entry.id.as_deref() {
                 if id.trim().is_empty() {
                     return Err(finstack_quant_core::Error::Validation(

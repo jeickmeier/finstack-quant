@@ -410,9 +410,20 @@ def test_market_history_typed_twin() -> None:
     assert history.to_arrow().num_rows == len(frame)
     assert history.to_polars().height == len(frame)
 
-    typed = price_instrument(_bond(), _market(), AS_OF, metrics=["hvar"], extras={"market_history": history})
+    cfg = {"confidence_level": 0.95, "method": "full_revaluation"}
+    typed = price_instrument(
+        _bond(),
+        _market(),
+        AS_OF,
+        metrics=["hvar"],
+        extras={"market_history": history, "metric_pricing_overrides": {"var_config": cfg}},
+    )
     as_dict = price_instrument(
-        _bond(), _market(), AS_OF, metrics=["hvar"], extras={"market_history": json.loads(history.to_json())}
+        _bond(),
+        _market(),
+        AS_OF,
+        metrics=["hvar"],
+        extras={"market_history": json.loads(history.to_json()), "metric_pricing_overrides": {"var_config": cfg}},
     )
     assert typed["hvar"] == as_dict["hvar"]
 

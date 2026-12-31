@@ -219,7 +219,9 @@ fn fx_spot_quote_override_handles_direct_and_reciprocal_shocks() -> Result<()> {
         "reciprocal full got {}",
         recip_full.pnl_distribution[0]
     );
-    // For f(x) = 100 * 1.10 / (1 + 0.1x), f'(0) = -11.0, 0.5*f''(0) = +1.10 -> Taylor = -9.90 USD.
+    // For f(x) = 100 * 1.10 / (1 + 0.1x) at symmetric step h = 0.1:
+    //   d+ = (110/1.01 - 110)/0.1 = -11/1.01, d- = (110 - 110/0.99)/0.1 = -11/0.99
+    //   (d+ + d-)/2 + (d+ - d-)/(2*0.1) = -9.9 / (1.01 * 0.99) = -9.9 / 0.9999.
     let recip_taylor = calculate_var(
         &[&spot],
         &market,
@@ -230,10 +232,73 @@ fn fx_spot_quote_override_handles_direct_and_reciprocal_shocks() -> Result<()> {
         None,
     )?;
     assert!(
-        (recip_taylor.pnl_distribution[0] - (-9.90)).abs() < 1e-3,
+        (recip_taylor.pnl_distribution[0] - (-9.9 / 0.9999)).abs() < 1e-10,
         "reciprocal taylor got {}",
         recip_taylor.pnl_distribution[0]
     );
+    Ok(())
+}
+
+/// Triangulated EUR/USD + USD/JPY reporting cross-leg shock on a 100 EUR equity
+/// reported in JPY. Base rate = 1.10 * 140.0 = 154.0 -> 15,400 JPY.
+/// Joint scenario: EUR/USD +1% and USD/JPY +2% -> 1.111 * 142.8 = 158.6508 ->
+/// exact full P&L = 100 * (158.6508 - 154.0) = +465.08 JPY.
+/// Since f(x) = 15400 * (1 + 0.01x) * (1 + 0.02x) is quadratic, directional
+/// Taylor gives the exact same +465.08 JPY (154 + 308 + 3.08 interaction).
+#[test]
+fn triangulated_fx_cross_leg_joint_scenario_matches_exact_full_and_directional_taylor() -> Result<()>
+{
+    let as_of = sample_as_of();
+    let equity = Equity::new("EUR-EQ-JPY", "EUR-EQ-JPY", Currency::EUR, "EUR-OIS")
+        .with_quantity(1.0)
+        .with_spot_id("EUR-SPOT");
+    let fx_provider = SimpleFxProvider::new();
+    fx_provider.set_quotes(&[
+        (Currency::EUR, Currency::USD, 1.10),
+        (Currency::USD, Currency::JPY, 140.0),
+    ])?;
+    let market = usd_ois_market(as_of)?
+        .insert_price("EUR-SPOT", MarketScalar::unitless(100.0)?)
+        .insert_fx(FxMatrix::new(Arc::new(fx_provider), Some(Currency::USD)));
+    let history = MarketHistory::new(
+        as_of,
+        vec![
+            MarketScenario::new(
+                date!(2023 - 12 - 29),
+                vec![
+                    RiskFactorShift {
+                        factor: RiskFactorType::FxSpot {
+                            base: Currency::EUR,
+                            quote: Currency::USD,
+                        },
+                        shift: 0.01,
+                    },
+                    RiskFactorShift {
+                        factor: RiskFactorType::FxSpot {
+                            base: Currency::USD,
+                            quote: Currency::JPY,
+                        },
+                        shift: 0.02,
+                    },
+                ],
+            )
+            .with_id("tri-cross"),
+        ],
+    );
+    for cfg in [
+        VarConfig::new(0.95, VarMethod::FullRevaluation).with_reporting_currency(Currency::JPY),
+        VarConfig::new(0.95, VarMethod::TaylorApproximation)
+            .with_taylor_step(0.25)
+            .with_reporting_currency(Currency::JPY),
+    ] {
+        let result = calculate_var(&[&equity], &market, &history, as_of, &cfg, None, None)?;
+        assert!(
+            (result.pnl_distribution[0] - 465.08).abs() < 1e-9,
+            "{:?} got {}, expected 465.08 JPY",
+            cfg.method,
+            result.pnl_distribution[0]
+        );
+    }
     Ok(())
 }
 
@@ -545,10 +610,78 @@ fn taylor_vol_edge_stencil_requires_explicit_opt_in() -> Result<()> {
         None,
         None,
     )?;
+    // Independently computed cubic Newton forward stencil value at e = [0.2, 0.4, 0.6]
+    // for ATM Black-Scholes C(sigma) = 100*(2*Phi(sigma/2)-1) with 0.15*x shock
+    // (within 2.0e-6 of the exact analytic derivative 100*0.15/sqrt(2*pi) = 5.984134206021491).
     assert!(
-        (opted_in.pnl_distribution[0] - 5.984_134_206_021_491).abs() < 1e-3,
-        "expected ATM BS cubic forward Taylor ~5.984134, got {}",
+        (opted_in.pnl_distribution[0] - 5.984_132_207_315_513).abs() < 1e-9,
+        "expected ATM BS cubic forward Taylor 5.984132207315513, got {}",
         opted_in.pnl_distribution[0]
+    );
+    Ok(())
+}
+
+#[test]
+fn directional_taylor_keeps_nonstandard_tenor_and_unrelated_curves() -> Result<()> {
+    let as_of = sample_as_of();
+    let mut usd = standard_bond("USD", as_of, date!(2028 - 01 - 01));
+    usd.discount_curve_id = "USD-OIS".into();
+    let mut eur = standard_bond("EUR-CURVE", as_of, date!(2028 - 01 - 01));
+    eur.discount_curve_id = "EUR-OIS".into();
+    let market = usd_ois_market(as_of)?.insert(
+        DiscountCurve::builder("EUR-OIS")
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (10.0, 0.8)])
+            .day_count(DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()?,
+    )?;
+    let scenario = MarketScenario::new(
+        as_of,
+        vec![
+            RiskFactorShift {
+                factor: RiskFactorType::DiscountRate {
+                    curve_id: "USD-OIS".into(),
+                    tenor_years: 1.4,
+                    grid_years: vec![1.4],
+                },
+                shift: 0.0005,
+            },
+            RiskFactorShift {
+                factor: RiskFactorType::DiscountRate {
+                    curve_id: "EUR-OIS".into(),
+                    tenor_years: 2.3,
+                    grid_years: vec![2.3],
+                },
+                shift: -0.0004,
+            },
+        ],
+    );
+    let history = MarketHistory::new(as_of, vec![scenario]);
+    let taylor = calculate_var_with_dispatch(
+        &[&usd, &eur],
+        &market,
+        &history,
+        as_of,
+        &VarConfig::new(0.95, VarMethod::TaylorApproximation).with_taylor_step(0.25),
+        PricingDispatch::InstrumentDefault,
+        None,
+    )?;
+    let full = calculate_var_with_dispatch(
+        &[&usd, &eur],
+        &market,
+        &history,
+        as_of,
+        &VarConfig::new(0.95, VarMethod::FullRevaluation),
+        PricingDispatch::InstrumentDefault,
+        None,
+    )?;
+    assert!(
+        (taylor.pnl_distribution[0] - full.pnl_distribution[0]).abs() < 1e-4,
+        "taylor={} full={}",
+        taylor.pnl_distribution[0],
+        full.pnl_distribution[0]
     );
     Ok(())
 }

@@ -41,7 +41,8 @@ fn is_false(value: &bool) -> bool {
 /// The historical window/observation count is derived from
 /// [`crate::metrics::risk::MarketHistory`].
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[schemars(!try_from, deny_unknown_fields)]
+#[serde(try_from = "RawVarConfig")]
 pub struct VarConfig {
     /// Confidence level strictly in `(0.5, 1)` (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)
     #[serde(
@@ -74,6 +75,36 @@ pub struct VarConfig {
     /// a volatility `>= 0` boundary and all three positive amplitudes qualify.
     #[serde(default, skip_serializing_if = "is_false")]
     pub allow_vol_edge_stencil: bool,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawVarConfig {
+    #[serde(deserialize_with = "finstack_quant_core::wire::deserialize_tail_confidence_f64")]
+    confidence_level: f64,
+    method: VarMethod,
+    #[serde(default)]
+    reporting_currency: Option<Currency>,
+    #[serde(default)]
+    taylor_step: Option<f64>,
+    #[serde(default)]
+    allow_vol_edge_stencil: bool,
+}
+
+impl TryFrom<RawVarConfig> for VarConfig {
+    type Error = finstack_quant_core::Error;
+
+    fn try_from(raw: RawVarConfig) -> Result<Self> {
+        let config = Self {
+            confidence_level: raw.confidence_level,
+            method: raw.method,
+            reporting_currency: raw.reporting_currency,
+            taylor_step: raw.taylor_step,
+            allow_vol_edge_stencil: raw.allow_vol_edge_stencil,
+        };
+        config.validate()?;
+        Ok(config)
+    }
 }
 
 impl VarConfig {
@@ -211,6 +242,34 @@ mod tests {
                 "unexpected": true
             }))
             .is_err()
+        );
+        assert!(
+            serde_json::from_value::<VarConfig>(serde_json::json!({
+                "confidence_level": 0.95,
+                "method": "taylor_approximation"
+            }))
+            .is_err(),
+            "taylor_approximation without taylor_step must fail at wire deserialization"
+        );
+        for bad_step in [0.0, -0.1, 1.1] {
+            assert!(
+                serde_json::from_value::<VarConfig>(serde_json::json!({
+                    "confidence_level": 0.95,
+                    "method": "taylor_approximation",
+                    "taylor_step": bad_step
+                }))
+                .is_err(),
+                "out-of-range taylor_step {bad_step} must fail at wire deserialization"
+            );
+        }
+        assert!(
+            serde_json::from_value::<VarConfig>(serde_json::json!({
+                "confidence_level": 0.95,
+                "method": "full_revaluation",
+                "allow_vol_edge_stencil": true
+            }))
+            .is_err(),
+            "allow_vol_edge_stencil on full_revaluation must fail at wire deserialization"
         );
 
         let schema =

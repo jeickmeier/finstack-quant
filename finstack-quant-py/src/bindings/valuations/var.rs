@@ -104,6 +104,18 @@ impl PyVarResult {
             self.inner.tail_mass
         )
     }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "VarResult.scenario_pnls")]
+    #[getter]
+    fn scenario_pnls<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.scenario_pnls)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._var", "VarResult.provenance")]
+    #[getter]
+    fn provenance<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        crate::bindings::json_bridge::opt_serde_to_py(py, self.inner.provenance.as_ref())
+    }
 }
 
 crate::bindings::macros::py_getters!(PyVarResult("VarResult", module = "finstack_quant.valuations._var") |s| {

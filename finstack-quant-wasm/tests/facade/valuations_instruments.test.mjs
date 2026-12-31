@@ -490,17 +490,27 @@ test('typed and JSON pricing enforce the market hierarchy depth limit', () => {
 });
 
 test('historical replay rejects a separate sample window', () => {
+  const varConfig = { confidence_level: 0.95, method: 'full_revaluation' };
   // schema-rejection-test: the supplied scenarios are the entire sample.
   assert.throws(
     () =>
-      valuations.calculateVar([], FLAT_MARKET, { ...RATE_HISTORY, window_days: 3 }, '2024-01-15'),
+      valuations.calculateVar(
+        [],
+        FLAT_MARKET,
+        { ...RATE_HISTORY, window_days: 3 },
+        '2024-01-15',
+        varConfig
+      ),
     /window_days/
   );
 });
 
 test('prepared pricing admits override and market history texts directly', () => {
   const json = flatBond('PREPARED-TEXT', 1_000_000);
-  const patch = { theta_period: { count: 1, unit: 'weeks' } };
+  const patch = {
+    theta_period: { count: 1, unit: 'weeks' },
+    var_config: { confidence_level: 0.95, method: 'full_revaluation' },
+  };
   const market = core.MarketContext.fromJson(FLAT_MARKET);
   const prepared = new valuations.instruments.ParsedInstrument(json, JSON.stringify(patch));
   const withoutOverrides = new valuations.instruments.ParsedInstrument(json, 'null', 'null');
@@ -536,12 +546,15 @@ test('prepared pricing admits override and market history texts directly', () =>
 
 test('calculateVar matches the hvar metric and aggregates positions', () => {
   const long = JSON.parse(flatBond('LONG', 1_000_000));
-  const result = valuations.calculateVar([long], FLAT_MARKET, RATE_HISTORY, '2024-01-15');
+  const cfg95 = { confidence_level: 0.95, method: 'full_revaluation' };
+  const cfg99 = { confidence_level: 0.99, method: 'full_revaluation' };
+  const result = valuations.calculateVar([long], FLAT_MARKET, RATE_HISTORY, '2024-01-15', cfg95);
   const fromText = valuations.calculateVar(
     JSON.stringify([long]),
     FLAT_MARKET,
     RATE_HISTORY,
-    '2024-01-15'
+    '2024-01-15',
+    cfg95
   );
   assert.deepEqual(fromText, result);
   const metric = valuations.instruments.priceInstrument(
@@ -550,7 +563,7 @@ test('calculateVar matches the hvar metric and aggregates positions', () => {
     '2024-01-15',
     'default',
     ['hvar'],
-    { market_history: RATE_HISTORY }
+    { market_history: RATE_HISTORY, metric_pricing_overrides: { var_config: cfg95 } }
   );
   assert.equal(result.num_scenarios, 3);
   assert.equal(result.confidence_level, 0.95);
@@ -564,7 +577,7 @@ test('calculateVar matches the hvar metric and aggregates positions', () => {
     FLAT_MARKET,
     JSON.stringify(RATE_HISTORY),
     '2024-01-15',
-    { confidence_level: 0.99 },
+    cfg99,
     'discounting'
   );
   const single99 = valuations.calculateVar(
@@ -572,7 +585,7 @@ test('calculateVar matches the hvar metric and aggregates positions', () => {
     FLAT_MARKET,
     RATE_HISTORY,
     '2024-01-15',
-    { confidence_level: 0.99 },
+    cfg99,
     'discounting'
   );
   assert.equal(doubled.confidence_level, 0.99);
@@ -582,6 +595,7 @@ test('calculateVar matches the hvar metric and aggregates positions', () => {
     () =>
       valuations.calculateVar([long], FLAT_MARKET, RATE_HISTORY, '2024-01-15', {
         confidence_level: 0.5,
+        method: 'full_revaluation',
       }),
     (error) => error.name === 'FinstackError' && error.kind === 'validation'
   );
@@ -589,6 +603,7 @@ test('calculateVar matches the hvar metric and aggregates positions', () => {
     () =>
       valuations.calculateVar([long], FLAT_MARKET, RATE_HISTORY, '2024-01-15', {
         confidence_level: 1.5,
+        method: 'full_revaluation',
       }),
     (error) => error.name === 'FinstackError' && error.kind === 'validation'
   );
@@ -596,6 +611,12 @@ test('calculateVar matches the hvar metric and aggregates positions', () => {
 
 test('calculateVar two-shock bond replay uses empirical ES and signed gains', () => {
   const asOf = '2024-01-02';
+  const cfg95 = { confidence_level: 0.95, method: 'full_revaluation' };
+  const cfg95Usd = {
+    confidence_level: 0.95,
+    method: 'full_revaluation',
+    reporting_currency: 'USD',
+  };
   const flatMarket = {
     ...JSON.parse(FLAT_MARKET),
     curves: [
@@ -646,7 +667,7 @@ test('calculateVar two-shock bond replay uses empirical ES and signed gains', ()
       { date: '2023-12-28', shifts: shift(-0.0005) },
     ],
   };
-  const res = valuations.calculateVar([bond], flatMarket, twoShock, asOf);
+  const res = valuations.calculateVar([bond], flatMarket, twoShock, asOf, cfg95);
   assert.ok(Math.abs(res.pnl_distribution[0] - -4310.4) < 1.0);
   assert.ok(Math.abs(res.pnl_distribution[1] - 2163.16) < 1.0);
   assert.equal(res.expected_shortfall, res.pnl_distribution[0]);
@@ -660,7 +681,7 @@ test('calculateVar two-shock bond replay uses empirical ES and signed gains', ()
       { date: '2023-12-28', shifts: shift(-0.001) },
     ],
   };
-  const gainRes = valuations.calculateVar([bond], flatMarket, gains, asOf);
+  const gainRes = valuations.calculateVar([bond], flatMarket, gains, asOf, cfg95);
   assert.ok(Math.abs(gainRes.pnl_distribution[0] - 2163.16) < 1.0);
   assert.ok(Math.abs(gainRes.pnl_distribution[1] - 4331.65) < 1.0);
   assert.equal(gainRes.expected_shortfall, gainRes.pnl_distribution[0]);
@@ -671,21 +692,20 @@ test('calculateVar two-shock bond replay uses empirical ES and signed gains', ()
     flatMarket,
     { base_date: asOf, scenarios: [] },
     asOf,
-    { reporting_currency: 'USD' }
+    cfg95Usd
   );
   assert.equal(emptyDist.var, null);
   assert.equal(emptyDist.expected_shortfall, null);
   assert.equal(emptyDist.tail_mass, 0);
 
-  const emptyBook = valuations.calculateVar([], flatMarket, twoShock, asOf, {
-    reporting_currency: 'USD',
-  });
+  const emptyBook = valuations.calculateVar([], flatMarket, twoShock, asOf, cfg95Usd);
   assert.equal(emptyBook.var, 0);
   assert.equal(emptyBook.expected_shortfall, 0);
   assert.equal(emptyBook.num_scenarios, 2);
 
   assert.throws(
-    () => valuations.calculateVar([bond], flatMarket, { base_date: asOf, scenarios: [] }, asOf),
+    () =>
+      valuations.calculateVar([bond], flatMarket, { base_date: asOf, scenarios: [] }, asOf, cfg95),
     (error) => error.kind === 'validation'
   );
 });
@@ -697,7 +717,8 @@ test('VaR inventory rejects JSON strings nested inside the envelope array', () =
         [flatBond('STRING', 1_000_000)],
         FLAT_MARKET,
         RATE_HISTORY,
-        '2024-01-15'
+        '2024-01-15',
+        { confidence_level: 0.95, method: 'full_revaluation' }
       ),
     (error) => error.kind === 'validation'
   );
@@ -804,7 +825,8 @@ test('VaR inventory applies the whole-input byte limit', () => {
         `[]${' '.repeat(16 * 1024 * 1024)}`,
         FLAT_MARKET,
         RATE_HISTORY,
-        '2024-01-15'
+        '2024-01-15',
+        { confidence_level: 0.95, method: 'full_revaluation', reporting_currency: 'USD' }
       ),
     (error) => error.kind === 'validation'
   );

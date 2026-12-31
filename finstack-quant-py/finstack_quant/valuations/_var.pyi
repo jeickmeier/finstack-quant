@@ -253,6 +253,42 @@ class VarResult(_FactoryOnly):
         This accessor does not raise; it returns the stored value.
         """
         ...
+    @property
+    def scenario_pnls(self) -> list[dict[str, Any]]:
+        """
+        Scenario P&Ls in original chronological input order.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Plain wire dicts with ``index``, optional ``id``, ISO ``date``,
+            and signed reporting-currency ``pnl``. Empty when constructed from
+            a distribution without scenario rows.
+
+        Raises
+        ------
+        ValueError
+            If the stored scenario rows cannot be converted to Python objects.
+        """
+        ...
+    @property
+    def provenance(self) -> dict[str, Any] | None:
+        """
+        Request provenance recorded when this result was computed.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Plain wire dict with ``as_of``, ``reporting_currency``, ``method``,
+            optional ``taylor_step``, and ``allow_vol_edge_stencil``, or
+            ``None`` when constructed from a bare distribution.
+
+        Raises
+        ------
+        ValueError
+            If the stored provenance cannot be converted to Python objects.
+        """
+        ...
     def to_arrow(self) -> ArrowTable:
         """
         The P&L distribution as a one-column :class:`~finstack_quant.core.table.ArrowTable`.

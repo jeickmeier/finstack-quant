@@ -81,6 +81,14 @@ fn var_result_round_trips_through_strict_json() -> Result<()> {
 
     let tampered_order = json.replace("\"pnl\":-3.0", "\"pnl\":-9.0");
     assert!(serde_json::from_str::<VarResult>(&tampered_order).is_err());
+
+    let tampered_date = json.replace("2023-12-28", "2024-01-02");
+    assert!(
+        serde_json::from_str::<VarResult>(&tampered_date)
+            .expect_err("scenario date after provenance as_of must fail restore")
+            .to_string()
+            .contains("provenance as_of")
+    );
     Ok(())
 }
 
