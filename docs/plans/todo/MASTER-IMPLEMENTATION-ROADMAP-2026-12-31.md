@@ -1,6 +1,6 @@
 # Master implementation roadmap and parallelization plan
 
-31 December 2026 · **Proposed** · Coordinates all 15 plan tracks (35 plan files) in `docs/plans/todo/`
+31 December 2026 · **Proposed** · Coordinates all 16 plan tracks (36 plan files) in `docs/plans/todo/`
 
 This roadmap sequences every open plan in `docs/plans/todo/` into six execution
 waves (**Waves 0–5**) to eliminate rework, minimize merge conflicts, and unlock
@@ -27,8 +27,9 @@ requirements remain governed by each owning plan.
 | 13 | **Shapley & SHAP** | [SHAPLEY-2026-12-30.md](SHAPLEY-2026-12-30.md) · [Predictions (P1–P7)](SHAPLEY-2026-12-30-PREDICTIONS.md) · [Changes (C1–C7)](SHAPLEY-2026-12-30-CHANGES.md) | Proposed | Wave 3 (A1–A3, P1–P6), Wave 4 (C1–C7, P7) | `core/math/shapley`, `econ/*`, `curve_fit`, `models`, `factor`, `statements-analytics`, `attribution`, `portfolio`, `scenarios`, `covenants`, `valuations/structured-credit` |
 | 14 | **Financial networks & early warning** | [ECON-2026-12-29-FINANCIAL-NETWORKS-AND-EARLY-WARNING.md](ECON-2026-12-29-FINANCIAL-NETWORKS-AND-EARLY-WARNING.md) | Proposed | Wave 4 (9.15 base → 9.10–9.14 → 9.15 comp) | `econ/{markets,time-series,latent}` |
 | 15 | **Pairs & baskets** | [ECON-2026-12-29-PAIRS-AND-BASKETS.md](ECON-2026-12-29-PAIRS-AND-BASKETS.md) | Proposed | Wave 4 (Items 1–6) | `econ/markets` (`baskets/`), `portfolio/allocation` |
+| 16 | **UI contract layer** | [UI-CONTRACT-LAYER-2026-12-31.md](UI-CONTRACT-LAYER-2026-12-31.md) | Proposed | Wave 1 (U1), Wave 4 (U2–U5), Wave 5 (U6) | `core/{base,schema,market-data}`, all domain crates, `finstack-quant-py`, `finstack-quant-wasm` |
 
-*(Count check: 15 tracks above cover all 35 plan files in `docs/plans/todo/`, with the former Credit Investor's Handbook merged into Practitioner & Leveraged Credit as Group 6.)*
+*(Count check: 16 tracks above cover all 36 plan files in `docs/plans/todo/`, with the former Credit Investor's Handbook merged into Practitioner & Leveraged Credit as Group 6.)*
 
 ## Core ordering strategy
 
@@ -41,12 +42,15 @@ requirements remain governed by each owning plan.
    `econ/src/{optimize,scale}.rs` directly into `finstack-quant-core-math`
    *after* `ECON-VALIDATION` S2 and *before* `ECON-CRATE-SPLIT` S1 so those two
    files are moved once, not twice.
-3. **Partition `econ`, add assembly-boundary features, and land AI core
+3. **Partition `econ`, add assembly-boundary features, and land AI & UI core
    (Wave 1).** Split `econ` into `econ/core` + 7 family crates
    (`ECON-CRATE-SPLIT` S1–S5), introduce Cargo profile features
-   (`FEATURE-FLAGS` S1–S4), and ship `AI-CONTROLLABILITY` S1–S3 (against final
-   `core/{base,schema,market-data}` paths) to unblock `AI-SKILLS` E2/K1/K2. Run
-   the completely disjoint Basel RWA slice (`S2.5` in `margin`) in parallel.
+   (`FEATURE-FLAGS` S1–S4), and ship `AI-CONTROLLABILITY` S1–S3 plus
+   `UI-CONTRACT-LAYER` `U1` (against final `core/{base,schema,market-data}`
+   paths) so Wave 2–3 domain work adopts `QuantityUnit`, typed `TableEnvelope`
+   metadata, and `ChartDataset` primitives from day one and `AI-SKILLS`
+   E2/K1/K2 are unblocked. Run the completely disjoint Basel RWA slice (`S2.5`
+   in `margin`) in parallel.
 4. **Land upstream foundations (Wave 2), then execute the unified Practitioner
    & Leveraged Credit phase alongside the main domain fan-out (Wave 3).**
    Wave 2 lands `PM1`, `BT1`, `Mauboussin` core (`M1`, `M2.1`, `M3.4`, `M3.6`),
@@ -56,14 +60,19 @@ requirements remain governed by each owning plan.
    (`G1`–`G5` + `C1`–`C5`) together as a single unified phase** alongside
    `STATEMENTS-LLM-WORKFLOW` `R3–R4`, `AI-CONTROLLABILITY` S4–S6, and the
    remaining Wave 3 lanes.
-5. **Sequence late cross-crate consumers (Wave 4).** Execute `SHAPLEY` C1–C7
-   and P7, `FINANCIAL-NETWORKS`, `ECON-VALIDATION` S7–S8,
-   `PAIRS-AND-BASKETS` (Items 1–6), and `STATEMENTS-LLM-WORKFLOW` `R5` once
-   their underlying `statements-analytics`, `portfolio`,
-   `valuations/structured-credit`, and `econ/*` targets have stabilized.
-6. **Finish discovery docs (Wave 5).** Run a final `AI-CONTROLLABILITY` S7
-   discovery/docs (`llms.txt`) refresh after all Wave 2–4 domains (including
-   `backtest` and the new statements roll-forward surfaces) land.
+5. **Sequence late cross-crate consumers and UI adoption (Wave 4).** Execute
+   `SHAPLEY` C1–C7 and P7, `FINANCIAL-NETWORKS`, `ECON-VALIDATION` S7–S8,
+   `PAIRS-AND-BASKETS` (Items 1–6), `STATEMENTS-LLM-WORKFLOW` `R5`, and
+   `UI-CONTRACT-LAYER` `U2–U5` (workspace-wide form metadata, typed tables, and
+   `ChartViews` across valuations/markets, statements/covenants,
+   portfolio/backtest/risk, and `econ/*`) once their underlying
+   `statements-analytics`, `portfolio`, `valuations/structured-credit`, and
+   `econ/*` targets have stabilized.
+6. **Finish discovery docs and operation manifest (Wave 5).** Run a final
+   `AI-CONTROLLABILITY` S7 discovery/docs (`llms.txt`) refresh paired with
+   `UI-CONTRACT-LAYER` `U6` (workspace Operation Manifest, CI contract gates,
+   and Python `reporting/plots/` convergence) after all Wave 2–4 domains
+   (including `backtest` and the new statements roll-forward surfaces) land.
 
 ## Wave-by-wave execution and parallel swimlanes
 
@@ -88,7 +97,7 @@ requirements remain governed by each owning plan.
 | --- | --- | --- | --- | --- |
 | **1A** | `ECON-CRATE-SPLIT` S1–S5 | `econ/{core,io,empirical,time-series,forecast,markets,latent,structural}`, umbrella | 0B (S2), 0A + Core S5 | Prerequisite for all 7 plans touching `econ`; turns one 176k LOC hotspot into 7 parallel family crates. |
 | **1B** | `FEATURE-FLAGS` S1–S4 | `finstack-quant/`, `valuations/`, `finstack-quant-wasm/` | 0A (S1–S2); coordinate S3–S4 with 1A S5 | Sets assembly-boundary gating rules before `backtest` and `valuations/structured-credit` → `covenants` land. |
-| **1C** | `AI-CONTROLLABILITY` S1, S2 → S3 | `core/{base,schema}`, `valuations`, `portfolio`, `scenarios` | 0A | Edits `core` at final paths; unblocks `AI-SKILLS` E2/K1/K2. Defer S4 `econ` named metrics until 1A lands. |
+| **1C** | `AI-CONTROLLABILITY` S1, S2 → S3; `UI-CONTRACT-LAYER` `U1` | `core/{base,schema,market-data}`, `valuations/core`, `valuations`, `portfolio`, `scenarios` | 0A; UI decisions #1–#4 | Edits `core` at final paths; lands one shared `core/schema` view/GC/Rustdoc-cleaning pipeline (`"skeleton"` + `"form"`), canonical `x-finstack-unit`/`x-finstack-ref`/`x-finstack-widget` annotations, shared `QuantityUnit`, and shared `MarketFactorCategory` powering both `DependencyAudit` (`S3`) and `MarketContext::inventory()` (`U1`); unblocks `AI-SKILLS` E2/K1/K2. Defer S4 `econ` named metrics until 1A lands. |
 | **1D** | `STRUCTURED-CREDIT` `S2.5` (Basel RWA) | `margin` | SC Gate 3 (`S2.5`) | Completely disjoint from `core`, `econ`, and `valuations` splits. |
 
 ### Wave 2 · Upstream domain foundations (7 parallel swimlanes)
@@ -127,12 +136,16 @@ requirements remain governed by each owning plan.
 | **4C** | `ECON-VALIDATION` S7–S8 | Browser/release replay, `INVENTORY.md`, final report | Wave 2 `S4`–`S6` | Closes full qualification across release wheel, npm package, and all 338 inventory rows. |
 | **4D** | `PAIRS-AND-BASKETS` Items 1 → 2, 3, 4–6 | `econ/markets` (`baskets/`), `portfolio/allocation` | 1A, `G5.1`/`G5.5`, Pairs & Baskets open-choice review | Independent of `backtest`; disjoint from `4A`–`4C`. |
 | **4E** | `STATEMENTS-LLM-WORKFLOW` R5 | `core/schema`, `statements/src/source`, `finstack-quant-py/examples/` | 1C (`S1`), 3H (`R3–R4`) | Adds Path B `omit_fields` pruning, `SourceSection` caption/page metadata, end-to-end notebook, and `T11`–`T12` eval tasks before Wave 5 `S7`. |
+| **4F** | `UI-CONTRACT-LAYER` `U2` | `core/market-data`, `valuations`, `models`, `cashflows`, `calibration`, `scenarios`, `curve_fit` | 1C (`U1`), Wave 3 stabilization | Adds `x-finstack-*` form annotations, `TableColumnRole`/presentation metadata, and `ChartViews` across pricing, curves, models, calibration, and scenarios. |
+| **4G** | `UI-CONTRACT-LAYER` `U3` | `statements`, `statements-analytics`, `covenants` | 1C (`U1`), 3H (`R3–R4`, `S6`) | Adds expression/ref/subform annotations, taxonomy/template catalogs, hierarchical & status table contracts, and `ChartViews`. |
+| **4H** | `UI-CONTRACT-LAYER` `U4` | `portfolio`, `backtest`, `attribution`, `margin`, `factor`, `analytics`, `features` | 1C (`U1`), Wave 3 `PM`/`BT`/`G`/`C` stabilization | Adds subform/ref/unit annotations, currency-safe non-additive table contracts, and `ChartViews` across portfolio, backtest, margin, and factor domains. |
+| **4I** | `UI-CONTRACT-LAYER` `U5` | `econ/*`, `finstack-quant-py/finstack_quant/reporting/tables.py` | 1C (`U1`), 1A, `ECON-VALIDATION` S4–S6 | Adds `DataSlotSpec`, `to_table()` backfill (including Rust-owned `forecast_grid`), automated `"form"` metadata on 240 inputs, and `ChartViews`; coordinate `econ/*` edits with **4B**/**4D**. |
 
-### Wave 5 · Final discovery docs and `llms.txt` refresh
+### Wave 5 · Final discovery docs, operation manifest, and `llms.txt` refresh
 
 | Lane | Plan & slices | Owning crate(s) / paths | Prerequisites | Notes |
 | --- | --- | --- | --- | --- |
-| **5A** | `AI-CONTROLLABILITY` S7 (final refresh) | `finstack-quant/src/schema.rs`, `docs-site/gen/build_llms.py` | S1 + S3 (final refresh after Waves 3–4) | Emits complete `capabilities()` and `llms.txt` including `backtest` and new domains. |
+| **5A** | `AI-CONTROLLABILITY` S7 (final refresh); `UI-CONTRACT-LAYER` `U6` | `finstack-quant/src/schema.rs`, `scripts/checks/`, `finstack-quant-py/finstack_quant/reporting/`, `docs-site/gen/build_llms.py` | S1 + S3, `U2–U5`, UI decision #5 | Emits complete `capabilities()`, `operations()`, CI contract gates, Python `reporting/plots/` convergence, and `llms.txt` (`build_llms.py` consumes `schema.operations()` and canonical `x-finstack-unit`/`x-finstack-ref` metadata directly) including `backtest` and new domains. |
 
 ## Cross-plan dependency graph and hidden unblockers
 
@@ -140,8 +153,9 @@ requirements remain governed by each owning plan.
 CORE-SPLIT S1-S4 (0A) ──┐
 ECON-VALID S1-S3 (0B) ──┴──> CORE-SPLIT S5 ──> ECON-SPLIT S1-S5 (1A) ──> all econ/* work
                                             ├──> FEATURE-FLAGS S1-S4 (1B) ──> BACKTEST BT1 (2B)
-                                            └──> AI-CONTROL S1-S3 (1C) ──┬──> AI-SKILLS E2/K1/K2 (2F)
-                                                                         └──> STMTS-LLM R1-R2 (2G) ──> R3-R4 (3H) ──> R5 (4E) ──> AI-CONTROL S7 (5A)
+                                            └──> AI-CONTROL S1-S3 + UI-CONTRACT U1 (1C) ──┬──> AI-SKILLS E2/K1/K2 (2F)
+                                                                                          ├──> STMTS-LLM R1-R2 (2G) ──> R3-R4 (3H) ──> R5 (4E) ──> AI-CONTROL S7 (5A)
+                                                                                          └──> UI-CONTRACT U2-U5 (4F-4I) ──> UI-CONTRACT U6 (5A)
 ```
 
 Hard cross-plan edges and hidden dependencies reconciled across individual specs:
@@ -153,6 +167,7 @@ Hard cross-plan edges and hidden dependencies reconciled across individual specs
 - **Corporate/credit & quant edges:** `M2.1` → `C1.3`, `M2.2–2.4`, `G1.3–1.5`; `M1.1` + `G1.1` → `G1.2`; `M1.4` + `M2.1` → `M2.4`; `G2.3` → `G3.3`; `G3.4` + `C3.1` → `C3.2`; `M3.4` → `G5.5` (and aligns HHI for `G4.1`/`G4.5`); `G5.1` + `PM2.1` → `PM2.2`.
 - **Downstream stability gates:** `ECON-VALIDATION` S5–S6 precede `SHAPLEY` P6 and `FINANCIAL-NETWORKS`; `STRUCTURED-CREDIT` `S0`–`S4` precede `SHAPLEY` C7.
 - **Statements LLM workflow chain:** `AI-CONTROLLABILITY` S1–S2 → `STATEMENTS-LLM-WORKFLOW` R1–R2 → R3–R4 → R5 → `AI-CONTROLLABILITY` S7 (final `llms.txt` refresh). `R1` (`TemplateOverlayMode`) lands in Wave 2 ahead of Wave 3 template additions (`M2.2`, `M3.5`, `G4.4`), and `R3–R4` share Lane `3H` with `AI-CONTROLLABILITY` S6 (`StatementResult::summary()`).
+- **UI contract layer chain:** `CORE-CRATE-SPLIT` 0A → `UI-CONTRACT-LAYER` `U1` (on Lane `1C` alongside `AI-CONTROLLABILITY` S1–S3) → Wave 3 domain stabilization + `ECON-VALIDATION` S5–S6 → `U2–U5` (Lanes `4F–4I`, parallel across domain crates) → `U6` (Lane `5A` alongside `AI-CONTROLLABILITY` S7).
 
 ## Merge-conflict hotspots and parallel execution protocol
 
@@ -187,6 +202,12 @@ Hard cross-plan edges and hidden dependencies reconciled across individual specs
    *Protocol:* Land `R1` in Wave 2 first, keep `R3–R4` and `S6` serialized on
    Lane `3H`, and isolate new `statements-analytics` modules in dedicated files
    so `mod.rs` merges stay 1-line `mod`/`pub use` entries.
+6. **`core/base/src/table.rs`, `core/schema/`, and `finstack-quant/src/schema.rs`:**
+   Touched by `AI-CONTROLLABILITY` (`S1`, `S7`) and `UI-CONTRACT-LAYER` (`U1`,
+   `U6`).
+   *Protocol:* Keep shared core/umbrella schema edits serialized on Lane `1C`
+   in Wave 1 and Lane `5A` in Wave 5, while Wave 4 `U2–U5` stay isolated to
+   their owning domain crates.
 
 ## Parallel governance track (ADR review gates)
 
@@ -194,7 +215,7 @@ Close each methodology review gate one wave ahead of the code lane that needs it
 
 | Target wave to close | Review gates required | Unlocks |
 | --- | --- | --- |
-| **Wave 0** | Mauboussin Gates 1–2 (`opex`/`sga_expense` alias collision); PM Gates 1–3; Structured Credit Gates 1–2; Shapley 6-step review + `shap-rs` bake-off; Backtest 5-item ADR | Waves 2A–2E, 3G |
+| **Wave 0** | Mauboussin Gates 1–2 (`opex`/`sga_expense` alias collision); PM Gates 1–3; Structured Credit Gates 1–2; Shapley 6-step review + `shap-rs` bake-off; Backtest 5-item ADR; UI Contract Layer decisions #1–#4 (`TableColumn` presentation field, `QuantityUnit` cutover, `"form"` `collapse_unions`, `ChartViews` surface) | Waves 1C (`U1`), 2A–2E, 3G |
 | **Wave 1** | Structured Credit Gate 3 (`S2.5`) & Gate 5 (`S4.2`); Mauboussin Gate 5 (`M3.4`); Statements LLM Workflow decisions #1–#2 (taxonomy field placement, `is_actual()` template overlay) | Wave 1D, 2D (`S4.2`), 2E (`M3.4`), 2G |
 | **Wave 2** | **Practitioner & Leveraged Credit Gates 1–6** (entire unified Groups 1–6 phase); PM Gates 4–5; Mauboussin Gates 3–4; Structured Credit Gates 3–5; Statements LLM Workflow decisions #3–#5 (additive-row epoch predicate, `CurvePct` & `Refinancing` roll policies) | Wave 3A–3F, 3H |
-| **Wave 3** | `FINANCIAL-NETWORKS` `9.15` event definition; `SHAPLEY` C1–C7 dated-P&L carry/cash/FX decision; `ECON-VALIDATION` S4 decision records; `PAIRS-AND-BASKETS` open financial-choice review (sizing/risk budgets, optimal stopping, copula extensions) | Wave 4A–4E |
+| **Wave 3** | `FINANCIAL-NETWORKS` `9.15` event definition; `SHAPLEY` C1–C7 dated-P&L carry/cash/FX decision; `ECON-VALIDATION` S4 decision records; `PAIRS-AND-BASKETS` open financial-choice review (sizing/risk budgets, optimal stopping, copula extensions); UI Contract Layer decision #5 (Python `reporting/plots/` migration scope) & `U2–U5` chart/table catalog review | Wave 4A–4I, 5A (`U6`) |

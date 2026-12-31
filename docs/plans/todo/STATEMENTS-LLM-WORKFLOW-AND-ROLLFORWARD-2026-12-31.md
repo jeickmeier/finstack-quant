@@ -638,12 +638,16 @@ pub struct RollForwardVarianceSpec {
 
 ### Proposed API and contract
 
-1. **Optional-property pruning (`omit_fields`) on `"skeleton"`.** Extend S1's
-   skeleton view options with `omit_fields: Option<&[&str]>` so callers using
-   Path B (direct `FinancialModelSpec` authoring without debt schedules) can
-   request `schema.get("financial_model_spec.schema.json", profile="skeleton", omit_fields=["capital_structure"])`
-   and drop the schema from **504 KB** (249 `$defs`) to **<20 KB**, with
-   unreferenced `$defs` garbage-collected.
+1. **Optional-property pruning (`omit_fields`) on `"skeleton"`.** Plug
+   `omit_fields: Option<&[&str]>` into the shared `core/schema`
+   `SchemaViewOptions` pipeline built in Wave 1 Lane `1C`
+   ([AI-CONTROLLABILITY](AI-CONTROLLABILITY-2026-12-31.md) `S1` +
+   [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md) `U1`, reusing
+   its `$defs` GC and tree walker — no duplicate pruner) so callers using Path B
+   (direct `FinancialModelSpec` authoring without debt schedules) can request
+   `schema.get("financial_model_spec.schema.json", profile="skeleton", omit_fields=["capital_structure"])`
+   and drop the schema from **504 KB** (249 `$defs`) to **<20 KB**,
+   complementing `U3`'s `x-finstack-subform` on `capital_structure`.
 2. **Parser caption & page metadata on `SourceSection`.** Add optional,
    informational-only fields on
    [`SourceSection`](../../../finstack-quant/statements/src/source/table.rs):

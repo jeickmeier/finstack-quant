@@ -1,7 +1,8 @@
 # Library-level AI controllability
 
 31 December 2026 · **Proposed** · Rust, Python and WASM library surfaces ·
-[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
+Companion to [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md)
 
 This plan strengthens `finstack-quant` so AI agents can control the library
 reliably directly through its Rust, Python, and WASM APIs and JSON contracts.
@@ -112,10 +113,21 @@ Cross-cutting rules for every slice:
 | `render_profile(artifact, "skeleton")` / `render_skeleton(artifact, opts)` | `get(selector, profile="skeleton")` (or `skeleton(...)`; see Open Decisions) | `get(selector, "skeleton")` (or `skeleton(...)`) | Labelled authoring view stamped with `x-finstack-view: "skeleton-v1"` and `x-finstack-canonical-id` |
 | `search(query, domain, kind, limit)` | `search(query, domain=None, kind=None, limit=20)` | `search(query, opts?)` | Ranked subset of `SchemaIndex` rows matching title, summary, type name, path, or domain |
 
-1. **`"skeleton"` profile.** Walk Draft 2020-12 schema positions using the
-   shared visitor in `compact.rs`:
+1. **`"skeleton"` profile.** Built on the shared `core/schema` view pipeline
+   (`SchemaViewOptions`, `$defs` GC, and `clean_description` Rustdoc stripper)
+   shared with [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md) `U1`
+   (`"form"`) and
+   [STATEMENTS-LLM-WORKFLOW](STATEMENTS-LLM-WORKFLOW-AND-ROLLFORWARD-2026-12-31.md)
+   `R5` (`omit_fields`):
    - Strip embedded `examples` arrays (callers retrieve them via `example()`).
-   - Truncate `description` strings to concise hints (e.g., 120 Unicode scalars).
+   - Run `clean_description` and truncate `description` strings to concise hints
+     (e.g., 120 Unicode scalars).
+   - **Preserve** canonical semantic annotations (`x-finstack-unit`,
+     `x-finstack-ref`, `x-finstack-widget` from
+     [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md) `U1`) so
+     agents see exact unit/scale and reference-category semantics in minimal
+     tokens; **strip** UI-only layout annotations (`x-finstack-group`,
+     `x-finstack-order`, `x-finstack-tier`) and generated `title`s.
    - Collapse allowlisted large shared `$defs` enums (`Currency`, `DayCount`,
      `CFKind`, `BusinessDayConvention`, `StubKind`, and similar closed leaf
      enums) into compact semantic descriptors (type + short pattern/example list
@@ -315,7 +327,7 @@ pub struct ErrorDetails {
    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
    #[serde(deny_unknown_fields)]
    pub struct MissingDependency {
-       pub category: DependencyCategory, // discount_curve, forward_curve, credit_curve, credit_index, inflation_curve, scalar, vol_surface, fx_pair, series
+       pub category: MarketFactorCategory, // shared core/base enum (hazard_curve, discount_curve, forward_curve, inflation_curve, price_curve, base_correlation, vol_surface, vol_cube, fx_surface, credit_index, scalar, series, fx_pair)
        pub id: String,
        #[serde(default, skip_serializing_if = "Vec::is_empty")]
        pub suggestions: Vec<String>,
@@ -331,7 +343,11 @@ pub struct ErrorDetails {
    }
    ```
 
-   Expose `check_market_dependencies(deps, market, as_of) -> DependencyAudit`
+   Reuse `core/base::MarketFactorCategory` from
+   [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md) `U1` (built on
+   the same Lane `1C`) instead of defining a second category enum, and pair
+   this audit with `MarketContext::inventory()` (`U1`) for read-only listing
+   of loaded factors. Expose `check_market_dependencies(deps, market, as_of) -> DependencyAudit`
    returning **every** missing dependency in deterministic order with category-
    scoped fuzzy suggestions from `MarketContext`.
 3. **`Portfolio` dependency surface.** Build on the existing
@@ -564,6 +580,10 @@ pub struct ExecutionBudget {
   wall-clock duration) so identical inputs produce identical receipts.
 - Respect `core::table` and result-return conventions (typed wrappers in
   Python, plain JS objects in WASM, `to_json`/`from_json` round-trip).
+- Reuse `core/base::QuantityUnit` from
+  [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md) `U1` for any
+  declared units on summary structs so summaries and `TableColumnPresentation`
+  never drift in unit vocabulary.
 
 ### Exit criteria
 
@@ -595,11 +615,15 @@ pub struct ExecutionBudget {
      decimals, decimal rates vs bp vs percent indicators, snake_case tags,
      `deny_unknown_fields`, and the three envelope markers.
    - Names of discovery and preflight entry points (`schema.search`,
-     `schema.example`, `schema.get(..., "skeleton")`, `listModelsGrouped`,
-     `metricsForInstrument`, `metricMetadata`, `preflight_*`).
+     `schema.example`, `schema.get(..., "skeleton")`, `schema.operations`,
+     `MarketContext.inventory`, `listModelsGrouped`, `metricsForInstrument`,
+     `metricMetadata`, `preflight_*`).
 2. **Generated `llms.txt` corpus in `docs-site`.** Reading strictly from
-   engine artifacts (`SchemaIndex`, `facade-surface.json`, `docs/CONTRACTS.md`,
-   `docs/INSTRUMENT_METRICS.md`, `parity_contract.toml`):
+   engine artifacts (`SchemaIndex`, `schema.operations()` from `U6`,
+   `QuantityUnit` and canonical `x-finstack-unit`/`x-finstack-ref` schema
+   annotations from `U1`, `facade-surface.json`, `docs/CONTRACTS.md`,
+   `docs/INSTRUMENT_METRICS.md`, `parity_contract.toml`) so `llms.txt` never
+   duplicates hand-written unit or input-slot tables:
    - `docs-site/public/llms.txt`: concise master index covering architecture,
      envelope/unit rules, discovery workflow, error self-healing loop, and links
      to per-domain files.
