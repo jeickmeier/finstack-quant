@@ -22,7 +22,6 @@ pub(crate) fn resolve_caplet_volatility(
     use crate::vol_resolution::{QuoteSelection, VolatilityRequest, resolve_volatility};
     use finstack_quant_models::volatility::VolatilityConvention;
     let convention = match cap_floor.vol_type {
-        CapFloorVolType::Auto => QuoteSelection::Stored,
         CapFloorVolType::Normal => QuoteSelection::Exact(VolatilityConvention::Normal),
         CapFloorVolType::Lognormal => QuoteSelection::Exact(VolatilityConvention::Lognormal),
         CapFloorVolType::ShiftedLognormal => {
@@ -150,6 +149,9 @@ pub(crate) fn price_cap_floor_raw(
 /// Black76 cap/floor pricer.
 pub(crate) struct SimpleCapFloorBlackPricer;
 
+/// Normal (Bachelier) cap/floor pricer.
+pub(crate) struct SimpleCapFloorNormalPricer;
+
 impl Pricer for SimpleCapFloorBlackPricer {
     fn key(&self) -> PricerKey {
         PricerKey::new(InstrumentType::CapFloor, ModelKey::Black76)
@@ -161,16 +163,18 @@ impl Pricer for SimpleCapFloorBlackPricer {
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> std::result::Result<ValuationResult, PricingError> {
-        // Type-safe downcasting
         let cap_floor = finstack_quant_valuations_core::pricer::expect_inst::<CapFloor>(
             instrument,
             InstrumentType::CapFloor,
         )?;
-
-        // Unshocked holder NPV, net of any unsettled premium; the registry
-        // applies the pricing lifecycle (scenario overrides) on top.
+        if cap_floor.vol_type == CapFloorVolType::Normal {
+            return Err(finstack_quant_core::Error::Validation(
+                "ModelKey::Black76 requires Lognormal or ShiftedLognormal CapFloorVolType, got Normal"
+                    .to_string(),
+            )
+            .into());
+        }
         let pv = cap_floor.base_value(market, as_of)?;
-
         Ok(ValuationResult::stamped(cap_floor.id(), as_of, pv))
     }
 
@@ -184,6 +188,60 @@ impl Pricer for SimpleCapFloorBlackPricer {
             instrument,
             InstrumentType::CapFloor,
         )?;
+        if cap_floor.vol_type == CapFloorVolType::Normal {
+            return Err(finstack_quant_core::Error::Validation(
+                "ModelKey::Black76 requires Lognormal or ShiftedLognormal CapFloorVolType, got Normal"
+                    .to_string(),
+            )
+            .into());
+        }
+        Ok(cap_floor.base_value_raw(market, as_of)?)
+    }
+}
+
+impl Pricer for SimpleCapFloorNormalPricer {
+    fn key(&self) -> PricerKey {
+        PricerKey::new(InstrumentType::CapFloor, ModelKey::Normal)
+    }
+
+    fn price_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        let cap_floor = finstack_quant_valuations_core::pricer::expect_inst::<CapFloor>(
+            instrument,
+            InstrumentType::CapFloor,
+        )?;
+        if cap_floor.vol_type != CapFloorVolType::Normal {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ModelKey::Normal requires CapFloorVolType::Normal, got {:?}",
+                cap_floor.vol_type
+            ))
+            .into());
+        }
+        let pv = cap_floor.base_value(market, as_of)?;
+        Ok(ValuationResult::stamped(cap_floor.id(), as_of, pv))
+    }
+
+    fn price_raw_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<f64, PricingError> {
+        let cap_floor = finstack_quant_valuations_core::pricer::expect_inst::<CapFloor>(
+            instrument,
+            InstrumentType::CapFloor,
+        )?;
+        if cap_floor.vol_type != CapFloorVolType::Normal {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ModelKey::Normal requires CapFloorVolType::Normal, got {:?}",
+                cap_floor.vol_type
+            ))
+            .into());
+        }
         Ok(cap_floor.base_value_raw(market, as_of)?)
     }
 }

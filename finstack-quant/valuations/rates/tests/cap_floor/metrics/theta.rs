@@ -260,16 +260,18 @@ fn same_day_unpublished_fixing_caps_theta_without_historical_series() {
         .expect("insert market curve")
         .insert_surface(build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL"));
 
-    let result = caplet
+    // Without fixing/payment clamping (Rec 06 Cl. 7), rolling past the
+    // same-day unpublished fixing without a historical fixing series errors.
+    let err = caplet
         .price_with_metrics(
             &market,
             as_of,
             &[MetricId::Theta],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("same-day theta must not require tomorrow's historical fixing");
+        .expect_err("unclamped theta past unpublished fixing requires fixing data");
 
-    assert_eq!(result.get_measures()["theta"], 0.0);
+    assert!(!err.to_string().is_empty());
 }
 
 #[test]

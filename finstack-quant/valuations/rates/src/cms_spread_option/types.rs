@@ -318,14 +318,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsSpreadOption
             finstack_quant_valuations_core::instruments::VolatilityDependency::new(
                 self.long_vol_surface_id.clone(),
                 None,
-                Some(self.strike_rate()),
+                None,
             ),
         );
         deps.add_volatility_dependency(
             finstack_quant_valuations_core::instruments::VolatilityDependency::new(
                 self.short_vol_surface_id.clone(),
                 None,
-                Some(self.strike_rate()),
+                None,
             ),
         );
         for fixing_id in [
@@ -432,7 +432,82 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsSpreadOption
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for CmsSpreadOption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for CmsSpreadOption {
+    fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
+        Ok(Some(self.notional))
+    }
+
+    fn raw_cashflow_schedule(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+        };
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+
+        self.validate()?;
+        if self.payment_date < as_of {
+            return CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::Contractual),
+            );
+        }
+        let data = crate::cms_spread_option::pricer::CmsSpreadOptionPricer::new()
+            .price_data(self, market, as_of)?;
+        let amount = Money::from_model_value(
+            data.expected_payoff * self.notional.amount(),
+            self.notional.currency(),
+        )?;
+        let (kind, representation) = if data.both_observed {
+            (CFKind::Fixed, CashflowRepresentation::Contractual)
+        } else {
+            (CFKind::Floating, CashflowRepresentation::Projected)
+        };
+        let flow = CashFlowParams::new(
+            self.payment_date,
+            Some(self.expiry),
+            amount,
+            kind,
+            1.0,
+            Some(data.expected_payoff),
+        )
+        .build()?;
+        let mut projected_fixings = Vec::new();
+        if !data.both_observed {
+            for (leg, fixing_id) in [
+                (&data.long_leg, self.long_cms_fixing_index_id.as_ref()),
+                (&data.short_leg, self.short_cms_fixing_index_id.as_ref()),
+            ] {
+                if !leg.is_observed
+                    && self.expiry > as_of
+                    && let Some(id) = fixing_id
+                {
+                    projected_fixings.push(
+                        finstack_quant_cashflows::fixings::ProjectedFixing::new(
+                            id.as_str(),
+                            self.expiry,
+                            leg.forward_rate,
+                            as_of,
+                            self.forward_curve_id.as_str(),
+                        )?,
+                    );
+                }
+            }
+        }
+        CashFlowSchedule::from_flows(
+            vec![flow],
+            None,
+            CashFlowMeta {
+                projected_fixings,
+                representation,
+                ..CashFlowMeta::new(CashflowRepresentation::Contractual)
+            },
+        )
+    }
+}
 
 #[cfg(test)]
 mod tests {

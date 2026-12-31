@@ -59,10 +59,7 @@ pub(crate) fn float_leg_coupon_spec(
             finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
         ),
         reset_lag_days: leg.reset_lag_days,
-        fixing_calendar_id: leg
-            .fixing_calendar_id
-            .clone()
-            .or_else(|| Some(calendar_id.into())),
+        fixing_calendar_id: leg.fixing_calendar_id.clone(),
         compounding: leg.compounding,
         overnight_basis: None,
         index_day_count: None,
@@ -96,12 +93,8 @@ fn resolve_compounded_fixing_calendar(
     irs: &InterestRateSwap,
 ) -> Result<&'static dyn finstack_quant_core::dates::HolidayCalendar> {
     let float = irs.resolved_float_leg()?;
-    let calendar_id = float
-        .fixing_calendar_id
-        .as_deref()
-        .or(float.calendar_id.as_deref());
     resolve_overnight_fixing_calendar(
-        calendar_id,
+        float.fixing_calendar_id.as_deref(),
         float.index_id.as_str(),
         &format!("compounded RFR swap '{}'", irs.id),
     )
@@ -146,7 +139,7 @@ pub(crate) fn projected_compounded_float_leg_schedule(
         float.calendar_or_weekends(),
         None,
         irs.adjust_float_accrual_dates,
-    ))?;
+    )?)?;
     if periods.is_empty() {
         return finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             Vec::new(),

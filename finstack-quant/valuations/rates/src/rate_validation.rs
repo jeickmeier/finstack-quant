@@ -65,20 +65,6 @@ pub(crate) fn validate_rate_magnitude(
     })
 }
 
-/// Whether a rate-like value lies outside an inclusive range.
-///
-/// # Arguments
-///
-/// * `value` - Rate-like quantity in the same representation as `min` and
-///   `max` (for example a decimal rate); NaN is reported as outside the range.
-/// * `min` - Inclusive lower bound.
-/// * `max` - Inclusive upper bound.
-#[inline]
-#[must_use]
-pub(crate) fn rate_outside_range(value: f64, min: f64, max: f64) -> bool {
-    !(min..=max).contains(&value)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,7 +79,5 @@ mod tests {
     fn validate_rate_magnitude_rejects_large_values() {
         assert!(validate_rate_magnitude(2.0, 1.0, "test rate", 100.0, "%", "").is_err());
         assert!(validate_rate_magnitude(0.5, 1.0, "test rate", 100.0, "%", "").is_ok());
-        assert!(rate_outside_range(2.0, -1.0, 1.0));
-        assert!(!rate_outside_range(0.5, -1.0, 1.0));
     }
 }

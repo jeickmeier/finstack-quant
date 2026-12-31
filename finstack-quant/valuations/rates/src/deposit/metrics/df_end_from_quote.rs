@@ -26,6 +26,13 @@ impl MetricCalculator for DfEndFromQuoteCalculator {
 
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let deposit: &Deposit = context.instrument_as()?;
+        let effective_start = deposit.effective_start_date()?;
+        finstack_quant_core::validation::require_with(context.as_of <= effective_start, || {
+            format!(
+                "DfEndFromQuote is undefined after deposit start date: as_of={} > effective_start={}",
+                context.as_of, effective_start
+            )
+        })?;
 
         let r = deposit.fixed_rate.ok_or_else(|| {
             finstack_quant_core::Error::from(finstack_quant_core::InputError::NotFound {

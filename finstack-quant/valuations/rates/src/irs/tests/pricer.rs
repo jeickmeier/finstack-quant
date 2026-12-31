@@ -88,13 +88,11 @@ fn price_and_leg_metrics_build_each_schedule_once() {
     }
 }
 
-/// Tests that compounded OIS pricing succeeds with convention defaults when no
-/// fixing calendar is specified.
-///
-/// When fixing_calendar_id is None, we fall back to the rate index conventions
-/// (calendar + payment lag) instead of weekday-only stepping.
+/// Tests that compounded OIS pricing resolves its fixing calendar from the
+/// registered rate index (`USD-OIS` -> `usny`) when `fixing_calendar_id` is
+/// `None`, rather than falling back to the leg's coupon calendar.
 #[test]
-fn compounded_ois_succeeds_with_weekday_stepping_when_no_calendar() {
+fn compounded_ois_resolves_fixing_calendar_from_index_registry() {
     let as_of = date(2024, 1, 1);
     let start = date(2024, 2, 1);
     let end = date(2024, 5, 1);
@@ -148,7 +146,7 @@ fn compounded_ois_succeeds_with_weekday_stepping_when_no_calendar() {
             start,
             end,
             compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
-            // No fixing_calendar_id - intentional weekday stepping
+            // No fixing_calendar_id: resolved from USD-OIS index conventions ("usny")
             fixing_calendar_id: None,
             payment_lag_days: 0,
             end_of_month: false,
@@ -157,12 +155,10 @@ fn compounded_ois_succeeds_with_weekday_stepping_when_no_calendar() {
         .expect("swap");
 
     let resolved = swap.resolved_float_leg().expect("resolved float leg");
-    // calendar_id: None stays None (no longer overridden by convention).
-    // Users wanting convention calendars should set them explicitly.
+    // calendar_id: None stays None (not overridden by convention).
     assert_eq!(resolved.calendar_id.as_deref(), None);
     assert_eq!(resolved.fixing_calendar_id.as_deref(), None);
-    // payment_lag_days: 0 is explicitly set and stays 0 (not overridden by convention).
-    // Use negative value (e.g., -1) to request convention default.
+    // payment_lag_days: 0 is explicit (negative lag sentinels are rejected).
     assert_eq!(resolved.payment_lag_days, 0);
 
     // Pricing should succeed when defaults are applied

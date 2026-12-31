@@ -20,7 +20,10 @@ impl MetricCalculator for ImpliedVolCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let option: &Swaption = context.instrument_as()?;
         if context.as_of >= option.expiry {
-            return Ok(0.0);
+            return Err(Error::Validation(format!(
+                "swaption implied vol is undefined at or after expiry ({} >= {})",
+                context.as_of, option.expiry
+            )));
         }
         let target = option
             .instrument_pricing_overrides
@@ -175,7 +178,7 @@ mod tests {
             .notional(Money::from((1_000_000_i64, Currency::USD)))
             .expiry(start)
             .settlement(SettlementType::Physical)
-            .cash_settlement_method(CashSettlementMethod::default())
+            .cash_settlement_method(CashSettlementMethod::CollateralizedCashPrice)
             .vol_model(VolatilityModel::Black)
             .vol_surface_id(CurveId::new("USD_SWAPTION_VOL"))
             .underlying_fixed_leg(fixed)

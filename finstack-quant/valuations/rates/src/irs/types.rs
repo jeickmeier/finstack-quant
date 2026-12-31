@@ -187,7 +187,7 @@ impl InterestRateSwap {
             float.calendar_or_weekends(),
             None,
             self.adjust_float_accrual_dates,
-        ))
+        )?)
     }
 
     pub(super) fn last_contractual_payment_date(
@@ -276,59 +276,28 @@ impl InterestRateSwap {
     }
 }
 
-/// Minimum notional threshold for numerical stability.
-///
-/// Notionals below this threshold may cause numerical issues in pricing
-/// due to floating-point precision limits.
-const NOTIONAL_EPSILON: f64 = 1e-6;
-
-/// Maximum allowed rate magnitude for validation.
-///
-/// Rates with absolute value exceeding this threshold are considered
-/// non-physical and rejected. This corresponds to ±10000% rates which
-/// are far beyond any reasonable market scenario.
-const MAX_RATE_MAGNITUDE: f64 = 100.0;
-
-/// Resolve a swap fixed leg, applying convention defaults for sentinel values.
-///
-/// A negative lag (e.g. `payment_lag_days < 0`) is a sentinel meaning "use the
-/// default of the float leg's rate index". Returns `Err` if a sentinel is present
-/// and the registry cannot provide a default, rather than leaving the sentinel to
-/// produce incorrect payment dates. The contractual roll flag is preserved.
+/// Resolve a swap fixed leg (negative payment-lag sentinels are rejected).
 ///
 /// # Arguments
 ///
 /// * `fixed` - Fixed leg as specified on the instrument.
-/// * `index_id` - Contractual rate index whose conventions supply the fixed-leg defaults.
+/// * `_index_id` - Retained signature context (unused now that sentinels are retired).
 /// * `owner` - Instrument label prefixing error messages (e.g. `IRS 'X'`).
 pub(crate) fn resolve_fixed_leg(
     fixed: &FixedLegSpec,
-    index_id: &IndexId,
+    _index_id: &IndexId,
     owner: &dyn std::fmt::Display,
 ) -> finstack_quant_core::Result<FixedLegSpec> {
-    let mut fixed = fixed.clone();
-    // Hit the convention registry only when a sentinel (`< 0`) actually needs
-    // resolution. Calibration calls this repeatedly on the hot path, and the common
-    // case (lags resolved at construction time) should not pay for a registry lookup
-    // and `RateIndexConventions` clone.
     if fixed.payment_lag_days < 0 {
-        let conv =
-            overnight_conventions::rate_index_conventions(index_id.as_str())?.ok_or_else(|| {
-                finstack_quant_core::Error::Validation(format!(
-                    "{owner}: fixed-leg payment_lag_days sentinel {} requires resolution \
-                 but rate index '{index_id}' is not registered in the convention registry",
-                    fixed.payment_lag_days
-                ))
-            })?;
-        fixed.payment_lag_days = conv.default_payment_lag_days;
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{owner}: fixed-leg payment_lag_days must be non-negative, got {}",
+            fixed.payment_lag_days
+        )));
     }
-    Ok(fixed)
+    Ok(fixed.clone())
 }
 
-/// Resolve a swap float leg, applying convention defaults for sentinel values.
-///
-/// Negative `reset_lag_days` / `payment_lag_days` are sentinels resolved from the
-/// leg's own rate index; see [`resolve_fixed_leg`] for the error rules.
+/// Resolve a swap float leg (negative lag sentinels are rejected).
 ///
 /// # Arguments
 ///
@@ -338,24 +307,19 @@ pub(crate) fn resolve_float_leg(
     float: &FloatLegSpec,
     owner: &dyn std::fmt::Display,
 ) -> finstack_quant_core::Result<FloatLegSpec> {
-    let mut float = float.clone();
-    if float.reset_lag_days < 0 || float.payment_lag_days < 0 {
-        let conv = overnight_conventions::rate_index_conventions(float.index_id.as_str())?
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(format!(
-                    "{owner}: float-leg sentinel(s) (reset_lag={}, payment_lag={}) require \
-                 resolution but rate index '{}' is not registered in the convention registry",
-                    float.reset_lag_days, float.payment_lag_days, float.index_id
-                ))
-            })?;
-        if float.reset_lag_days < 0 {
-            float.reset_lag_days = conv.default_reset_lag_days;
-        }
-        if float.payment_lag_days < 0 {
-            float.payment_lag_days = conv.default_payment_lag_days;
-        }
+    if float.reset_lag_days < 0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{owner}: float-leg reset_lag_days must be non-negative, got {}",
+            float.reset_lag_days
+        )));
     }
-    Ok(float)
+    if float.payment_lag_days < 0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{owner}: float-leg payment_lag_days must be non-negative, got {}",
+            float.payment_lag_days
+        )));
+    }
+    Ok(float.clone())
 }
 
 impl InterestRateSwap {
@@ -377,8 +341,9 @@ impl InterestRateSwap {
     ///
     /// Checks:
     /// - Date ranges: `end > start` for both legs
-    /// - Notional: must be positive (> NOTIONAL_EPSILON)
-    /// - Fixed rate: must be within reasonable bounds
+    /// - Notional: must be finite and strictly positive
+    /// - Fixed rate: must be finite
+    /// - Lags: must be non-negative
     /// - Leg consistency: start/end dates should match between legs
     ///
     /// # Errors
@@ -400,26 +365,24 @@ impl InterestRateSwap {
         // Decimal values are always finite (no NaN/Infinity), so we just check they're valid
         // by verifying they can be converted to f64 for magnitude checks
 
-        // Reset lag is a positive business-day offset subtracted from the accrual start to obtain
-        // the reset/fixing date. Market convention "T-2" is represented as reset_lag_days = 2,
-        // meaning fixing_date = accrual_start - 2 business days.
-        // Small negative values (e.g., -1) are allowed as sentinels for "use convention default".
-        // Guard only against absurd magnitudes that indicate unit mistakes.
-        if self.float_leg.reset_lag_days.abs() > 31 {
-            return Err(finstack_quant_core::Error::Validation(
-                "Invalid floating reset lag: absolute value too large (expected a small number of business days)."
-                    .into(),
-            ));
-        }
-        // Payment delay validation: large negative values are rejected (likely unit mistakes).
-        // Small negative values (e.g., -1) are allowed as sentinels for "use convention default".
-        // Zero and positive values are explicit delays.
-        if self.fixed_leg.payment_lag_days < -31 || self.float_leg.payment_lag_days < -31 {
-            return Err(finstack_quant_core::Error::Validation(
-                "Invalid payment delay: value too negative (use small negative like -1 for convention default)."
-                    .into(),
-            ));
-        }
+        validation::require_with(self.float_leg.reset_lag_days >= 0, || {
+            format!(
+                "Invalid floating reset lag: must be non-negative, got {}",
+                self.float_leg.reset_lag_days
+            )
+        })?;
+        validation::require_with(self.fixed_leg.payment_lag_days >= 0, || {
+            format!(
+                "Invalid fixed payment lag: must be non-negative, got {}",
+                self.fixed_leg.payment_lag_days
+            )
+        })?;
+        validation::require_with(self.float_leg.payment_lag_days >= 0, || {
+            format!(
+                "Invalid floating payment lag: must be non-negative, got {}",
+                self.float_leg.payment_lag_days
+            )
+        })?;
         overnight_conventions::reject_simple_overnight(
             self.float_leg.index_id.as_str(),
             &self.float_leg.compounding,
@@ -466,25 +429,10 @@ impl InterestRateSwap {
             )));
         }
 
-        validation::require_with(self.notional.amount() > NOTIONAL_EPSILON, || {
-            format!(
-                "Invalid notional: {} must be positive (> {:.0e}). \
-                 Negative notional is semantically ambiguous; use PayReceive to control direction.",
-                self.notional.amount(),
-                NOTIONAL_EPSILON
-            )
-        })?;
+        validation::validate_f64_positive(self.notional.amount(), "IRS notional")?;
 
-        // Validate fixed rate is within reasonable bounds
-        let rate_f64 = self.fixed_leg.rate.as_f64();
-        crate::rate_validation::validate_rate_magnitude(
-            rate_f64,
-            MAX_RATE_MAGNITUDE,
-            "fixed rate",
-            100.0,
-            "%",
-            "This may indicate a units error (rate should be decimal, e.g., 0.05 for 5%).",
-        )?;
+        // Validate fixed rate is finite (no generic magnitude bound per Rec 03 Cl. 1).
+        validation::validate_f64_finite(self.fixed_leg.rate.as_f64(), "IRS fixed rate")?;
 
         // Warn-level check: legs should typically have matching date ranges
         if self.fixed_leg.start != self.float_leg.start || self.fixed_leg.end != self.float_leg.end
@@ -547,7 +495,7 @@ impl InterestRateSwap {
                 calendar_id: Some("usny".into()),
                 stub: StubKind::ShortFront,
                 reset_lag_days: 2,
-                fixing_calendar_id: Some("usny".into()),
+                fixing_calendar_id: None,
                 start,
                 end,
                 compounding: Default::default(),
@@ -691,18 +639,15 @@ mod tests {
     }
 
     #[test]
-    fn validate_fixed_rate_magnitude_has_inclusive_limits() {
+    fn validate_allows_large_finite_fixed_rate() {
         let mut swap = InterestRateSwap::example().expect("example swap");
-        // The decimal rate limit is ±100 (±10,000%). Step one basis point outside it.
-        let limit = Decimal::from(100);
-        let beyond = limit + Decimal::new(1, 4);
-        for (boundary, outside) in [(limit, beyond), (-limit, -beyond)] {
-            swap.fixed_leg.rate = boundary;
-            assert!(swap.validate().is_ok(), "rejected endpoint {boundary}");
-
-            swap.fixed_leg.rate = outside;
-            let err = swap.validate().expect_err("rate exceeds the limit by 1bp");
-            assert!(err.to_string().contains("fixed rate"), "{outside}: {err}");
+        // No generic magnitude bound on fixed rate per Rec 03 Cl. 1; finite values are accepted.
+        for rate in [Decimal::from(100), Decimal::from(101), Decimal::from(-101)] {
+            swap.fixed_leg.rate = rate;
+            assert!(
+                swap.validate().is_ok(),
+                "finite rate {rate} must be accepted"
+            );
         }
     }
 
@@ -733,24 +678,19 @@ mod tests {
     }
 
     #[test]
-    fn validate_rejects_extreme_fixed_rate_without_silent_default() {
+    fn validate_accepts_decimal_max_fixed_rate() {
         let mut swap = InterestRateSwap::example().expect("example swap");
         swap.fixed_leg.rate = Decimal::MAX;
-
-        let err = swap
-            .validate()
-            .expect_err("extreme fixed rate should be rejected");
-        let message = err.to_string();
         assert!(
-            message.contains("fixed rate") && message.contains("exceeds maximum allowed magnitude"),
-            "unexpected error: {message}"
+            swap.validate().is_ok(),
+            "generic fixed-rate magnitude bound removed per Rec 03 Cl. 1"
         );
     }
 
     #[test]
     fn builder_rejects_invalid_swap_economics() {
         let mut swap = InterestRateSwap::example().expect("example swap");
-        swap.fixed_leg.rate = Decimal::MAX;
+        swap.fixed_leg.payment_lag_days = -1;
 
         let error = InterestRateSwap::builder()
             .id(swap.id)
@@ -760,19 +700,19 @@ mod tests {
             .float_leg(swap.float_leg)
             .attributes(swap.attributes)
             .build()
-            .expect_err("an extreme fixed rate must fail at the builder boundary");
+            .expect_err("negative payment lag must fail at the builder boundary");
 
-        assert!(error.to_string().contains("fixed rate"));
+        assert!(error.to_string().contains("non-negative"));
     }
 
     #[test]
-    fn validate_allows_small_negative_as_convention_sentinel() {
-        // Small negative values (like -1) are allowed as sentinels for "use convention default"
+    fn validate_rejects_negative_payment_delay_sentinel() {
+        // Negative lag sentinels are retired per Rec 03 Cl. 2.
         let mut swap = InterestRateSwap::example().expect("example swap");
         swap.fixed_leg.payment_lag_days = -1;
         assert!(
-            swap.validate().is_ok(),
-            "small negative payment delay (-1) should be allowed as convention sentinel"
+            swap.validate().is_err(),
+            "negative payment delay sentinel must be rejected"
         );
     }
 

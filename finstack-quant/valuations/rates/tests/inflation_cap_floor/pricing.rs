@@ -402,7 +402,7 @@ fn monthly_publication_controls_availability_and_explicit_quote_clock() {
         .insert_inflation_index(index.clone())
         .insert_surface(flat_vol_surface_with_quote_type(
             "USD-INFL-VOL",
-            &[0.01, 1.0],
+            &[0.001, 1.0],
             &[0.02],
             0.01,
             VolQuoteType::Normal,

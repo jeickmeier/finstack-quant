@@ -167,7 +167,7 @@ fn xccy_swap_exposes_cashflow_provider_bridge() {
             stub: StubKind::ShortFront,
             spread_bp: Decimal::ZERO,
             payment_lag_days: 0,
-            calendar_id: None,
+            calendar_id: Some("usny".into()),
             reset_lag_days: 0,
             compounding: Default::default(),
             fixing_calendar_id: None,
@@ -189,21 +189,20 @@ fn xccy_swap_exposes_cashflow_provider_bridge() {
             stub: StubKind::ShortFront,
             spread_bp: Decimal::ZERO,
             payment_lag_days: 0,
-            calendar_id: None,
+            calendar_id: Some("target2".into()),
             reset_lag_days: 0,
             compounding: Default::default(),
             fixing_calendar_id: None,
             end_of_month: false,
         },
     };
-    let mut swap = XccySwap::new(
+    let swap = XccySwap::new(
         "XCCY-BRIDGE",
         leg1,
         leg2,
         finstack_quant_valuations::instruments::NotionalExchange::InitialAndFinal,
         Currency::USD,
     );
-    swap.allow_calendar_fallback = true;
 
     assert_provider(&swap);
 }

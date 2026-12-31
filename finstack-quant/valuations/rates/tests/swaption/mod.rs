@@ -11,3 +11,4 @@ pub mod pricing;
 
 mod bermudan_pricing;
 mod envelope;
+mod qualification_hw_lmm;

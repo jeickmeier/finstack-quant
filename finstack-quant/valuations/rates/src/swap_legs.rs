@@ -437,13 +437,17 @@ pub struct FloatLegSpec {
 
 impl FloatLegSpec {
     /// Observation date on the leg's fixing and registered publication calendars.
-    pub(crate) fn term_reset_date(&self, accrual_start: Date, calendar_id: &str) -> Result<Date> {
+    pub(crate) fn term_reset_date(&self, accrual_start: Date, _calendar_id: &str) -> Result<Date> {
+        let fixing_cal = finstack_quant_cashflows::builder::index_fixing_calendar_id(
+            self.index_id.as_str(),
+            self.fixing_calendar_id.as_deref(),
+        )?;
         finstack_quant_cashflows::builder::term_reset_date(
             self.index_id.as_str(),
             accrual_start,
             self.reset_lag_days,
             Some(self.business_day_convention),
-            Some(self.fixing_calendar_id.as_deref().unwrap_or(calendar_id)),
+            Some(fixing_cal),
         )
     }
 
@@ -465,13 +469,22 @@ impl FloatLegSpec {
     /// * `adjust_accrual_dates` - When `true`, accrual boundaries are moved
     ///   to business days with the leg's business-day convention; when
     ///   `false`, accrual uses the unadjusted roll dates.
+    ///
+    /// # Errors
+    /// Returns an error if the explicit `fixing_calendar_id` (or index default
+    /// fixing calendar) is invalid.
     pub fn schedule_params<'a>(
         &'a self,
         calendar_id: &'a str,
         reset_lag_days: Option<i32>,
         adjust_accrual_dates: bool,
-    ) -> finstack_quant_cashflows::builder::BuildPeriodsParams<'a> {
-        finstack_quant_cashflows::builder::BuildPeriodsParams {
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::BuildPeriodsParams<'a>>
+    {
+        let fixing_calendar_id = finstack_quant_cashflows::builder::index_fixing_calendar_id(
+            self.index_id.as_str(),
+            self.fixing_calendar_id.as_deref(),
+        )?;
+        Ok(finstack_quant_cashflows::builder::BuildPeriodsParams {
             start: self.start,
             end: self.end,
             frequency: self.frequency,
@@ -486,10 +499,10 @@ impl FloatLegSpec {
             day_count: self.day_count,
             payment_lag_days: self.payment_lag_days,
             end_is_termination_date: Some(true),
-            fixing_calendar_id: Some(self.fixing_calendar_id.as_deref().unwrap_or(calendar_id)),
+            fixing_calendar_id: Some(fixing_calendar_id),
             reset_lag_days,
             adjust_accrual_dates,
-        }
+        })
     }
 
     /// The leg's own `calendar_id`, else the weekends-only calendar id.
@@ -665,11 +678,10 @@ mod tests {
     fn floating_period_uses_the_explicit_fixing_calendar() {
         let mut leg = float_leg(date!(2025 - 01 - 02), date!(2025 - 04 - 02));
         leg.fixing_calendar_id = Some("usny".into());
-        let period = finstack_quant_cashflows::builder::build_single_period(leg.schedule_params(
-            "weekends_only",
-            Some(1),
-            false,
-        ))
+        let period = finstack_quant_cashflows::builder::build_single_period(
+            leg.schedule_params("weekends_only", Some(1), false)
+                .expect("schedule params"),
+        )
         .expect("quarterly period with separate calendars");
         // The New York fixing calendar closes on Wednesday 1 January.
         assert_eq!(period.get_reset_date(), Some(date!(2024 - 12 - 31)));

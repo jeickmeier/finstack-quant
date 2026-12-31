@@ -102,14 +102,9 @@ pub fn corporate_collateral() -> CollateralSpec {
     CollateralSpec::new("CORPORATE_BOND", 1_000_000.0, "CORPORATE_BOND_PRICE")
 }
 
-/// Create special collateral with rate adjustment.
-pub fn special_collateral(rate_adjustment_bp: f64) -> CollateralSpec {
-    CollateralSpec::special(
-        "SPECIAL_BOND",
-        500_000.0,
-        "SPECIAL_BOND_PRICE",
-        Some(rate_adjustment_bp),
-    )
+/// Create special collateral (no instrument-owned rate overlay per Rec 15 Cl. 1).
+pub fn special_collateral() -> CollateralSpec {
+    CollateralSpec::special("SPECIAL_BOND", 500_000.0, "SPECIAL_BOND_PRICE")
 }
 
 /// Create undercollateralized position.

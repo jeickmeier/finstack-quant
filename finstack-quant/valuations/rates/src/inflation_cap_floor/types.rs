@@ -511,7 +511,7 @@ impl InflationCapFloor {
                         tenor: None,
                         strike,
                         convention: crate::vol_resolution::QuoteSelection::Exact(convention),
-                        clamp: true,
+                        clamp: false,
                         required_cube_clock: None,
                     },
                 )
@@ -694,4 +694,113 @@ impl finstack_quant_valuations_core::instruments::Instrument for InflationCapFlo
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for InflationCapFloor {}
+impl finstack_quant_cashflows::CashflowScheduleSource for InflationCapFloor {
+    fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
+        Ok(Some(self.notional))
+    }
+
+    fn raw_cashflow_schedule(
+        &self,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+        };
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+
+        use finstack_quant_valuations_core::instruments::Instrument;
+
+        self.validate_for_pricing()?;
+        let model = self.default_model();
+        let convention = match model {
+            ModelKey::Normal => VolatilityConvention::Normal,
+            _ => VolatilityConvention::Lognormal,
+        };
+        let disc = curves.get_discounting(self.discount_curve_id.as_str())?;
+        let strike = self.strike_f64();
+        let mut flows = Vec::new();
+        for (start, end, pay) in self.schedule()? {
+            if pay <= as_of {
+                continue;
+            }
+            let period = self.yoy_rate(curves, as_of, start, end)?;
+            let is_known = period.cpi_start.is_known && period.cpi_end.is_known;
+            let lagged_end = self.lagged_fixing_date(curves, end)?;
+            let t_fix = if is_known {
+                0.0
+            } else {
+                let expiry = match self.volatility_expiry {
+                    InflationVolatilityExpiry::ReferenceDate => lagged_end,
+                    InflationVolatilityExpiry::PublicationDate => {
+                        let mut last_pub = as_of;
+                        for anchor in [&period.cpi_start, &period.cpi_end] {
+                            if !anchor.is_known {
+                                let pub_date = anchor.publication_date.ok_or_else(|| {
+                                    finstack_quant_core::Error::Validation(
+                                        "publication-date inflation volatility requires explicit publication dates for every unpublished CPI anchor".into(),
+                                    )
+                                })?;
+                                last_pub = last_pub.max(pub_date);
+                            }
+                        }
+                        last_pub
+                    }
+                };
+                DayCount::Act365F.signed_year_fraction(as_of, expiry, DayCountContext::default())?
+            };
+            let quote = if t_fix > 0.0 {
+                resolve_volatility(
+                    &self.instrument_pricing_overrides.market_quotes,
+                    curves,
+                    self.vol_surface_id.as_str(),
+                    VolatilityRequest {
+                        expiry: t_fix,
+                        tenor: None,
+                        strike,
+                        convention: crate::vol_resolution::QuoteSelection::Exact(convention),
+                        clamp: false,
+                        required_cube_clock: None,
+                    },
+                )?
+            } else {
+                ResolvedVolatility {
+                    sigma: 0.0,
+                    convention: VolatilityConvention::Normal,
+                }
+            };
+            let df = disc.as_ref().df_between_dates(as_of, pay)?;
+            let pv = price_caplet_quote(
+                CapletFloorletInputs {
+                    is_cap: self.rate_option_type.is_cap(),
+                    notional: self.notional.amount(),
+                    strike,
+                    forward: period.rate,
+                    discount_factor: df,
+                    sigma: quote.sigma,
+                    time_to_fixing: t_fix,
+                    accrual_year_fraction: period.accrual,
+                    currency: self.notional.currency(),
+                },
+                quote,
+            )?;
+            let expected_payoff = if df > 0.0 { pv.amount() / df } else { 0.0 };
+            flows.push(
+                CashFlowParams::new(
+                    pay,
+                    Some(lagged_end),
+                    Money::from_model_value(expected_payoff, self.notional.currency())?,
+                    CFKind::Floating,
+                    period.accrual,
+                    Some(period.rate),
+                )
+                .build()?,
+            );
+        }
+        CashFlowSchedule::from_flows(
+            flows,
+            None,
+            CashFlowMeta::new(CashflowRepresentation::Projected),
+        )
+    }
+}

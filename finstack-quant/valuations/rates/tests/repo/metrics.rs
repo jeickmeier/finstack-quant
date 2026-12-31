@@ -199,23 +199,6 @@ fn test_time_to_maturity_at_maturity() {
 }
 
 #[test]
-fn test_implied_collateral_return_metric() {
-    let repo = create_test_repo();
-    let context = create_standard_market_context();
-    let mut mctx = create_metric_context(repo, context, date(2025, 1, 10));
-
-    let registry = RATES.metrics();
-    let results = registry
-        .compute(&[MetricId::ImpliedCollateralReturn], &mut mctx)
-        .unwrap();
-
-    let implied_return = results.get(&MetricId::ImpliedCollateralReturn).unwrap();
-
-    // For adequately collateralized repo, should be near zero
-    assert!(implied_return.abs() < 0.1);
-}
-
-#[test]
 fn test_dv01_metric() {
     let repo = create_test_repo();
     let context = create_standard_market_context();
@@ -413,7 +396,10 @@ fn test_metrics_registry_has_repo_metrics() {
     assert!(registry.has_metric(MetricId::Dv01));
     assert!(registry.has_metric(MetricId::FundingRisk));
     assert!(registry.has_metric(MetricId::TimeToMaturity));
-    assert!(registry.has_metric(MetricId::ImpliedCollateralReturn));
+    assert!(!registry.is_applicable(
+        &MetricId::ImpliedCollateralReturn,
+        finstack_quant_valuations_core::pricer::InstrumentType::Repo
+    ));
     assert!(registry.has_metric(MetricId::Theta));
     assert!(registry.has_metric(MetricId::Accrued));
     assert!(registry.has_metric(MetricId::BucketedDv01));
@@ -511,7 +497,6 @@ fn test_metric_date_handling_uses_adjusted_dates() {
     let metrics = vec![
         MetricId::TimeToMaturity,
         MetricId::Accrued,
-        MetricId::ImpliedCollateralReturn,
         MetricId::RepoInterest,
     ];
 
@@ -537,19 +522,6 @@ fn test_metric_date_handling_uses_adjusted_dates() {
         "Accrued interest should be identical: weekend={}, adjusted={}",
         accrued_weekend,
         accrued_adjusted
-    );
-
-    let implied_weekend = results_weekend
-        .get(&MetricId::ImpliedCollateralReturn)
-        .unwrap();
-    let implied_adjusted = results_adjusted
-        .get(&MetricId::ImpliedCollateralReturn)
-        .unwrap();
-    assert!(
-        (implied_weekend - implied_adjusted).abs() < 1e-9,
-        "ImpliedCollateralReturn should be identical: weekend={}, adjusted={}",
-        implied_weekend,
-        implied_adjusted
     );
 
     let interest_weekend = results_weekend.get(&MetricId::RepoInterest).unwrap();

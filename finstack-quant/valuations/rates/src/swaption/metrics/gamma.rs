@@ -9,13 +9,11 @@
 //! Positive time retains the analytic model Greek, however short the horizon.
 //! Expired contracts return zero. Live contracts at zero volatility have unavailable quote Greeks.
 
-//! # Cash-settled (ParYield) limitation — frozen annuity
+//! # Cash-settled (ParYield) annuity derivatives
 //!
-//! As with delta, the annuity is treated as a constant. For cash-settled
-//! ParYield swaptions the cash annuity `A(F)` depends on the forward swap
-//! rate, so the true gamma carries additional `A'(F)` / `A''(F)` terms that
-//! this analytic calculator drops (frozen-annuity approximation). Use
-//! bump-and-revalue greeks where those terms matter.
+//! For cash-settled ParYield swaptions, `cash_greeks` includes the exact first
+//! and second derivatives of `A(F)` and reports
+//! `N * (A(F) * U_FF + 2 * A'(F) * U_F + A''(F) * U)`.
 
 use crate::swaption::Swaption;
 use finstack_quant_core::Result;

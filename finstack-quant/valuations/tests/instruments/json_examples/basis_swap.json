@@ -1,7 +1,6 @@
 {
   "instrument": {
     "spec": {
-      "allow_calendar_fallback": false,
       "allow_same_curve": false,
       "attributes": {},
       "id": "BASIS-SWAP-USD-3M1M-5Y",

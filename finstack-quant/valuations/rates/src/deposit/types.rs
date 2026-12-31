@@ -109,9 +109,6 @@ pub struct Deposit {
     /// Business day convention for date adjustments.
     ///
     /// Used to adjust the effective start/end dates to valid business days.
-    /// Default: `ModifiedFollowing` (standard money market convention).
-    #[builder(default = BusinessDayConvention::ModifiedFollowing)]
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::bdc_modified_following")]
     pub business_day_convention: BusinessDayConvention,
 
     /// Optional holiday calendar identifier for business day logic.
@@ -136,6 +133,7 @@ impl Deposit {
             .start_date(date!(2024 - 01 - 03))
             .maturity(date!(2024 - 07 - 01))
             .day_count(DayCount::Act360)
+            .business_day_convention(BusinessDayConvention::ModifiedFollowing)
             .fixed_rate_opt(Decimal::try_from(0.045).ok())
             .discount_curve_id(CurveId::new("USD-OIS"))
             .attributes(Attributes::new())
@@ -245,14 +243,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for Deposit {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-/// Minimum reasonable deposit rate (-10% = -1000 bp).
-/// Rates below this are likely data errors or misconfigured instruments.
-const MIN_REASONABLE_RATE: f64 = -0.10;
-
-/// Maximum reasonable deposit rate (100% = 10000 bp).
-/// Rates above this are likely data errors or misconfigured instruments.
-const MAX_REASONABLE_RATE: f64 = 1.0;
-
 impl Deposit {
     /// Validate the deposit parameters.
     ///
@@ -260,7 +250,7 @@ impl Deposit {
     /// - End date is after start date (raw dates)
     /// - Effective end date is after effective start date (after BDC adjustments)
     /// - Notional is positive
-    /// - Quote rate (if set) is within reasonable bounds (logs warning if not)
+    /// - Quote rate (if set) is finite
     ///
     /// This is called automatically during cashflow generation and pricing.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
@@ -291,26 +281,8 @@ impl Deposit {
             )
         })?;
 
-        // Warn about extreme rates (don't fail, as they may be intentional)
         if let Some(r) = self.fixed_rate {
-            let r_f64 = r.as_f64();
-            if crate::rate_validation::rate_outside_range(
-                r_f64,
-                MIN_REASONABLE_RATE,
-                MAX_REASONABLE_RATE,
-            ) {
-                tracing::warn!(
-                    deposit_id = %self.id,
-                    fixed_rate = r_f64,
-                    min_bound = MIN_REASONABLE_RATE,
-                    max_bound = MAX_REASONABLE_RATE,
-                    "Deposit quote rate {:.4} ({:.0} bp) is outside typical range [{:.0}%, {:.0}%]",
-                    r_f64,
-                    r_f64 * 10000.0,
-                    MIN_REASONABLE_RATE * 100.0,
-                    MAX_REASONABLE_RATE * 100.0
-                );
-            }
+            validation::validate_f64_finite(r.as_f64(), "Deposit fixed_rate")?;
         }
 
         Ok(())
@@ -385,8 +357,9 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Deposit {
             })
         })?;
         let r = r.as_f64();
-        let redemption = self.notional.checked_mul_f64(1.0 + r * yf)?;
-        let interest = redemption.checked_sub(self.notional)?;
+        let growth = 1.0 + r * yf;
+        validation::validate_f64_positive(growth, "deposit growth factor (1 + r * alpha)")?;
+        let interest = self.notional.checked_mul_f64(r * yf)?;
         let flows = vec![
             {
                 // The opening notional already holds this principal (record
@@ -463,6 +436,7 @@ mod tests {
             .maturity(date!(2025 - 07 - 02))
             .fixed_rate_opt(Decimal::try_from(0.045).ok())
             .day_count(DayCount::Act360)
+            .business_day_convention(BusinessDayConvention::ModifiedFollowing)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .attributes(Attributes::new())
             .build()
@@ -511,6 +485,7 @@ mod tests {
                 .maturity(maturity)
                 .fixed_rate_opt(Some(Decimal::try_from(0.05).expect("rate")))
                 .day_count(DayCount::Act360)
+                .business_day_convention(BusinessDayConvention::ModifiedFollowing)
                 .discount_curve_id("DISC".into())
                 .build()
                 .expect("deposit");

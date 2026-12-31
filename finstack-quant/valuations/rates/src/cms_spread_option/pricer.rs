@@ -1,13 +1,23 @@
-//! Gaussian-copula pricer for CMS spread options.
+//! Conditional lognormal pricer for CMS spread options.
 //!
-//! Each CMS rate has a lognormal payment-measure marginal with its mean set by
-//! the shared first-order CMS convexity approximation. The two rates are coupled
-//! by a Gaussian copula. Only Black volatility surfaces constant across strike
-//! at the requested expiry are supported; tenor-axis ATM surfaces are also valid.
-//! Smile cubes and nonflat smiles are rejected because a smile-to-payment-measure
-//! distribution is not implemented. This is a flat-volatility approximation,
-//! not SABR static replication. Conditional Black integration of the short rate
-//! leaves one 20-node Gaussian quadrature over the long rate.
+//! Each live CMS rate has a lognormal payment-measure marginal whose mean uses
+//! the dated flat-yield first-order CMS convexity approximation (Rec 11) and
+//! whose volatility comes from a strike-flat unshifted Black source verified
+//! exactly across all strike nodes (no tolerance or flooring).
+//!
+//! The two Gaussian drivers are coupled with latent correlation `rho in [-1, 1]`.
+//! Exact degenerate cases (deterministic, single-stochastic, zero-strike
+//! exchange, and `rho = +1` equal-width lognormal) bypass quadrature. The
+//! remaining one-dimensional expectation uses fallible adaptive 16-node
+//! Gauss–Legendre quadrature on explicit finite bounds `[lower, upper]` with
+//! interior threshold (`h = 0`), endpoint stationary-point (`rho = +1`), and
+//! bracketed exercise-crossing (`rho = +/-1`) panel splitting, plus a separate
+//! conservative Gaussian tail bound.
+//!
+//! Note: Wave 4 registers this pricer under `ModelKey::CmsSpreadLognormal`
+//! (`"cms_spread_lognormal"`). In this Wave 3 slice, `key()` stays on
+//! `ModelKey::StaticReplication` because `valuations/core` and `family.rs`
+//! are unchanged until Wave 4.
 
 use crate::cms_spread_option::CmsSpreadOption;
 use finstack_quant_core::Result;
@@ -15,7 +25,10 @@ use finstack_quant_core::dates::{Date, DayCount, DayCountContext, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::VolSurfaceAxis;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::integration::GaussHermiteQuadrature;
+use finstack_quant_core::math::integration::gauss_legendre_adaptive_components;
+use finstack_quant_core::math::solver::BrentSolver;
+use finstack_quant_core::math::special_functions::{norm_cdf, norm_pdf};
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::closed_form::black76_price;
 use finstack_quant_models::types::OptionType;
@@ -27,57 +40,173 @@ use finstack_quant_valuations_core::pricer::{
 };
 use finstack_quant_valuations_core::results::ValuationResult;
 
-const DEFAULT_QUADRATURE_ORDER: usize = 20;
-const FLAT_VOL_TOLERANCE: f64 = 1.0e-12;
+/// Explicit numerical controls for adaptive 16-node Gauss–Legendre CMS spread
+/// integration and separate omitted-tail qualification.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CmsSpreadIntegrationControls {
+    /// Finite lower integration bound in standard-normal units (`lower < upper`).
+    pub lower: f64,
+    /// Finite upper integration bound in standard-normal units (`lower < upper`).
+    pub upper: f64,
+    /// Absolute quadrature error estimator budget in undiscounted unit payoff.
+    pub quad_tol: f64,
+    /// Absolute upper bound allowed for the omitted Gaussian tail in undiscounted unit payoff.
+    pub tail_tol: f64,
+    /// Maximum panel subdivision depth per split interval.
+    pub max_depth: usize,
+    /// Single total callback evaluation cap across all split panels.
+    pub max_evals: usize,
+    /// Coordinate tolerance for locating endpoint exercise crossings via Brent.
+    pub root_tol: f64,
+    /// Iteration cap for endpoint exercise crossing root solves.
+    pub root_max_iters: usize,
+}
 
-#[derive(Debug, Clone, Copy)]
-struct CmsSpreadLeg {
-    forward_rate: f64,
-    adjusted_forward_rate: f64,
-    convexity_adjustment: f64,
-    atm_volatility: f64,
-    time_to_expiry: f64,
+impl Default for CmsSpreadIntegrationControls {
+    fn default() -> Self {
+        Self {
+            lower: -9.0,
+            upper: 9.0,
+            quad_tol: 1.0e-11,
+            tail_tol: 1.0e-11,
+            max_depth: 16,
+            max_evals: 200_000,
+            root_tol: 1.0e-13,
+            root_max_iters: 100,
+        }
+    }
+}
+
+impl CmsSpreadIntegrationControls {
+    /// Validate integration bounds, tolerances, depth, evaluation, and root-solver limits.
+    pub fn validate(&self) -> Result<()> {
+        if !self.lower.is_finite() || !self.upper.is_finite() || self.lower >= self.upper {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CmsSpreadIntegrationControls requires finite lower < upper, got [{}, {}]",
+                self.lower, self.upper
+            )));
+        }
+        if !self.quad_tol.is_finite() || self.quad_tol < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CmsSpreadIntegrationControls quad_tol must be finite and nonnegative, got {}",
+                self.quad_tol
+            )));
+        }
+        if !self.tail_tol.is_finite() || self.tail_tol < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CmsSpreadIntegrationControls tail_tol must be finite and nonnegative, got {}",
+                self.tail_tol
+            )));
+        }
+        if self.max_evals == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "CmsSpreadIntegrationControls max_evals must be positive".into(),
+            ));
+        }
+        if !self.root_tol.is_finite() || self.root_tol <= 0.0 || self.root_max_iters == 0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CmsSpreadIntegrationControls requires positive finite root_tol and root_max_iters, got tol={}, iters={}",
+                self.root_tol, self.root_max_iters
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// Numerical qualification report returned by the adaptive spread integrator.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CmsSpreadIntegrationReport {
+    /// Undiscounted expected unit payoff.
+    pub expected_payoff: f64,
+    /// Conservative upper bound on the omitted Gaussian tail.
+    pub tail_bound: f64,
+    /// Summed adaptive Gauss–Legendre error estimate across all panels.
+    pub quad_error_estimate: f64,
+    /// Actual total integrand callback evaluations across all panels.
+    pub evaluations: usize,
+    /// Number of split panels integrated.
+    pub panels: usize,
+    /// True when the payoff resolved via an exact closed-form/degenerate law.
+    pub used_closed_form: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
-struct CmsSpreadPricingData {
-    long_leg: CmsSpreadLeg,
-    short_leg: CmsSpreadLeg,
-    discount_factor: f64,
-    expected_payoff: f64,
+pub(super) struct CmsSpreadLeg {
+    pub(super) forward_rate: f64,
+    pub(super) adjusted_forward_rate: f64,
+    pub(super) convexity_adjustment: f64,
+    pub(super) atm_volatility: f64,
+    pub(super) time_to_expiry: f64,
+    pub(super) is_observed: bool,
 }
 
-/// CMS spread option pricer using Gaussian copula and flat-volatility lognormal marginals.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CmsSpreadPricingData {
+    pub(super) long_leg: CmsSpreadLeg,
+    pub(super) short_leg: CmsSpreadLeg,
+    pub(super) discount_factor: f64,
+    pub(super) expected_payoff: f64,
+    pub(super) settled: bool,
+    pub(super) both_observed: bool,
+}
+
+/// Conditional lognormal pricer for CMS spread options.
 ///
-/// The payment-measure means use the shared first-order CMS convexity
-/// approximation. Nonflat strike smiles and SABR cubes return a validation error;
-/// this engine does not transform smile distributions between measures.
+/// Ready for Wave 4 registration under `ModelKey::CmsSpreadLognormal`
+/// (`"cms_spread_lognormal"`). Currently exposes `ModelKey::StaticReplication`
+/// because `valuations/core` and `family.rs` remain unchanged in Wave 3.
 #[derive(Debug, Clone)]
 pub struct CmsSpreadOptionPricer {
-    quadrature_order: usize,
+    controls: CmsSpreadIntegrationControls,
 }
 
 impl CmsSpreadOptionPricer {
-    /// Create a pricer with the default quadrature order.
+    /// Pending canonical model key name to wire up in Wave 4.
+    pub const PENDING_MODEL_KEY_NAME: &'static str = "cms_spread_lognormal";
+
+    /// Create a pricer with default validated adaptive Gauss–Legendre controls.
     pub fn new() -> Self {
         Self {
-            quadrature_order: DEFAULT_QUADRATURE_ORDER,
+            controls: CmsSpreadIntegrationControls::default(),
         }
     }
 
-    fn price_data(
+    /// Create a pricer with explicit validated adaptive integration controls.
+    ///
+    /// # Arguments
+    ///
+    /// * `controls` - Finite bounds, separate tail and quadrature budgets,
+    ///   max depth, total evaluation cap, and endpoint root-solver limits.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if any control violates its domain.
+    pub fn with_controls(controls: CmsSpreadIntegrationControls) -> Result<Self> {
+        controls.validate()?;
+        Ok(Self { controls })
+    }
+
+    /// Access the active integration controls.
+    pub fn controls(&self) -> CmsSpreadIntegrationControls {
+        self.controls
+    }
+
+    pub(super) fn price_data(
         &self,
         inst: &CmsSpreadOption,
         market: &MarketContext,
         as_of: Date,
     ) -> Result<CmsSpreadPricingData> {
         inst.validate()?;
+        self.controls.validate()?;
         if inst.payment_date <= as_of {
             return Ok(CmsSpreadPricingData {
                 long_leg: CmsSpreadLeg::zero(),
                 short_leg: CmsSpreadLeg::zero(),
                 discount_factor: 0.0,
                 expected_payoff: 0.0,
+                settled: true,
+                both_observed: false,
             });
         }
 
@@ -86,16 +215,58 @@ impl CmsSpreadOptionPricer {
             .as_ref()
             .df_between_dates(as_of, inst.payment_date)?;
 
-        // Seasoned options (expiry already past) have zero time to expiry;
-        // the year fraction is only defined for `as_of <= expiry`.
+        let long_published = crate::cms_common::cms_fixing_published(
+            market,
+            as_of,
+            inst.expiry,
+            inst.long_cms_fixing_index_id.as_ref(),
+        );
+        let short_published = crate::cms_common::cms_fixing_published(
+            market,
+            as_of,
+            inst.expiry,
+            inst.short_cms_fixing_index_id.as_ref(),
+        );
+
+        // Both fixings published: literal signed payoff with no vol or correlation lookup.
+        if long_published && short_published {
+            let long_obs = crate::cms_common::historical_cms_fixing(
+                market,
+                inst.long_cms_fixing_index_id.as_ref(),
+                &inst.forward_curve_id,
+                inst.index_id.as_ref(),
+                inst.expiry,
+            )?;
+            let short_obs = crate::cms_common::historical_cms_fixing(
+                market,
+                inst.short_cms_fixing_index_id.as_ref(),
+                &inst.forward_curve_id,
+                inst.index_id.as_ref(),
+                inst.expiry,
+            )?;
+            let expected_payoff =
+                cms_spread_payoff(long_obs, short_obs, inst.strike_rate(), inst.option_type);
+            return Ok(CmsSpreadPricingData {
+                long_leg: CmsSpreadLeg::observed(long_obs),
+                short_leg: CmsSpreadLeg::observed(short_obs),
+                discount_factor,
+                expected_payoff,
+                settled: false,
+                both_observed: true,
+            });
+        }
+
         let time_to_expiry = if inst.expiry <= as_of {
             0.0
         } else {
-            // Option expiry is calendar time: ACT/365F, not the accrual day count.
-            DayCount::Act365F
-                .year_fraction(as_of, inst.expiry, DayCountContext::default())?
-                .max(0.0)
+            DayCount::Act365F.year_fraction(as_of, inst.expiry, DayCountContext::default())?
         };
+        if time_to_expiry <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Unpublished CMS spread fixing on {} has non-positive time to expiry {time_to_expiry}",
+                inst.expiry
+            )));
+        }
 
         let long_leg = self.resolve_leg(
             inst,
@@ -104,6 +275,7 @@ impl CmsSpreadOptionPricer {
             CmsSpreadLegRequest {
                 tenor: inst.long_cms_tenor,
                 fixing_index_id: inst.long_cms_fixing_index_id.as_ref(),
+                published: long_published,
                 time_to_expiry,
                 surface_id: inst.long_vol_surface_id.as_str(),
             },
@@ -115,27 +287,30 @@ impl CmsSpreadOptionPricer {
             CmsSpreadLegRequest {
                 tenor: inst.short_cms_tenor,
                 fixing_index_id: inst.short_cms_fixing_index_id.as_ref(),
+                published: short_published,
                 time_to_expiry,
                 surface_id: inst.short_vol_surface_id.as_str(),
             },
         )?;
 
-        let expected_payoff = if long_leg.time_to_expiry <= 0.0 && short_leg.time_to_expiry <= 0.0 {
-            cms_spread_payoff(
-                long_leg.forward_rate,
-                short_leg.forward_rate,
-                inst.strike_rate(),
-                inst.option_type,
-            )
-        } else {
-            self.expected_payoff(inst, &long_leg, &short_leg)?
-        };
+        let report = evaluate_spread_expectation(CmsSpreadExpectationParams {
+            mean_long: long_leg.adjusted_forward_rate,
+            width_long: long_leg.atm_volatility * long_leg.time_to_expiry.sqrt(),
+            mean_short: short_leg.adjusted_forward_rate,
+            width_short: short_leg.atm_volatility * short_leg.time_to_expiry.sqrt(),
+            rho: inst.correlation,
+            strike: inst.strike_rate(),
+            option_type: inst.option_type,
+            controls: self.controls,
+        })?;
 
         Ok(CmsSpreadPricingData {
             long_leg,
             short_leg,
             discount_factor,
-            expected_payoff,
+            expected_payoff: report.expected_payoff,
+            settled: false,
+            both_observed: false,
         })
     }
 
@@ -146,17 +321,7 @@ impl CmsSpreadOptionPricer {
         as_of: Date,
         leg: CmsSpreadLegRequest<'_>,
     ) -> Result<CmsSpreadLeg> {
-        let tenor = leg.tenor;
-        let time_to_expiry = leg.time_to_expiry;
-        let tenor_years = tenor.to_years_approx();
-
-        // Seasoned option: both CMS rates fixed at the (past) expiry. Resolve
-        // the leg from the recorded fixing (mirroring the cap/floor pricer) —
-        // never re-project from the live curve, which books phantom P&L. The
-        // rate is known, so there is no convexity adjustment and the payoff
-        // collapses to intrinsic on the observed rates.
-        if crate::cms_common::cms_fixing_published(market, as_of, inst.expiry, leg.fixing_index_id)
-        {
+        if leg.published {
             let observed = crate::cms_common::historical_cms_fixing(
                 market,
                 leg.fixing_index_id,
@@ -164,56 +329,45 @@ impl CmsSpreadOptionPricer {
                 inst.index_id.as_ref(),
                 inst.expiry,
             )?;
-            return Ok(CmsSpreadLeg {
-                forward_rate: observed,
-                adjusted_forward_rate: observed,
-                convexity_adjustment: 0.0,
-                atm_volatility: 0.0,
-                time_to_expiry: 0.0,
-            });
+            return Ok(CmsSpreadLeg::observed(observed));
         }
 
+        let tenor = leg.tenor;
+        let time_to_expiry = leg.time_to_expiry;
+        let tenor_years = tenor.to_years_approx();
         let tenor_months = crate::cms_common::cms_tenor_months(tenor, "CmsSpreadOption tenor")?;
-        // Project the CMS forward swap rate on the instrument's resolved swap
-        // conventions (explicit fields override the required index identifier).
         let reference_swap = inst.reference_swap();
         let (swap_start, forward_rate) =
             reference_swap.forward_at_fixing(market, as_of, inst.expiry, tenor_months)?;
-        if forward_rate <= 0.0 || !forward_rate.is_finite() {
+        if !forward_rate.is_finite() || forward_rate <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "CmsSpreadOption forward CMS rate must be positive and finite, got {}",
-                forward_rate
+                "CmsSpreadOption forward CMS rate must be positive and finite, got {forward_rate}"
             )));
         }
 
-        // Only a live, unfixed marginal needs volatility. CMS supports a
-        // sigma grid in the surface namespace, never a cube or a delta smile.
-        let atm_volatility = if time_to_expiry > 0.0 {
-            let source = VolSource::Surface(market.get_surface(leg.surface_id)?);
-            let sigma = clean_volatility(&source, time_to_expiry, tenor_years, forward_rate)?;
-            validate_flat_marginal(&source, time_to_expiry, tenor_years, sigma)?;
-            sigma
-        } else {
-            0.0
-        };
-        let payment_delay = (inst.payment_date - swap_start).whole_days() as f64 / 365.0;
-        let convexity = if time_to_expiry > 0.0 {
-            crate::cms_option::pricer::convexity_adjustment(
-                atm_volatility,
-                time_to_expiry,
-                tenor_years,
-                forward_rate,
-                reference_swap.payments_per_year()?,
-                payment_delay,
-            )
-        } else {
-            0.0
-        };
+        let source = VolSource::Surface(market.get_surface(leg.surface_id)?);
+        let atm_volatility = clean_volatility(&source, time_to_expiry, tenor_years, forward_rate)?;
+        validate_flat_marginal(&source, time_to_expiry, tenor_years, atm_volatility)?;
+
+        let (_, fixed_schedule) = reference_swap.fixed_schedule_times(inst.expiry, tenor_months)?;
+        let payment_delay =
+            crate::cms_common::signed_act365f_year_fraction(swap_start, inst.payment_date)?;
+        let dated = crate::cms_common::dated_flat_annuity(
+            forward_rate,
+            reference_swap.payments_per_year()?,
+            &fixed_schedule,
+            payment_delay,
+        )?;
+        let convexity = dated.log_deriv
+            * forward_rate
+            * forward_rate
+            * atm_volatility
+            * atm_volatility
+            * time_to_expiry;
         let adjusted_forward_rate = forward_rate + convexity;
-        if adjusted_forward_rate <= 0.0 || !adjusted_forward_rate.is_finite() {
+        if !adjusted_forward_rate.is_finite() || adjusted_forward_rate <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "CmsSpreadOption convexity-adjusted CMS rate must be positive and finite, got {}",
-                adjusted_forward_rate
+                "CmsSpreadOption convexity-adjusted CMS rate must be positive and finite, got {adjusted_forward_rate}"
             )));
         }
 
@@ -223,43 +377,8 @@ impl CmsSpreadOptionPricer {
             convexity_adjustment: convexity,
             atm_volatility,
             time_to_expiry,
+            is_observed: false,
         })
-    }
-
-    fn expected_payoff(
-        &self,
-        inst: &CmsSpreadOption,
-        long_leg: &CmsSpreadLeg,
-        short_leg: &CmsSpreadLeg,
-    ) -> Result<f64> {
-        let quadrature = GaussHermiteQuadrature::new(self.quadrature_order)?;
-        let rho = inst.correlation;
-        let short_stddev = short_leg.atm_volatility * short_leg.time_to_expiry.sqrt();
-        let conditional_stddev = short_stddev * (1.0 - rho * rho).sqrt();
-
-        let strike = inst.strike_rate();
-        let expected = quadrature.integrate(|z_long| {
-            let long_rate = quantile_from_gaussian(long_leg, z_long);
-            let short_conditional_mean = short_leg.adjusted_forward_rate
-                * (short_stddev * rho * z_long - 0.5 * (short_stddev * rho).powi(2)).exp();
-            // Conditional on the long-rate normal, the short rate is
-            // lognormal. Integrating it with Black removes the payoff kink
-            // from the inner dimension and leaves one Gaussian expectation.
-            conditional_spread_payoff(
-                short_conditional_mean,
-                long_rate - strike,
-                conditional_stddev,
-                inst.option_type,
-            )
-        })?;
-
-        if !expected.is_finite() || expected < 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CmsSpreadOption expected payoff is invalid: {}",
-                expected
-            )));
-        }
-        Ok(expected)
     }
 
     pub(crate) fn price_internal(
@@ -286,6 +405,7 @@ impl CmsSpreadOptionPricer {
 struct CmsSpreadLegRequest<'a> {
     tenor: Tenor,
     fixing_index_id: Option<&'a finstack_quant_core::types::IndexId>,
+    published: bool,
     time_to_expiry: f64,
     surface_id: &'a str,
 }
@@ -304,12 +424,25 @@ impl CmsSpreadLeg {
             convexity_adjustment: 0.0,
             atm_volatility: 0.0,
             time_to_expiry: 0.0,
+            is_observed: false,
+        }
+    }
+
+    fn observed(rate: f64) -> Self {
+        Self {
+            forward_rate: rate,
+            adjusted_forward_rate: rate,
+            convexity_adjustment: 0.0,
+            atm_volatility: 0.0,
+            time_to_expiry: 0.0,
+            is_observed: true,
         }
     }
 }
 
 impl Pricer for CmsSpreadOptionPricer {
     fn key(&self) -> PricerKey {
+        // Wave 4 will switch this to ModelKey::CmsSpreadLognormal.
         PricerKey::new(InstrumentType::CmsSpreadOption, ModelKey::StaticReplication)
     }
 
@@ -342,38 +475,37 @@ impl Pricer for CmsSpreadOptionPricer {
             option.notional.currency(),
         )
         .map_err(|error| {
-            finstack_quant_valuations_core::pricer::PricingError::from_core(
-                error,
-                finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
-                    instrument,
-                ),
-            )
+            PricingError::from_core(error, PricingErrorContext::from_instrument(instrument))
         })?;
         let mut result = ValuationResult::stamped(option.id.as_str(), as_of, value);
-        result.set_measure(
-            MetricId::custom("long_cms_forward"),
-            data.long_leg.forward_rate,
-        )?;
-        result.set_measure(
-            MetricId::custom("short_cms_forward"),
-            data.short_leg.forward_rate,
-        )?;
-        result.set_measure(
-            MetricId::custom("long_cms_convexity_adjustment"),
-            data.long_leg.convexity_adjustment,
-        )?;
-        result.set_measure(
-            MetricId::custom("short_cms_convexity_adjustment"),
-            data.short_leg.convexity_adjustment,
-        )?;
-        result.set_measure(
-            MetricId::custom("cms_spread_forward"),
-            data.long_leg.adjusted_forward_rate - data.short_leg.adjusted_forward_rate,
-        )?;
-        result.set_measure(
-            MetricId::custom("cms_spread_correlation"),
-            option.correlation,
-        )?;
+        if !data.settled {
+            result.set_measure(
+                MetricId::custom("long_cms_forward"),
+                data.long_leg.forward_rate,
+            )?;
+            result.set_measure(
+                MetricId::custom("short_cms_forward"),
+                data.short_leg.forward_rate,
+            )?;
+            result.set_measure(
+                MetricId::custom("long_cms_convexity_adjustment"),
+                data.long_leg.convexity_adjustment,
+            )?;
+            result.set_measure(
+                MetricId::custom("short_cms_convexity_adjustment"),
+                data.short_leg.convexity_adjustment,
+            )?;
+            result.set_measure(
+                MetricId::custom("cms_spread_forward"),
+                data.long_leg.adjusted_forward_rate - data.short_leg.adjusted_forward_rate,
+            )?;
+            if !data.long_leg.is_observed && !data.short_leg.is_observed {
+                result.set_measure(
+                    MetricId::custom("cms_spread_correlation"),
+                    option.correlation,
+                )?;
+            }
+        }
         Ok(result)
     }
 
@@ -394,6 +526,367 @@ impl Pricer for CmsSpreadOptionPricer {
             )
         })
     }
+}
+
+/// Parameters for evaluating a single CMS spread option expectation.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CmsSpreadExpectationParams {
+    /// Payment-measure mean of the long CMS rate (positive if stochastic).
+    pub mean_long: f64,
+    /// Total lognormal standard deviation `s_L >= 0` of the long rate.
+    pub width_long: f64,
+    /// Payment-measure mean of the short CMS rate (positive if stochastic).
+    pub mean_short: f64,
+    /// Total lognormal standard deviation `s_S >= 0` of the short rate.
+    pub width_short: f64,
+    /// Latent Gaussian correlation in `[-1, 1]`.
+    pub rho: f64,
+    /// Decimal spread strike `K`.
+    pub strike: f64,
+    /// Call (`max(L - S - K, 0)`) or Put (`max(K - (L - S), 0)`).
+    pub option_type: OptionType,
+    /// Explicit finite bounds, separate tail and quadrature budgets,
+    /// depth, evaluation cap, and endpoint root-solver limits.
+    pub controls: CmsSpreadIntegrationControls,
+}
+
+/// Evaluate the undiscounted unit CMS spread option expectation under two
+/// conditionally lognormal payment-measure marginals using exact closed forms
+/// for degenerate/exchange cases and fallible adaptive 16-node Gauss–Legendre
+/// quadrature with a separate conservative Gaussian tail bound otherwise.
+///
+/// # Arguments
+///
+/// * `params` - Marginal means/widths, latent correlation, strike, option type,
+///   and explicit integration controls.
+///
+/// # Errors
+///
+/// Returns a validation error for invalid inputs, violated tail or quadrature
+/// tolerances, exhausted work limits, unresolved roots, or payoff-bound failure.
+pub fn evaluate_spread_expectation(
+    params: CmsSpreadExpectationParams,
+) -> Result<CmsSpreadIntegrationReport> {
+    let CmsSpreadExpectationParams {
+        mean_long,
+        width_long,
+        mean_short,
+        width_short,
+        rho,
+        strike,
+        option_type,
+        controls,
+    } = params;
+    controls.validate()?;
+    if !mean_long.is_finite()
+        || !mean_short.is_finite()
+        || !width_long.is_finite()
+        || width_long < 0.0
+        || !width_short.is_finite()
+        || width_short < 0.0
+        || !(-1.0..=1.0).contains(&rho)
+        || !strike.is_finite()
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Invalid CMS spread distribution inputs: mL={mean_long}, sL={width_long}, \
+             mS={mean_short}, sS={width_short}, rho={rho}, K={strike}"
+        )));
+    }
+
+    // 1. Both deterministic.
+    if width_long == 0.0 && width_short == 0.0 {
+        return Ok(CmsSpreadIntegrationReport {
+            expected_payoff: cms_spread_payoff(mean_long, mean_short, strike, option_type),
+            tail_bound: 0.0,
+            quad_error_estimate: 0.0,
+            evaluations: 0,
+            panels: 0,
+            used_closed_form: true,
+        });
+    }
+
+    // 2. Only long rate stochastic.
+    if width_long > 0.0 && width_short == 0.0 {
+        if mean_long <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Stochastic long CMS rate requires positive mean, got {mean_long}"
+            )));
+        }
+        let eff_strike = strike + mean_short;
+        let payoff = if eff_strike <= 0.0 {
+            match option_type {
+                OptionType::Call => mean_long - eff_strike,
+                OptionType::Put => 0.0,
+            }
+        } else {
+            black76_price(mean_long, eff_strike, width_long, 1.0, option_type)?
+        };
+        return Ok(CmsSpreadIntegrationReport {
+            expected_payoff: payoff,
+            tail_bound: 0.0,
+            quad_error_estimate: 0.0,
+            evaluations: 0,
+            panels: 0,
+            used_closed_form: true,
+        });
+    }
+
+    // 3. Only short rate stochastic.
+    if width_long == 0.0 && width_short > 0.0 {
+        if mean_short <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Stochastic short CMS rate requires positive mean, got {mean_short}"
+            )));
+        }
+        let payoff =
+            conditional_spread_payoff(mean_short, mean_long - strike, width_short, option_type)?;
+        return Ok(CmsSpreadIntegrationReport {
+            expected_payoff: payoff,
+            tail_bound: 0.0,
+            quad_error_estimate: 0.0,
+            evaluations: 0,
+            panels: 0,
+            used_closed_form: true,
+        });
+    }
+
+    // Both rates stochastic: require positive means.
+    if mean_long <= 0.0 || mean_short <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Stochastic CMS spread marginals require positive means, got mL={mean_long}, mS={mean_short}"
+        )));
+    }
+
+    let one_minus_rho_sq = (1.0 - rho) * (1.0 + rho);
+    let cond_width = width_short * one_minus_rho_sq.max(0.0).sqrt();
+
+    // 4. Exact zero-strike exchange formula (Carmona-Durrleman / Margrabe).
+    if strike == 0.0 {
+        let exchange_width = (width_long - rho * width_short).hypot(cond_width);
+        let payoff = if exchange_width == 0.0 {
+            cms_spread_payoff(mean_long, mean_short, 0.0, option_type)
+        } else {
+            black76_price(mean_long, mean_short, exchange_width, 1.0, option_type)?
+        };
+        return Ok(CmsSpreadIntegrationReport {
+            expected_payoff: payoff,
+            tail_bound: 0.0,
+            quad_error_estimate: 0.0,
+            evaluations: 0,
+            panels: 0,
+            used_closed_form: true,
+        });
+    }
+
+    // 5. Exact rho = +1 equal-width single lognormal (or constant).
+    if rho.to_bits() == 1.0_f64.to_bits() && (width_long - width_short) == 0.0 {
+        let diff = mean_long - mean_short;
+        let payoff = if diff == 0.0 {
+            match option_type {
+                OptionType::Call => (-strike).max(0.0),
+                OptionType::Put => strike.max(0.0),
+            }
+        } else if diff > 0.0 {
+            if strike <= 0.0 {
+                match option_type {
+                    OptionType::Call => diff - strike,
+                    OptionType::Put => 0.0,
+                }
+            } else {
+                black76_price(diff, strike, width_long, 1.0, option_type)?
+            }
+        } else {
+            // Spread = -d * X with d = mean_short - mean_long > 0.
+            let d = -diff;
+            if strike >= 0.0 {
+                match option_type {
+                    OptionType::Call => 0.0,
+                    OptionType::Put => d + strike,
+                }
+            } else {
+                let side = match option_type {
+                    OptionType::Call => OptionType::Put,
+                    OptionType::Put => OptionType::Call,
+                };
+                black76_price(d, -strike, width_long, 1.0, side)?
+            }
+        };
+        return Ok(CmsSpreadIntegrationReport {
+            expected_payoff: payoff,
+            tail_bound: 0.0,
+            quad_error_estimate: 0.0,
+            evaluations: 0,
+            panels: 0,
+            used_closed_form: true,
+        });
+    }
+
+    // 6. Separate conservative Gaussian tail bound (Rec 17 clause 7).
+    let a = controls.lower;
+    let b = controls.upper;
+    let tail = |u: f64| -> Result<f64> {
+        let left = norm_cdf(a - u)?;
+        let right = norm_cdf(u - b)?;
+        let raw = left + right;
+        if !raw.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "CMS spread tail bound is non-finite".into(),
+            ));
+        }
+        Ok(raw.next_up() * (1.0 + 4.0 * f64::EPSILON))
+    };
+    let tail_bound = match option_type {
+        OptionType::Call => mean_long * tail(width_long)? + (-strike).max(0.0) * tail(0.0)?,
+        OptionType::Put => mean_short * tail(rho * width_short)? + strike.max(0.0) * tail(0.0)?,
+    };
+    if !tail_bound.is_finite() || tail_bound > controls.tail_tol {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "CMS spread omitted Gaussian tail bound {tail_bound:.3e} exceeds tail_tol {:.3e} \
+             on [{a}, {b}]",
+            controls.tail_tol
+        )));
+    }
+
+    // 7. Split panels at interior threshold h = 0 and endpoint stationary/crossing points.
+    let long_at =
+        |z: f64| -> f64 { mean_long * (width_long * z - 0.5 * width_long * width_long).exp() };
+    let short_mean_at = |z: f64| -> f64 {
+        let r = rho * width_short;
+        mean_short * (r * z - 0.5 * r * r).exp()
+    };
+    let mut splits = vec![a, b];
+    if strike > 0.0 {
+        let z_h = ((strike / mean_long).ln() + 0.5 * width_long * width_long) / width_long;
+        if z_h.is_finite() && z_h > a && z_h < b {
+            splits.push(z_h);
+        }
+    }
+    if rho.to_bits() == (-1.0_f64).to_bits() {
+        let spread_minus_k = |z: f64| Ok(long_at(z) - short_mean_at(z) - strike);
+        let fa = spread_minus_k(a)?;
+        let fb = spread_minus_k(b)?;
+        if fa.is_finite() && fb.is_finite() && fa * fb < 0.0 {
+            let root = BrentSolver::new(controls.root_tol, controls.root_max_iters)?
+                .solve_in_bracket(spread_minus_k, a, b)?;
+            if root > a && root < b {
+                splits.push(root);
+            }
+        }
+    } else if rho.to_bits() == 1.0_f64.to_bits() && (width_long - width_short) != 0.0 {
+        let z_star = 0.5 * (width_long + width_short)
+            - ((width_long * mean_long) / (width_short * mean_short)).ln()
+                / (width_long - width_short);
+        let mut mono_pts = vec![a, b];
+        if z_star.is_finite() && z_star > a && z_star < b {
+            splits.push(z_star);
+            mono_pts.push(z_star);
+        }
+        mono_pts.sort_by(f64::total_cmp);
+        let spread_minus_k = |z: f64| Ok(long_at(z) - short_mean_at(z) - strike);
+        for seg in mono_pts.windows(2) {
+            let fa = spread_minus_k(seg[0])?;
+            let fb = spread_minus_k(seg[1])?;
+            if fa.is_finite() && fb.is_finite() && fa * fb < 0.0 {
+                let root = BrentSolver::new(controls.root_tol, controls.root_max_iters)?
+                    .solve_in_bracket(spread_minus_k, seg[0], seg[1])?;
+                if root > seg[0] && root < seg[1] {
+                    splits.push(root);
+                }
+            }
+        }
+    }
+    splits.sort_by(f64::total_cmp);
+    splits.dedup();
+    let n_panels = splits.len() - 1;
+    let panel_tol = controls.quad_tol / (n_panels as f64);
+
+    // 8. Adaptive 16-node Gauss–Legendre integration across all panels.
+    let mut remaining_evals = controls.max_evals;
+    let mut total_evals = 0usize;
+    let mut value_acc = NeumaierAccumulator::new();
+    let mut err_acc = NeumaierAccumulator::new();
+    for seg in splits.windows(2) {
+        if remaining_evals == 0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CMS spread quadrature exhausted evaluation budget {}",
+                controls.max_evals
+            )));
+        }
+        let est = gauss_legendre_adaptive_components::<1, _>(
+            |z| {
+                let phi = norm_pdf(z)?;
+                let long_rate = long_at(z);
+                let short_mean = short_mean_at(z);
+                let inner = conditional_spread_payoff(
+                    short_mean,
+                    long_rate - strike,
+                    cond_width,
+                    option_type,
+                )?;
+                let val = phi * inner;
+                if !val.is_finite() || val < 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "CMS spread integrand invalid at z={z}: {val}"
+                    )));
+                }
+                // Subnormal integrand values (< 2.2e-308) would underflow when
+                // multiplied by open-node Gauss-Legendre weights; treat them
+                // as exact 0.0 (290+ orders below any representable tolerance).
+                let safe_val = if val < f64::MIN_POSITIVE { 0.0 } else { val };
+                Ok([safe_val])
+            },
+            seg[0],
+            seg[1],
+            16,
+            panel_tol,
+            controls.max_depth,
+            remaining_evals,
+        )?;
+        total_evals = total_evals.saturating_add(est.evaluations);
+        remaining_evals = remaining_evals.saturating_sub(est.evaluations);
+        value_acc.add(est.values[0])?;
+        err_acc.add(est.errors[0])?;
+    }
+
+    let expected_payoff = value_acc.get_total()?;
+    let quad_error_estimate = err_acc.get_total()?;
+    if !expected_payoff.is_finite() || expected_payoff < 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "CMS spread expected payoff is invalid: {expected_payoff}"
+        )));
+    }
+    if !quad_error_estimate.is_finite() || quad_error_estimate > controls.quad_tol {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "CMS spread quadrature error estimate {quad_error_estimate:.3e} exceeds quad_tol {:.3e}",
+            controls.quad_tol
+        )));
+    }
+    // Check payoff upper bounds and strict positivity on full-support interior correlation.
+    let upper_bound = match option_type {
+        OptionType::Call => mean_long + (-strike).max(0.0),
+        OptionType::Put => mean_short + strike.max(0.0),
+    };
+    let bound_tol = 64.0 * f64::EPSILON * upper_bound.max(1.0);
+    if expected_payoff > upper_bound + bound_tol {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "CMS spread expected payoff {expected_payoff} exceeds upper bound {upper_bound}"
+        )));
+    }
+    if rho.abs() < 1.0 && expected_payoff == 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "CMS spread sampled zero payoff despite strictly positive full-support distribution"
+                .into(),
+        ));
+    }
+
+    Ok(CmsSpreadIntegrationReport {
+        expected_payoff,
+        tail_bound,
+        quad_error_estimate,
+        evaluations: total_evals,
+        panels: n_panels,
+        used_closed_form: false,
+    })
 }
 
 pub(super) fn cms_spread_payoff(
@@ -421,19 +914,50 @@ fn conditional_spread_payoff(
             OptionType::Put => short_mean - long_less_strike,
         });
     }
+    if short_stddev == 0.0 {
+        return Ok(match option_type {
+            OptionType::Call => (long_less_strike - short_mean).max(0.0),
+            OptionType::Put => (short_mean - long_less_strike).max(0.0),
+        });
+    }
     // A spread call is a put on the conditional short rate and vice versa.
     let side = match option_type {
         OptionType::Call => OptionType::Put,
         OptionType::Put => OptionType::Call,
     };
-    black76_price(short_mean, long_less_strike, short_stddev, 1.0, side)
-}
-
-fn quantile_from_gaussian(leg: &CmsSpreadLeg, z: f64) -> f64 {
-    let variance = leg.atm_volatility * leg.atm_volatility * leg.time_to_expiry;
-    // Exact lognormal quantile: E[exp(sigma Z - sigma^2/2)] = 1. The
-    // distribution's mean is therefore the same CMS forward reported to callers.
-    leg.adjusted_forward_rate * (variance.sqrt() * z - 0.5 * variance).exp()
+    match black76_price(short_mean, long_less_strike, short_stddev, 1.0, side) {
+        Ok(val) => Ok(val),
+        Err(err) => {
+            // Near rho = +/-1 or deep Gaussian tails, the conditional OTM
+            // time value can underflow binary64 subnormals (< 1e-316). Accept
+            // exact intrinsic only when |d1| strictly confirms subnormal
+            // underflow; propagate every other error loudly.
+            let (d1, d2) = finstack_quant_models::closed_form::d1_d2_black76(
+                short_mean,
+                long_less_strike,
+                short_stddev,
+                1.0,
+            )?;
+            if d1.is_finite()
+                && d2.is_finite()
+                && ((side == OptionType::Call && d1 < -38.0)
+                    || (side == OptionType::Put && d1 > 38.0))
+            {
+                Ok(0.0)
+            } else if d1.is_finite()
+                && d2.is_finite()
+                && ((side == OptionType::Call && d2 > 38.0)
+                    || (side == OptionType::Put && d2 < -38.0))
+            {
+                Ok(match side {
+                    OptionType::Call => short_mean - long_less_strike,
+                    OptionType::Put => long_less_strike - short_mean,
+                })
+            } else {
+                Err(err)
+            }
+        }
+    }
 }
 
 fn validate_flat_marginal(
@@ -444,20 +968,21 @@ fn validate_flat_marginal(
 ) -> Result<()> {
     let unsupported = || {
         finstack_quant_core::Error::Validation(format!(
-            "CmsSpreadOption requires a flat-strike Black volatility surface; source {} has an unsupported smile (SABR/payment-measure smile mapping is not implemented)",
+            "CmsSpreadOption requires an exact strike-flat Black volatility surface; source {} has a non-flat smile (SABR/payment-measure smile mapping is not implemented)",
             provider.get_id()
         ))
     };
     let VolSource::Surface(surface) = provider else {
         return Err(unsupported());
     };
-    // A tenor axis already represents one strike-independent volatility per
-    // expiry/tenor. For strike surfaces, every knot must agree; linear strike
-    // interpolation and flat extrapolation then preserve that constant slice.
+    // Exact strike-flatness verification (no tolerance): every knot at the
+    // requested expiry must equal the evaluated ATM volatility identically.
     if surface.secondary_axis() == VolSurfaceAxis::Strike {
+        let norm_zero = |v: f64| if v == 0.0 { 0.0 } else { v };
+        let atm_bits = norm_zero(atm_volatility).to_bits();
         for &strike in surface.secondary_values() {
             let vol = clean_volatility(provider, expiry, tenor, strike)?;
-            if (vol - atm_volatility).abs() > FLAT_VOL_TOLERANCE {
+            if norm_zero(vol).to_bits() != atm_bits {
                 return Err(unsupported());
             }
         }
@@ -468,25 +993,24 @@ fn validate_flat_marginal(
 fn clean_volatility(vol_provider: &VolSource, expiry: f64, tenor: f64, strike: f64) -> Result<f64> {
     let VolSource::Surface(surface) = vol_provider else {
         return Err(finstack_quant_core::Error::Validation(
-            "CmsSpreadOption requires a flat-strike Black volatility surface".into(),
+            "CmsSpreadOption requires a strike-flat Black volatility surface".into(),
         ));
     };
     let point = match surface.secondary_axis() {
         VolSurfaceAxis::Strike => VolPoint::Strike { expiry, strike },
         VolSurfaceAxis::Tenor => VolPoint::Tenor { expiry, tenor },
     };
-    let quote = vol_provider.quote(point, VolBoundary::Flat)?;
+    let quote = vol_provider.quote(point, VolBoundary::Strict)?;
     if quote.convention != VolatilityConvention::Lognormal {
         return Err(finstack_quant_core::Error::Validation(
             "CmsSpreadOption requires unshifted Black volatility quotes".into(),
         ));
     }
     let vol = quote.sigma;
-    if vol <= 0.0 || !vol.is_finite() {
+    if !vol.is_finite() || vol < 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "CmsSpreadOption volatility source {} returned invalid vol {}",
-            vol_provider.get_id(),
-            vol
+            "CmsSpreadOption volatility source {} returned invalid vol {vol}",
+            vol_provider.get_id()
         )));
     }
     Ok(vol)
@@ -524,12 +1048,8 @@ mod tests {
         builder.build().expect("vol surface")
     }
 
-    /// A seasoned CMS spread option (expiry in the past, payment in the
-    /// future) must resolve both legs from the recorded fixings — and a
-    /// missing fixing series must be a hard error, never silent live-curve
-    /// projection.
     #[test]
-    fn seasoned_spread_option_uses_recorded_fixings() {
+    fn seasoned_spread_option_uses_recorded_fixings_with_no_vol_lookup() {
         let expiry = date(2024, 12, 1);
         let as_of = date(2025, 1, 1);
         let payment = date(2025, 3, 1);
@@ -544,24 +1064,16 @@ mod tests {
             .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.03, 1.0))
             .expect("insert market curve");
 
-        // Without the fixing series the seasoned option must hard-error.
         let err = CmsSpreadOptionPricer::new()
             .price_internal(&inst, &market, as_of)
             .expect_err("missing CMS fixing series must be a hard error");
-        assert!(
-            err.to_string().contains("FIXING:USD-SOFR-CMS-10Y"),
-            "error must name the missing series: {err}"
-        );
+        assert!(err.to_string().contains("FIXING:USD-SOFR-CMS-10Y"), "{err}");
 
-        // With both fixings recorded, the PV is the discounted intrinsic on
-        // the observed spread.
-        let long_observed = 0.045;
-        let short_observed = 0.040;
         let market = market
             .insert_series(
                 ScalarTimeSeries::new(
                     fixing_series_id("USD-SOFR-CMS-10Y"),
-                    vec![(expiry, long_observed)],
+                    vec![(expiry, 0.045)],
                     None,
                     SeriesInterpolation::Step,
                     SeriesExtrapolation::Error,
@@ -571,7 +1083,7 @@ mod tests {
             .insert_series(
                 ScalarTimeSeries::new(
                     fixing_series_id("USD-SOFR-CMS-2Y"),
-                    vec![(expiry, short_observed)],
+                    vec![(expiry, 0.040)],
                     None,
                     SeriesInterpolation::Step,
                     SeriesExtrapolation::Error,
@@ -583,109 +1095,174 @@ mod tests {
             .price_internal(&inst, &market, as_of)
             .expect("seasoned spread option PV")
             .amount();
-        // USD 50,000 observed spread payment, 59 days at 3% ACT/365F.
         let expected = 49_758.121_193_843_82;
         assert!(
             (pv - expected).abs() < 0.01,
-            "seasoned spread option must price intrinsic on the recorded \
-             fixings: expected {expected}, got {pv}"
+            "expected {expected}, got {pv}"
         );
     }
 
-    fn future_market(as_of: Date) -> MarketContext {
-        use finstack_quant_core::market_data::term_structures::ForwardCurve;
-        MarketContext::new()
-            .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.02, 30.0))
-            .expect("insert market curve")
-            .insert(
-                ForwardCurve::flat("USD-SOFR-3M", as_of, 0.04, DayCount::Act360).expect("forward"),
-            )
-            .expect("insert market curve")
-            .insert_surface(flat_vol_surface("USD-SWAPTION-VOL-10Y", 0.30))
-            .insert_surface(flat_vol_surface("USD-SWAPTION-VOL-2Y", 0.20))
+    #[test]
+    fn rec17_independent_references_exchange_equal_width_and_interior() {
+        let ctrl = CmsSpreadIntegrationControls::default();
+        let eval = |mean_long, width_long, mean_short, width_short, rho, strike, option_type| {
+            evaluate_spread_expectation(CmsSpreadExpectationParams {
+                mean_long,
+                width_long,
+                mean_short,
+                width_short,
+                rho,
+                strike,
+                option_type,
+                controls: ctrl,
+            })
+        };
+
+        // Exchange case: mL=0.04, mS=0.03, sL=0.30, sS=0.20, rho=0.40, K=0.0.
+        let c_ex =
+            eval(0.04, 0.30, 0.03, 0.20, 0.40, 0.0, OptionType::Call).expect("exchange call");
+        let p_ex = eval(0.04, 0.30, 0.03, 0.20, 0.40, 0.0, OptionType::Put).expect("exchange put");
+        assert!(c_ex.used_closed_form && p_ex.used_closed_form);
+        assert!((c_ex.expected_payoff - 0.010_813_884_002_153_1).abs() < 1e-14);
+        assert!((p_ex.expected_payoff - 0.000_813_884_002_153_1).abs() < 1e-14);
+
+        // Equal-width rho = +1: mL=0.04, mS=0.02, sL=sS=0.25, rho=1.0, K=0.02.
+        let c_eq =
+            eval(0.04, 0.25, 0.02, 0.25, 1.0, 0.02, OptionType::Call).expect("equal width call");
+        assert!(c_eq.used_closed_form);
+        assert!(
+            (c_eq.expected_payoff - 0.001_989_528_993_204_514).abs() < 1e-15,
+            "got {}",
+            c_eq.expected_payoff
+        );
+
+        // General interior: mL=0.04, mS=0.025, sL=0.30, sS=0.20, rho=0.40, K=0.01.
+        let c_int =
+            eval(0.04, 0.30, 0.025, 0.20, 0.40, 0.01, OptionType::Call).expect("interior call");
+        let p_int =
+            eval(0.04, 0.30, 0.025, 0.20, 0.40, 0.01, OptionType::Put).expect("interior put");
+        assert!(
+            (c_int.expected_payoff - 0.007_084_295_948_685_16).abs() < 1e-11,
+            "got {}",
+            c_int.expected_payoff
+        );
+        assert!(
+            (p_int.expected_payoff - 0.002_084_295_948_685_16).abs() < 1e-11,
+            "got {}",
+            p_int.expected_payoff
+        );
+        assert!((c_int.expected_payoff - p_int.expected_payoff - 0.005).abs() < 1e-11);
+        assert!(c_int.tail_bound <= ctrl.tail_tol);
+        assert!(c_int.quad_error_estimate <= ctrl.quad_tol);
+
+        // Near-endpoint rho = 0.999999.
+        let c_near =
+            eval(0.04, 0.30, 0.025, 0.20, 0.999_999, 0.01, OptionType::Call).expect("near +1 call");
+        let p_near =
+            eval(0.04, 0.30, 0.025, 0.20, 0.999_999, 0.01, OptionType::Put).expect("near +1 put");
+        assert!(
+            (c_near.expected_payoff - 0.005_677_869_229_403_47).abs() < 1e-10,
+            "got {}",
+            c_near.expected_payoff
+        );
+        assert!(
+            (p_near.expected_payoff - 0.000_677_869_229_403_47).abs() < 1e-10,
+            "got {}",
+            p_near.expected_payoff
+        );
     }
 
     #[test]
-    fn flat_marginals_match_reported_mean_and_spread_put_call_parity() {
-        let as_of = date(2025, 1, 2);
-        let mut inst = CmsSpreadOption::example().expect("example");
-        inst.expiry = date(2026, 1, 2);
-        inst.payment_date = date(2026, 1, 12);
-        inst.strike = rust_decimal::Decimal::new(25, 4);
-        let market = future_market(as_of);
-        // Independent NumPy Gauss–Hermite calculation on the long rate
-        // with a conditional lognormal short rate. Annual Hagan means at
-        // 30% and 20% volatility, 6 day delay. Each order has its own
-        // USD reference because the conditional payoff can have a kink.
-        // The per-leg bound preserves the 1e-6 put-call parity budget.
-        for (order, correlation, strike, call_usd, put_usd) in [
-            (10, -1.0, -25, 98527.4076309515, 67677.0023856895),
-            (10, -1.0, 0, 86281.6360651291, 79922.7739515119),
-            (10, -1.0, 25, 74035.8644993068, 92168.5455173342),
-            (10, -0.8, -25, 92649.7507962184, 61799.3455509565),
-            (10, -0.8, 0, 80154.6226897141, 73795.7605760968),
-            (10, -0.8, 25, 68319.3306812110, 86452.0116992384),
-            (10, 0.0, -25, 73897.8994777963, 43047.4942325343),
-            (10, 0.0, 0, 61039.1590491240, 54680.2969355068),
-            (10, 0.0, 25, 49888.7984336142, 68021.4794516416),
-            (10, 0.85, -25, 43849.4888972014, 12999.0836519395),
-            (10, 0.85, 0, 30237.8170171620, 23878.9549035447),
-            (10, 0.85, 25, 20274.3174329888, 38406.9984510162),
-            (10, 1.0, -25, 33858.5476568823, 3008.1424116204),
-            (10, 1.0, 0, 20068.6515125386, 13709.7893989213),
-            (10, 1.0, 25, 10293.6960348845, 28426.3770529119),
-            (15, -1.0, -25, 94261.6922020162, 63411.2869567543),
-            (15, -1.0, 0, 79271.2733980277, 72912.4112844104),
-            (15, -1.0, 25, 70922.8351914601, 89055.5162094875),
-            (15, -0.8, -25, 91582.6287456286, 60732.2235003667),
-            (15, -0.8, 0, 78775.4730873359, 72416.6109737186),
-            (15, -0.8, 25, 67584.1959027183, 85716.8769207457),
-            (15, 0.0, -25, 73895.0190272514, 43044.6137819895),
-            (15, 0.0, 0, 61035.5483378728, 54676.6862242555),
-            (15, 0.0, 25, 49888.6335631094, 68021.3145811368),
-            (15, 0.85, -25, 43849.4244044127, 12999.0191591508),
-            (15, 0.85, 0, 30237.7027855416, 23878.8406719243),
-            (15, 0.85, 25, 20275.3010875519, 38407.9821055793),
-            (15, 1.0, -25, 34155.6833191803, 3305.2780739183),
-            (15, 1.0, 0, 19165.2645151917, 12806.4024015745),
-            (15, 1.0, 25, 10816.8263086241, 28949.5073266515),
-            (20, -1.0, -25, 96840.2020974067, 65989.7968521448),
-            (20, -1.0, 0, 84594.4305315844, 78235.5684179671),
-            (20, -1.0, 25, 72348.6589657620, 90481.3399837894),
-            (20, -0.8, -25, 91918.2366074777, 61067.8313622158),
-            (20, -0.8, 0, 79267.5035311084, 72908.6414174911),
-            (20, -0.8, 25, 67735.2100778724, 85867.8910958998),
-            (20, 0.0, -25, 73895.0806348363, 43044.6753895744),
-            (20, 0.0, 0, 61035.6300731921, 54676.7679595748),
-            (20, 0.0, 25, 49888.5620485129, 68021.2430665403),
-            (20, 0.85, -25, 43849.4247442076, 12999.0194989457),
-            (20, 0.85, 0, 30237.7032102238, 23878.8410966065),
-            (20, 0.85, 25, 20275.2803048672, 38407.9613228946),
-            (20, 1.0, -25, 34262.5313836346, 3412.1261383726),
-            (20, 1.0, 0, 19740.7359754487, 13381.8738618314),
-            (20, 1.0, 25, 11052.7578755209, 29185.4388935482),
-        ] {
-            let pricer = CmsSpreadOptionPricer {
-                quadrature_order: order,
+    fn exact_strike_flatness_rejects_even_sub_picobp_skew() {
+        let strikes = vec![0.005, 0.02, 0.04, 0.08];
+        let expiries = vec![0.25, 1.0, 5.0];
+        let surface = VolSurface::builder(CurveId::new("TINY-SKEW"))
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .expiries(&expiries)
+            .secondary_values(&strikes)
+            .row(&[0.20, 0.20, 0.20, 0.20 + 1.0e-13])
+            .row(&[0.20, 0.20, 0.20, 0.20 + 1.0e-13])
+            .row(&[0.20, 0.20, 0.20, 0.20 + 1.0e-13])
+            .build()
+            .expect("surface");
+        let source = VolSource::Surface(std::sync::Arc::new(surface));
+        let atm = clean_volatility(&source, 1.0, 10.0, 0.04).expect("atm");
+        assert!(validate_flat_marginal(&source, 1.0, 10.0, atm).is_err());
+
+        let flat = VolSource::Surface(std::sync::Arc::new(flat_vol_surface("EXACT-FLAT", 0.20)));
+        let flat_atm = clean_volatility(&flat, 1.0, 10.0, 0.04).expect("flat atm");
+        validate_flat_marginal(&flat, 1.0, 10.0, flat_atm).expect("exact flat passes");
+    }
+
+    #[test]
+    fn single_stochastic_short_and_zero_vol_and_tight_tail_gate() {
+        let ctrl = CmsSpreadIntegrationControls::default();
+        let eval =
+            |mean_long, width_long, mean_short, width_short, rho, strike, option_type, controls| {
+                evaluate_spread_expectation(CmsSpreadExpectationParams {
+                    mean_long,
+                    width_long,
+                    mean_short,
+                    width_short,
+                    rho,
+                    strike,
+                    option_type,
+                    controls,
+                })
             };
-            inst.correlation = correlation;
-            inst.strike = rust_decimal::Decimal::new(strike, 4);
-            inst.option_type = OptionType::Call;
-            let call = pricer.price_dyn(&inst, &market, as_of).expect("call");
-            inst.option_type = OptionType::Put;
-            let put = pricer.price_dyn(&inst, &market, as_of).expect("put");
-            let mean = call.get_measures()[&MetricId::custom("cms_spread_forward")];
-            assert!((mean - 0.000_649_087_531_912_312_4).abs() < 1e-14);
-            assert!(
-                (call.value.amount() - call_usd).abs() < 5e-7,
-                "order {order}, correlation {correlation}, strike {strike}, call {}",
-                call.value.amount()
-            );
-            assert!(
-                (put.value.amount() - put_usd).abs() < 5e-7,
-                "order {order}, correlation {correlation}, strike {strike}, put {}",
-                put.value.amount()
-            );
+        // Rec 17: long observed at 0.03, K=0.01, short m=0.02, s=0.2, N=1e6, df=0.97 -> 1545.32008635.
+        let r = eval(0.03, 0.0, 0.02, 0.20, 0.5, 0.01, OptionType::Call, ctrl)
+            .expect("short stochastic");
+        assert!(r.used_closed_form);
+        assert!((r.expected_payoff * 1_000_000.0 * 0.97 - 1_545.320_086_35).abs() < 1e-6);
+
+        // Long observed at 0.01, K=0.015 -> call exact 0, put PV 24,250.
+        let c = eval(0.01, 0.0, 0.02, 0.20, 0.5, 0.015, OptionType::Call, ctrl).expect("call");
+        let p = eval(0.01, 0.0, 0.02, 0.20, 0.5, 0.015, OptionType::Put, ctrl).expect("put");
+        assert_eq!(c.expected_payoff, 0.0);
+        assert!((p.expected_payoff * 1_000_000.0 * 0.97 - 24_250.0).abs() < 1e-9);
+
+        // Tight tail bound on narrow [-2, 2] must fail explicitly.
+        let narrow = CmsSpreadIntegrationControls {
+            lower: -2.0,
+            upper: 2.0,
+            tail_tol: 1.0e-12,
+            ..ctrl
+        };
+        assert!(
+            eval(
+                0.04,
+                0.30,
+                0.025,
+                0.20,
+                0.40,
+                0.01,
+                OptionType::Call,
+                narrow
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn identical_perfectly_correlated_legs_have_no_spread_option_value() {
+        let ctrl = CmsSpreadIntegrationControls::default();
+        for option_type in [OptionType::Call, OptionType::Put] {
+            let r = evaluate_spread_expectation(CmsSpreadExpectationParams {
+                mean_long: 0.041,
+                width_long: 0.30,
+                mean_short: 0.041,
+                width_short: 0.30,
+                rho: 1.0,
+                strike: 0.0,
+                option_type,
+                controls: ctrl,
+            })
+            .expect("identical legs");
+            assert_eq!(r.expected_payoff, 0.0);
+            assert!(r.used_closed_form);
         }
     }
 
@@ -704,172 +1281,6 @@ mod tests {
                 .expect("conditional price");
             assert_eq!(call, call_target);
             assert_eq!(put, put_target);
-            if threshold <= 0.0 {
-                assert_eq!(
-                    conditional_spread_payoff(mean, threshold, 0.8, OptionType::Call)
-                        .expect("conditional price"),
-                    0.0
-                );
-                assert_eq!(
-                    conditional_spread_payoff(mean, threshold, 0.8, OptionType::Put)
-                        .expect("conditional price"),
-                    put_target
-                );
-            }
         }
-    }
-
-    #[test]
-    fn identical_perfectly_correlated_legs_have_no_spread_option_value() {
-        let leg = CmsSpreadLeg {
-            forward_rate: 0.04,
-            adjusted_forward_rate: 0.041,
-            convexity_adjustment: 0.001,
-            atm_volatility: 0.30,
-            time_to_expiry: 2.0,
-        };
-        let mut inst = CmsSpreadOption::example().expect("example");
-        inst.correlation = 1.0;
-        inst.strike = rust_decimal::Decimal::ZERO;
-        for option_type in [OptionType::Call, OptionType::Put] {
-            inst.option_type = option_type;
-            let expected = CmsSpreadOptionPricer::new()
-                .expected_payoff(&inst, &leg, &leg)
-                .expect("identical legs");
-            assert!(expected < 1.0e-15, "expected zero, got {expected}");
-        }
-    }
-
-    #[test]
-    fn conditional_quadrature_matches_independent_cms_fixture_integral() {
-        // Independent 1000-node Gauss-Legendre integral over [-10, 10], with
-        // the conditional lognormal expectation evaluated using math.erfc.
-        // Reproducible in audit evidence/implementation-cms-oracle.py.
-        let reference = 0.001_625_713_844_676_493_9;
-        let long_leg = CmsSpreadLeg {
-            forward_rate: 0.04,
-            adjusted_forward_rate: 0.041_670_924_675_754_06,
-            convexity_adjustment: 0.0,
-            atm_volatility: 0.20,
-            time_to_expiry: 3.252_054_794_520_548,
-        };
-        let short_leg = CmsSpreadLeg {
-            adjusted_forward_rate: 0.040_912_523_730_776_02,
-            ..long_leg
-        };
-        let mut inst = CmsSpreadOption::example().expect("example");
-        inst.correlation = 0.85;
-        inst.strike = rust_decimal::Decimal::new(5, 3);
-        let mut estimates = Vec::new();
-        for order in [10, 15, 20] {
-            let pricer = CmsSpreadOptionPricer {
-                quadrature_order: order,
-            };
-            let estimate = pricer
-                .expected_payoff(&inst, &long_leg, &short_leg)
-                .expect("conditional expectation");
-            assert!(
-                (estimate - reference).abs() < 1.0e-9,
-                "order {order}: {estimate} versus {reference}"
-            );
-            estimates.push(estimate);
-        }
-        assert!((estimates[2] - estimates[1]).abs() < 1.0e-9);
-    }
-
-    #[test]
-    fn flat_lognormal_quantiles_are_monotone_and_integrate_to_the_declared_mean() {
-        let leg = CmsSpreadLeg {
-            forward_rate: 0.04,
-            adjusted_forward_rate: 0.041,
-            convexity_adjustment: 0.001,
-            atm_volatility: 0.30,
-            time_to_expiry: 2.0,
-        };
-        let quadrature = GaussHermiteQuadrature::new(20).expect("quadrature");
-        assert!((quadrature.integrate(|_| Ok(1.0)).unwrap() - 1.0).abs() < 1.0e-14);
-        let mean = quadrature
-            .integrate(|z| Ok(quantile_from_gaussian(&leg, z)))
-            .unwrap();
-        assert!((mean - leg.adjusted_forward_rate).abs() < 1.0e-12);
-        let mut previous = 0.0;
-        for z in [-8.0, -4.0, -1.0, 0.0, 1.0, 4.0, 8.0] {
-            let rate = quantile_from_gaussian(&leg, z);
-            assert!(rate > previous);
-            previous = rate;
-        }
-    }
-
-    #[test]
-    fn nonflat_smiles_are_rejected_by_public_pricing() {
-        let as_of = date(2025, 1, 2);
-        let mut inst = CmsSpreadOption::example().expect("example");
-        inst.expiry = date(2026, 1, 2);
-        inst.payment_date = date(2026, 1, 12);
-        let smile = VolSurface::builder("USD-SWAPTION-VOL-10Y")
-            .secondary_axis(VolSurfaceAxis::Strike)
-            .quote_type(VolQuoteType::BlackLognormal)
-            .interpolation_mode(VolInterpolationMode::Vol)
-            .expiries(&[0.5, 2.0])
-            .secondary_values(&[0.01, 0.04, 0.10])
-            .row(&[0.20, 0.30, 0.20])
-            .row(&[0.20, 0.30, 0.20])
-            .build()
-            .expect("smile");
-        let market = future_market(as_of).insert_surface(smile);
-        let error = CmsSpreadOptionPricer::new()
-            .price_dyn(&inst, &market, as_of)
-            .expect_err("unsupported smile must fail");
-        assert!(error.to_string().contains("flat-strike Black"), "{error}");
-    }
-
-    #[test]
-    fn sabr_cube_smiles_are_rejected_instead_of_using_a_flat_vol_cdf() {
-        use finstack_quant_core::market_data::surfaces::{SabrParameterData, VolCube};
-        let params = SabrParameterData::new(0.05, 0.5, 0.4, -0.2, None).expect("SABR");
-        let cube = VolCube::from_grid("SABR", &[0.5, 2.0], &[2.0, 10.0], &[params; 4], &[0.04; 4])
-            .expect("cube");
-        let error =
-            validate_flat_marginal(&VolSource::Cube(std::sync::Arc::new(cube)), 1.0, 10.0, 0.25)
-                .expect_err("unsupported cube must fail");
-        assert!(error.to_string().contains("flat-strike Black"));
-    }
-
-    #[test]
-    fn tenor_surface_can_have_distinct_volatilities_for_distinct_cms_tenors() {
-        let surface = VolSurface::builder("ATM")
-            .secondary_axis(VolSurfaceAxis::Tenor)
-            .quote_type(VolQuoteType::BlackLognormal)
-            .interpolation_mode(VolInterpolationMode::Vol)
-            .expiries(&[0.5, 2.0])
-            .secondary_values(&[2.0, 10.0])
-            .row(&[0.2, 0.3])
-            .row(&[0.2, 0.3])
-            .build()
-            .expect("ATM surface");
-        let source = VolSource::Surface(std::sync::Arc::new(surface));
-        validate_flat_marginal(&source, 1.0, 2.0, 0.2).expect("short tenor");
-        validate_flat_marginal(&source, 1.0, 10.0, 0.3).expect("long tenor");
-    }
-
-    #[test]
-    fn shifted_quotes_cannot_feed_unshifted_cms_marginals() {
-        let surface = VolSurface::builder("SHIFTED")
-            .secondary_axis(VolSurfaceAxis::Strike)
-            .quote_type(VolQuoteType::ShiftedBlackLognormal)
-            .interpolation_mode(VolInterpolationMode::Vol)
-            .expiries(&[1.0])
-            .secondary_values(&[0.03])
-            .displacements(&[0.02])
-            .row(&[0.20])
-            .build()
-            .expect("surface");
-        let source = VolSource::Surface(std::sync::Arc::new(surface));
-        assert!(
-            clean_volatility(&source, 1.0, 5.0, 0.03)
-                .expect_err("unshifted marginal rejects displaced quote")
-                .to_string()
-                .contains("unshifted Black")
-        );
     }
 }

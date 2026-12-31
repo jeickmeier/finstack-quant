@@ -1,4 +1,8 @@
-//! CMS static replication against independent lognormal density integration.
+//! Offline-verified tests for the finite-support piecewise-linear call-price
+//! chord CMS replication law (VALUATIONS-RATES-12, Evidence #23).
+//!
+//! All expected values are fixed, independently justified references prepared
+//! outside test execution per ADR 0039.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor, TenorUnit};
@@ -8,64 +12,62 @@ use finstack_quant_core::market_data::surfaces::{
 };
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::{CurveId, InstrumentId};
+use finstack_quant_core::types::{CurveId, IndexId, InstrumentId};
 use finstack_quant_models::types::OptionType;
-use finstack_quant_valuations_core::pricer::Pricer;
+use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations_core::metrics::MetricId;
+use finstack_quant_valuations_core::pricer::{ModelKey, Pricer};
 use finstack_quant_valuations_rates::cms_option::CmsOption;
-use finstack_quant_valuations_rates::cms_option::replication_pricer::CmsReplicationPricer;
+use finstack_quant_valuations_rates::cms_option::replication_pricer::{
+    CmsReplicationPricer, ReplicationSupport, build_chord_distribution,
+    build_chord_distribution_from_calls, normalize_payment_measure,
+};
 use rust_decimal::Decimal;
 use time::Month;
 
-fn single_curve_market(as_of: Date, v: f64) -> MarketContext {
-    let mut mkt = MarketContext::new();
+fn single_curve_market(
+    as_of: Date,
+    expiries: &[f64],
+    strikes: &[f64],
+    rows: &[&[f64]],
+) -> MarketContext {
+    let disc = DiscountCurve::builder(CurveId::new("USD-FLAT"))
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([
+            (0.0, 1.0),
+            (0.25, 0.9925280548191384),
+            (0.5, 0.9851119396030626),
+            (1.0, 0.9704455335485082),
+            (2.0, 0.9417645335842487),
+            (3.0, 0.9139311852712282),
+            (5.0, 0.8607079764250578),
+            (7.0, 0.8105842459701871),
+            (10.0, 0.7408182206817179),
+            (15.0, 0.6376281516217733),
+            (20.0, 0.5488116360940264),
+            (30.0, 0.4065696597405991),
+        ])
+        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("discount curve");
 
-    mkt = mkt
-        .insert(
-            DiscountCurve::builder(CurveId::new("USD-FLAT"))
-                .base_date(as_of)
-                .day_count(DayCount::Act365F)
-                .knots([
-                    (0.0, 1.0),
-                    (0.25, 0.9925280548191384),
-                    (0.5, 0.9851119396030626),
-                    (1.0, 0.9704455335485082),
-                    (2.0, 0.9417645335842487),
-                    (3.0, 0.9139311852712282),
-                    (5.0, 0.8607079764250578),
-                    (7.0, 0.8105842459701871),
-                    (10.0, 0.7408182206817179),
-                    (12.0, 0.697676326071031),
-                    (15.0, 0.6376281516217733),
-                    (20.0, 0.5488116360940264),
-                    (30.0, 0.4065696597405991),
-                ])
-                .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .build()
-                .unwrap(),
-        )
-        .expect("insert market curve");
-
-    // Flat vol surface
-    let strikes = vec![
-        0.005, 0.01, 0.015, 0.02, 0.025, 0.03, 0.035, 0.04, 0.05, 0.06, 0.07, 0.08, 0.10,
-    ];
-    let expiries = vec![0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0];
-    let flat_row = vec![v; strikes.len()];
     let mut builder = VolSurface::builder(CurveId::new("USD-FLAT-VOL"))
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&expiries)
-        .secondary_values(&strikes);
-    for _ in 0..expiries.len() {
-        builder = builder.row(&flat_row);
+        .expiries(expiries)
+        .secondary_values(strikes);
+    for row in rows {
+        builder = builder.row(row);
     }
-    mkt = mkt.insert_surface(builder.build().unwrap());
-    mkt
+    MarketContext::new()
+        .insert(disc)
+        .expect("insert discount curve")
+        .insert_surface(builder.build().expect("vol surface"))
 }
 
-/// Create a single-period CMS option using the single-curve market.
 fn single_curve_cms(
     fixing: Date,
     payment: Date,
@@ -74,22 +76,21 @@ fn single_curve_cms(
     option_type: OptionType,
 ) -> CmsOption {
     CmsOption {
-        id: InstrumentId::new("CMS-TEST"),
+        id: InstrumentId::new("CMS-CHORD-TEST"),
         strike: Decimal::try_from(strike_rate).expect("valid strike"),
         cms_tenor: Tenor::new(cms_tenor_years, TenorUnit::Years).expect("CMS tenor"),
         fixing_dates: vec![fixing],
         payment_dates: vec![payment],
-        accrual_fractions: vec![1.0],
+        accrual_fractions: vec![0.5],
         option_type,
-        notional: Money::new(1.0, Currency::USD).expect("valid money fixture"),
+        notional: Money::new(1_000_000.0, Currency::USD).expect("valid money"),
         day_count: DayCount::Act365F,
-        index_id: Some(finstack_quant_core::types::IndexId::new("USD-LIBOR-3M")),
+        index_id: Some(IndexId::new("USD-LIBOR-3M")),
         cms_fixing_index_id: None,
         swap_fixed_frequency: Some(Tenor::semi_annual()),
         swap_float_frequency: Some(Tenor::quarterly()),
         swap_fixed_day_count: Some(DayCount::Act365F),
         swap_float_day_count: Some(DayCount::Act365F),
-        // Both legs use the same "USD-FLAT" curve so the single-curve path is taken.
         discount_curve_id: CurveId::new("USD-FLAT"),
         forward_curve_id: CurveId::new("USD-FLAT"),
         vol_surface_id: CurveId::new("USD-FLAT-VOL"),
@@ -100,193 +101,235 @@ fn single_curve_cms(
     }
 }
 
-/// Price a `CmsOption` using `CmsReplicationPricer` directly.
-fn replication_price(inst: &CmsOption, mkt: &MarketContext, as_of: Date) -> f64 {
-    CmsReplicationPricer
-        .price_dyn(inst, mkt, as_of)
-        .expect("replication pricing should succeed")
-        .value
-        .amount()
-}
+#[test]
+fn rec12_support_endpoints_and_deep_strike_payoffs() {
+    // Rec 12 independent review evidence:
+    // F = 0.04, quotes (.025, .01625), (.04, .005), (.06, .0025).
+    // Support [.02, .08] -> masses 1/4, 5/8, 1/8 at .02, .04, .08.
+    // Support [.015, .10] -> masses 1/8, 1/8, 5/8, 1/16, 1/16 at .015, .025, .04, .06, .10.
+    // Weight w(r) = (1+r)/(2+r) corresponds to A(r) = 1 + 1/(1+r), i.e. schedule [(1.0, 0.0), (1.0, 1.0)], m=1, delay=0.0.
+    let quotes = [(0.025, 0.01625), (0.04, 0.005), (0.06, 0.0025)];
+    let sched = [(1.0, 0.0), (1.0, 1.0)];
 
-/// Both payoff sides require the unit OTM hedge at a positive derivative jump.
-/// A regular positive hedge outside binary64 must fail the entire replication.
-fn assert_unrepresentable_jump(inst: &CmsOption, mkt: &MarketContext, as_of: Date) {
-    let error = CmsReplicationPricer
-        .price_dyn(inst, mkt, as_of)
-        .expect_err("unrepresentable Black hedge premium");
+    let d_narrow = build_chord_distribution_from_calls(
+        0.04,
+        ReplicationSupport::new(0.02, 0.08).expect("narrow"),
+        &quotes,
+    )
+    .expect("narrow dist");
+    let r_narrow =
+        normalize_payment_measure(&d_narrow, &sched, 1.0, 0.0, 0.98).expect("narrow report");
+    assert!((r_narrow.payment_mean - 0.040_140_066_15).abs() < 1e-10);
+    assert_eq!(
+        r_narrow
+            .option_price_undiscounted(0.085, OptionType::Call)
+            .expect("call above U"),
+        0.0
+    );
+    assert_eq!(
+        r_narrow
+            .option_price_undiscounted(0.01, OptionType::Put)
+            .expect("put below L"),
+        0.0
+    );
     assert!(
-        error
-            .to_string()
-            .contains("Black-76 premium is outside the representable range"),
-        "{error}"
+        (r_narrow
+            .option_price_undiscounted(0.01, OptionType::Call)
+            .expect("call below L")
+            - (r_narrow.payment_mean - 0.01))
+            .abs()
+            < 1e-15
+    );
+
+    let d_wide = build_chord_distribution_from_calls(
+        0.04,
+        ReplicationSupport::new(0.015, 0.10).expect("wide"),
+        &quotes,
+    )
+    .expect("wide dist");
+    let r_wide = normalize_payment_measure(&d_wide, &sched, 1.0, 0.0, 0.98).expect("wide report");
+    assert!((r_wide.payment_mean - 0.040_165_339_73).abs() < 1e-10);
+    let deep_call = r_wide
+        .option_price_undiscounted(0.085, OptionType::Call)
+        .expect("deep call");
+    assert!(
+        (deep_call - 0.000_963_333_565_29).abs() < 1e-12,
+        "deep_call={deep_call}"
     );
 }
 
-// Offline Hagan (2003), eqs. 2.7–2.9. Integrated the lognormal density
-// directly, split at the strike, over ±12 standard deviations (adaptive
-// Gauss–Legendre, 1e-13). Each row holds the strike, call and put PV in
-// USD for unit accrual and notional. The 3% OIS curve is ACT/365F.
-// At one year and K=1e-5, d2 exceeds 39.9. The mandatory OTM put
-// underflows for both calls and puts. The same density integral gives
-// the quoted values at the representable half-basis-point strike.
 #[test]
-fn replication_matches_independent_density_across_strikes_and_payment_lags() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 2).unwrap();
-    for (year, tenor, vol, month, rows) in [
-        (
-            2026,
-            10,
-            0.2,
-            Month::April,
-            [
-                (-0.01, 0.03891909880163957, 0.0),
-                (0.0, 0.029286164990288986, 0.0),
-                (5e-5, 0.029238000321232187, 0.0),
-                (0.02, 0.010051931526317429, 3.163415872963457e-5),
-                (0.03, 0.0025223765510767123, 0.002135012994839513),
-                (0.04, 0.0002641675888235918, 0.009509737843936987),
-                (0.15, 1.5136914975555429e-18, 0.11520784217996992),
-            ],
-        ),
-        (
-            2026,
-            10,
-            0.2,
-            Month::December,
-            [
-                (-0.01, 0.03812282596890227, 0.0),
-                (0.0, 0.028681154393006086, 0.0),
-                (5e-5, 0.028633946035126555, 0.0),
-                (0.02, 0.009829080891169245, 3.1269649955536266e-5),
-                (0.03, 0.0024580799780518953, 0.0021019403127343693),
-                (0.04, 0.00025606805908263584, 0.009341599969661298),
-                (0.15, 1.3679204544241483e-18, 0.11294391924543672),
-            ],
-        ),
-        (
-            2030,
-            20,
-            0.8,
-            Month::April,
-            [
-                (-0.01, 0.17694204250198461, 0.0),
-                (0.0, 0.16839909882776477, 0.0),
-                (1e-5, 0.16839055620476032, 3.206697255418165e-10),
-                (0.02, 0.15828819306815423, 0.00697498158882907),
-                (0.03, 0.15484408932310076, 0.01207382151799549),
-                (0.04, 0.15181679788295374, 0.017589473752068263),
-                (0.15, 0.129230507995201, 0.08897556428073358),
-            ],
-        ),
-        (
-            2030,
-            20,
-            0.8,
-            Month::December,
-            [
-                (-0.01, 0.09079382232659905, 0.0),
-                (0.0, 0.08242049909579668, 0.0),
-                (1e-5, 0.08241212610928435, 3.367184330110149e-10),
-                (0.02, 0.07298013791723786, 0.007306285283045906),
-                (0.03, 0.0699378096233462, 0.012637280219956621),
-                (0.04, 0.06732473047487296, 0.018397524302285747),
-                (0.15, 0.0493842209445407, 0.09256357031077937),
-            ],
-        ),
-    ] {
-        let fixing = Date::from_calendar_date(year, Month::January, 2).unwrap();
-        let payment = Date::from_calendar_date(year, month, 2).unwrap();
-        let market = single_curve_market(as_of, vol);
-        if year == 2026 {
-            // Direct-density call PVs at K=1e-5 are 0.029276532056477633
-            // (April) and 0.028671712721430185 (December). The jump still
-            // requires an independently representable Black unit premium.
-            for kind in [OptionType::Call, OptionType::Put] {
-                let inst = single_curve_cms(fixing, payment, 1e-5, tenor, kind);
-                assert_unrepresentable_jump(&inst, &market, as_of);
-            }
-        }
-        for (strike, call, put) in rows {
-            for (kind, expected) in [(OptionType::Call, call), (OptionType::Put, put)] {
-                let inst = single_curve_cms(fixing, payment, strike, tenor, kind);
-                let actual = replication_price(&inst, &market, as_of);
-                assert!(
-                    (actual - expected).abs() < 2e-9,
-                    "{year} {month:?} K={strike} {kind:?}: {actual} vs {expected}"
-                );
-            }
-        }
-    }
+fn rec12_non_convex_strip_and_invalid_support_are_rejected() {
+    // Rec 12 evidence: F=0.05, support [.01, .10], quotes (.03,.021), (.05,.010), (.07,.008).
+    // Interior-to-boundary slopes -.1 and -4/15 violate convexity.
+    let err = build_chord_distribution_from_calls(
+        0.05,
+        ReplicationSupport::new(0.01, 0.10).expect("support"),
+        &[(0.03, 0.021), (0.05, 0.010), (0.07, 0.008)],
+    )
+    .expect_err("non-convex strip must fail");
+    assert!(err.to_string().contains("non-convex"), "{err}");
+
+    // Quoted strike outside (L, U).
+    assert!(
+        build_chord_distribution_from_calls(
+            0.05,
+            ReplicationSupport::new(0.03, 0.10).expect("support"),
+            &[(0.03, 0.021), (0.05, 0.010)],
+        )
+        .is_err()
+    );
+
+    // Support not bracketing F.
+    assert!(
+        build_chord_distribution_from_calls(
+            0.05,
+            ReplicationSupport::new(0.06, 0.10).expect("support"),
+            &[(0.07, 0.005)],
+        )
+        .is_err()
+    );
+
+    // Non-positive lower support bound.
+    assert!(ReplicationSupport::new(0.0, 0.10).is_err());
+    assert!(ReplicationSupport::new(-0.01, 0.10).is_err());
 }
 
 #[test]
-fn replication_zero_volatility_preserves_intrinsic_for_itm_and_sub_bp_strikes() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 2).unwrap();
-    let fixing = Date::from_calendar_date(2026, Month::January, 2).unwrap();
-    let payment = Date::from_calendar_date(2026, Month::April, 2).unwrap();
-    for vol in [0.0, 1e-8] {
-        let market = single_curve_market(as_of, vol);
-        // Zero-variance limit of the same density, discounted to the valuation date.
-        for (strike, call, put) in [
-            (-0.01, 0.03874975778979744, 0.0),
-            (0.0, 0.029116823978446848, 0.0),
-            (1e-5, 0.029107191044635498, 0.0),
-            (0.02, 0.009850956355745656, 0.0),
-            (0.03, 0.00021802254439506379, 0.0),
-            (0.04, 0.0, 0.009414911266955532),
-        ] {
-            for (kind, expected) in [(OptionType::Call, call), (OptionType::Put, put)] {
-                let inst = single_curve_cms(fixing, payment, strike, 10, kind);
-                if vol > 0.0 && strike > 0.0 {
-                    // Even the nearest positive strike in this panel is more
-                    // than 700,000 standard deviations from the forward.
-                    assert_unrepresentable_jump(&inst, &market, as_of);
-                } else {
-                    assert!((replication_price(&inst, &market, as_of) - expected).abs() < 1e-10);
-                }
-            }
-        }
-    }
+fn rec12_collar_coupon_matches_independent_exact_pv() {
+    // Rec 12 evidence: F=0.04, equal annuity masses at .02 and .06, w = 1+r (sched [(1,0)], m=1, delay=-1).
+    // Payment probabilities 51/104, 53/104, mean 0.0403846153846.
+    // Spread 0.005, floor 0.03, cap 0.05 -> expected coupon 0.0401923076923,
+    // PV 19,694.2307692 for N=1,000,000, accrual=0.5, df=0.98.
+    let dist = build_chord_distribution_from_calls(
+        0.04,
+        ReplicationSupport::new(0.02, 0.06).expect("support"),
+        &[(0.04, 0.01)],
+    )
+    .expect("two-point dist");
+    let report = normalize_payment_measure(&dist, &[(1.0, 0.0)], 1.0, -1.0, 0.98).expect("report");
+    assert!((report.payment_mean - 0.040_384_615_384_6).abs() < 1e-12);
+    let coupon = report
+        .coupon_rate(0.005, Some(0.05), Some(0.03))
+        .expect("collar coupon");
+    assert!((coupon - 0.040_192_307_692_3).abs() < 1e-12);
+    let pv = coupon * 0.5 * 0.98 * 1_000_000.0;
+    assert!((pv - 19_694.230_769_2).abs() < 1e-5, "pv={pv}");
 }
 
 #[test]
-fn tiny_positive_volatility_keeps_the_atm_replication_jump() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 2).unwrap();
-    let fixing = Date::from_calendar_date(2026, Month::January, 2).unwrap();
-    let payment = Date::from_calendar_date(2026, Month::April, 2).unwrap();
-    let market = single_curve_market(as_of, 1e-8);
-    // QuantLib Fed schedule from 2026-01-06 to 2036-01-07 and ACT/365F
-    // par rate. Direct normal-density integration of the weighted payoff
-    // over ±12 standard deviations, split at zero (SciPy adaptive quadrature).
-    for (kind, expected) in [
-        (OptionType::Call, 1.161_593_217_910_451_8e-10),
-        (OptionType::Put, 1.161_593_214_835_457_6e-10),
-    ] {
-        let inst = single_curve_cms(fixing, payment, 0.030_226_330_366_910_78, 10, kind);
-        let actual = replication_price(&inst, &market, as_of);
-        assert!((actual - expected).abs() < 1e-14, "{kind:?} {actual}");
-    }
-}
+fn live_skew_high_vol_signed_delay_and_scenario_failures() {
+    let as_of = Date::from_calendar_date(2025, Month::January, 2).expect("date");
+    let fixing = Date::from_calendar_date(2026, Month::January, 2).expect("date");
+    let payment_pos_delay = Date::from_calendar_date(2026, Month::April, 2).expect("date");
+    let payment_neg_delay = Date::from_calendar_date(2026, Month::January, 3).expect("date");
 
-#[test]
-fn replication_cap_floor_prices_share_one_cms_forward_across_strikes() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 2).unwrap();
-    let fixing = Date::from_calendar_date(2030, Month::January, 2).unwrap();
-    let payment = Date::from_calendar_date(2030, Month::April, 2).unwrap();
-    let market = single_curve_market(as_of, 0.5);
-    // The same 20Y forward underlies both sides. Bound each leg separately
-    // so parity errors cannot offset and the implied rate stays within 1e-9.
-    for (strike, call, put) in [
-        (1e-5, 0.04667650489717607, 1.7178050927671328e-17),
-        (0.01, 0.03911755937637125, 0.0009754552097408096),
-        (0.03, 0.02968840402557735, 0.008632187207386564),
-        (0.06, 0.02178730739209534, 0.026359921596564032),
-        (0.15, 0.011341898606736405, 0.09280100587918352),
-    ] {
-        for (kind, expected) in [(OptionType::Call, call), (OptionType::Put, put)] {
-            let inst = single_curve_cms(fixing, payment, strike, 20, kind);
-            assert!((replication_price(&inst, &market, as_of) - expected).abs() < 2e-10);
-        }
-    }
+    // Live skewed Black surface (within expiry bounds).
+    let expiries = [0.5, 1.0, 5.0];
+    let strikes = [0.015, 0.025, 0.035, 0.05, 0.08];
+    let skew_row = [0.32, 0.25, 0.21, 0.20, 0.23];
+    let market = single_curve_market(
+        as_of,
+        &expiries,
+        &strikes,
+        &[&skew_row, &skew_row, &skew_row],
+    );
+    let support = ReplicationSupport::new(0.005, 0.20).expect("support");
+
+    let call_opt = single_curve_cms(fixing, payment_pos_delay, 0.03, 10, OptionType::Call);
+    let put_opt = single_curve_cms(fixing, payment_pos_delay, 0.03, 10, OptionType::Put);
+    let call_pv = CmsReplicationPricer::price_with_support(&call_opt, &market, as_of, support)
+        .expect("call pv")
+        .amount();
+    let put_pv = CmsReplicationPricer::price_with_support(&put_opt, &market, as_of, support)
+        .expect("put pv")
+        .amount();
+    let exports = CmsReplicationPricer::export_periods(&call_opt, &market, as_of, Some(support))
+        .expect("export periods");
+    assert_eq!(exports.len(), 1);
+    let report = exports[0].report.as_ref().expect("live report");
+    let rhs = (report.payment_mean - 0.03) * report.df_pay * 0.5 * 1_000_000.0;
+    assert!((call_pv - put_pv - rhs).abs() < 1e-6, "parity mismatch");
+
+    // Signed negative payment delay (payment before T+2 reference swap start) increases convexity mean.
+    let neg_delay_opt = single_curve_cms(fixing, payment_neg_delay, 0.03, 10, OptionType::Call);
+    let neg_exports =
+        CmsReplicationPricer::export_periods(&neg_delay_opt, &market, as_of, Some(support))
+            .expect("neg delay export");
+    let neg_report = neg_exports[0].report.as_ref().expect("neg delay report");
+    assert!(neg_report.payment_delay < 0.0);
+    assert!(neg_report.payment_mean > report.payment_mean);
+
+    // High vol strip (80%) stays finite and strictly positive with zero clamping.
+    let high_vol_row = [0.80; 5];
+    let hv_market = single_curve_market(
+        as_of,
+        &expiries,
+        &strikes,
+        &[&high_vol_row, &high_vol_row, &high_vol_row],
+    );
+    let hv_pv = CmsReplicationPricer::price_with_support(&call_opt, &hv_market, as_of, support)
+        .expect("high vol pv")
+        .amount();
+    assert!(hv_pv.is_finite() && hv_pv > call_pv);
+
+    // Zero-sigma strip collapses to point mass at F.
+    let zero_dist = build_chord_distribution(
+        0.04,
+        1.0,
+        &[0.02, 0.06],
+        &[0.0, 0.0],
+        ReplicationSupport::new(0.01, 0.10).expect("support"),
+    )
+    .expect("zero vol dist");
+    assert!(zero_dist.is_degenerate_zero_vol);
+    assert_eq!(zero_dist.atoms.len(), 1);
+    assert_eq!(zero_dist.atoms[0].rate, 0.04);
+    assert_eq!(zero_dist.atoms[0].mass, 1.0);
+
+    // Scenario-side failures:
+    // 1. Live unit-struct StaticReplication without support must fail cleanly (no fallback).
+    assert!(
+        CmsReplicationPricer
+            .price_dyn(&call_opt, &market, as_of)
+            .is_err()
+    );
+
+    // 2. Expiry outside surface domain must fail (no clamping).
+    let far_fixing = Date::from_calendar_date(2035, Month::January, 2).expect("date");
+    let far_pay = Date::from_calendar_date(2035, Month::April, 2).expect("date");
+    let far_opt = single_curve_cms(far_fixing, far_pay, 0.03, 10, OptionType::Call);
+    assert!(CmsReplicationPricer::price_with_support(&far_opt, &market, as_of, support).is_err());
+
+    // 3. ConvexityAdjustmentRisk must NOT mix StaticReplication with Black76 approximation.
+    // Use a seasoned option so StaticReplication base pricing succeeds and the
+    // request reaches ConvexityAdjustmentRiskCalculator directly.
+    let seasoned_fixing = Date::from_calendar_date(2024, Month::December, 1).expect("date");
+    let seasoned_pay = Date::from_calendar_date(2025, Month::June, 1).expect("date");
+    let mut seasoned_opt =
+        single_curve_cms(seasoned_fixing, seasoned_pay, 0.03, 10, OptionType::Call);
+    seasoned_opt.cms_fixing_index_id = Some(IndexId::new("USD-CMS-10Y"));
+    let seasoned_market = market.insert_series(
+        finstack_quant_core::market_data::scalars::ScalarTimeSeries::new(
+            finstack_quant_core::market_data::fixings::fixing_series_id("USD-CMS-10Y"),
+            vec![(seasoned_fixing, 0.045)],
+            None,
+            finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+            finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+        )
+        .expect("series"),
+    );
+    let err = seasoned_opt
+        .price_with_metrics(
+            &seasoned_market,
+            as_of,
+            &[MetricId::ConvexityAdjustmentRisk],
+            PricingOptions::default().with_model(ModelKey::StaticReplication),
+        )
+        .expect_err("StaticReplication must reject Black ConvexityAdjustmentRisk");
+    assert!(
+        err.to_string().contains("convexity_adjustment_risk")
+            || err.to_string().contains("not applicable"),
+        "{err}"
+    );
 }

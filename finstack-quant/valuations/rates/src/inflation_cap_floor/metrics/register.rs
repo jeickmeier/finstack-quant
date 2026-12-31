@@ -21,6 +21,8 @@ pub(crate) fn register_inflation_cap_floor_metrics(
         metrics: [
             (Vega, VegaCalculator),
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
+            (Pv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_per_curve()
+                .with_series_id(finstack_quant_valuations_core::metrics::MetricId::Pv01))),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
             (Inflation01, crate::inflation_fd::Inflation01Calculator::<InflationCapFloor>::new()),
             (InflationConvexity, crate::inflation_fd::InflationGammaCalculator::<InflationCapFloor>::new()),
@@ -81,16 +83,25 @@ impl MetricCalculator for VegaCalculator {
         }
 
         // Bump vol surface up
+        let surface = context.curves.get_surface(option.vol_surface_id.as_str())?;
+        let min_vol = surface
+            .grid_points()
+            .map(|(_, _, vol)| vol)
+            .fold(f64::INFINITY, f64::min);
         let curves_up =
             bump_surface_vol_absolute(&context.curves, option.vol_surface_id.as_str(), vol_bump)?;
         let pv_up = context.reprice_raw(&curves_up, as_of)?;
 
-        // Prefer central difference; fall back to forward difference if bumping
-        // down pushes a low-volatility surface below zero or is otherwise invalid.
-        if let Ok(curves_down) =
-            bump_surface_vol_absolute(&context.curves, option.vol_surface_id.as_str(), -vol_bump)
-            && let Ok(pv_down) = context.reprice_raw(&curves_down, as_of)
-        {
+        // Use central difference whenever every grid point stays strictly above
+        // the bump size; use forward difference only at the zero-sigma boundary,
+        // propagating every error unconditionally (Rec 14).
+        if min_vol > vol_bump {
+            let curves_down = bump_surface_vol_absolute(
+                &context.curves,
+                option.vol_surface_id.as_str(),
+                -vol_bump,
+            )?;
+            let pv_down = context.reprice_raw(&curves_down, as_of)?;
             return Ok((pv_up - pv_down) / (2.0 * denom_points));
         }
         Ok((pv_up - context.base_value.amount()) / denom_points)

@@ -9,8 +9,7 @@ use crate::{
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DayCount, DayCountContext, DayCountContextState, StubKind, Tenor,
-    VolatilityClock,
+    BusinessDayConvention, Date, DayCount, DayCountContextState, StubKind, Tenor, VolatilityClock,
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
@@ -66,10 +65,8 @@ pub struct Swaption {
     pub settlement: SettlementType,
     /// Cash settlement annuity method (only used when settlement = Cash).
     ///
-    /// - `CollateralizedCashPrice` (default): Actual collateral-discounted fixed-leg annuity
-    /// - `ParYield`: Legacy flat-yield cash annuity
-    /// - `IsdaParPar`: Legacy par-par annuity from the discount curve
-    /// - `ZeroCoupon`: Single discount to swap maturity
+    /// - `CollateralizedCashPrice`: Actual collateral-discounted fixed-leg annuity
+    /// - `ParYield`: Flat-yield cash annuity
     pub cash_settlement_method: CashSettlementMethod,
     /// Explicit annual quote family. Shifted Black uses the active source displacement.
     pub vol_model: VolatilityModel,
@@ -329,7 +326,7 @@ impl Swaption {
             notional: Money::from((10_000_000_i64, Currency::USD)),
             expiry: time::macros::date!(2027 - 01 - 15),
             settlement: SettlementType::Cash,
-            cash_settlement_method: CashSettlementMethod::default(),
+            cash_settlement_method: CashSettlementMethod::CollateralizedCashPrice,
             vol_model: VolatilityModel::Black,
             vol_surface_id: CurveId::new("USD-SWPNVOL"),
             underlying_fixed_leg,
@@ -615,17 +612,15 @@ impl Swaption {
     /// - **Physical**: Always uses `swap_annuity()` (actual PV01 from discount curve)
     /// - **Cash**: Uses the method specified by `cash_settlement_method`:
     ///   - `CollateralizedCashPrice`: Actual collateral-discounted fixed-leg annuity
-    ///   - `ParYield`: Legacy closed-form flat-yield annuity
-    ///   - `IsdaParPar`: Legacy par-par annuity from the discount curve
-    ///   - `ZeroCoupon`: Single discount to swap maturity
+    ///   - `ParYield`: Flat-yield cash annuity
     ///
     /// # Arguments
     ///
     /// * `disc` - Discounting callback or curve used to present-value path cashflows
     /// * `as_of` - Valuation or observation date that anchors discounting and schedule logic
     /// * `forward_rate` - Swap rate in decimal used only for `ParYield` cash settlement
-    ///   (the closed-form flat-yield annuity). Ignored for physical settlement and other
-    ///   cash methods.
+    ///   (the closed-form flat-yield annuity). Ignored for physical settlement and
+    ///   `CollateralizedCashPrice`.
     pub fn annuity(&self, disc: &dyn Discounting, as_of: Date, forward_rate: f64) -> Result<f64> {
         self.settlement_annuity(disc, as_of, forward_rate, None)
     }
@@ -644,14 +639,10 @@ impl Swaption {
                     Discounting::df_between_dates(disc, as_of, self.get_underlying_start_date())?;
                 Ok(self.cash_annuity_par_yield(forward_rate)? * df)
             }
-            (SettlementType::Cash, CashSettlementMethod::ZeroCoupon) => {
-                self.cash_annuity_zero_coupon(disc, as_of)
-            }
             (SettlementType::Physical, _)
-            | (
-                SettlementType::Cash,
-                CashSettlementMethod::CollateralizedCashPrice | CashSettlementMethod::IsdaParPar,
-            ) => physical.map_or_else(|| self.swap_annuity(disc, as_of), Ok),
+            | (SettlementType::Cash, CashSettlementMethod::CollateralizedCashPrice) => {
+                physical.map_or_else(|| self.swap_annuity(disc, as_of), Ok)
+            }
         }
     }
 
@@ -720,40 +711,157 @@ impl Swaption {
     /// Returns an error when the fixed schedule cannot be built, the tenor
     /// frequency is invalid, or `1 + forward_rate / m <= 0`.
     pub fn cash_annuity_par_yield(&self, forward_rate: f64) -> Result<f64> {
-        let periods = self.fixed_schedule_periods()?;
-        crate::swaption::pricing::hw_cashflows::par_yield_annuity(
-            periods.len(),
-            self.get_fixed_frequency().payments_per_year()?,
-            forward_rate,
-        )
+        Ok(self
+            .cash_annuity_par_yield_with_derivatives(forward_rate)?
+            .0)
     }
 
-    /// Cash settlement annuity using zero coupon method.
+    /// Undiscounted par-yield settlement annuity and its first two derivatives
+    /// with respect to the settlement swap rate `F`.
     ///
-    /// # Formula
+    /// Evaluates `A(F) = Σᵢ₌₁ⁿ (1/m)(1 + F/m)⁻ⁱ`, `A'(F)`, and `A''(F)` with a
+    /// fourth-order series expansion near `F = 0` to preserve accuracy across
+    /// the zero-rate limit.
+    pub(crate) fn cash_annuity_par_yield_with_derivatives(
+        &self,
+        forward_rate: f64,
+    ) -> Result<(f64, f64, f64)> {
+        let periods = self.fixed_schedule_periods()?;
+        let m = self.get_fixed_frequency().payments_per_year()?;
+        let n = periods.len() as f64;
+        if !forward_rate.is_finite() || !m.is_finite() || m <= 0.0 {
+            return Err(Error::Validation(format!(
+                "par_yield_annuity requires finite rate and positive frequency m, got rate={forward_rate}, m={m}"
+            )));
+        }
+        let x = forward_rate / m;
+        if 1.0 + x <= 0.0 {
+            return Err(Error::Validation(format!(
+                "par_yield_annuity requires 1 + rate / m > 0, got rate={forward_rate}, m={m}"
+            )));
+        }
+        let tenor_years = n / m;
+        if x.abs() < 1e-3 && (n * x).abs() < 1e-3 {
+            let c1 = -(n + 1.0) / 2.0;
+            let c2 = (n + 1.0) * (n + 2.0) / 6.0;
+            let c3 = -(n + 1.0) * (n + 2.0) * (n + 3.0) / 24.0;
+            let c4 = (n + 1.0) * (n + 2.0) * (n + 3.0) * (n + 4.0) / 120.0;
+            return Ok((
+                crate::cms_common::par_annuity(forward_rate, tenor_years, m)?,
+                tenor_years / m * (c1 + x * (2.0 * c2 + x * (3.0 * c3 + x * 4.0 * c4))),
+                tenor_years / (m * m) * (2.0 * c2 + x * (6.0 * c3 + x * 12.0 * c4)),
+            ));
+        }
+        let q = (-n * x.ln_1p()).exp();
+        let b = -(-n * x.ln_1p()).exp_m1();
+        let bp = n * q / (m + forward_rate);
+        let bpp = -n * (n + 1.0) * q / (m + forward_rate).powi(2);
+        Ok((
+            crate::cms_common::par_annuity(forward_rate, tenor_years, m)?,
+            bp / forward_rate - b / forward_rate.powi(2),
+            bpp / forward_rate - 2.0 * bp / forward_rate.powi(2) + 2.0 * b / forward_rate.powi(3),
+        ))
+    }
+
+    /// Invert a live gross European swaption premium on the selected quote law.
     ///
-    /// ```text
-    /// A = τ × DF(T_swap)
-    /// ```
+    /// Uses [`finstack_quant_models::closed_form::implied_vol`] with log-OTM
+    /// Brent search and paired gross-PV and OTM time-value replay gates under
+    /// `controls`, without consulting any market volatility surface, cube, or
+    /// fitted model.
     ///
-    /// where:
-    /// - τ = total swap tenor as year fraction
-    /// - DF(T_swap) = discount factor to swap maturity
+    /// # Arguments
     ///
-    /// This method treats the entire swap as a single zero-coupon payment
-    /// at maturity. Rarely used in modern markets; included for completeness.
-    pub fn cash_annuity_zero_coupon(&self, disc: &dyn Discounting, as_of: Date) -> Result<f64> {
-        let tenor = self.get_fixed_day_count().year_fraction(
-            self.get_underlying_start_date(),
-            self.get_underlying_maturity(),
-            DayCountContext::default(),
+    /// * `market` - Market context supplying the discount and projection curves
+    ///   for the live forward swap rate and settlement annuity.
+    /// * `as_of` - Valuation date; must be strictly before `self.expiry`.
+    /// * `target_premium` - Finite non-negative gross option premium as a
+    ///   [`Money`] in `self.notional.currency()`.
+    /// * `controls` - Explicit annual-volatility bracket and paired currency
+    ///   acceptance tolerances ([`finstack_quant_models::closed_form::IvControls`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error at or after expiry, for currency mismatch,
+    /// non-positive notional or annuity, invalid quote coordinates, premiums
+    /// below intrinsic or at/above Black's exclusive upper bound, exhausted
+    /// search budget, or failed gross/OTM replay tolerances.
+    pub fn implied_vol(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        target_premium: Money,
+        controls: &finstack_quant_models::closed_form::IvControls,
+    ) -> Result<f64> {
+        use finstack_quant_models::closed_form::{IvControls, OptionModel, implied_vol};
+
+        self.validate()?;
+        if as_of >= self.expiry {
+            return Err(Error::Validation(format!(
+                "swaption implied vol is undefined at or after expiry ({as_of} >= {})",
+                self.expiry
+            )));
+        }
+        if target_premium.currency() != self.notional.currency() {
+            return Err(Error::Validation(format!(
+                "swaption implied vol target currency {} does not match notional currency {}",
+                target_premium.currency(),
+                self.notional.currency()
+            )));
+        }
+        let target = target_premium.amount();
+        validation::validate_f64_non_negative(target, "swaption target premium")?;
+        let notional = self.notional.amount();
+        validation::validate_f64_positive(notional, "swaption notional")?;
+
+        let (forward, annuity) = self.forward_and_annuity(market, as_of)?;
+        validation::validate_f64_positive(annuity, "swaption settlement annuity")?;
+        let weight = validation::require_finite_f64(notional * annuity, "swaption annuity weight")?;
+        validation::validate_f64_positive(weight, "swaption annuity weight")?;
+
+        let convention = self.authored_convention()?;
+        let expiry = self
+            .quote_clock(as_of, self.vol_model)?
+            .expiry_time(self.expiry)?;
+        let strike = self.strike_f64()?;
+        let is_call = self.option_type == OptionType::Call;
+        let model = match convention {
+            VolatilityConvention::Normal => OptionModel::Bachelier {
+                forward,
+                strike,
+                expiry,
+                is_call,
+            },
+            VolatilityConvention::Lognormal => OptionModel::Black76 {
+                forward,
+                strike,
+                expiry,
+                is_call,
+            },
+            VolatilityConvention::ShiftedLognormal { shift } => OptionModel::ShiftedBlack {
+                forward,
+                strike,
+                expiry,
+                shift,
+                is_call,
+            },
+        };
+        let unit_price = target / weight;
+        let unit_abs_tol = controls.get_price_abs_tol() / weight;
+        if controls.get_price_abs_tol() > 0.0 && unit_abs_tol == 0.0 {
+            return Err(Error::Validation(
+                "swaption implied vol price_abs_tol underflows when normalized by notional * annuity"
+                    .into(),
+            ));
+        }
+        let unit_controls = IvControls::new(
+            controls.get_max_vol(),
+            controls.get_vol_tol(),
+            controls.get_max_iterations(),
+            unit_abs_tol,
+            controls.get_price_rel_tol(),
         )?;
-        let df = finstack_quant_core::market_data::traits::Discounting::df_between_dates(
-            disc,
-            as_of,
-            self.get_underlying_maturity(),
-        )?;
-        Ok(tenor * df)
+        implied_vol(&model, unit_price, &unit_controls)
     }
 
     /// Whether the discount-factor telescoping shortcut exactly reproduces the
@@ -864,7 +972,7 @@ impl Swaption {
             float.calendar_or_weekends(),
             Some(float.reset_lag_days),
             false,
-        ))?;
+        )?)?;
         let spread = float.spread_bp.as_f64() / 10_000.0;
         let (float_pv, _) = single_curve_float_leg_pv(disc, as_of, &periods, spread)?;
         Ok(float_pv / fixed_annuity)
@@ -1196,7 +1304,22 @@ impl finstack_quant_valuations_core::instruments::Instrument for Swaption {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for Swaption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for Swaption {
+    fn notional(&self) -> Result<Option<Money>> {
+        Ok(Some(self.notional))
+    }
+
+    fn raw_cashflow_schedule(
+        &self,
+        _curves: &MarketContext,
+        _as_of: Date,
+    ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        Err(Error::Validation(
+            "European swaption has no fixed contractual cashflow schedule before exercise and settlement determination"
+                .into(),
+        ))
+    }
+}
 
 #[cfg(test)]
 mod tests {

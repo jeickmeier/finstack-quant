@@ -1,12 +1,7 @@
 //! Pricing and metric helpers for interest-rate instruments.
 //!
+use finstack_quant_core::validation;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
-
-/// Minimum year fraction for par rate calculation.
-///
-/// Year fractions below this threshold are considered too small for meaningful
-/// par rate calculation (approximately 8.6 seconds).
-const MIN_YEAR_FRACTION: f64 = 1e-6;
 
 /// Calculates par rate for deposits.
 ///
@@ -19,8 +14,7 @@ const MIN_YEAR_FRACTION: f64 = 1e-6;
 /// # Errors
 /// Returns an error if:
 /// - Any required metric is missing
-/// - Year fraction is too small (< 1e-6) for meaningful calculation
-/// - Division would produce extreme values
+/// - Year fraction or either discount factor is non-positive or non-finite
 pub(crate) struct DepositParRateCalculator;
 
 impl MetricCalculator for DepositParRateCalculator {
@@ -57,22 +51,11 @@ impl MetricCalculator for DepositParRateCalculator {
                 })
             })?;
 
-        // Guard against near-zero year fractions that would produce extreme rates
-        if yf.abs() < MIN_YEAR_FRACTION {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Year fraction {:.2e} is too small for par rate calculation (minimum: {:.0e})",
-                yf, MIN_YEAR_FRACTION
-            )));
-        }
+        validation::validate_f64_positive(yf, "deposit year fraction")?;
+        validation::validate_f64_positive(df_s, "deposit start discount factor")?;
+        validation::validate_f64_positive(df_e, "deposit end discount factor")?;
 
-        // Guard against zero or negative discount factors
-        if df_e <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "End discount factor must be positive, got {:.6}",
-                df_e
-            )));
-        }
-
-        Ok((df_s / df_e - 1.0) / yf)
+        let par = (df_s / df_e - 1.0) / yf;
+        validation::require_finite_f64(par, "deposit par rate")
     }
 }

@@ -27,13 +27,11 @@ pub(crate) fn register_cap_floor_metrics(
             (Vega, super::vega::VegaCalculator),
             (HwSigmaVega, super::vega::HwSigmaVegaCalculator),
             (Dv01, crate::rate_bucketed_dv01::RateDv01(false)),
-            (Theta, super::theta::ThetaCalculator),
-            // Rho = parallel bump of the discount curve only. Routing through
-            // the unified DV01 calculator keeps Rho aligned with the workspace
-            // bump-size config and central-difference convention.
-            (Rho, UnifiedDv01Calculator::new(
-                Dv01CalculatorConfig::parallel_discount_only(),
+            (Pv01, UnifiedDv01Calculator::new(
+                Dv01CalculatorConfig::parallel_per_curve()
+                    .with_series_id(finstack_quant_valuations_core::metrics::MetricId::Pv01),
             )),
+            (Theta, super::theta::ThetaCalculator),
             (ImpliedVol, super::implied_vol::ImpliedVolCalculator),
             (ForwardPv01, ForwardPv01Calculator),
             (BucketedDv01, crate::rate_bucketed_dv01::RateDv01(true)),

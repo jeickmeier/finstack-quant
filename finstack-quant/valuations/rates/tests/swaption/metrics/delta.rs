@@ -177,5 +177,10 @@ fn test_delta_rejects_black_model_for_negative_forward() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect_err("Black delta requires valid model coordinates");
-    assert!(result.to_string().contains("positive forward and strike"));
+    assert!(
+        result
+            .to_string()
+            .contains("must be finite and strictly positive"),
+        "{result}"
+    );
 }

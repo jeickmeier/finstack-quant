@@ -68,13 +68,8 @@ impl MetricCalculator for HwSigmaVegaCalculator {
             &context.curves,
         )?;
         let sigma = params.get_sigma(0.0)?;
-        let h = HW_SIGMA_BUMP.min(sigma * 0.5);
-        if h <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "hw_sigma_vega requires positive sigma".into(),
-            ));
-        }
-        crate::vol_model::hw_sigma_vega_fd(h, true, |shift| {
+        let use_central = sigma >= HW_SIGMA_BUMP;
+        crate::vol_model::hw_sigma_vega_fd(HW_SIGMA_BUMP, use_central, |shift| {
             let mut bumped = option.clone();
             bumped
                 .instrument_pricing_overrides

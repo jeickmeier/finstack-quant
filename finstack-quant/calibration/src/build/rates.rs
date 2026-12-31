@@ -32,7 +32,7 @@ pub(crate) fn swap_payment_span(swap: &InterestRateSwap) -> Result<(Date, Date)>
         swap.float_leg.calendar_or_weekends(),
         Some(swap.float_leg.reset_lag_days),
         swap.adjust_float_accrual_dates,
-    );
+    )?;
     let span = |leg| {
         let periods = finstack_quant_cashflows::builder::build_periods(leg)?;
         periods

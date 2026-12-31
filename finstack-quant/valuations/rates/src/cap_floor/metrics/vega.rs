@@ -8,17 +8,12 @@ use finstack_quant_valuations_core::pricer::ModelKey;
 
 use super::caplet::CapletInputs;
 
-/// Vega calculator (model-consistent vega per 1% vol, aggregated for caps/floors).
+/// Vega calculator (model-consistent vega, aggregated for caps/floors).
 ///
 /// Dispatches to the appropriate model based on `vol_type`:
-/// - `Lognormal`: Black-76 vega = F·n(d₁)·√T / 100
-/// - `ShiftedLognormal`: Black-76 vega on shifted rates
-/// - `Normal`: Bachelier vega = n(d)·√T / 100
-///
-/// Vega is "per 1% vol", i.e. per a 0.01 change in the model's volatility input.
-/// For lognormal vol that is a 1 percentage-point move (e.g. 20% → 21%). For
-/// normal vol it is a 0.01 = 100bp move in the absolute-rate vol; scale by 0.01
-/// for a per-1bp normal vega if that is the desired desk convention.
+/// - `Lognormal`: Black-76 vega per 1 vol point (`0.01` relative sigma)
+/// - `ShiftedLognormal`: shifted Black-76 vega per 1 vol point (`0.01` relative sigma)
+/// - `Normal`: Bachelier vega per 1 Normal vol bp (`0.0001` absolute sigma)
 ///
 /// # Timing convention
 ///

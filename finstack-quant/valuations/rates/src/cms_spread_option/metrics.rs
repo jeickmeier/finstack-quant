@@ -19,6 +19,10 @@ pub(crate) fn register_cms_spread_option_metrics(
                 Dv01CalculatorConfig::triangular_key_rate(),
             )),
             (Dv01, UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_combined())),
+            (Pv01, UnifiedDv01Calculator::new(
+                Dv01CalculatorConfig::parallel_per_curve()
+                    .with_series_id(MetricId::Pv01),
+            )),
         ]
     }
     Ok(())

@@ -109,7 +109,7 @@ pub fn create_standard_payer_swaption(
         .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .expiry(expiry)
         .settlement(SettlementType::Physical)
-        .cash_settlement_method(CashSettlementMethod::default())
+        .cash_settlement_method(CashSettlementMethod::CollateralizedCashPrice)
         .vol_model(VolatilityModel::Black)
         .vol_surface_id(CurveId::new("USD_SWAPTION_VOL"))
         .underlying_fixed_leg(fixed)

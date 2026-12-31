@@ -34,6 +34,8 @@ pub(crate) fn register_inflation_swap_metrics(
             (PvFixed, FixedLegPvCalculator),
             (PvInflation, InflationLegPvCalculator),
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
+            (Pv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_per_curve()
+                .with_series_id(finstack_quant_valuations_core::metrics::MetricId::Pv01))),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
             (Inflation01, Inflation01Calculator::<InflationSwap>::new()),
             (InflationConvexity, InflationGammaCalculator::<InflationSwap>::new()),
@@ -46,6 +48,8 @@ pub(crate) fn register_inflation_swap_metrics(
         metrics: [
             (ParRate, YoYParRateCalculator),
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
+            (Pv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_per_curve()
+                .with_series_id(finstack_quant_valuations_core::metrics::MetricId::Pv01))),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
             (Inflation01, Inflation01Calculator::<YoYInflationSwap>::new()),
             (InflationConvexity, InflationGammaCalculator::<YoYInflationSwap>::new()),

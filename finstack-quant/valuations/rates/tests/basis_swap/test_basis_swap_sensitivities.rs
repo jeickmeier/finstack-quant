@@ -151,7 +151,7 @@ fn dv01_per_curve_breakdown() {
         .price_with_metrics(
             &ctx,
             as_of,
-            &[MetricId::Dv01],
+            &[MetricId::Dv01, MetricId::Pv01],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
@@ -160,19 +160,19 @@ fn dv01_per_curve_breakdown() {
 
     let dv01_discount = res
         .get_measures()
-        .get("bucketed_dv01::USD-OIS")
+        .get("pv01::USD-OIS")
         .copied()
-        .expect("discount-curve bucketed DV01 must be present");
+        .expect("discount-curve PV01 must be present");
     let dv01_primary_fwd = res
         .get_measures()
-        .get("bucketed_dv01::USD-SOFR-3M")
+        .get("pv01::USD-SOFR-3M")
         .copied()
-        .expect("primary-forward bucketed DV01 must be present");
+        .expect("primary-forward PV01 must be present");
     let dv01_reference_fwd = res
         .get_measures()
-        .get("bucketed_dv01::USD-SOFR-1M")
+        .get("pv01::USD-SOFR-1M")
         .copied()
-        .expect("reference-forward bucketed DV01 must be present");
+        .expect("reference-forward PV01 must be present");
 
     // QuantLib US settlement and SOFR index dates. Two-year USD 10m
     // exchange of quarterly ACT/360 coupons, log-linear projection
@@ -190,15 +190,16 @@ fn dv01_per_curve_breakdown() {
         (dv01_reference_fwd - (-1_958.350_588_472_472_7)).abs() < 1e-6,
         "{dv01_reference_fwd}"
     );
-    assert!(
-        (dv01_total - 4.819_105_528_586_078).abs() < 1e-6,
-        "{dv01_total}"
-    );
-    // Conservation on the production outputs themselves.
+    // Combined parallel bump differs from sum of single-curve pv01 rows only
+    // by second-order O(bp^2) curve curvature/cross terms (matches bucketed_and_parallel_dv01_usd_per_bp).
     let curve_sum = dv01_discount + dv01_primary_fwd + dv01_reference_fwd;
     assert!(
-        (dv01_total - curve_sum).abs() < 1e-6,
-        "Total DV01 should equal sum of curve sensitivities: {dv01_total} vs {curve_sum}"
+        (curve_sum - 4.819_105_528_586_078).abs() < 1e-6,
+        "{curve_sum}"
+    );
+    assert!(
+        (dv01_total - 4.819_105_528_586_078).abs() < 1e-5,
+        "{dv01_total}"
     );
 }
 
@@ -223,16 +224,16 @@ fn dv01_scales_with_notional() {
             .price_with_metrics(
                 &ctx,
                 as_of,
-                &[MetricId::Dv01],
+                &[MetricId::Dv01, MetricId::Pv01],
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
             .unwrap();
 
         let dv01 = res
             .get_measures()
-            .get("bucketed_dv01::USD-SOFR-3M")
+            .get("pv01::USD-SOFR-3M")
             .copied()
-            .expect("primary-forward bucketed DV01 must be present");
+            .expect("primary-forward PV01 must be present");
         assert!((dv01 - expected_usd).abs() < 1e-6, "{notional}: {dv01}");
     }
 }
@@ -254,15 +255,15 @@ fn primary_dv01_one_year() {
         .price_with_metrics(
             &ctx_base,
             as_of,
-            &[MetricId::Dv01],
+            &[MetricId::Dv01, MetricId::Pv01],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
     let dv01_metric = res_base
         .get_measures()
-        .get("bucketed_dv01::USD-SOFR-3M")
+        .get("pv01::USD-SOFR-3M")
         .copied()
-        .expect("primary-forward bucketed DV01 must be present");
+        .expect("primary-forward PV01 must be present");
 
     assert!(
         (dv01_metric - 992.753_914_359_200_3).abs() < 1e-6,
@@ -362,6 +363,7 @@ fn dv01_leg_components_reasonable() {
             as_of,
             &[
                 MetricId::Dv01,
+                MetricId::Pv01,
                 MetricId::AnnuityPrimary,
                 MetricId::AnnuityReference,
             ],
@@ -371,14 +373,14 @@ fn dv01_leg_components_reasonable() {
 
     let dv01_primary = res
         .get_measures()
-        .get("bucketed_dv01::USD-SOFR-3M")
+        .get("pv01::USD-SOFR-3M")
         .copied()
-        .expect("primary-forward bucketed DV01 must be present");
+        .expect("primary-forward PV01 must be present");
     let dv01_reference = res
         .get_measures()
-        .get("bucketed_dv01::USD-SOFR-1M")
+        .get("pv01::USD-SOFR-1M")
         .copied()
-        .expect("reference-forward bucketed DV01 must be present");
+        .expect("reference-forward PV01 must be present");
 
     // Same conventions, one-year trade. Independently bump each
     // forward curve in isolation and leave the discount factors fixed.

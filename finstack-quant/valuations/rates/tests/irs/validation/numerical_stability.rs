@@ -98,23 +98,21 @@ fn test_validation_rejects_negative_notional() {
 }
 
 #[test]
-fn test_validation_rejects_extreme_rate() {
-    // 15000% rate should be rejected as non-physical
+fn test_validation_accepts_large_finite_rate() {
+    // Generic fixed-rate magnitude bound removed per Rec 03 Cl. 1; finite rates are accepted.
     let result = test_utils::usd_irs_swap(
         InstrumentId::new("EXTREME_RATE"),
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        150.0, // 15000% rate - well above MAX_RATE_MAGNITUDE (100.0)
+        150.0,
         date!(2024 - 01 - 01),
         date!(2029 - 01 - 01),
         PayReceive::Pay,
     );
 
-    assert!(result.is_err(), "Should reject extreme rate");
-    let err = result.unwrap_err().to_string();
     assert!(
-        err.contains("rate") || err.contains("magnitude"),
-        "Error should mention rate: {}",
-        err
+        result.is_ok(),
+        "finite fixed rate should be accepted: {:?}",
+        result.err()
     );
 }
 

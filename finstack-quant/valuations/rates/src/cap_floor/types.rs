@@ -41,15 +41,7 @@ use finstack_quant_valuations_core::impl_instrument_base;
 /// Always verify the vol convention with your data provider as using
 /// the wrong type will produce materially incorrect prices.
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Default,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -73,17 +65,6 @@ pub enum CapFloorVolType {
     /// Volatility is quoted in the same units as rates (e.g., 0.0050 for 50bp).
     /// Required for negative rate environments.
     Normal,
-
-    /// Follow the volatility source's own convention metadata.
-    ///
-    /// The surface's quote type (and displacement, if any) selects Black,
-    /// shifted Black or Bachelier for each caplet/floorlet; no quote is
-    /// converted between conventions. A source without convention metadata
-    /// is rejected. A lognormal quote requires a positive (shifted) forward
-    /// and strike and returns an error otherwise; it is not repriced with a
-    /// normal model. An explicit convention must match the active source.
-    #[default]
-    Auto,
 }
 
 impl std::fmt::Display for CapFloorVolType {
@@ -92,7 +73,6 @@ impl std::fmt::Display for CapFloorVolType {
             CapFloorVolType::Lognormal => write!(f, "lognormal"),
             CapFloorVolType::ShiftedLognormal => write!(f, "shifted_lognormal"),
             CapFloorVolType::Normal => write!(f, "normal"),
-            CapFloorVolType::Auto => write!(f, "auto"),
         }
     }
 }
@@ -105,9 +85,8 @@ impl std::str::FromStr for CapFloorVolType {
             "lognormal" => Ok(Self::Lognormal),
             "shifted_lognormal" => Ok(Self::ShiftedLognormal),
             "normal" => Ok(Self::Normal),
-            "auto" => Ok(Self::Auto),
             _ => Err(format!(
-                "Unknown cap/floor vol type: '{}'. Valid: lognormal, shifted_lognormal, normal, auto",
+                "Unknown cap/floor vol type: '{}'. Valid: lognormal, shifted_lognormal, normal",
                 s
             )),
         }
@@ -290,20 +269,17 @@ pub struct CapFloor {
     pub index_id: Option<IndexId>,
     /// Volatility surface identifier
     pub vol_surface_id: CurveId,
-    /// Volatility type convention (lognormal/Black or normal/Bachelier).
+    /// Volatility type convention (lognormal/Black, shifted-lognormal, or normal/Bachelier).
     ///
     /// **Critical**: This must match the convention of your vol surface data.
     /// Using lognormal vol with a normal surface (or vice versa) will produce
-    /// incorrect prices.
+    /// incorrect prices. No implicit `Auto` default is inferred (Rec 05).
     ///
-    /// - `Auto` (default): follow source convention and displacement metadata.
     /// - `Lognormal` requires unshifted Black quotes.
     /// - `ShiftedLognormal` requires the exact configured displacement and
     ///   positive shifted forward and strike.
     /// - `Normal`: Bachelier model using normal quotes in decimal rate units;
     ///   handles negative rates. Incompatible source conventions return errors.
-    #[serde(default)]
-    #[builder(default)]
     pub vol_type: CapFloorVolType,
     /// Displacement shift for shifted-lognormal pricing (default: 0.0 = no shift).
     ///
@@ -556,7 +532,7 @@ impl CapFloor {
             forward_curve_id,
             index_id,
             vol_surface_id,
-            vol_type: CapFloorVolType::default(),
+            vol_type: CapFloorVolType::Lognormal,
             vol_shift: 0.0,
             overnight_coupon: None,
             premium: None,
@@ -862,7 +838,12 @@ impl finstack_quant_valuations_core::instruments::Instrument for CapFloor {
     }
 
     fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
-        finstack_quant_valuations_core::pricer::ModelKey::Black76
+        match self.vol_type {
+            CapFloorVolType::Normal => finstack_quant_valuations_core::pricer::ModelKey::Normal,
+            CapFloorVolType::Lognormal | CapFloorVolType::ShiftedLognormal => {
+                finstack_quant_valuations_core::pricer::ModelKey::Black76
+            }
+        }
     }
 
     fn base_value(
@@ -958,7 +939,215 @@ impl finstack_quant_valuations_core::instruments::Instrument for CapFloor {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for CapFloor {}
+impl CapFloor {
+    /// Invert a gross single-period caplet/floorlet premium to annual implied
+    /// volatility using explicit [`IvControls`](finstack_quant_models::closed_form::IvControls)
+    /// and paired original-currency gross and OTM time-value gates (Rec 06 Cl. 8–9).
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Curves and fixings for forward, accrual, and payment discount factor.
+    /// * `as_of` - Valuation date; fixed, settled, or expired optionlets return an error.
+    /// * `target_price` - Gross as-of option PV in the notional currency (must be finite and non-negative).
+    /// * `controls` - Explicit annual volatility upper bound, stopping tolerance, iteration cap,
+    ///   and paired absolute (`target_price` currency) and relative replay tolerances.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for multi-period caps/floors, currency mismatch, settled/fixed/expired
+    /// optionlets, quotes outside model arbitrage bounds, exhausted iterations, or failed
+    /// gross/OTM replay gates.
+    pub fn implied_vol(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        target_price: Money,
+        controls: &finstack_quant_models::closed_form::IvControls,
+    ) -> finstack_quant_core::Result<f64> {
+        use finstack_quant_models::closed_form::{IvControls, OptionModel, implied_vol};
+
+        if matches!(
+            self.rate_option_type,
+            RateOptionType::Cap | RateOptionType::Floor
+        ) {
+            return Err(finstack_quant_core::Error::Validation(
+                "implied_vol is only supported for single-period Caplet/Floorlet instruments. \
+                 For multi-period Cap/Floor instruments, use cap stripping to extract per-caplet \
+                 implied volatilities."
+                    .to_string(),
+            ));
+        }
+        if target_price.currency() != self.notional.currency() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CapFloor '{}' implied_vol target currency {} differs from notional currency {}",
+                self.id,
+                target_price.currency(),
+                self.notional.currency()
+            )));
+        }
+        let price = target_price.amount();
+        finstack_quant_core::validation::validate_f64_non_negative(
+            price,
+            "CapFloor implied_vol target_price",
+        )?;
+
+        let period = self.pricing_periods()?.into_iter().next().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "CapFloor implied_vol requires a non-empty caplet/floorlet schedule".into(),
+            )
+        })?;
+        if period.get_payment_date() <= as_of {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CapFloor '{}' implied_vol unavailable: payment date {} <= as_of {as_of}",
+                self.id,
+                period.get_payment_date()
+            )));
+        }
+        let resolved_inputs =
+            crate::cap_floor::pricing::projection::resolve_optioned_caplet_inputs(
+                self, &period, market, as_of,
+            )?;
+        let projection = &resolved_inputs.coupon;
+        let t = resolved_inputs.time_to_fixing;
+        if !t.is_finite() || t <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CapFloor '{}' implied_vol unavailable: time_to_fixing {t} must be positive",
+                self.id
+            )));
+        }
+        let weight = self.notional.amount()
+            * projection.accrual_year_fraction
+            * resolved_inputs.discount_factor;
+        finstack_quant_core::validation::validate_f64_positive(
+            weight,
+            "CapFloor implied_vol cash weight (N * A * DF)",
+        )?;
+        let forward = projection.forward - projection.additive_spread;
+        let strike = self.strike_f64()? - projection.additive_spread;
+        let is_call = self.rate_option_type.is_cap();
+        let model = match self.vol_type {
+            CapFloorVolType::Normal => OptionModel::Bachelier {
+                forward,
+                strike,
+                expiry: t,
+                is_call,
+            },
+            CapFloorVolType::Lognormal => OptionModel::Black76 {
+                forward,
+                strike,
+                expiry: t,
+                is_call,
+            },
+            CapFloorVolType::ShiftedLognormal => OptionModel::ShiftedBlack {
+                forward,
+                strike,
+                shift: self.resolved_vol_shift(),
+                expiry: t,
+                is_call,
+            },
+        };
+        let unit_price = price / weight;
+        let unit_controls = IvControls::new(
+            controls.get_max_vol(),
+            controls.get_vol_tol(),
+            controls.get_max_iterations(),
+            controls.get_price_abs_tol() / weight,
+            controls.get_price_rel_tol(),
+        )?;
+        implied_vol(&model, unit_price, &unit_controls)
+    }
+}
+
+impl finstack_quant_cashflows::CashflowScheduleSource for CapFloor {
+    fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
+        Ok(Some(self.notional))
+    }
+
+    fn raw_cashflow_schedule(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+        };
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+
+        use finstack_quant_valuations_core::instruments::Instrument;
+
+        self.validate_for_pricing()?;
+        let mut flows = Vec::new();
+        let is_cap = self.rate_option_type.is_cap();
+        for caplet in crate::cap_floor::pricing::projection::unpaid_caplets(self, curves, as_of)? {
+            let crate::cap_floor::pricing::projection::UnpaidCaplet {
+                inputs: resolved_inputs,
+                forward,
+                strike,
+            } = caplet?;
+            let projection = &resolved_inputs.coupon;
+            let has_no_option_time = projection.fixing_date <= as_of;
+            let effective_t_fix = if has_no_option_time {
+                0.0
+            } else {
+                resolved_inputs.time_to_fixing
+            };
+            let quote = if !has_no_option_time {
+                crate::cap_floor::pricing::pricer::resolve_caplet_volatility(
+                    self,
+                    curves,
+                    effective_t_fix,
+                    strike,
+                )?
+            } else {
+                crate::vol_resolution::ResolvedVolatility {
+                    sigma: 0.0,
+                    convention: finstack_quant_models::volatility::VolatilityConvention::Normal,
+                }
+            };
+            let df = resolved_inputs.discount_factor;
+            let pv = crate::cap_floor::pricing::pricer::price_caplet_quote_raw(
+                crate::cap_floor::pricing::CapletFloorletInputs {
+                    is_cap,
+                    notional: self.notional.amount(),
+                    strike,
+                    forward,
+                    discount_factor: df,
+                    sigma: quote.sigma,
+                    time_to_fixing: effective_t_fix,
+                    accrual_year_fraction: projection.accrual_year_fraction,
+                    currency: self.notional.currency(),
+                },
+                quote,
+            )?;
+            // Forward-measure expected payoff (undiscounted) for the schedule row.
+            let expected_payoff = if df > 0.0 { pv / df } else { 0.0 };
+            flows.push(
+                CashFlowParams::new(
+                    projection.payment_date,
+                    Some(projection.fixing_date),
+                    Money::from_model_value(expected_payoff, self.notional.currency())?,
+                    CFKind::Floating,
+                    projection.accrual_year_fraction,
+                    Some(forward),
+                )
+                .build()?,
+            );
+        }
+        if let Some((prem_date, prem)) = self.premium
+            && prem_date > as_of
+        {
+            flows.push(
+                CashFlowParams::new(prem_date, None, prem.checked_neg(), CFKind::Fee, 0.0, None)
+                    .build()?,
+            );
+        }
+        CashFlowSchedule::from_flows(
+            flows,
+            None,
+            CashFlowMeta::new(CashflowRepresentation::Projected),
+        )
+    }
+}
 
 #[cfg(test)]
 #[path = "tests/types.rs"]

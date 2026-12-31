@@ -1,0 +1,473 @@
+//! Independent numerical qualification tests for European swaptions,
+//! Hull-White trees/LSMC, and LMM Bermudans (Records 07, 08, 09 / Evidence #20).
+
+use crate::swaption::common::*;
+use finstack_quant_cashflows::CashflowScheduleSource;
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::money::Money;
+use finstack_quant_models::closed_form::IvControls;
+use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
+use finstack_quant_models::types::OptionType;
+use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions, SettlementType};
+use finstack_quant_valuations_core::metrics::MetricId;
+use finstack_quant_valuations_core::pricer::{ModelKey, Pricer};
+use finstack_quant_valuations_rates::VolatilityModel;
+use finstack_quant_valuations_rates::swaption::{
+    BermudanSchedule, BermudanSwaption, BermudanSwaptionLmmPricer, BermudanSwaptionParams,
+    BermudanSwaptionPricer, BermudanSwaptionPricerConfig, CashSettlementMethod, LmmBermudanConfig,
+    LmmLoadingProfile, PreparedHullWhiteModel, contractual_swap_tenor_years,
+};
+use rust_decimal::Decimal;
+use time::macros::date;
+
+fn iv_controls(max_vol: f64) -> IvControls {
+    IvControls::new(max_vol, 1e-13, 200, 1e-6, 1e-10).expect("valid IvControls")
+}
+
+#[test]
+fn standalone_implied_vol_inverts_live_gross_premium_and_rejects_boundary_errors() {
+    let (as_of, expiry, swap_start, swap_end) = standard_dates();
+    let market = create_flat_market(as_of, 0.05, 0.25);
+
+    // Black76 round-trip without consulting any vol surface or market sigma.
+    let mut black = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
+    black.vol_surface_id = "DOES_NOT_EXIST".into();
+    let target_black = black.price_black(&market, 0.23, as_of).expect("black pv");
+    let iv_black = black
+        .implied_vol(&market, as_of, target_black, &iv_controls(5.0))
+        .expect("black iv");
+    assert!((iv_black - 0.23).abs() < 1e-10, "iv_black={iv_black}");
+
+    // Normal round-trip.
+    let mut normal = black.clone();
+    normal.vol_model = VolatilityModel::Normal;
+    let target_normal = normal
+        .price_normal(&market, 0.012, as_of)
+        .expect("normal pv");
+    let iv_normal = normal
+        .implied_vol(&market, as_of, target_normal, &iv_controls(1.0))
+        .expect("normal iv");
+    assert!((iv_normal - 0.012).abs() < 1e-10, "iv_normal={iv_normal}");
+
+    // Exact live intrinsic returns 0.0.
+    let intrinsic = black
+        .price_black(&market, 0.0, as_of)
+        .expect("intrinsic pv");
+    let iv_zero = black
+        .implied_vol(&market, as_of, intrinsic, &iv_controls(5.0))
+        .expect("exact intrinsic iv");
+    assert_eq!(iv_zero, 0.0);
+
+    // Reject at/after expiry (never return 0.0).
+    assert!(
+        black
+            .implied_vol(
+                &market,
+                expiry,
+                Money::from((100_i64, Currency::USD)),
+                &iv_controls(5.0)
+            )
+            .is_err()
+    );
+    assert!(
+        black
+            .implied_vol(
+                &market,
+                expiry.next_day().expect("next day"),
+                Money::from((100_i64, Currency::USD)),
+                &iv_controls(5.0)
+            )
+            .is_err()
+    );
+
+    // Reject currency mismatch.
+    assert!(
+        black
+            .implied_vol(
+                &market,
+                as_of,
+                Money::from((100_i64, Currency::EUR)),
+                &iv_controls(5.0)
+            )
+            .is_err()
+    );
+
+    // Reject below intrinsic.
+    let itm = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.01);
+    assert!(
+        itm.implied_vol(
+            &market,
+            as_of,
+            Money::from((1_i64, Currency::USD)),
+            &iv_controls(5.0)
+        )
+        .is_err()
+    );
+
+    // Reject Black exclusive upper bound W * F.
+    let (forward, annuity) = (
+        black.forward_swap_rate(&market, as_of).expect("fwd"),
+        black
+            .annuity(
+                market.get_discount("USD_OIS").expect("disc").as_ref(),
+                as_of,
+                0.05,
+            )
+            .expect("annuity"),
+    );
+    let upper =
+        Money::new(black.notional.amount() * annuity * forward, Currency::USD).expect("upper");
+    assert!(
+        black
+            .implied_vol(&market, as_of, upper, &iv_controls(5.0))
+            .is_err()
+    );
+}
+
+#[test]
+fn par_yield_delta_and_gamma_include_annuity_derivatives() {
+    let (as_of, expiry, swap_start, swap_end) = standard_dates();
+    let market = create_flat_market(as_of, 0.05, 0.25);
+    let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
+    swaption.settlement = SettlementType::Cash;
+    swaption.cash_settlement_method = CashSettlementMethod::ParYield;
+    swaption.vol_model = VolatilityModel::Normal;
+    swaption.instrument_pricing_overrides = swaption
+        .instrument_pricing_overrides
+        .with_implied_volatility(0.01);
+
+    let result = swaption
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::Delta, MetricId::Gamma, MetricId::Vega],
+            PricingOptions::default(),
+        )
+        .expect("ParYield Greeks");
+    let delta = result.get_measures()[&MetricId::Delta];
+    let gamma = result.get_measures()[&MetricId::Gamma];
+    let vega = result.get_measures()[&MetricId::Vega];
+
+    // Independent offline analytical ParYield Normal Greeks (Rec 07 cl. 8)
+    // for 1Y into 5Y (ACT/365F expiry 366/365, DF = exp(-0.05 * 366/360),
+    // m=2, n=10, N=1m, K=0.05, sigma=0.01, F=0.05136469803698137).
+    // Frozen-annuity delta would be 2,296,896.46 (off by >50,394).
+    const EXPECTED_DELTA: f64 = 2_246_501.695_347_513;
+    const EXPECTED_GAMMA: f64 = 151_934_088.240_219_62;
+    const EXPECTED_VEGA: f64 = 16_403.817_943_185_495;
+
+    assert!(
+        (delta - EXPECTED_DELTA).abs() < 1.0,
+        "ParYield delta={delta} vs expected={EXPECTED_DELTA}"
+    );
+    assert!(
+        (gamma - EXPECTED_GAMMA).abs() < 50.0,
+        "ParYield gamma={gamma} vs expected={EXPECTED_GAMMA}"
+    );
+    assert!(
+        (vega - EXPECTED_VEGA).abs() < 1e-2,
+        "ParYield vega={vega} vs expected={EXPECTED_VEGA}"
+    );
+}
+
+#[test]
+fn tenor_helper_rejects_one_day_month_change() {
+    assert!(contractual_swap_tenor_years(date!(2025 - 01 - 31), date!(2025 - 02 - 01)).is_err());
+    assert_eq!(
+        contractual_swap_tenor_years(date!(2025 - 01 - 15), date!(2030 - 01 - 15)).expect("5y"),
+        5.0
+    );
+}
+
+#[test]
+fn hw_tree_converges_to_independent_hw1f_bond_option_benchmarks() {
+    // Independent analytical HW1F bond-option benchmark (Jamshidian):
+    // One-coupon swaption, N=1m, exercise/start=1Y, end/payment=2Y,
+    // unit accrual (ACT/365F), K=0.04, flat continuous 0.03,
+    // kappa=0.03, sigma=0.01 (HullWhiteTree in models crate currently
+    // requires kappa > 0; exact kappa=0 Ho-Lee references are 940.15 / 9,929.73).
+    // Offline exact HW1F references: payer = 866.24101101, receiver = 9,855.82239012.
+    let as_of = date!(2025 - 01 - 01);
+    let start = date!(2026 - 01 - 01); // 365 days = 1.0
+    let end = date!(2027 - 01 - 01); // 730 days = 2.0
+    let disc = DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F).expect("disc");
+    let market = MarketContext::new().insert(disc).expect("market");
+
+    for (option_type, expected_pv) in [
+        (OptionType::Call, 866.241_011_013_153_5),
+        (OptionType::Put, 9_855.822_390_123_61),
+    ] {
+        let mut berm = BermudanSwaption::new(BermudanSwaptionParams {
+            id: "HL-1Y1Y".into(),
+            option_type,
+            notional: Money::from((1_000_000_i64, Currency::USD)),
+            strike: 0.04,
+            underlying_start_date: start,
+            underlying_maturity: end,
+            exercise_schedule: BermudanSchedule::new(vec![start]),
+            discount_curve_id: "USD-OIS".into(),
+            forward_curve_id: "USD-OIS".into(),
+            vol_surface_id: "UNUSED".into(),
+        })
+        .expect("berm");
+        berm.underlying_fixed_leg.frequency = Tenor::annual();
+        berm.underlying_fixed_leg.day_count = DayCount::Act365F;
+        berm.underlying_fixed_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+        berm.underlying_float_leg.frequency = Tenor::annual();
+        berm.underlying_float_leg.day_count = DayCount::Act365F;
+        berm.underlying_float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+        berm.instrument_pricing_overrides
+            .model_config
+            .hw1f_mean_reversion = Some(0.03);
+        berm.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
+
+        let pricer = BermudanSwaptionPricer::tree_with_config(BermudanSwaptionPricerConfig {
+            tree_steps: 200,
+            ..Default::default()
+        });
+        let pv = pricer
+            .price_dyn(&berm, &market, as_of)
+            .expect("tree price")
+            .value
+            .amount();
+        assert!(
+            (pv - expected_pv).abs() < 15.0,
+            "{option_type:?}: tree={pv} vs HW1F continuous={expected_pv}"
+        );
+    }
+
+    // Near-zero-sigma deterministic delta/gamma benchmark (flat continuous 5%;
+    // HullWhiteTree in models crate requires sigma > 0, so test 1e-7 limit).
+    // Rec 08 evidence: PV = 10,198.50974332, delta = 930,832.415975, gamma = -2,812,894.250928.
+    let disc5 = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("disc5");
+    let market5 = MarketContext::new().insert(disc5).expect("market5");
+    let mut det = BermudanSwaption::new(BermudanSwaptionParams {
+        id: "HL-DET".into(),
+        option_type: OptionType::Call,
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        strike: 0.04,
+        underlying_start_date: start,
+        underlying_maturity: end,
+        exercise_schedule: BermudanSchedule::new(vec![start]),
+        discount_curve_id: "USD-OIS".into(),
+        forward_curve_id: "USD-OIS".into(),
+        vol_surface_id: "UNUSED".into(),
+    })
+    .expect("det");
+    det.underlying_fixed_leg.frequency = Tenor::annual();
+    det.underlying_fixed_leg.day_count = DayCount::Act365F;
+    det.underlying_fixed_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    det.underlying_float_leg.frequency = Tenor::annual();
+    det.underlying_float_leg.day_count = DayCount::Act365F;
+    det.underlying_float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    det.instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.03);
+    det.instrument_pricing_overrides.model_config.hw1f_sigma = Some(1e-7);
+    det.metric_pricing_overrides = det.metric_pricing_overrides.with_rate_bump_bp(1.0);
+    let res = det
+        .price_with_metrics(
+            &market5,
+            as_of,
+            &[MetricId::Delta, MetricId::Gamma],
+            PricingOptions::default().with_model(ModelKey::HullWhite1F),
+        )
+        .expect("det greeks");
+    assert!(
+        (res.value.amount() - 10_198.509_743_32).abs() < 1e-4,
+        "pv={}",
+        res.value.amount()
+    );
+    assert!(
+        (res.get_measures()[&MetricId::Delta] - 930_832.415_975).abs() < 1.0,
+        "delta={}",
+        res.get_measures()[&MetricId::Delta]
+    );
+    assert!(
+        (res.get_measures()[&MetricId::Gamma] - (-2_812_894.250_928)).abs() < 1e3,
+        "gamma={}",
+        res.get_measures()[&MetricId::Gamma]
+    );
+}
+
+#[test]
+fn lmm_contract_gate_rejects_unsupported_exercise_today_only_bermudans() {
+    // Audit #3 / Rec 09 cl. 1: an exercise-today-only trade must NOT bypass
+    // the LMM contract gate via the empty-future-exercise / apply_exercise_today path.
+    let as_of: Date = date!(2026 - 01 - 02);
+    let end: Date = date!(2029 - 01 - 02);
+    let disc = DiscountCurve::flat("D", as_of, 0.04, DayCount::Act365F).expect("disc");
+    let market = MarketContext::new().insert(disc).expect("market");
+
+    let base = || {
+        let mut s = BermudanSwaption::new(BermudanSwaptionParams {
+            id: "LMM-TODAY-ONLY".into(),
+            option_type: OptionType::Call,
+            notional: Money::from((10_000_000_i64, Currency::USD)),
+            strike: 0.03,
+            underlying_start_date: as_of,
+            underlying_maturity: end,
+            exercise_schedule: BermudanSchedule::new(vec![as_of]),
+            discount_curve_id: "D".into(),
+            forward_curve_id: "D".into(),
+            vol_surface_id: "UNUSED".into(),
+        })
+        .expect("base");
+        s.underlying_fixed_leg.frequency = Tenor::annual();
+        s.underlying_fixed_leg.day_count = DayCount::Act360;
+        s.underlying_fixed_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+        s.underlying_float_leg.frequency = Tenor::annual();
+        s.underlying_float_leg.day_count = DayCount::Act360;
+        s.underlying_float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+        s
+    };
+
+    let pricer = BermudanSwaptionLmmPricer::default();
+    // Valid physical matching-schedule exercise-today-only still succeeds.
+    assert!(pricer.price_dyn(&base(), &market, as_of).is_ok());
+
+    // Cash-settled, multi-curve, and spread trades must all fail BEFORE origin early return.
+    let mut cash = base();
+    cash.settlement = SettlementType::Cash;
+    assert!(pricer.price_dyn(&cash, &market, as_of).is_err());
+
+    let mut multi = base();
+    multi.underlying_float_leg.forward_curve_id = "F".into();
+    assert!(pricer.price_dyn(&multi, &market, as_of).is_err());
+
+    let mut spread = base();
+    spread.underlying_float_leg.spread_bp = Decimal::from(50);
+    assert!(pricer.price_dyn(&spread, &market, as_of).is_err());
+
+    let mut mismatched = base();
+    mismatched.underlying_float_leg.frequency = Tenor::quarterly();
+    assert!(pricer.price_dyn(&mismatched, &market, as_of).is_err());
+}
+
+#[test]
+fn lmm_checked_config_and_shifted_support_enforce_explicit_inputs() {
+    let as_of = date!(2025 - 01 - 02);
+    let start = date!(2026 - 01 - 02);
+    let end = date!(2028 - 01 - 02);
+    let disc = DiscountCurve::flat("D", as_of, 0.03, DayCount::Act365F).expect("disc");
+    let mut berm = BermudanSwaption::new(BermudanSwaptionParams {
+        id: "LMM-SHIFT".into(),
+        option_type: OptionType::Call,
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        strike: 0.03,
+        underlying_start_date: start,
+        underlying_maturity: end,
+        exercise_schedule: BermudanSchedule::new(vec![start]),
+        discount_curve_id: "D".into(),
+        forward_curve_id: "D".into(),
+        vol_surface_id: "UNUSED".into(),
+    })
+    .expect("berm");
+    berm.underlying_fixed_leg.frequency = Tenor::annual();
+    berm.underlying_fixed_leg.day_count = DayCount::Act360;
+    berm.underlying_fixed_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    berm.underlying_float_leg.frequency = Tenor::annual();
+    berm.underlying_float_leg.day_count = DayCount::Act360;
+    berm.underlying_float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+
+    // Explicit valid displacement and profile succeed and use exact authored d.
+    let params = BermudanSwaptionLmmPricer::build_lmm_params_checked(
+        &berm,
+        &disc,
+        as_of,
+        0.20,
+        0.02,
+        LmmLoadingProfile::LinearTwoFactorV1,
+    )
+    .expect("checked params");
+    assert_eq!(params.displacements, vec![0.02; params.num_forwards]);
+
+    // Reject F + d <= 0 and tau * d > 1.
+    assert!(
+        BermudanSwaptionLmmPricer::build_lmm_params_checked(
+            &berm,
+            &disc,
+            as_of,
+            0.20,
+            -0.05,
+            LmmLoadingProfile::LinearTwoFactorV1,
+        )
+        .is_err()
+    );
+    assert!(
+        BermudanSwaptionLmmPricer::build_lmm_params_checked(
+            &berm,
+            &disc,
+            as_of,
+            0.20,
+            1.5,
+            LmmLoadingProfile::LinearTwoFactorV1,
+        )
+        .is_err()
+    );
+
+    // Explicit LmmBermudanConfig enforces oos_lsmc = true and stage bounds.
+    let good = LmmBermudanConfig {
+        displacement: 0.02,
+        loading_profile: LmmLoadingProfile::LinearTwoFactorV1,
+        train_groups: 256,
+        price_groups: 256,
+        seed: 7,
+        antithetic: true,
+        min_steps_between_events: 2,
+        basis_degree: 2,
+        oos_lsmc: true,
+    };
+    assert!(good.validate().is_ok());
+    let bad_oos = LmmBermudanConfig {
+        oos_lsmc: false,
+        ..good
+    };
+    assert!(bad_oos.validate().is_err());
+    let bad_stage = LmmBermudanConfig {
+        train_groups: 1,
+        ..good
+    };
+    assert!(bad_stage.validate().is_err());
+}
+
+#[test]
+fn swaption_and_bermudan_cashflow_schedules_error_explicitly_before_exercise() {
+    let (as_of, expiry, swap_start, swap_end) = standard_dates();
+    let market = create_flat_market(as_of, 0.04, 0.20);
+    let euro = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.04);
+    assert!(euro.raw_cashflow_schedule(&market, as_of).is_err());
+    assert_eq!(euro.notional().expect("notional"), Some(euro.notional));
+
+    let berm = BermudanSwaption::example().expect("berm");
+    assert!(berm.raw_cashflow_schedule(&market, as_of).is_err());
+    assert_eq!(berm.notional().expect("notional"), Some(berm.notional));
+}
+
+#[test]
+fn prepared_hw_model_reuses_exact_grid_for_same_origin() {
+    let as_of = date!(2025 - 01 - 01);
+    let disc = DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F).expect("disc");
+    let berm = BermudanSwaption::example().expect("berm");
+    let ttm = berm.time_to_maturity(as_of).expect("ttm");
+    let ex = berm.exercise_times(as_of).expect("ex");
+    let model = PreparedHullWhiteModel::prepare(
+        HullWhiteCalibrationParams::new(0.03, 0.01).expect("params"),
+        50,
+        &disc,
+        as_of,
+        ttm,
+        &ex,
+    )
+    .expect("prepare");
+    let market = MarketContext::new().insert(disc).expect("market");
+    let pricer = BermudanSwaptionPricer::tree_with_config(BermudanSwaptionPricerConfig {
+        prepared_model: Some(model),
+        ..Default::default()
+    });
+    let res = pricer.price_dyn(&berm, &market, as_of).expect("cached");
+    assert_eq!(res.get_measures()["used_cached_model"], 1.0);
+}

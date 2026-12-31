@@ -52,13 +52,12 @@ pub enum CollateralType {
     /// General collateral (standard market rates)
     #[default]
     General,
-    /// Special collateral (specific securities in high demand, may trade at lower rates)
+    /// Special collateral (specific securities in high demand).
     ///
     /// The special security is identified by [`CollateralSpec::instrument_id`].
-    Special {
-        /// Optional special rate adjustment in basis points (negative = lower rate)
-        rate_adjustment_bp: Option<f64>,
-    },
+    /// Per Rec 15 Cl. 1, any special basis must be resolved into the final
+    /// contractual `Repo::repo_rate` before construction.
+    Special,
 }
 
 /// Specification of collateral backing a repo.
@@ -99,21 +98,22 @@ impl CollateralSpec {
 
     /// Create special collateral specification.
     ///
+    /// Per Rec 15 Cl. 1, any special-collateral basis is resolved into
+    /// `Repo::repo_rate` before construction; the collateral label carries
+    /// no rate overlay.
+    ///
     /// # Arguments
     ///
     /// * `instrument_id` - Identifier of the special security.
     /// * `quantity` - Face value or unit quantity of collateral held.
     /// * `market_value_id` - `MarketContext` price id used to value one unit.
-    /// * `rate_adjustment_bp` - Optional special-rate adjustment in basis
-    ///   points added to the repo rate (negative lowers the rate).
     pub fn special(
         instrument_id: impl Into<InstrumentId>,
         quantity: f64,
         market_value_id: impl Into<PriceId>,
-        rate_adjustment_bp: Option<f64>,
     ) -> Self {
         Self {
-            collateral_type: CollateralType::Special { rate_adjustment_bp },
+            collateral_type: CollateralType::Special,
             instrument_id: instrument_id.into(),
             quantity,
             market_value_id: market_value_id.into(),
@@ -226,17 +226,6 @@ impl Repo {
             return Err(Error::Validation(format!(
                 "Repo '{}' collateral quantity must be finite and positive, got {}",
                 self.id, self.collateral.quantity
-            )));
-        }
-        if let CollateralType::Special {
-            rate_adjustment_bp: Some(adjustment),
-            ..
-        } = &self.collateral.collateral_type
-            && !adjustment.is_finite()
-        {
-            return Err(Error::Validation(format!(
-                "Repo '{}' special-collateral rate adjustment must be finite, got {}",
-                self.id, adjustment
             )));
         }
         if self.start_date >= self.maturity {
@@ -364,55 +353,16 @@ impl Repo {
             .build()
     }
 
-    /// Create an open repo with an initial maturity (can be rolled/terminated later).
-    pub fn open(
-        id: impl Into<InstrumentId>,
-        cash_amount: Money,
-        collateral: CollateralSpec,
-        repo_rate: f64,
-        start_date: Date,
-        initial_maturity: Date,
-        discount_curve_id: impl Into<CurveId>,
-    ) -> Result<Self> {
-        let defaults = repo_defaults_for_currency(cash_amount.currency())?;
-        let repo_rate = finstack_quant_core::decimal::f64_to_decimal(repo_rate)?;
-
-        Repo::builder()
-            .id(id.into())
-            .cash_amount(cash_amount)
-            .collateral(collateral)
-            .repo_rate(repo_rate)
-            .start_date(start_date)
-            .maturity(initial_maturity)
-            .haircut(defaults.haircut)
-            .day_count(defaults.day_count)
-            .business_day_convention(defaults.business_day_convention)
-            .calendar_id_opt(Some(defaults.calendar_id.into()))
-            .discount_curve_id(discount_curve_id.into())
-            .attributes(Attributes::default())
-            .build()
-    }
-
-    /// Calculate the effective repo rate considering special collateral adjustments.
+    /// Return the final contractual repo rate as `f64`.
+    ///
+    /// Per Rec 15 Cl. 1, special-collateral basis adjustments are resolved into
+    /// `repo_rate` before construction; this method performs no rate overlay.
     ///
     /// # Errors
     ///
     /// Returns an error if `repo_rate` cannot be represented as `f64`.
     pub fn effective_rate(&self) -> Result<f64> {
-        let base_rate = self.repo_rate.as_f64();
-        Ok(match &self.collateral.collateral_type {
-            CollateralType::General => base_rate,
-            CollateralType::Special {
-                rate_adjustment_bp, ..
-            } => {
-                if let Some(adjustment_bp) = rate_adjustment_bp {
-                    base_rate + (adjustment_bp * finstack_quant_core::math::units::ONE_BASIS_POINT)
-                // Convert bp to decimal
-                } else {
-                    base_rate
-                }
-            }
-        })
+        Ok(self.repo_rate.as_f64())
     }
 
     /// Calculate required collateral value including haircut.
