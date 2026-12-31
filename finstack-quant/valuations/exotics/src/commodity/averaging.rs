@@ -112,10 +112,10 @@ pub(crate) fn business_day_average_price(
     }
 
     if count == 0 {
-        // Fallback: use the midpoint if no business days were found
-        // (shouldn't happen for realistic windows).
-        let mid = obs_start + (obs_end - obs_start) / 2;
-        return get_price(mid);
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Commodity observation window [{obs_start}, {obs_end}{}] contains no business days",
+            if include_end { "]" } else { ")" }
+        )));
     }
 
     Ok(sum.get_total()? / count as f64)
@@ -152,11 +152,10 @@ pub(crate) fn business_day_observation_weights(
     }
 
     if total == 0 {
-        let mid = obs_start + (obs_end - obs_start) / 2;
-        total = 1;
-        if mid >= as_of {
-            projected = 1;
-        }
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Commodity observation window [{obs_start}, {obs_end}{}] contains no business days",
+            if include_end { "]" } else { ")" }
+        )));
     }
 
     Ok((projected, total))
@@ -236,5 +235,19 @@ mod tests {
         assert!(
             matches!(error, finstack_quant_core::Error::Validation(message) if message == "no coverage")
         );
+    }
+
+    #[test]
+    fn empty_business_day_window_is_rejected() {
+        // Weekend-only window: Sat 2025-07-05 .. Mon 2025-07-07 (half-open).
+        let start = d(2025, Month::July, 5);
+        let end = d(2025, Month::July, 7);
+        let filter = business_day_filter(None).expect("weekdays");
+        let avg_err = business_day_average_price(|_| Ok(100.0), &filter, start, end, false)
+            .expect_err("empty average window must error");
+        assert!(avg_err.to_string().contains("contains no business days"));
+        let weight_err = business_day_observation_weights(&filter, start, end, false, start)
+            .expect_err("empty weight window must error");
+        assert!(weight_err.to_string().contains("contains no business days"));
     }
 }

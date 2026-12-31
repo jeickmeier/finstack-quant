@@ -72,7 +72,10 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
         ModelKey::Black76
     );
     registry.register(
-        crate::commodity::commodity_asian_option::pricer::CommodityAsianOptionAnalyticalPricer,
+        crate::commodity::commodity_asian_option::pricer::CommodityAsianGeometricPricer,
+    )?;
+    registry.register(
+        crate::commodity::commodity_asian_option::pricer::CommodityAsianTurnbullWakemanPricer,
     )?;
     register_generic!(
         registry,
@@ -85,7 +88,7 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
         registry,
         InstrumentType::CommoditySpreadOption,
         crate::commodity::commodity_spread_option::CommoditySpreadOption,
-        ModelKey::Black76
+        ModelKey::Kirk
     );
     // Monte Carlo Schwartz-Smith spot option.
     registry.register(

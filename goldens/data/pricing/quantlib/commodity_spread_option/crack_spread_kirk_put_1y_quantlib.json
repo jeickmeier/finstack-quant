@@ -184,7 +184,7 @@
     "source_detail": "QuantLib 1.43 KirkEngine on two BlackProcess futures: F1 95.0, F2 80.0, strike 10.0, volatilities 0.35 and 0.3, correlation 0.85, flat continuous Act/365F rate 0.04, quantity 10000.",
     "valuation_date": "2026-04-30"
   },
-  "model": "black76",
+  "model": "kirk",
   "schema": "finstack_quant.golden/1",
   "tolerances": {
     "npv": {

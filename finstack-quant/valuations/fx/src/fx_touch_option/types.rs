@@ -510,12 +510,44 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxTouchOption {
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         self.validate()?;
-        let payment = self.at_hit_payment.ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "FxTouchOption cashflow schedule requires a recorded at-hit settlement".into(),
-            )
-        })?;
-        payment.schedule(self.payout_amount, as_of)
+        if let Some(payment) = self.at_hit_payment {
+            return payment.schedule(self.payout_amount, as_of);
+        }
+        // Known deferred AtExpiry / NoTouch payout established by observation.
+        if let Some(hit) = self.observed_barrier_breached
+            && (hit || as_of >= self.expiry)
+        {
+            if as_of > self.expiry {
+                return crate::market_inputs::settled_schedule();
+            }
+            let pays = hit == (self.touch_type == TouchType::OneTouch);
+            if !pays || self.payout_amount.amount() == 0.0 {
+                return crate::market_inputs::settled_schedule();
+            }
+            if self.payout_timing == finstack_quant_core::types::PayoutTiming::AtExpiry {
+                return finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+                    vec![
+                        finstack_quant_core::cashflow::CashFlowParams::new(
+                            self.expiry,
+                            None,
+                            self.payout_amount,
+                            finstack_quant_core::cashflow::CFKind::DerivativeSettlement,
+                            0.0,
+                            None,
+                        )
+                        .build()?,
+                    ],
+                    None,
+                    finstack_quant_cashflows::builder::CashFlowMeta::new(
+                        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                    ),
+                );
+            }
+        }
+        Err(finstack_quant_core::Error::Validation(
+            "FxTouchOption cashflow schedule requires a recorded at-hit or confirmed expiry settlement"
+                .into(),
+        ))
     }
 }
 
@@ -787,5 +819,50 @@ mod tests {
             (vega - expected_vega).abs() <= 1e-9 * expected_vega.abs().max(1.0),
             "touch vega must be cash PV per vol point: expected {expected_vega}, got {vega}"
         );
+    }
+
+    #[test]
+    fn cashflow_schedule_emits_deferred_at_expiry_and_no_touch_claims() {
+        use finstack_quant_cashflows::CashflowScheduleSource;
+        use finstack_quant_core::cashflow::CFKind;
+        use finstack_quant_core::market_data::context::MarketContext;
+
+        let market = MarketContext::new();
+        let mut opt = FxTouchOption::example().expect("example");
+        opt.touch_type = TouchType::OneTouch;
+        opt.payout_timing = finstack_quant_core::types::PayoutTiming::AtExpiry;
+        opt.observed_barrier_breached = None;
+        let live_date = opt.expiry - time::Duration::days(30);
+        // Contingent without observation must error.
+        assert!(opt.raw_cashflow_schedule(&market, live_date).is_err());
+
+        // Confirmed OneTouch hit pays payout_amount at expiry as DerivativeSettlement.
+        opt.observed_barrier_breached = Some(true);
+        let hit_sched = opt
+            .raw_cashflow_schedule(&market, live_date)
+            .expect("deferred one-touch hit");
+        assert_eq!(hit_sched.get_flows().len(), 1);
+        assert_eq!(
+            hit_sched.get_flows()[0].get_kind(),
+            CFKind::DerivativeSettlement
+        );
+        assert_eq!(hit_sched.get_flows()[0].get_amount(), opt.payout_amount);
+
+        // Confirmed NoTouch miss at expiry pays payout_amount; hit yields empty residual.
+        opt.touch_type = TouchType::NoTouch;
+        opt.observed_barrier_breached = Some(false);
+        let nt_pay = opt
+            .raw_cashflow_schedule(&market, opt.expiry)
+            .expect("no-touch payout");
+        assert_eq!(nt_pay.get_flows().len(), 1);
+        assert_eq!(
+            nt_pay.get_flows()[0].get_kind(),
+            CFKind::DerivativeSettlement
+        );
+        opt.observed_barrier_breached = Some(true);
+        let nt_zero = opt
+            .raw_cashflow_schedule(&market, opt.expiry)
+            .expect("no-touch hit");
+        assert!(nt_zero.get_flows().is_empty());
     }
 }

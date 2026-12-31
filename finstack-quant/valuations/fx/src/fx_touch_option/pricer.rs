@@ -448,9 +448,12 @@ mod tests {
         option.payout_timing = PayoutTiming::AtHit;
         let pv = price_touch(&option, 1.20, -0.05, -0.05, 0.20, 1.0)
             .expect("lambda^2 < 0 quadrature should succeed");
+        // Offline Simpson quadrature of Q * int_0^T exp(-r_d t) f_tau(t) dt
+        // with t = u^2 substitution (N=200,000 subintervals on [0, sqrt(T)]).
+        let expected = 70_206.406_625_301_49;
         assert!(
-            pv.is_finite() && pv > 0.0,
-            "quadrature touch pv={pv} must be positive and finite"
+            (pv - expected).abs() < 1e-4,
+            "quadrature touch pv={pv}, expected {expected}"
         );
     }
 }

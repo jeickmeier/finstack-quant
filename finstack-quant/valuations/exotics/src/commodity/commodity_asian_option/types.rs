@@ -38,13 +38,12 @@ use finstack_quant_valuations_core::instruments::pricing::observations::hold_obs
 ///
 /// # Pricing model
 ///
-/// The registered `AsianTurnbullWakeman` family uses the averaging method
-/// selected on the contract. Arithmetic pricing fits a lognormal distribution
-/// to the first two moments of the projected contribution, with the realized
-/// contribution kept fixed. This is the Turnbull–Wakeman baseline. Geometric
-/// pricing uses the exact discrete Kemna–Vorst law. Both assume a single
-/// Brownian factor with constant annual volatility and a separate dated
-/// forward for each pending fixing.
+/// Uses distinct model keys matching `averaging_method`:
+/// `AsianTurnbullWakeman` for arithmetic (two-moment lognormal fit to the
+/// projected contribution, with the realized contribution kept fixed) and
+/// `AsianGeometricBS` for geometric (exact discrete Kemna–Vorst law). Both
+/// assume a single Brownian factor with constant annual volatility and a
+/// separate dated forward for each pending fixing.
 ///
 /// The contractual average gives every scheduled date equal weight. Realized
 /// arithmetic observations may be signed or zero. Geometric observations
@@ -273,7 +272,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityAsianO
     }
 
     fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
-        finstack_quant_valuations_core::pricer::ModelKey::AsianTurnbullWakeman
+        match self.averaging_method {
+            AveragingMethod::Geometric => {
+                finstack_quant_valuations_core::pricer::ModelKey::AsianGeometricBS
+            }
+            AveragingMethod::Arithmetic => {
+                finstack_quant_valuations_core::pricer::ModelKey::AsianTurnbullWakeman
+            }
+        }
     }
 
     fn market_dependencies(

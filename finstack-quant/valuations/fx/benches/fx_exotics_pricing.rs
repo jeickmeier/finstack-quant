@@ -275,7 +275,16 @@ fn make_digital(as_of: Date, tenor_years: i32, payout_type: DigitalPayoutType) -
         .strike(1.10)
         .option_type(OptionType::Call)
         .payout_type(payout_type)
-        .payout_amount(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+        .payout_amount(
+            Money::new(
+                1_000_000.0,
+                match payout_type {
+                    DigitalPayoutType::CashOrNothing => Currency::USD,
+                    DigitalPayoutType::AssetOrNothing => Currency::EUR,
+                },
+            )
+            .expect("valid money fixture"),
+        )
         .expiry(expiry)
         .day_count(DayCount::Act365F)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))

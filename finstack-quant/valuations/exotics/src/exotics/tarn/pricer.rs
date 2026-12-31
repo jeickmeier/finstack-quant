@@ -17,36 +17,80 @@ use finstack_quant_valuations_core::instruments::pricing_overrides::ModelConfig;
 use finstack_quant_valuations_core::pricer::InstrumentType;
 use std::sync::Arc;
 
-/// TARN coupon accumulation in fractions of notional, capped at its target.
+use rust_decimal::Decimal;
+use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
+
+/// Exact Decimal TARN coupon entitlement ledger (fractions of notional).
+///
+/// Tracks cumulative earned coupon entitlement against the target without
+/// binary64 rounding drift (accepted `TARN-TARGET` Clauses 1–2).
 #[derive(Debug, Clone)]
 struct TargetTracker {
-    cumulative_coupon: f64,
-    target: f64,
+    cumulative_coupon: Decimal,
+    target: Decimal,
     knocked_out: bool,
 }
 
 impl TargetTracker {
-    fn new(target: f64) -> Self {
+    fn new(target: Decimal) -> Self {
         Self {
-            cumulative_coupon: 0.0,
+            cumulative_coupon: Decimal::ZERO,
             target,
             knocked_out: false,
         }
     }
 
-    fn add_coupon(&mut self, coupon: f64) -> f64 {
+    #[cfg(test)]
+    fn try_new(target: f64) -> Result<Self> {
+        let target_dec = Decimal::from_f64(target).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "TARN target_coupon ({target}) is not exactly representable as Decimal"
+            ))
+        })?;
+        Ok(Self::new(target_dec))
+    }
+
+    fn add_coupon(&mut self, coupon: f64) -> Result<f64> {
         if self.knocked_out {
-            return 0.0;
+            return Ok(0.0);
         }
-        let remaining = self.target - self.cumulative_coupon;
-        let actual = if coupon >= remaining {
+        let coupon_dec = Decimal::from_f64(coupon).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "TARN candidate coupon ({coupon}) is not representable as Decimal"
+            ))
+        })?;
+        let remaining = self
+            .target
+            .checked_sub(self.cumulative_coupon)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "TARN remaining target subtraction overflowed Decimal".to_string(),
+                )
+            })?;
+        let actual = if coupon_dec >= remaining {
             self.knocked_out = true;
-            remaining.max(0.0)
+            remaining.max(Decimal::ZERO)
         } else {
-            coupon
+            coupon_dec
         };
-        self.cumulative_coupon += actual;
-        actual
+        self.cumulative_coupon = self.cumulative_coupon.checked_add(actual).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "TARN cumulative coupon addition overflowed Decimal".to_string(),
+            )
+        })?;
+        actual.to_f64().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "TARN credited coupon is not representable as f64".to_string(),
+            )
+        })
+    }
+
+    fn cumulative_f64(&self) -> Result<f64> {
+        self.cumulative_coupon.to_f64().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "TARN cumulative coupon is not representable as f64".to_string(),
+            )
+        })
     }
 
     fn is_knocked_out(&self) -> bool {
@@ -54,7 +98,7 @@ impl TargetTracker {
     }
 
     fn reset(&mut self) {
-        self.cumulative_coupon = 0.0;
+        self.cumulative_coupon = Decimal::ZERO;
         self.knocked_out = false;
     }
 }
@@ -77,7 +121,7 @@ impl TarnPayoff {
     fn new(
         fixed_rate: f64,
         coupon_floor: f64,
-        target_coupon: f64,
+        target_coupon: Decimal,
         notional: f64,
         events: Arc<[CouponEvent]>,
         pathwise: bool,
@@ -103,7 +147,7 @@ impl TarnPayoff {
         let floating_rate = event.forward_coeffs.simple_forward(short_rate)?;
         let coupon_rate = (fixed_rate - floating_rate).max(coupon_floor);
         let period_coupon = coupon_rate * event.accrual_fraction;
-        let actual_coupon = tracker.add_coupon(period_coupon);
+        let actual_coupon = tracker.add_coupon(period_coupon)?;
 
         ledger.settle_coupon(
             actual_coupon * notional,
@@ -164,10 +208,11 @@ impl Payoff for TarnPayoff {
         currency: finstack_quant_core::currency::Currency,
         path: &mut finstack_quant_models::monte_carlo::traits::PayoffCapture<'_>,
     ) -> finstack_quant_core::Result<()> {
-        let target = self
-            .tracker
-            .is_knocked_out()
-            .then_some(self.tracker.cumulative_coupon);
+        let target = if self.tracker.is_knocked_out() {
+            Some(self.tracker.cumulative_f64()?)
+        } else {
+            None
+        };
         self.ledger.capture(state, currency, path, target)
     }
 
@@ -255,7 +300,12 @@ impl Hw1fNote for Tarn {
 
         let fixed_rate = self.fixed_rate.as_f64();
         let coupon_floor = self.coupon_floor;
-        let target_coupon = self.target_coupon;
+        let target_coupon = Decimal::from_f64(self.target_coupon).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "TARN target_coupon ({}) is not representable as Decimal",
+                self.target_coupon
+            ))
+        })?;
         let notional = self.notional.amount();
         run_hw1f_coupon_mc(
             &spec,
@@ -287,49 +337,64 @@ mod target_tracker_tests {
 
     #[test]
     fn tarn_knockout_exact_target() {
-        let mut tracker = TargetTracker::new(0.10);
-        let c1 = tracker.add_coupon(0.05);
+        let mut tracker = TargetTracker::try_new(0.10).expect("decimal target");
+        let c1 = tracker.add_coupon(0.05).expect("c1");
         assert!((c1 - 0.05).abs() < 1e-12);
         assert!(!tracker.is_knocked_out());
 
-        let c2 = tracker.add_coupon(0.05);
+        let c2 = tracker.add_coupon(0.05).expect("c2");
         assert!((c2 - 0.05).abs() < 1e-12);
         assert!(tracker.is_knocked_out());
     }
 
     #[test]
+    fn tarn_knockout_decimal_exact_no_binary64_drift() {
+        // In binary64, 0.1 + 0.2 == 0.30000000000000004 > 0.3; with exact
+        // Decimal entitlement, 0.1 + 0.2 == 0.3 triggers on exact equality
+        // with zero residual drift.
+        let mut tracker = TargetTracker::try_new(0.3).expect("decimal target");
+        let c1 = tracker.add_coupon(0.1).expect("c1");
+        assert_eq!(c1, 0.1);
+        assert!(!tracker.is_knocked_out());
+        let c2 = tracker.add_coupon(0.2).expect("c2");
+        assert_eq!(c2, 0.2);
+        assert!(tracker.is_knocked_out());
+        assert_eq!(tracker.cumulative_coupon, Decimal::new(3, 1));
+    }
+
+    #[test]
     fn tarn_knockout_mid_period() {
-        let mut tracker = TargetTracker::new(0.10);
-        let c1 = tracker.add_coupon(0.06);
+        let mut tracker = TargetTracker::try_new(0.10).expect("decimal target");
+        let c1 = tracker.add_coupon(0.06).expect("c1");
         assert!((c1 - 0.06).abs() < 1e-12);
         assert!(!tracker.is_knocked_out());
 
         // Next coupon would overshoot: 0.06 + 0.07 = 0.13 > 0.10
-        let c2 = tracker.add_coupon(0.07);
+        let c2 = tracker.add_coupon(0.07).expect("c2");
         assert!((c2 - 0.04).abs() < 1e-12); // capped to remaining
         assert!(tracker.is_knocked_out());
     }
 
     #[test]
     fn tarn_no_coupon_after_knockout() {
-        let mut tracker = TargetTracker::new(0.05);
-        tracker.add_coupon(0.05);
+        let mut tracker = TargetTracker::try_new(0.05).expect("decimal target");
+        tracker.add_coupon(0.05).expect("c1");
         assert!(tracker.is_knocked_out());
 
-        let c = tracker.add_coupon(0.03);
+        let c = tracker.add_coupon(0.03).expect("c2");
         assert!((c).abs() < 1e-12);
     }
 
     #[test]
     fn reset_clears_state() {
-        let mut tracker = TargetTracker::new(0.10);
-        tracker.add_coupon(0.10);
+        let mut tracker = TargetTracker::try_new(0.10).expect("decimal target");
+        tracker.add_coupon(0.10).expect("c1");
         assert!(tracker.is_knocked_out());
 
         tracker.reset();
         assert!(!tracker.is_knocked_out());
-        assert!((tracker.add_coupon(0.06) - 0.06).abs() < 1e-12);
-        assert!((tracker.add_coupon(0.06) - 0.04).abs() < 1e-12);
+        assert!((tracker.add_coupon(0.06).expect("c1") - 0.06).abs() < 1e-12);
+        assert!((tracker.add_coupon(0.06).expect("c2") - 0.04).abs() < 1e-12);
         assert!(tracker.is_knocked_out());
     }
 }

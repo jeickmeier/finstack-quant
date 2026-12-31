@@ -611,12 +611,49 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxBarrierOption {
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         self.validate()?;
-        let (payment, cash) = self.at_hit_payment.zip(self.rebate).ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "FxBarrierOption cashflow schedule requires a recorded at-hit settlement".into(),
-            )
-        })?;
-        payment.schedule(cash, as_of)
+        if let Some((payment, cash)) = self.at_hit_payment.zip(self.rebate) {
+            return payment.schedule(cash, as_of);
+        }
+        // Known deferred rebate from confirmed knockout or inactive knock-in.
+        let known_knockout =
+            self.observed_barrier_breached == Some(true) && self.barrier_type.is_knock_out();
+        let inactive_knockin = as_of >= self.expiry
+            && self.observed_barrier_breached == Some(false)
+            && self.barrier_type.is_knock_in();
+        if known_knockout || inactive_knockin {
+            if as_of > self.expiry {
+                return crate::market_inputs::settled_schedule();
+            }
+            let Some(rebate) = self.rebate else {
+                return crate::market_inputs::settled_schedule();
+            };
+            if rebate.amount() == 0.0 {
+                return crate::market_inputs::settled_schedule();
+            }
+            if self.rebate_timing == Some(finstack_quant_core::types::PayoutTiming::AtExpiry) {
+                return finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+                    vec![
+                        finstack_quant_core::cashflow::CashFlowParams::new(
+                            self.expiry,
+                            None,
+                            rebate,
+                            finstack_quant_core::cashflow::CFKind::DerivativeSettlement,
+                            0.0,
+                            None,
+                        )
+                        .build()?,
+                    ],
+                    None,
+                    finstack_quant_cashflows::builder::CashFlowMeta::new(
+                        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                    ),
+                );
+            }
+        }
+        Err(finstack_quant_core::Error::Validation(
+            "FxBarrierOption cashflow schedule requires a recorded at-hit or confirmed deferred rebate settlement"
+                .into(),
+        ))
     }
 }
 
@@ -898,5 +935,55 @@ mod tests {
         assert!(greeks.vega.is_some_and(f64::is_finite));
         assert!(greeks.vanna.is_some_and(f64::is_finite));
         assert!(greeks.volga.is_some_and(f64::is_finite));
+    }
+
+    #[test]
+    fn cashflow_schedule_emits_deferred_at_expiry_rebate_and_rejects_contingent() {
+        use finstack_quant_cashflows::CashflowScheduleSource;
+        use finstack_quant_core::cashflow::CFKind;
+        use finstack_quant_core::market_data::context::MarketContext;
+
+        let market = MarketContext::new();
+        let mut opt = FxBarrierOption::example().expect("example");
+        opt.barrier_type = BarrierType::UpAndOut;
+        opt.rebate = Some(Money::from((5_000_i64, Currency::USD)));
+        opt.rebate_timing = Some(finstack_quant_core::types::PayoutTiming::AtExpiry);
+        opt.observed_barrier_breached = None;
+        let live_date = opt.expiry - time::Duration::days(30);
+        // Contingent without observation must error.
+        assert!(opt.raw_cashflow_schedule(&market, live_date).is_err());
+
+        // Confirmed knockout with deferred AtExpiry rebate emits DerivativeSettlement.
+        opt.observed_barrier_breached = Some(true);
+        let sched = opt
+            .raw_cashflow_schedule(&market, live_date)
+            .expect("deferred rebate schedule");
+        assert_eq!(sched.get_flows().len(), 1);
+        assert_eq!(
+            sched.get_flows()[0].get_kind(),
+            CFKind::DerivativeSettlement
+        );
+        assert_eq!(
+            sched.get_flows()[0].get_amount(),
+            Money::from((5_000_i64, Currency::USD))
+        );
+
+        // Inactive knock-in at expiry emits deferred AtExpiry rebate.
+        opt.barrier_type = BarrierType::UpAndIn;
+        opt.observed_barrier_breached = Some(false);
+        let ki_sched = opt
+            .raw_cashflow_schedule(&market, opt.expiry)
+            .expect("inactive KI rebate");
+        assert_eq!(ki_sched.get_flows().len(), 1);
+        assert_eq!(
+            ki_sched.get_flows()[0].get_kind(),
+            CFKind::DerivativeSettlement
+        );
+
+        // Post-expiry settled.
+        let post = opt
+            .raw_cashflow_schedule(&market, opt.expiry + time::Duration::days(1))
+            .expect("post expiry");
+        assert!(post.get_flows().is_empty());
     }
 }

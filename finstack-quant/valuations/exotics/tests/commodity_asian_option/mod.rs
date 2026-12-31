@@ -5,6 +5,7 @@ use finstack_quant_models::closed_form::{AsianPriceParams, AsianProjection, asia
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::types::OptionType;
 
+mod approximation_domain;
 mod metrics;
 #[path = "../performance/commodity_asian_option.rs"]
 mod performance_accuracy;

@@ -167,7 +167,14 @@ fn payoff_caps_final_coupon_and_redeems() {
             needs_path_sample: true,
         },
     ];
-    let mut payoff = TarnPayoff::new(0.06, 0.0, 0.10, 1_000_000.0, Arc::from(events), true);
+    let mut payoff = TarnPayoff::new(
+        0.06,
+        0.0,
+        rust_decimal::Decimal::new(10, 2),
+        1_000_000.0,
+        Arc::from(events),
+        true,
+    );
 
     let mut state = PathState::new(0, 1.0);
     state.set(StateKey::ShortRate, 0.01);

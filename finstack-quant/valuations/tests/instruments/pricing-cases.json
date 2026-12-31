@@ -1201,7 +1201,7 @@
       "marketPatches": [],
       "request": {
         "asOf": "2023-12-28",
-        "model": "black76",
+        "model": "kirk",
         "metrics": [],
         "metricPricingOverrides": null,
         "marketHistory": null

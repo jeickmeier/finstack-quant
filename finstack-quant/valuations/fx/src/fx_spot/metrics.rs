@@ -53,78 +53,49 @@ impl MetricCalculator for BaseAmountCalculator {
     }
 }
 
-/// Threshold below which an inversion is considered ill-conditioned.
-const INVERSION_FLOOR: f64 = 1e-12;
+/// Resolve the market outright FX spot rate (quote per base) without
+/// settlement discounting.
+fn resolve_spot_rate(context: &MetricContext) -> finstack_quant_core::Result<f64> {
+    let fx: &FxSpot = context.instrument_as()?;
+    let rate = crate::market_inputs::resolve_fx_matrix_spot(
+        &context.curves,
+        fx.base_currency,
+        fx.quote_currency,
+        context.as_of,
+        fx.quoted_spot,
+        None,
+    )?;
+    finstack_quant_core::validation::validate_f64_positive(rate, "FxSpot spot_rate")?;
+    Ok(rate)
+}
 
-/// Calculates the inverse of the spot rate (base per quote).
+/// Calculates the inverse of the market FX spot rate (base per quote).
 ///
 /// # Errors
 ///
-/// Returns a `Validation` error when:
-/// - Base notional magnitude is below `INVERSION_FLOOR`
-/// - Realized spot magnitude is below `INVERSION_FLOOR`
-/// - Either input is non-finite
-///
-/// A silent zero would mask configuration errors (zero notional, zero spot)
-/// in calling code that assumes the inverse is meaningful.
-///
-/// Computes the inverse of the realized spot rate. Errors when inversion
-/// would be numerically unstable rather than silently returning 0.
+/// Returns a `Validation` error when the market spot rate is missing,
+/// non-finite, non-positive, or its reciprocal overflows to a non-finite value.
 pub struct InverseRateCalculator;
 
 impl MetricCalculator for InverseRateCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let fx: &FxSpot = context.instrument_as()?;
-        let base_amt = fx.notional.amount();
-        let pv = context.base_value.amount();
-
-        if !base_amt.is_finite() || base_amt.abs() < INVERSION_FLOOR {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "FxSpot {}: cannot compute inverse rate, base notional is non-finite \
-                 or below {INVERSION_FLOOR:.0e} (got {base_amt})",
-                fx.id
-            )));
-        }
-
-        let spot = pv / base_amt;
-        if !spot.is_finite() || spot.abs() < INVERSION_FLOOR {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "FxSpot {}: cannot compute inverse rate, realized spot is non-finite \
-                 or below {INVERSION_FLOOR:.0e} (got {spot})",
-                fx.id
-            )));
-        }
-        Ok(1.0 / spot)
+        let spot = resolve_spot_rate(context)?;
+        let inv = spot.recip();
+        finstack_quant_core::validation::validate_f64_positive(inv, "FxSpot inverse_rate")?;
+        Ok(inv)
     }
 }
 
-/// Epsilon for floating-point near-zero comparisons.
-/// This threshold prevents division by extremely small numbers that would
-/// produce numerically unstable results.
-const EPSILON: f64 = 1e-15;
-
-/// Calculates the FX spot rate as `quote_amount / base_amount`.
+/// Calculates the market FX spot rate (quote per base).
 ///
-/// Returns an error when the base notional is near-zero because the realized
-/// spot rate is undefined in that case.
-///
-/// Computes the realized spot rate as `quote_amount / base_amount`, where the
-/// `quote_amount` is the instrument PV in quote currency and `base_amount` is
-/// the effective base notional.
+/// Returns the active outright spot rate (from `quoted_spot` when set, else
+/// from `FxMatrix`), free of settlement discounting and independent of base
+/// notional size.
 pub struct SpotRateCalculator;
 
 impl MetricCalculator for SpotRateCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let fx: &FxSpot = context.instrument_as()?;
-        let base_amt = fx.notional.amount();
-
-        if base_amt.abs() < EPSILON {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "FxSpot spot_rate is undefined for near-zero base notional ({base_amt})"
-            )));
-        }
-
-        Ok(context.base_value.amount() / base_amt)
+        resolve_spot_rate(context)
     }
 }
 

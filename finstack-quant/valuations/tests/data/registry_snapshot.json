@@ -1173,6 +1173,7 @@
         "vega"
       ],
       "models": [
+        "asian_geometric_bs",
         "asian_turnbull_wakeman"
       ]
     },
@@ -1327,7 +1328,6 @@
         "bucketed_dv01": "native_money/direct_rate",
         "carry_total": "theta_period_money/none",
         "coupon_income": "theta_period_money/none",
-        "delta": "position_only/none",
         "dv01": "native_money/direct_rate",
         "funding_cost": "theta_period_money/none",
         "pull_to_par": "theta_period_money/none",
@@ -1342,7 +1342,6 @@
         "bucketed_dv01",
         "carry_total",
         "coupon_income",
-        "delta",
         "delta::leg1",
         "delta::leg2",
         "dv01",
@@ -1360,7 +1359,7 @@
         "vega::leg2"
       ],
       "models": [
-        "black76"
+        "kirk"
       ]
     },
     "commodity_swap": {

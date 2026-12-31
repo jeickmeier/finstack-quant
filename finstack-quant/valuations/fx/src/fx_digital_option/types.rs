@@ -60,8 +60,8 @@ impl std::str::FromStr for DigitalPayoutType {
 ///
 /// **Cash-or-nothing call**: `PV = e^{-r_d T} × N(d2) × payout_amount`
 /// **Cash-or-nothing put**: `PV = e^{-r_d T} × N(-d2) × payout_amount`
-/// **Asset-or-nothing call**: `PV = S × e^{-r_f T} × N(d1) × notional`
-/// **Asset-or-nothing put**: `PV = S × e^{-r_f T} × N(-d1) × notional`
+/// **Asset-or-nothing call**: `PV = S × e^{-r_f T} × N(d1) × payout_amount`
+/// **Asset-or-nothing put**: `PV = S × e^{-r_f T} × N(-d1) × payout_amount`
 ///
 /// # References
 ///
@@ -168,13 +168,13 @@ impl FxDigitalOption {
                 actual: self.notional.currency(),
             });
         }
-        // The closed form is the domestic (quote-currency) cash digital:
-        // e^{−r_d T}·N(±d₂)·Q. A base-currency payout (foreign-cash digital,
-        // e^{−r_f T}·N(±d₁)) is a different formula — reject rather than
-        // silently mispricing and mislabeling the result currency.
-        if self.payout_amount.currency() != self.quote_currency {
+        let expected_payout_currency = match self.payout_type {
+            DigitalPayoutType::CashOrNothing => self.quote_currency,
+            DigitalPayoutType::AssetOrNothing => self.base_currency,
+        };
+        if self.payout_amount.currency() != expected_payout_currency {
             return Err(finstack_quant_core::Error::CurrencyMismatch {
-                expected: self.quote_currency,
+                expected: expected_payout_currency,
                 actual: self.payout_amount.currency(),
             });
         }
@@ -357,7 +357,56 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxDig
     }
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for FxDigitalOption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for FxDigitalOption {
+    fn raw_cashflow_schedule(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        self.validate()?;
+        if as_of > self.expiry {
+            return crate::market_inputs::settled_schedule();
+        }
+        if as_of < self.expiry {
+            return Err(finstack_quant_core::Error::Validation(
+                "FxDigitalOption complete contractual cashflow schedule is unavailable before expiry fixing"
+                    .into(),
+            ));
+        }
+        let spot = crate::market_inputs::resolve_fx_matrix_spot(
+            market,
+            self.base_currency,
+            self.quote_currency,
+            as_of,
+            None,
+            None,
+        )?;
+        let itm = match self.option_type {
+            OptionType::Call => spot > self.strike,
+            OptionType::Put => spot < self.strike,
+        };
+        if !itm || self.payout_amount.amount() == 0.0 {
+            return crate::market_inputs::settled_schedule();
+        }
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+            vec![
+                finstack_quant_core::cashflow::CashFlowParams::new(
+                    self.expiry,
+                    None,
+                    self.payout_amount,
+                    finstack_quant_core::cashflow::CFKind::DerivativeSettlement,
+                    0.0,
+                    None,
+                )
+                .build()?,
+            ],
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
+        )
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -391,15 +440,105 @@ mod tests {
     }
 
     #[test]
-    fn validation_rejects_base_currency_payout() {
-        // The pricer implements the domestic cash-or-nothing digital only:
-        // a base (foreign) currency payout would be silently mispriced.
+    fn validation_rejects_mismatched_payout_currency() {
+        // Cash-or-nothing pays quote currency (USD); reject base currency (EUR).
         let result = base_digital_builder()
             .payout_amount(Money::from((1_000_000_i64, Currency::EUR)))
             .build();
         assert!(
             result.is_err(),
-            "FxDigitalOption must reject a payout_amount not in the quote currency"
+            "CashOrNothing must reject a payout_amount not in the quote currency"
+        );
+
+        // Asset-or-nothing delivers base currency (EUR); reject quote currency (USD).
+        let asset_err = base_digital_builder()
+            .payout_type(DigitalPayoutType::AssetOrNothing)
+            .payout_amount(Money::from((1_000_000_i64, Currency::USD)))
+            .build();
+        assert!(
+            asset_err.is_err(),
+            "AssetOrNothing must reject a payout_amount not in the base currency"
+        );
+
+        let asset_ok = base_digital_builder()
+            .payout_type(DigitalPayoutType::AssetOrNothing)
+            .payout_amount(Money::from((1_000_000_i64, Currency::EUR)))
+            .build();
+        assert!(
+            asset_ok.is_ok(),
+            "AssetOrNothing must accept a payout_amount in the base currency"
+        );
+    }
+
+    #[test]
+    fn cashflow_schedule_covers_lifecycle_and_matrix_spot() {
+        use finstack_quant_cashflows::CashflowScheduleSource;
+        use finstack_quant_core::cashflow::CFKind;
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+        use std::sync::Arc;
+
+        let market_at = |rate: f64| {
+            let provider = SimpleFxProvider::new();
+            provider
+                .set_quotes(&[(Currency::EUR, Currency::USD, rate)])
+                .expect("quote");
+            MarketContext::new().insert_fx(FxMatrix::new(Arc::new(provider), None))
+        };
+
+        let expiry = time::macros::date!(2027 - 01 - 15);
+        let market = market_at(1.20);
+
+        let cash_call = base_digital_builder().build().expect("cash call");
+        // Pre-expiry contingent export is unavailable.
+        assert!(
+            cash_call
+                .raw_cashflow_schedule(&market, expiry - time::Duration::days(1))
+                .is_err()
+        );
+        // Post-expiry schedule is settled/empty.
+        let post = cash_call
+            .raw_cashflow_schedule(&market, expiry + time::Duration::days(1))
+            .expect("post expiry");
+        assert!(post.get_flows().is_empty());
+
+        // Expiry ITM (1.20 > 1.12) emits DerivativeSettlement in quote currency.
+        let itm = cash_call
+            .raw_cashflow_schedule(&market, expiry)
+            .expect("itm schedule");
+        assert_eq!(itm.get_flows().len(), 1);
+        assert_eq!(itm.get_flows()[0].get_kind(), CFKind::DerivativeSettlement);
+        assert_eq!(itm.get_flows()[0].get_amount(), cash_call.payout_amount);
+
+        // Exact expiry tie (1.12 == 1.12) pays zero (empty residual).
+        let tie_sched = cash_call
+            .raw_cashflow_schedule(&market_at(1.12), expiry)
+            .expect("tie");
+        assert!(tie_sched.get_flows().is_empty());
+
+        // Expiry OTM (1.05 < 1.12) pays zero (empty residual).
+        let otm_sched = cash_call
+            .raw_cashflow_schedule(&market_at(1.05), expiry)
+            .expect("otm");
+        assert!(otm_sched.get_flows().is_empty());
+
+        // AssetOrNothing expiry ITM emits base-currency payout_amount.
+        let asset_call = base_digital_builder()
+            .payout_type(DigitalPayoutType::AssetOrNothing)
+            .payout_amount(Money::from((250_000_i64, Currency::EUR)))
+            .build()
+            .expect("asset call");
+        let asset_sched = asset_call
+            .raw_cashflow_schedule(&market, expiry)
+            .expect("asset itm");
+        assert_eq!(asset_sched.get_flows().len(), 1);
+        assert_eq!(
+            asset_sched.get_flows()[0].get_kind(),
+            CFKind::DerivativeSettlement
+        );
+        assert_eq!(
+            asset_sched.get_flows()[0].get_amount(),
+            Money::from((250_000_i64, Currency::EUR))
         );
     }
 

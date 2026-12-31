@@ -95,7 +95,7 @@ pub(crate) fn cip_forward_from_dfs(
     df_denominator: f64,
     context: &str,
 ) -> finstack_quant_core::Result<f64> {
-    if !df_denominator.is_finite() || df_denominator < 1e-12 {
+    if !df_denominator.is_finite() || df_denominator <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
             "{context} denominator discount factor ({df_denominator}) cannot produce a finite FX forward"
         )));

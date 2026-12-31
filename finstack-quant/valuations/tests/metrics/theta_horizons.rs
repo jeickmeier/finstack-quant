@@ -267,14 +267,17 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
         ("equity_option", UNMODELED),
         (
             "fx_barrier_option",
-            "FxBarrierOption cashflow schedule requires a recorded at-hit settlement",
+            "FxBarrierOption cashflow schedule requires a recorded at-hit or confirmed deferred rebate settlement",
         ),
-        ("fx_digital_option", UNMODELED),
+        (
+            "fx_digital_option",
+            "FxDigitalOption complete contractual cashflow schedule is unavailable before expiry fixing",
+        ),
         ("fx_future_option", UNMODELED),
         ("fx_option", UNMODELED),
         (
             "fx_touch_option",
-            "FxTouchOption cashflow schedule requires a recorded at-hit settlement",
+            "FxTouchOption cashflow schedule requires a recorded at-hit or confirmed expiry settlement",
         ),
         ("inflation_cap_floor", UNMODELED),
         ("interest_rate_future_option", UNMODELED),
@@ -334,13 +337,6 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
                 ("2024-07-15", Ok(100_000.0)),
                 ("2025-01-15", Ok(100_000.0)),
             ],
-        ),
-        (
-            "commodity_forward",
-            &[(
-                "2025-03-18",
-                Err("requires an observed settlement price or spot_id"),
-            )],
         ),
         (
             "convertible_bond",

@@ -211,6 +211,25 @@ fn correlation01_finite_at_boundary() {
         let value = correlation01_via_registry(&build_option(rho), &market);
         assert!((value - expected).abs() < 1e-8, "rho={rho}, got {value}");
     }
+    // Exact boundary endpoints ρ = ±1 use the analytic inward derivative.
+    // Offline ∂V/∂ρ * 0.01 on the 367-day ACT/365F fixture (tolerance 1e-8 USD).
+    for (rho, expected_call, expected_put) in [
+        (-1.0, -110.776_820_197_937_16, 86.420_044_039_257_1),
+        (1.0, -91.303_018_158_370_12, 98.120_124_483_368_8),
+    ] {
+        let call = correlation01_via_registry(&build_option(rho), &market);
+        assert!(
+            (call - expected_call).abs() < 1e-8,
+            "call rho={rho}: {call} vs {expected_call}"
+        );
+        let mut put_opt = build_option(rho);
+        put_opt.option_type = OptionType::Put;
+        let put = correlation01_via_registry(&put_opt, &market);
+        assert!(
+            (put - expected_put).abs() < 1e-8,
+            "put rho={rho}: {put} vs {expected_put}"
+        );
+    }
 }
 
 /// Pins the OptionGreeks dispatcher fix: unsupported greek kinds now error
