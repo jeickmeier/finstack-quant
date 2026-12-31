@@ -41,18 +41,32 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 /// Returns `Error::Validation` if an [`IssuePrice::Amount`] currency does not
 /// match the bond's notional currency, or if the resolved `V0` is not strictly
 /// positive.
+/// Resolve an explicit [`IssuePrice`] cost basis `(issue_date, V0)` for `bond`.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` if an [`IssuePrice::Amount`] currency does not
+/// match the bond's notional currency, or if the resolved `V0` is non-finite
+/// or not strictly positive.
+pub(crate) fn cost_basis_for_issue_price(
+    bond: &Bond,
+    issue_price: IssuePrice,
+) -> finstack_quant_core::Result<(finstack_quant_core::dates::Date, f64)> {
+    let v0 = issue_price.resolve(bond.notional)?;
+    if !v0.is_finite() || v0 <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "return floor metrics require a finite positive issue price, got {v0}"
+        )));
+    }
+    Ok((bond.issue_date, v0))
+}
+
 fn cost_basis(bond: &Bond) -> finstack_quant_core::Result<(finstack_quant_core::dates::Date, f64)> {
     let issue_price = bond
         .return_floor
         .as_ref()
         .map_or(IssuePrice::Par, |s| s.issue_price);
-    let v0 = issue_price.resolve(bond.notional)?;
-    if v0 <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(
-            "return floor metrics require a positive issue price".to_string(),
-        ));
-    }
-    Ok((bond.issue_date, v0))
+    cost_basis_for_issue_price(bond, issue_price)
 }
 
 /// Full holder-view contractual cashflows of the lifetime money multiple.
@@ -540,5 +554,37 @@ mod tests {
             .calculate(&mut ctx)
             .expect("MOIC to worst");
         assert!((worst - 0.90).abs() < 1e-12, "got {worst}");
+    }
+
+    #[test]
+    fn cost_basis_for_issue_price_rejects_invalid_and_mismatched_amounts() {
+        let bond = Bond::fixed(
+            "MOIC-BASIS",
+            Money::from((100_i64, Currency::USD)),
+            Rate::from_decimal(0.05).expect("rate"),
+            date!(2025 - 01 - 01),
+            date!(2026 - 01 - 01),
+            finstack_quant_core::dates::StubKind::None,
+            "USD-OIS",
+        )
+        .expect("bond");
+
+        let (t0, par) = cost_basis_for_issue_price(&bond, IssuePrice::Par).expect("par");
+        assert_eq!(t0, date!(2025 - 01 - 01));
+        assert_eq!(par, 100.0);
+
+        for bad in [
+            IssuePrice::Amount(Money::zero(Currency::USD)),
+            IssuePrice::Amount(Money::new(-10.0, Currency::USD).expect("neg money")),
+            IssuePrice::Amount(Money::new(100.0, Currency::EUR).expect("eur money")),
+            IssuePrice::PctOfPar(f64::NAN),
+            IssuePrice::PctOfPar(f64::INFINITY),
+            IssuePrice::PctOfPar(0.0),
+        ] {
+            assert!(
+                cost_basis_for_issue_price(&bond, bad).is_err(),
+                "expected error for {bad:?}"
+            );
+        }
     }
 }

@@ -77,12 +77,10 @@ pub(crate) fn context_workout_path(
     }
     let path = {
         let bond: &crate::bond::Bond = context.instrument_as()?;
+        let quotes = &bond.instrument_pricing_overrides.market_quotes;
         let may_have_workout = bond.has_exercise_rights()
-            && bond
-                .instrument_pricing_overrides
-                .market_quotes
-                .quoted_clean_price_pct
-                .is_some();
+            && (quotes.quoted_clean_price_pct.is_some()
+                || quotes.quoted_dirty_price_currency.is_some());
         if !may_have_workout {
             context.set_ext(WorkoutPathCache(None));
             return Ok(None);

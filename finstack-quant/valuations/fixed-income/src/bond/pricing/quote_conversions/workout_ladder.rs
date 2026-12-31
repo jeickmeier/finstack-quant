@@ -14,7 +14,7 @@ use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_valuations_core::instruments::Instrument;
 use serde::{Deserialize, Serialize};
 
-use super::yield_price::solve_workout_exits;
+use super::yield_price::{co_minimizing_worst_indices, solve_workout_exits};
 use super::{curve_par_rate, i_spread_horizon};
 use crate::bond::Bond;
 use crate::bond::pricing::settlement::{QuoteDateContext, model_dirty_at_quote_date};
@@ -73,9 +73,9 @@ pub struct BondWorkoutRow {
     /// has none, which differs from `date` if the final payment rolls. `None` when
     /// `yield_rate` is `None`.
     pub i_spread: Option<f64>,
-    /// Whether this is the worst exit, the one the `ytw` metric selects. At most
-    /// one row is marked; none is when no exit has a yield and each pays at least
-    /// the price at once.
+    /// Whether this is a worst issuer-controlled exit matching the `ytw` metric.
+    /// Every issuer-controlled exit sharing the exact minimum yield is marked;
+    /// none is when no exit has a yield and each pays at least the price at once.
     pub is_worst: bool,
 }
 
@@ -173,9 +173,11 @@ impl BondWorkoutLadder {
 
 /// Dirty price yield-to-worst is solved to, in the bond's currency.
 ///
-/// The quoted clean price plus accrued at the quote date. A bond with exercise
-/// rights needs that quote, because model value already embeds a view on
-/// exercise; one with no rights falls back to its model price at the quote date.
+/// Accepts `quoted_dirty_price_currency` directly when supplied (finite and
+/// positive), otherwise `quoted_clean_price_pct` plus accrued at the quote
+/// date. A bond with exercise rights needs one of those quotes, because model
+/// value already embeds a view on exercise; one with no rights falls back to
+/// its model price at the quote date.
 ///
 /// # Arguments
 ///
@@ -192,11 +194,16 @@ pub(crate) fn workout_dirty_target(
     quote_ctx: &QuoteDateContext,
     model_pv: impl FnOnce() -> Result<f64>,
 ) -> Result<f64> {
-    match bond
-        .instrument_pricing_overrides
-        .market_quotes
-        .quoted_clean_price_pct
-    {
+    let quotes = &bond.instrument_pricing_overrides.market_quotes;
+    if let Some(dirty) = quotes.quoted_dirty_price_currency {
+        if !dirty.is_finite() || dirty <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "workout dirty price quote must be finite and positive, got {dirty}"
+            )));
+        }
+        return Ok(dirty);
+    }
+    match quotes.quoted_clean_price_pct {
         Some(clean_px) => quote_ctx.dirty_from_clean_pct(clean_px),
         None if !bond.has_exercise_rights() => {
             model_dirty_at_quote_date(bond, curves, as_of, quote_ctx.quote_date, model_pv()?)
@@ -301,6 +308,13 @@ pub fn bond_workout_ladder(
         .call_put
         .as_ref()
         .is_some_and(|schedule| schedule.has_options());
+    let worst_indices: std::collections::BTreeSet<usize> = match worst {
+        Some(idx) if exits[idx].yield_rate.is_finite() => {
+            co_minimizing_worst_indices(&exits).into_iter().collect()
+        }
+        Some(idx) => std::iter::once(idx).collect(),
+        None => std::collections::BTreeSet::new(),
+    };
     let mut rows = Vec::with_capacity(exits.len());
     for (index, exit) in exits.iter().enumerate() {
         let date = exit.path.exit.date;
@@ -323,7 +337,7 @@ pub fn bond_workout_ladder(
             make_whole: exit.path.exit.make_whole.is_some(),
             yield_rate,
             i_spread,
-            is_worst: worst == Some(index),
+            is_worst: worst_indices.contains(&index),
         });
     }
     rows.sort_by_key(|row| row.date);

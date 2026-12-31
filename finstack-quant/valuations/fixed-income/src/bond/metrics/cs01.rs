@@ -93,6 +93,16 @@ pub(super) fn z_spread_bumped_pvs(
 }
 
 fn model_z_spread_bumped_pvs(context: &MetricContext) -> finstack_quant_core::Result<(f64, f64)> {
+    // Use the single canonical Z-spread kernel on the standard dispatch path;
+    // keep registry repricing when a caller supplies a custom pricer registry.
+    let is_standard_dispatch = matches!(
+        context.clone_pricer_dispatch(),
+        finstack_quant_valuations_core::pricer::PricingDispatch::InstrumentDefault
+    );
+    if is_standard_dispatch {
+        return z_spread_bumped_pvs(context);
+    }
+
     let base_spread = base_z_spread(context)?;
     let bond: &Bond = context.instrument_as()?;
     let quote_date = crate::bond::pricing::settlement::settlement_date(bond, context.as_of)?;

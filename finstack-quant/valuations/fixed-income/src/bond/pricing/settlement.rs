@@ -324,6 +324,21 @@ struct QuoteCarry {
     detached_pv_as_of: f64,
 }
 
+/// Select the financing discount curve for settlement carry.
+///
+/// Uses `bond.repo_curve_id` when explicitly supplied, falling back to
+/// `bond.discount_curve_id` when no separate financing curve is configured.
+fn financing_curve(
+    bond: &Bond,
+    curves: &MarketContext,
+) -> Result<std::sync::Arc<finstack_quant_core::market_data::term_structures::DiscountCurve>> {
+    let id = bond
+        .repo_curve_id
+        .as_deref()
+        .unwrap_or(bond.discount_curve_id.as_str());
+    curves.get_discount(id)
+}
+
 /// Compute the financing discount factor and any cashflows detached between
 /// the valuation and quote-date entitlement sets.
 fn quote_carry(
@@ -339,7 +354,7 @@ fn quote_carry(
         });
     }
 
-    let curve = curves.get_discount(bond.discount_curve_id.as_str())?;
+    let curve = financing_curve(bond, curves)?;
     let settlement_df = curve.df_between_dates(as_of, quote_date)?;
 
     // Aggregate the valuation-date holder flows, then subtract every flow
@@ -667,5 +682,61 @@ mod tests {
             model_dirty_at_quote_date(&bond, &market, as_of, quote_ctx.quote_date, holder_value)
                 .expect("model carry");
         assert!((model_dirty - dirty_at_quote).abs() < 1e-12);
+    }
+
+    #[test]
+    fn quote_carry_prefers_repo_curve_over_discount_curve() {
+        let as_of = date!(2025 - 01 - 01);
+        let mut bond = t2_bond();
+        let disc = DiscountCurve::flat(
+            "USD-OIS",
+            as_of,
+            0.04,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("discount curve");
+        let repo = DiscountCurve::flat(
+            "USD-REPO",
+            as_of,
+            0.02,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("repo curve");
+        let market = MarketContext::new()
+            .insert(disc)
+            .expect("insert disc")
+            .insert(repo)
+            .expect("insert repo");
+        let quote_date = settlement_date(&bond, as_of).expect("settlement");
+        assert_eq!(quote_date, date!(2025 - 01 - 03));
+
+        // Without repo_curve_id, carry uses USD-OIS (4% continuous, 2/365 ACT/365F).
+        let fwd_disc = model_dirty_at_quote_date(&bond, &market, as_of, quote_date, 1_000.0)
+            .expect("disc carry");
+        let rev_disc = quote_dirty_at_as_of(&bond, &market, as_of, quote_date, 1_000.0)
+            .expect("disc reverse carry");
+        assert!(
+            (fwd_disc - 1_000.219_202_103_462_5).abs() < 1e-9,
+            "{fwd_disc}"
+        );
+        assert!(
+            (rev_disc - 999.780_845_935_569_3).abs() < 1e-9,
+            "{rev_disc}"
+        );
+
+        // With explicit repo_curve_id, carry uses USD-REPO (2% continuous, 2/365 ACT/365F).
+        bond.repo_curve_id = Some("USD-REPO".into());
+        let fwd_repo = model_dirty_at_quote_date(&bond, &market, as_of, quote_date, 1_000.0)
+            .expect("repo carry");
+        let rev_repo = quote_dirty_at_as_of(&bond, &market, as_of, quote_date, 1_000.0)
+            .expect("repo reverse carry");
+        assert!(
+            (fwd_repo - 1_000.109_595_046_194_2).abs() < 1e-9,
+            "{fwd_repo}"
+        );
+        assert!(
+            (rev_repo - 999.890_416_963_563_8).abs() < 1e-9,
+            "{rev_repo}"
+        );
     }
 }

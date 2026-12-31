@@ -30,18 +30,38 @@ pub struct MertonMcCalibrationOutput {
     pub solved_parameter: f64,
 }
 
-/// Create a cash-equivalent bond for calibration.
+/// Create a cash-equivalent bond for calibration without rewriting historical
+/// PIK capitalization.
 ///
 /// # Arguments
 ///
-/// * `bond` - Source bond to clone. Fixed and step-up PIK coupons are
-///   converted to cash coupons on the clone; the caller's bond is never
-///   mutated and floating coupon specifications are rejected.
-fn cash_equivalent_bond(bond: &Bond) -> Result<Bond> {
+/// * `bond` - Source bond to clone. Fixed and step-up coupons whose future
+///   schedule contains no already-capitalized historical PIK flows on or
+///   before `as_of` are converted to cash coupons on the clone; the caller's
+///   bond is never mutated and floating coupon specifications are rejected.
+/// * `market` - Market context used to inspect historical coupon flows.
+/// * `as_of` - Valuation date separating historical from future coupons.
+fn cash_equivalent_bond(bond: &Bond, market: &MarketContext, as_of: Date) -> Result<Bond> {
     if bond.cashflow_spec.floating_rate_spec().is_some() {
         return Err(finstack_quant_core::Error::Validation(
             "Merton MC calibration supports fixed and step-up coupons only".to_string(),
         ));
+    }
+    if !matches!(
+        bond.cashflow_spec.coupon_type(),
+        finstack_quant_cashflows::builder::CouponType::Cash
+    ) {
+        let schedule = bond.full_cashflow_schedule(market, as_of)?;
+        if schedule.get_flows().iter().any(|flow| {
+            flow.get_date() <= as_of
+                && flow.get_kind() == finstack_quant_core::cashflow::CFKind::Pik
+        }) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Merton MC cash-equivalent calibration cannot rewrite historical PIK \
+                 capitalization on or before {as_of} for bond '{}'",
+                bond.id.as_str()
+            )));
+        }
     }
     let mut b = bond.clone();
     b.cashflow_spec.make_cash_pay();
@@ -170,7 +190,35 @@ pub fn calibrate_parameter_to_market(
             bond.id.as_str()
         )));
     }
-    let bond_cash = cash_equivalent_bond(bond)?;
+    if spec.low_paths < 2 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Merton MC calibration requires low_paths >= 2, got {}",
+            spec.low_paths
+        )));
+    }
+    if spec.max_iterations == 0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "Merton MC calibration requires max_iterations >= 1".to_string(),
+        ));
+    }
+    if !spec.tolerance_pv.is_finite() || spec.tolerance_pv <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Merton MC calibration requires finite positive tolerance_pv, got {}",
+            spec.tolerance_pv
+        )));
+    }
+    let (mut lo, mut hi) = spec.bracket.ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "Merton MC calibration requires an explicit bracket (lo, hi)".to_string(),
+        )
+    })?;
+    if !(lo.is_finite() && hi.is_finite() && lo > 0.0 && hi > lo) {
+        return Err(finstack_quant_core::Error::Validation(
+            "calibration bracket must be finite with 0 < lo < hi".to_string(),
+        ));
+    }
+
+    let bond_cash = cash_equivalent_bond(bond, market, as_of)?;
     let target_pv = target_pv_from_quote(&bond_cash, market, as_of, &spec.target)?;
 
     let base_merton = &base_config.merton;
@@ -179,23 +227,32 @@ pub fn calibrate_parameter_to_market(
         return Err(InputError::NonPositiveValue.into());
     }
 
-    let (mut lo, mut hi) = spec.bracket.unwrap_or(match spec.parameter {
-        CalibrationParameter::DebtBarrier => (0.001 * asset_value, 0.999 * asset_value),
-        CalibrationParameter::AssetVol => (0.01, 2.0),
-    });
-    if !(lo.is_finite() && hi.is_finite() && lo > 0.0 && hi > lo) {
-        return Err(finstack_quant_core::Error::Validation(
-            "calibration bracket must be finite with 0 < lo < hi".to_string(),
-        ));
-    }
-
-    // Low-path run: the bond's resolved antithetic flag and seed, with the
-    // calibration's own estimator count and optional seed override.
+    // Low-path run: the bond's resolved antithetic flag, with an explicit
+    // disjoint seed from the full pricing pass so calibration noise cannot
+    // masquerade as a verified full-budget match.
     let full_run = MertonMcRun::resolve(&bond.id, &bond.instrument_pricing_overrides.model_config)?;
+    let cal_seed = match spec.seed {
+        Some(seed) if seed == full_run.seed => {
+            return Err(finstack_quant_core::Error::Validation(
+                "Merton MC calibration seed must be disjoint from the full pricing seed"
+                    .to_string(),
+            ));
+        }
+        Some(seed) => seed,
+        None => {
+            // Deterministic domain-separated fallback seed guaranteed distinct from full_run.seed.
+            let mixed = full_run.seed ^ 0x9E37_79B9_7F4A_7C15;
+            if mixed == full_run.seed {
+                mixed.wrapping_add(1)
+            } else {
+                mixed
+            }
+        }
+    };
     let low_run = MertonMcRun {
         capture: None,
-        num_paths: spec.low_paths.max(2),
-        seed: spec.seed.unwrap_or(full_run.seed),
+        num_paths: spec.low_paths,
+        seed: cal_seed,
         antithetic: full_run.antithetic,
     };
     let eval = |x: f64| -> Result<f64> {
@@ -242,12 +299,12 @@ pub fn calibrate_parameter_to_market(
     let mut f_mid = 0.0;
     let mut converged = false;
 
-    for i in 0..spec.max_iterations.max(1) {
+    for i in 0..spec.max_iterations {
         iterations = i + 1;
         mid = 0.5 * (lo + hi);
         f_mid = eval(mid)?;
 
-        if f_mid.abs() <= spec.tolerance_pv.max(0.0) {
+        if f_mid.abs() <= spec.tolerance_pv {
             converged = true;
             break;
         }

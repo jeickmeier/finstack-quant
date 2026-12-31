@@ -22,7 +22,7 @@
 //!   (r_k + s + λ_k)` is the exact within-step discounted default weight,
 //! - `N(t_k)` is the canonical after-event balance at the start of the step,
 //! - the ACT/365F grid contains every calendar date through the final adjusted
-//!   payment date and treats `tree_steps` as a minimum resolution.
+//!   payment date.
 //!
 //! Recovery is taken as a fraction of **outstanding notional** (par) during
 //! each interval, which matches the fractional recovery of par convention used

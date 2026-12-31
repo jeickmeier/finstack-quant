@@ -365,3 +365,45 @@ fn the_result_round_trips_and_rejects_unknown_fields() {
     unknown["surprise"] = serde_json::json!(1);
     assert!(serde_json::from_value::<BondWorkoutLadder>(unknown).is_err());
 }
+
+#[test]
+fn co_minimizing_calls_are_all_marked_worst_in_ladder() {
+    // Two adjacent call windows sharing boundary date 2028-01-15 at 100.0 par
+    // retain separate rows with identical minimum yield; both must be marked
+    // `is_worst` while a voluntary put with a lower yield is excluded.
+    let mut bond = bullet("LADDER-CO-MIN");
+    bond.call_put = Some(CallPutSchedule {
+        calls: vec![
+            call(date!(2028 - 01 - 15), 100.0),
+            call(date!(2028 - 01 - 15), 100.0),
+        ],
+        puts: vec![CallPut {
+            start: date!(2027 - 01 - 15),
+            end: date!(2027 - 01 - 15),
+            price_pct_of_par: 95.0,
+            make_whole: None,
+        }],
+    });
+    let bond = quoted(bond, 105.0);
+    let ladder = bond_workout_ladder(&bond, &market(), AS_OF).expect("ladder");
+    let worst_rows: Vec<_> = ladder.rows.iter().filter(|row| row.is_worst).collect();
+    assert_eq!(
+        worst_rows.len(),
+        2,
+        "expected both tied calls marked worst: {:?}",
+        ladder.rows
+    );
+    assert!(
+        worst_rows
+            .iter()
+            .all(|row| row.kind == WorkoutExitKind::Call)
+    );
+    assert_eq!(worst_rows[0].yield_rate, worst_rows[1].yield_rate);
+    assert!(
+        ladder
+            .rows
+            .iter()
+            .filter(|row| row.kind == WorkoutExitKind::Put)
+            .all(|row| !row.is_worst)
+    );
+}
