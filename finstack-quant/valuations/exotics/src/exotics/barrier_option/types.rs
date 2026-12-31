@@ -414,7 +414,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for BarrierOption {
         }
         let known_knockout =
             self.observed_barrier_breached == Some(true) && self.barrier_type.is_knock_out();
-        let inactive_knockin = as_of >= self.expiry
+        let inactive_knockin = (as_of >= self.expiry || self.monitoring.closed_before(as_of))
             && self.observed_barrier_breached == Some(false)
             && self.barrier_type.is_knock_in();
         if known_knockout || inactive_knockin {

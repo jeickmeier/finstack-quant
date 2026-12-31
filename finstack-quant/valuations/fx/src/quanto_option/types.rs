@@ -36,8 +36,7 @@ pub struct QuantoOption {
     pub expiry: Date,
     /// Strike-equivalent domestic reference notional.
     ///
-    /// When `quantity` and `payoff_fx_rate` are supplied, this must
-    /// equal `quantity * payoff_fx_rate * strike`.
+    /// Must equal `quantity * payoff_fx_rate * strike`.
     pub notional: Money,
     /// Number of underlying units covered by the option payoff.
     ///

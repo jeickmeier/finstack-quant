@@ -351,7 +351,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AsianOption {
         use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
         use finstack_quant_models::closed_form::{AsianPriceParams, asian_option_price};
 
-        self.validate_past_fixings(as_of)?;
+        self.validate_structure()?;
         if as_of > self.expiry {
             return CashFlowSchedule::from_flows(
                 Vec::new(),
@@ -359,6 +359,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AsianOption {
                 CashFlowMeta::new(CashflowRepresentation::NoResidual),
             );
         }
+        self.validate_past_fixings(as_of)?;
         if self.fixing_dates.iter().any(|&date| date > as_of) {
             return Err(finstack_quant_core::Error::Validation(
                 "AsianOption complete contractual cashflow schedule is unavailable while future fixings remain"

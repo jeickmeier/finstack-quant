@@ -612,8 +612,9 @@ impl FxOption {
     ///
     /// The half-width is `requested_bump_abs` capped at half the resolved
     /// volatility (the implied-volatility override, else the surface at
-    /// expiry and strike). Returns `None` once expired or when that
-    /// volatility is not positive, where both Greeks are reported as zero.
+    /// expiry and strike). Returns `None` once expired or for zero strike,
+    /// where both Greeks are reported as zero. Returns a `Validation` error
+    /// when a live positive-strike option has non-positive volatility.
     fn vol_scenarios(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
