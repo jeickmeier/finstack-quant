@@ -188,7 +188,7 @@ fn test_collateral_coverage_ratio_reasonable() {
 }
 
 #[test]
-fn test_time_to_maturity_and_implied_collateral_return() {
+fn test_time_to_maturity() {
     use finstack_quant_valuations_core::metrics::MetricId;
 
     let as_of = test_date(2025, 1, 10);

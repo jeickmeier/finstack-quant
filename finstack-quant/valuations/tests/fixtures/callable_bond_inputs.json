@@ -55,9 +55,6 @@
         },
         "issue_date": "2026-04-30",
         "maturity": "2034-04-30",
-        "metric_pricing_overrides": {
-          "bond_risk_basis": "callable_oas"
-        },
         "notional": {
           "amount": "100",
           "currency": "USD"

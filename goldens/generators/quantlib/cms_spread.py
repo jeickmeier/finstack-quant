@@ -194,7 +194,7 @@ def build_cms_spread_call() -> dict[str, Any]:
         "schema": SCHEMA,
         "metadata": meta,
         "kind": "pricing",
-        "model": "static_replication",
+        "model": "cms_spread_lognormal",
         "market": market_snapshot(
             [flat_discount_curve("USD-OIS", RATE)],
             surfaces=[

@@ -253,6 +253,8 @@ fn taylor_credit_detail_reconciles_to_credit_curves_pnl() {
                 overnight_projections: Default::default(),
                 student_t_fits: Vec::new(),
                 cap_floor_hw1f_models: Vec::new(),
+                swaption_hw1f_models: Vec::new(),
+                stochastic_vol_models: Vec::new(),
                 vol_cubes: vec![],
             }
         };
@@ -444,6 +446,8 @@ fn twisted_hazard_curve_does_not_omit_or_explode_credit_detail() {
                 overnight_projections: Default::default(),
                 student_t_fits: Vec::new(),
                 cap_floor_hw1f_models: Vec::new(),
+                swaption_hw1f_models: Vec::new(),
+                stochastic_vol_models: Vec::new(),
                 vol_cubes: vec![],
             }
         };

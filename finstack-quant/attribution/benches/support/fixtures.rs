@@ -380,6 +380,8 @@ pub fn market_state(as_of: Date, rate: f64, curve_id: &str) -> MarketContextStat
         overnight_projections: Default::default(),
         student_t_fits: Vec::new(),
         cap_floor_hw1f_models: Vec::new(),
+        swaption_hw1f_models: Vec::new(),
+        stochastic_vol_models: Vec::new(),
         vol_cubes: vec![],
     }
 }

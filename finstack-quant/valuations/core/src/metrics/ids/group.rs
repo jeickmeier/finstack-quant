@@ -307,7 +307,6 @@ impl MetricGroup {
                 MetricId::RepoInterest,
                 MetricId::FundingRisk,
                 MetricId::EffectiveRate,
-                MetricId::ImpliedCollateralReturn,
                 MetricId::HVar,
                 MetricId::ExpectedShortfall,
             ],

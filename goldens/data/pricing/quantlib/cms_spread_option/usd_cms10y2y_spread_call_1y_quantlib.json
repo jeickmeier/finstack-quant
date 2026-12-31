@@ -224,7 +224,7 @@
     "source_detail": "QuantLib 1.43 LognormalCmsSpreadPricer (64 points) over AnalyticHaganPricer (standard yield-curve model) marginals; flat 4% continuous Act/365F single curve, flat swaption vols 20% (10Y) and 25% (2Y). Marginal means: QuantLib 0.040668778030614056 and 0.04043015626220932, Finstack first-order 0.04066212180583669 and 0.04042785587032893. DV01: central +/-1bp parallel move of the curve, vols fixed.",
     "valuation_date": "2026-04-30"
   },
-  "model": "static_replication",
+  "model": "cms_spread_lognormal",
   "schema": "finstack_quant.golden/1",
   "tolerances": {
     "dv01": {

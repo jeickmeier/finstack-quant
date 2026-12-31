@@ -166,7 +166,7 @@ fn oas_field_units_list_every_oas_result_field_in_struct_order() {
             model_price: 99.0,
             market_price: 99.5,
             num_paths: 100,
-            price_std_error: 0.1,
+            price_std_error: Some(0.1),
         };
     let wire = serde_json::to_value(&result).expect("serialize");
     let mut declared: Vec<&str> = wire

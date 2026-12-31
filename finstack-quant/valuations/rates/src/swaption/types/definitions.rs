@@ -9,15 +9,7 @@ use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind
 /// Modern EUR cash-settled swaptions use collateralized cash price; legacy
 /// trades may retain par-yield terms.
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Default,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
@@ -29,10 +21,7 @@ pub enum CashSettlementMethod {
     /// matrix. The exercise payoff is the collateralized NPV of the underlying
     /// swap, equivalently `A_collateral × max(±(S-K), 0)`.
     ///
-    /// Callers must pass the settlement method explicitly; `Default` is
-    /// retained temporarily only for out-of-crate test/bench callers pending
-    /// cleanup.
-    #[default]
+    /// Callers must pass the settlement method explicitly.
     CollateralizedCashPrice,
 
     /// Legacy par-yield-curve cash settlement.

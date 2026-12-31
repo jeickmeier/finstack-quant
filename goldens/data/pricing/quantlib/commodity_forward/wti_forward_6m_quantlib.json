@@ -25,6 +25,7 @@
         "position": "long",
         "quantity": 100000.0,
         "settlement": "cash",
+        "settlement_business_day_convention": "following",
         "settlement_calendar_id": "usny",
         "settlement_days": 2,
         "underlying_ticker": "CL",

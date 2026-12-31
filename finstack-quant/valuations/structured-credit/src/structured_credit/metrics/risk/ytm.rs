@@ -5,39 +5,6 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::DayCountContext;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
-use serde::Deserialize;
-
-/// Extension key for structured-credit YTM settings.
-pub(crate) const STRUCTURED_CREDIT_YTM_CONFIG_KEY_V1: &str = "valuations.structured_credit.ytm.v1";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[derive(Default)]
-enum YtmCompounding {
-    #[default]
-    Annual,
-    SemiAnnual,
-    Quarterly,
-    Monthly,
-}
-
-impl YtmCompounding {
-    fn periods_per_year(self) -> f64 {
-        match self {
-            Self::Annual => 1.0,
-            Self::SemiAnnual => 2.0,
-            Self::Quarterly => 4.0,
-            Self::Monthly => 12.0,
-        }
-    }
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StructuredCreditYtmConfigV1 {
-    #[serde(default)]
-    compounding: Option<YtmCompounding>,
-}
 
 /// Calculates YTM (Yield to Maturity) for structured credit.
 ///
@@ -57,13 +24,8 @@ struct StructuredCreditYtmConfigV1 {
 /// When the context values one tranche (the usual per-note path), the yield
 /// compounds at that note's coupon frequency — quarterly for a quarterly
 /// note, `(1 + y/4)^(-4t)` — and measures `t` in the note's own day count,
-/// so a par note yields its coupon. The
-/// `valuations.structured_credit.ytm.v1` extension's `compounding`
-/// (`annual`, `semi_annual`, `quarterly`, `monthly`) overrides the frequency;
-/// deal-level contexts without a tranche in scope compound annually in
-/// Act/365F. Market conventions differ by sector (ABS and CMBS often quote a
-/// semi-annual bond-equivalent yield, RMBS a monthly mortgage yield): set
-/// the extension when a quote must follow one of them.
+/// so a par note yields its coupon. Deal-level contexts without a tranche in
+/// scope compound annually in Act/365F.
 ///
 /// # Typical Yield Ranges
 ///
@@ -80,37 +42,13 @@ struct StructuredCreditYtmConfigV1 {
 pub(crate) struct YtmCalculator;
 
 impl YtmCalculator {
-    fn compounding_from_config(
-        context: &MetricContext,
-    ) -> finstack_quant_core::Result<Option<YtmCompounding>> {
-        if let Some(raw) = context
-            .get_config()
-            .extensions
-            .get(STRUCTURED_CREDIT_YTM_CONFIG_KEY_V1)
-        {
-            let cfg: StructuredCreditYtmConfigV1 =
-                serde_json::from_value(raw.clone()).map_err(|e| {
-                    finstack_quant_core::Error::Calibration {
-                        message: format!(
-                            "Failed to parse extension '{}': {}",
-                            STRUCTURED_CREDIT_YTM_CONFIG_KEY_V1, e
-                        ),
-                        category: "config".to_string(),
-                    }
-                })?;
-            return Ok(cfg.compounding);
-        }
-        Ok(None)
-    }
-
     /// Compounding periods per year and the time basis for the yield: the
-    /// configured compounding when set, else the in-scope note's coupon
-    /// frequency (annual when no note is in scope), with time measured in
-    /// the note's day count (Act/365F without a note).
+    /// in-scope note's coupon frequency (annual when no note is in scope),
+    /// with time measured in the note's day count (Act/365F without a note).
     fn compounding_basis(
         context: &MetricContext,
         deal: &crate::structured_credit::StructuredCredit,
-    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::dates::DayCount)> {
+    ) -> (f64, finstack_quant_core::dates::DayCount) {
         let tranche = context
             .ext::<crate::structured_credit::TrancheCashflows>()
             .and_then(|flows| {
@@ -122,11 +60,8 @@ impl YtmCalculator {
         let day_count = tranche.map_or(finstack_quant_core::dates::DayCount::Act365F, |t| {
             t.day_count
         });
-        let periods_per_year = match Self::compounding_from_config(context)? {
-            Some(compounding) => compounding.periods_per_year(),
-            None => tranche.map_or(1.0, note_periods_per_year),
-        };
-        Ok((periods_per_year, day_count))
+        let periods_per_year = tranche.map_or(1.0, note_periods_per_year);
+        (periods_per_year, day_count)
     }
 }
 
@@ -136,7 +71,7 @@ impl MetricCalculator for YtmCalculator {
         let quote = super::super::quote::SettlementQuote::from_context(context)?;
         let deal = super::super::metric_deal(context)?;
         let target_value = quote.external_target(deal)?.unwrap_or(dirty_amount);
-        let (periods_per_year, day_count) = Self::compounding_basis(context, deal)?;
+        let (periods_per_year, day_count) = Self::compounding_basis(context, deal);
         solve_yield(
             context.require_cashflows()?,
             quote.settlement,
@@ -230,25 +165,4 @@ pub(crate) fn solve_yield(
         0.05,
         20,
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ytm_compounding_periods_per_year() {
-        assert_eq!(YtmCompounding::Annual.periods_per_year(), 1.0);
-        assert_eq!(YtmCompounding::SemiAnnual.periods_per_year(), 2.0);
-        assert_eq!(YtmCompounding::Quarterly.periods_per_year(), 4.0);
-        assert_eq!(YtmCompounding::Monthly.periods_per_year(), 12.0);
-    }
-
-    #[test]
-    fn ytm_config_deserializes_compounding() {
-        let raw = serde_json::json!({ "compounding": "quarterly" });
-        let cfg: StructuredCreditYtmConfigV1 =
-            serde_json::from_value(raw).expect("quarterly YTM configuration");
-        assert_eq!(cfg.compounding, Some(YtmCompounding::Quarterly));
-    }
 }

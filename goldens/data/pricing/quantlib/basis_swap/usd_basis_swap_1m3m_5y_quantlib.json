@@ -9,7 +9,6 @@
   "instrument": {
     "instrument": {
       "spec": {
-        "allow_calendar_fallback": false,
         "allow_same_curve": false,
         "attributes": {
           "meta": {},

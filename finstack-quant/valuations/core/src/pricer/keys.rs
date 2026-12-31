@@ -554,6 +554,11 @@ pub enum ModelKey {
     ///
     /// Used for: commodity spread options (`InstrumentType::CommoditySpreadOption`).
     Kirk = 54,
+    /// Lognormal payment-measure marginals coupled by a Gaussian copula for
+    /// two-tenor CMS spread options.
+    ///
+    /// Used for: CMS spread options (`InstrumentType::CmsSpreadOption`).
+    CmsSpreadLognormal = 55,
 }
 
 impl_key_strings!(
@@ -592,6 +597,7 @@ impl_key_strings!(
     CdsSpreadQuadrature => "cds_spread_quadrature",
     TsiveriotisFernandes => "tsiveriotis_fernandes",
     Kirk => "kirk",
+    CmsSpreadLognormal => "cms_spread_lognormal",
 );
 
 /// Composite key identifying a specific (instrument, model) pricing combination.

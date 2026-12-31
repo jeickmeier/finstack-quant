@@ -64,34 +64,6 @@ impl BumpConfig {
     }
 }
 
-/// Risk calculation basis for callable/putable bonds.
-///
-/// Selects whether analytical risk metrics (duration, convexity, DV01) evaluate
-/// the maturity/workout cashflow path under quoted yields or reprice the embedded
-/// option via the callable OAS/tree model.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    Default,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum BondRiskBasis {
-    /// Use maturity/workout cashflows under the quoted-yield convention.
-    ///
-    /// This matches Bloomberg YAS "Workout" risk fields and is the default for
-    /// public bond risk metrics.
-    #[default]
-    BulletDiscountable,
-    /// Use callable/putable option model repricing under the bond's OAS/tree configuration.
-    CallableOas,
-}
-
 /// Day basis used to convert annual analytic option theta into a per-day amount.
 ///
 /// Applied by the analytic-theta pricers (EquityOption, FxOption,
@@ -149,9 +121,6 @@ pub struct MetricPricingOverrides {
     /// Breakeven configuration: which parameter to solve for and solve mode.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub breakeven_config: Option<BreakevenConfig>,
-    /// Basis used for bond duration, convexity, and DV01-style risk metrics.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub bond_risk_basis: Option<BondRiskBasis>,
     /// Day basis for the per-day analytic option theta (`calendar_365` or
     /// `trading_252`). `None` uses calendar-day theta (annual theta / 365).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -203,7 +172,6 @@ impl MetricPricingOverrides {
                 },
             theta_period,
             breakeven_config,
-            bond_risk_basis,
             theta_day_basis,
             var_config,
             carry_funding_amount,
@@ -218,7 +186,6 @@ impl MetricPricingOverrides {
         if self.breakeven_config.is_none() {
             self.breakeven_config.clone_from(breakeven_config);
         }
-        self.bond_risk_basis = self.bond_risk_basis.or(*bond_risk_basis);
         self.theta_day_basis = self.theta_day_basis.or(*theta_day_basis);
         if self.var_config.is_none() {
             self.var_config.clone_from(var_config);
@@ -230,11 +197,6 @@ impl MetricPricingOverrides {
     /// `theta_day_basis`, else calendar-day theta (365).
     pub fn theta_days_per_year(&self) -> f64 {
         self.theta_day_basis.unwrap_or_default().days_per_year()
-    }
-
-    /// Bond risk basis, defaulting to Bloomberg-style workout/bullet risk.
-    pub fn bond_risk_basis_or_default(&self) -> BondRiskBasis {
-        self.bond_risk_basis.unwrap_or_default()
     }
 
     /// Set custom spot bump size (decimal fraction of spot, e.g., 0.01 for 1%).
@@ -306,16 +268,6 @@ impl MetricPricingOverrides {
     /// * `config` - Target parameter and solver mode for breakeven analytics.
     pub fn with_breakeven_config(mut self, config: BreakevenConfig) -> Self {
         self.breakeven_config = Some(config);
-        self
-    }
-
-    /// Set bond risk basis for duration, convexity, and DV01-style metrics.
-    ///
-    /// # Arguments
-    ///
-    /// * `basis` - Workout bullet cashflows versus callable OAS repricing basis.
-    pub fn with_bond_risk_basis(mut self, basis: BondRiskBasis) -> Self {
-        self.bond_risk_basis = Some(basis);
         self
     }
 }

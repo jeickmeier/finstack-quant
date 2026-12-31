@@ -68,7 +68,10 @@ const MASS_MOMENT_REL_FACTOR: f64 = 128.0;
 /// The support is an explicit economic input satisfying `0 < lower < F < upper`
 /// with every quoted strike strictly in `(lower, upper)`. It is never inferred
 /// from market quotes or surface boundaries.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
 pub struct ReplicationSupport {
     /// Strictly positive lower support endpoint in decimal rate units.
     pub lower: f64,
@@ -1129,7 +1132,7 @@ impl Pricer for CmsReplicationPricer {
             instrument,
             InstrumentType::CmsOption,
         )?;
-        let exports = Self::export_periods(cms, market, as_of, None)?;
+        let exports = Self::export_periods(cms, market, as_of, cms.replication_support)?;
         let mut total = NeumaierAccumulator::new();
         for period in exports {
             total.add(period.present_value)?;
@@ -1148,7 +1151,7 @@ impl Pricer for CmsReplicationPricer {
             instrument,
             InstrumentType::CmsOption,
         )?;
-        let exports = Self::export_periods(cms, market, as_of, None)?;
+        let exports = Self::export_periods(cms, market, as_of, cms.replication_support)?;
         let mut total = NeumaierAccumulator::new();
         for period in exports {
             total.add(period.present_value)?;

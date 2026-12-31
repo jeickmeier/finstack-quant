@@ -396,10 +396,6 @@ fn test_metrics_registry_has_repo_metrics() {
     assert!(registry.has_metric(MetricId::Dv01));
     assert!(registry.has_metric(MetricId::FundingRisk));
     assert!(registry.has_metric(MetricId::TimeToMaturity));
-    assert!(!registry.is_applicable(
-        &MetricId::ImpliedCollateralReturn,
-        finstack_quant_valuations_core::pricer::InstrumentType::Repo
-    ));
     assert!(registry.has_metric(MetricId::Theta));
     assert!(registry.has_metric(MetricId::Accrued));
     assert!(registry.has_metric(MetricId::BucketedDv01));

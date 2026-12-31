@@ -87,7 +87,7 @@ pub use pricing::simulation_engine::orchestration::SimulationRun;
 pub use pricing::waterfall::execute::WaterfallContext;
 
 pub use metrics::pricing::wal::calculate_tranche_wal;
-pub use metrics::risk::breakeven_cdr::tranche_breakeven_cdr;
+pub use metrics::risk::breakeven_cdr::{BreakevenCdrOutcome, tranche_breakeven_cdr};
 pub use metrics::risk::convexity::calculate_tranche_convexity;
 pub use metrics::risk::duration::calculate_tranche_duration;
 pub use metrics::risk::oas::{OasConfig, OasResult, tranche_oas};

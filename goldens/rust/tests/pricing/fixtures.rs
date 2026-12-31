@@ -93,18 +93,16 @@ fn strip_default_instrument_inputs(value: &mut serde_json::Value) {
         strip_default_instrument_inputs(child);
     }
 
-    // Coupons require an explicit split. Cashflow schedule parameters also
-    // require the stub and business-day convention, even for a natural grid.
+    // Coupons require an explicit split. Schedule parameters and deposits
+    // require an explicit business-day convention; schedule parameters also
+    // require an explicit stub, even for a natural grid.
     let is_schedule_params = ["frequency", "day_count", "grid"]
         .iter()
         .all(|key| object.contains_key(*key));
     if !is_schedule_params {
-        remove_default_string(object, "business_day_convention", "modified_following");
         remove_default_string(object, "stub", "short_front");
     }
     remove_default_string(object, "vol_surface_extrapolation", "error");
-    remove_default_string(object, "bond_risk_basis", "bullet_discountable");
-    remove_default_bool(object, "adaptive_bumps", false);
     remove_default_bool(object, "end_of_month", false);
     remove_default_i64(object, "payment_lag_days", 0);
     remove_default_f64(object, "vol_shift", 0.0);

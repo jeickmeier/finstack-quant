@@ -368,7 +368,7 @@ fn calibrated_swaption_surface_is_not_silently_reused_as_strike_surface() {
         .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .expiry(expiry)
         .settlement(SettlementType::Physical)
-        .cash_settlement_method(CashSettlementMethod::default())
+        .cash_settlement_method(CashSettlementMethod::CollateralizedCashPrice)
         .vol_model(VolatilityModel::Normal)
         .vol_surface_id(CurveId::new("USD-SWPT"))
         .underlying_fixed_leg(fixed)

@@ -182,21 +182,6 @@ mod tests {
         Date::from_calendar_date(2024, Month::January, 15).expect("Valid date")
     }
 
-    /// The standalone default must agree with what
-    /// `default_stochastic_pricing_mode` selects, so it is not a second
-    /// opinion on the estimator count.
-    #[test]
-    fn test_pricing_mode_default_is_monte_carlo() {
-        assert_eq!(
-            StructuredCreditPricingMode::default(),
-            StructuredCreditPricingMode::MonteCarlo {
-                num_paths: 5_000,
-                antithetic: true
-            },
-            "the default must match the public entry point's choice"
-        );
-    }
-
     #[test]
     fn test_config_creation() {
         let today = test_date();

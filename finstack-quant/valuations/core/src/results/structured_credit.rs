@@ -639,18 +639,6 @@ pub enum StructuredCreditPricingMode {
     },
 }
 
-impl Default for StructuredCreditPricingMode {
-    /// 5,000 antithetic estimators (10,000 simulated paths), matching what
-    /// `default_stochastic_pricing_mode` selects, so the standalone default
-    /// agrees with the public `price_stochastic` entry point.
-    fn default() -> Self {
-        StructuredCreditPricingMode::MonteCarlo {
-            num_paths: 5_000,
-            antithetic: true,
-        }
-    }
-}
-
 impl StructuredCreditPricingMode {
     /// Create an antithetic Monte Carlo pricing mode.
     ///

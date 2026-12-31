@@ -88,7 +88,7 @@ fn create_swaption(expiry_months: i32, swap_tenor_years: i32) -> Swaption {
         .notional(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .expiry(expiry)
         .settlement(SettlementType::Physical)
-        .cash_settlement_method(CashSettlementMethod::default())
+        .cash_settlement_method(CashSettlementMethod::CollateralizedCashPrice)
         .vol_model(VolatilityModel::Black)
         .vol_surface_id(CurveId::new("SWAPTION-VOL"))
         .underlying_fixed_leg(fixed)

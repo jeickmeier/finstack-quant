@@ -51,6 +51,8 @@ fn test_attribution_envelope_json_roundtrip() {
                 overnight_projections: Default::default(),
                 student_t_fits: Vec::new(),
                 cap_floor_hw1f_models: Vec::new(),
+                swaption_hw1f_models: Vec::new(),
+                stochastic_vol_models: Vec::new(),
                 vol_cubes: vec![],
             },
             market_t1: MarketContextState {
@@ -69,6 +71,8 @@ fn test_attribution_envelope_json_roundtrip() {
                 overnight_projections: Default::default(),
                 student_t_fits: Vec::new(),
                 cap_floor_hw1f_models: Vec::new(),
+                swaption_hw1f_models: Vec::new(),
+                stochastic_vol_models: Vec::new(),
                 vol_cubes: vec![],
             },
             options: AttributionOptions::new(
@@ -139,6 +143,8 @@ fn test_attribution_envelope_deserialization_rejects_unknown_schema() {
                 overnight_projections: Default::default(),
                 student_t_fits: Vec::new(),
                 cap_floor_hw1f_models: Vec::new(),
+                swaption_hw1f_models: Vec::new(),
+                stochastic_vol_models: Vec::new(),
                 vol_cubes: vec![],
             },
             market_t1: MarketContextState {
@@ -157,6 +163,8 @@ fn test_attribution_envelope_deserialization_rejects_unknown_schema() {
                 overnight_projections: Default::default(),
                 student_t_fits: Vec::new(),
                 cap_floor_hw1f_models: Vec::new(),
+                swaption_hw1f_models: Vec::new(),
+                stochastic_vol_models: Vec::new(),
                 vol_cubes: vec![],
             },
             options: AttributionOptions::new(
@@ -213,6 +221,8 @@ fn test_attribution_envelope_waterfall_roundtrip() {
                 overnight_projections: Default::default(),
                 student_t_fits: Vec::new(),
                 cap_floor_hw1f_models: Vec::new(),
+                swaption_hw1f_models: Vec::new(),
+                stochastic_vol_models: Vec::new(),
                 vol_cubes: vec![],
             },
             market_t1: MarketContextState {
@@ -231,6 +241,8 @@ fn test_attribution_envelope_waterfall_roundtrip() {
                 overnight_projections: Default::default(),
                 student_t_fits: Vec::new(),
                 cap_floor_hw1f_models: Vec::new(),
+                swaption_hw1f_models: Vec::new(),
+                stochastic_vol_models: Vec::new(),
                 vol_cubes: vec![],
             },
             options: AttributionOptions::new(
@@ -340,6 +352,8 @@ fn test_attribution_envelope_to_from_json_helpers() {
                 overnight_projections: Default::default(),
                 student_t_fits: Vec::new(),
                 cap_floor_hw1f_models: Vec::new(),
+                swaption_hw1f_models: Vec::new(),
+                stochastic_vol_models: Vec::new(),
                 vol_cubes: vec![],
             },
             market_t1: MarketContextState {
@@ -358,6 +372,8 @@ fn test_attribution_envelope_to_from_json_helpers() {
                 overnight_projections: Default::default(),
                 student_t_fits: Vec::new(),
                 cap_floor_hw1f_models: Vec::new(),
+                swaption_hw1f_models: Vec::new(),
+                stochastic_vol_models: Vec::new(),
                 vol_cubes: vec![],
             },
             options: AttributionOptions::new(

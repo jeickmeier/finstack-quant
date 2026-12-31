@@ -14,6 +14,7 @@
             "quantlib"
           ]
         },
+        "business_day_convention": "modified_following",
         "calendar_id": null,
         "day_count": "act_360",
         "discount_curve_id": "USD-OIS",

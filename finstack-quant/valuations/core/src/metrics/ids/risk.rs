@@ -90,9 +90,8 @@ impl MetricId {
     ///
     /// # Sign Convention
     ///
-    /// Positive means a gain when rates rise, except for an FRA with a dated
-    /// short-rate strip. Its `PrimaryQuoteDown` convention measures the gain
-    /// when primary quotes fall, refitting the linked term projection.
+    /// Positive means a gain when rates rise (including FRAs using quote
+    /// replay under `ShockBasis::RateQuote`).
     ///
     /// # Note
     ///

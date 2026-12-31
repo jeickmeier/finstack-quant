@@ -298,7 +298,6 @@ mod tests {
             bump_config: crate::instruments::pricing_overrides::BumpConfig::default(),
             theta_period: None,
             breakeven_config: None,
-            bond_risk_basis: None,
             theta_day_basis: None,
             var_config: None,
             carry_funding_amount: None,

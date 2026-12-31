@@ -72,6 +72,8 @@ fn make_market_state(as_of: finstack_quant_core::dates::Date, rate: f64) -> Mark
         overnight_projections: Default::default(),
         student_t_fits: Vec::new(),
         cap_floor_hw1f_models: Vec::new(),
+        swaption_hw1f_models: Vec::new(),
+        stochastic_vol_models: Vec::new(),
         vol_cubes: vec![],
     }
 }
