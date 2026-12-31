@@ -145,9 +145,9 @@ pub(super) fn floating_bullet(
     let fixings = &schedule.get_meta().projected_fixings;
     assert_eq!(fixings.len(), expected.counts[&coupons]);
     for (fixing, (date, rate)) in fixings.iter().zip(&expected.fixings) {
-        assert_eq!(fixing.series_id, "FIXING:USD-SOFR-3M");
-        assert_eq!(fixing.date, *date);
-        close(fixing.value.expect("raw fixing"), *rate, 1e-11);
+        assert_eq!(fixing.index_id(), "USD-SOFR-3M");
+        assert_eq!(fixing.date(), *date);
+        close(fixing.value(), *rate, 1e-11);
     }
     for (flow, row) in schedule.coupons().zip(&expected.coupons) {
         assert_eq!(flow.get_kind(), CFKind::Floating);
@@ -194,8 +194,8 @@ pub(super) fn ladder(n: usize, actual: &[CalendarYearCash]) {
     let expected = data.remove(&n).expect("ladder case");
     assert_eq!(actual.len(), expected.len());
     for (row, (year, principal, other)) in actual.iter().zip(expected) {
-        assert_eq!(row.year, year);
-        close(row.principal_cash.amount(), principal, 1e-7);
-        close(row.other_cash.amount(), other, 1e-7);
+        assert_eq!(row.get_year(), year);
+        close(row.get_principal_cash().amount(), principal, 1e-7);
+        close(row.get_other_cash().amount(), other, 1e-7);
     }
 }

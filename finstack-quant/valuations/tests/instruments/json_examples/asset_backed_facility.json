@@ -118,13 +118,14 @@
       },
       "rate": {
         "fixed": {
-          "rate": 0.06
+          "rate": "0.06"
         }
       },
       "readvance_to_borrowing_base": false,
       "recovery_spec": {
-        "rate": 0.6,
-        "recovery_lag": 12
+        "curve": "constant",
+        "lag_months": 12,
+        "rate": 0.6
       },
       "revolving_end": "2026-01-15",
       "term_out": {

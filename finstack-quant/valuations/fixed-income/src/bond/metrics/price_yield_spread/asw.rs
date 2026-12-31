@@ -348,7 +348,7 @@ impl MetricCalculator for AssetSwapParCalculator {
                         bond,
                         &context.curves,
                         context.as_of,
-                        spec.rate_spec.forward_curve_id.as_str(),
+                        spec.rate_spec.get_forward_curve_id()?.as_str(),
                         spec.rate_spec.spread_bp.to_f64().unwrap_or_default(),
                         None,
                     );
@@ -374,7 +374,7 @@ impl MetricCalculator for AssetSwapParCalculator {
 
         // The ASW fixed leg follows the bond's coupon conventions.
         let params = bond.cashflow_spec.schedule();
-        let frequency = params.frequency;
+        let frequency = params.get_frequency();
 
         // Market standard: Par swap rate via discount ratio on the ASW fixed-leg
         // schedule, matching the bond schedule.
@@ -384,7 +384,13 @@ impl MetricCalculator for AssetSwapParCalculator {
             ));
         }
         let quote_ctx = QuoteDateContext::new(bond, &context.curves, context.as_of)?;
-        let sched = asw_leg_schedule(quote_ctx.quote_date, maturity, frequency, params.stub, None)?;
+        let sched = asw_leg_schedule(
+            quote_ctx.quote_date,
+            maturity,
+            frequency,
+            params.get_stub(),
+            None,
+        )?;
         if sched.len() < 2 {
             return Err(finstack_quant_core::Error::Validation(
                 "ASW par calculation requires at least two fixed-leg schedule dates".to_string(),
@@ -496,7 +502,7 @@ impl MetricCalculator for AssetSwapMarketCalculator {
                         bond,
                         &context.curves,
                         context.as_of,
-                        spec.rate_spec.forward_curve_id.as_str(),
+                        spec.rate_spec.get_forward_curve_id()?.as_str(),
                         spec.rate_spec.spread_bp.to_f64().unwrap_or_default(),
                         Some(dirty_currency),
                         None,
@@ -514,7 +520,7 @@ impl MetricCalculator for AssetSwapMarketCalculator {
         // Market standard: discount-ratio using the bond's fixed-leg schedule.
         let bond: &Bond = context.instrument_as()?;
         let params = bond.cashflow_spec.schedule();
-        let frequency = params.frequency;
+        let frequency = params.get_frequency();
         let quote_ctx = QuoteDateContext::new(bond, &context.curves, context.as_of)?;
         if let Some(clean_px) = quoted_clean_price_pct
             && let Some(workout) = workout
@@ -542,10 +548,11 @@ impl MetricCalculator for AssetSwapMarketCalculator {
                     workout_maturity,
                     frequency,
                     StubKind::ShortBack,
-                    Some((
-                        params.business_day_convention,
-                        calendar_by_id_strict(&params.calendar_id)?,
-                    )),
+                    params
+                        .get_calendar_id()
+                        .map(|id| calendar_by_id_strict(id.as_str()))
+                        .transpose()?
+                        .map(|cal| (params.get_business_day_convention(), cal)),
                 )?;
                 if fixed_schedule.len() < 2 {
                     return Err(finstack_quant_core::Error::Validation(
@@ -616,10 +623,11 @@ impl MetricCalculator for AssetSwapMarketCalculator {
                             workout_maturity,
                             frequency,
                             StubKind::ShortBack,
-                            Some((
-                                params.business_day_convention,
-                                calendar_by_id_strict(&params.calendar_id)?,
-                            )),
+                            params
+                                .get_calendar_id()
+                                .map(|id| calendar_by_id_strict(id.as_str()))
+                                .transpose()?
+                                .map(|cal| (params.get_business_day_convention(), cal)),
                         )?;
                         fixed_leg_annuity(disc.as_ref(), basis, Some(frequency), &schedule)?
                             / df_settlement

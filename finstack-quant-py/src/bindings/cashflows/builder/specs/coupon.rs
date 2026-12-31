@@ -10,7 +10,6 @@ use pyo3::prelude::*;
 
 use super::*;
 use crate::bindings::core::dates::daycount::PyDayCount;
-use crate::bindings::core::dates::tenor::PyTenor;
 use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::decimal_to_py;
 use crate::bindings::core::table::PyArrowTable;
@@ -57,14 +56,11 @@ impl PyCouponType {
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "CouponType.split")]
     #[staticmethod]
-    #[pyo3(text_signature = "(cash_fraction, pik_fraction)")]
-    fn split(cash_fraction: &Bound<'_, PyAny>, pik_fraction: &Bound<'_, PyAny>) -> PyResult<Self> {
-        CouponType::split(
-            decimal_from_any(cash_fraction)?,
-            decimal_from_any(pik_fraction)?,
-        )
-        .map(|inner| Self { inner })
-        .map_err(core_to_py)
+    #[pyo3(text_signature = "(cash_fraction)")]
+    fn split(cash_fraction: &Bound<'_, PyAny>) -> PyResult<Self> {
+        CouponType::split(decimal_from_any(cash_fraction)?)
+            .map(|inner| Self { inner })
+            .map_err(core_to_py)
     }
 }
 
@@ -197,17 +193,17 @@ impl PyFixedCouponSpec {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FixedCouponSpec.__init__")]
     #[new]
     #[pyo3(
-        signature = (rate, schedule, coupon_type=None),
-        text_signature = "(rate, schedule, coupon_type=None)"
+        signature = (rate, schedule, coupon_type),
+        text_signature = "(rate, schedule, coupon_type)"
     )]
     fn new(
         rate: &Bound<'_, PyAny>,
         schedule: PyRef<'_, PyScheduleParams>,
-        coupon_type: Option<PyRef<'_, PyCouponType>>,
+        coupon_type: PyRef<'_, PyCouponType>,
     ) -> PyResult<Self> {
         Ok(Self {
             inner: FixedCouponSpec {
-                coupon_type: coupon_type.map(|c| c.inner).unwrap_or_default(),
+                coupon_type: coupon_type.inner,
                 rate: decimal_from_any(rate)?,
                 schedule: schedule.inner.clone(),
             },
@@ -255,7 +251,7 @@ impl PyFloatingRateSpec {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, index_id, forward_curve_id, spread_bp, reset_frequency, gearing='1', gearing_includes_spread=True, index_floor_bp=None, all_in_floor_bp=None, all_in_cap_bp=None, index_cap_bp=None, overnight_index_constraints='daily', index_tenor=None, reset_lag_days=2, fixing_calendar_id=None, compounding=None, overnight_basis=None, index_day_count=None)"
+        text_signature = "(*, index_id, spread_bp, gearing, gearing_includes_spread, reset_lag_days, compounding, forward_curve_id=None, index_floor_bp=None, all_in_floor_bp=None, all_in_cap_bp=None, index_cap_bp=None, overnight_index_constraints=None, fixing_calendar_id=None, overnight_basis=None, index_day_count=None)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: FloatingRateSpec = fields_with_decimal_from_py(
@@ -318,17 +314,11 @@ py_py_getters!(PyFloatingRateSpec("FloatingRateSpec", module = "finstack_quant.c
 py_getters!(PyFloatingRateSpec("FloatingRateSpec", module = "finstack_quant.cashflows.builder._specs.coupon") |s| {
     index_id -> String = s.inner.index_id.to_string();
 
-    forward_curve_id -> String = s.inner.forward_curve_id.to_string();
+    forward_curve_id -> Option<String> = s.inner.forward_curve_id.as_ref().map(ToString::to_string);
 
     gearing_includes_spread -> bool = s.inner.gearing_includes_spread;
 
-    overnight_index_constraints -> PyOvernightIndexConstraintApplication = PyOvernightIndexConstraintApplication {
-        inner: s.inner.overnight_index_constraints,
-    };
-
-    reset_frequency -> PyTenor = PyTenor::from_inner(s.inner.reset_frequency);
-
-    index_tenor -> Option<PyTenor> = s.inner.index_tenor.map(PyTenor::from_inner);
+    overnight_index_constraints -> Option<PyOvernightIndexConstraintApplication> = s.inner.overnight_index_constraints.map(|inner| PyOvernightIndexConstraintApplication {inner});
 
     reset_lag_days -> i32 = s.inner.reset_lag_days;
 
@@ -338,10 +328,7 @@ py_getters!(PyFloatingRateSpec("FloatingRateSpec", module = "finstack_quant.cash
         .as_ref()
         .map(ToString::to_string);
 
-    compounding -> Option<PyFloatingLegCompounding> = s
-        .inner
-        .compounding
-        .map(|inner| PyFloatingLegCompounding { inner });
+    compounding -> PyFloatingLegCompounding = PyFloatingLegCompounding {inner:s.inner.compounding};
 
     overnight_basis -> Option<PyDayCount> = s.inner.overnight_basis.map(PyDayCount::from_inner);
 
@@ -372,18 +359,18 @@ impl PyFloatingCouponSpec {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingCouponSpec.__init__")]
     #[new]
     #[pyo3(
-        signature = (rate_spec, schedule, coupon_type=None),
-        text_signature = "(rate_spec, schedule, coupon_type=None)"
+        signature = (rate_spec, schedule, coupon_type),
+        text_signature = "(rate_spec, schedule, coupon_type)"
     )]
     fn new(
         rate_spec: PyRef<'_, PyFloatingRateSpec>,
         schedule: PyRef<'_, PyScheduleParams>,
-        coupon_type: Option<PyRef<'_, PyCouponType>>,
+        coupon_type: PyRef<'_, PyCouponType>,
     ) -> Self {
         Self {
             inner: FloatingCouponSpec {
                 rate_spec: rate_spec.inner.clone(),
-                coupon_type: coupon_type.map(|c| c.inner).unwrap_or_default(),
+                coupon_type: coupon_type.inner,
                 schedule: schedule.inner.clone(),
             },
         }
@@ -428,22 +415,23 @@ impl PyStepUpCouponSpec {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "StepUpCouponSpec.__init__")]
     #[new]
     #[pyo3(
-        signature = (initial_rate, step_schedule, schedule, coupon_type=None),
-        text_signature = "(initial_rate, step_schedule, schedule, coupon_type=None)"
+        signature = (initial_rate, step_schedule, schedule, coupon_type),
+        text_signature = "(initial_rate, step_schedule, schedule, coupon_type)"
     )]
     fn new(
         initial_rate: &Bound<'_, PyAny>,
         step_schedule: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
         schedule: PyRef<'_, PyScheduleParams>,
-        coupon_type: Option<PyRef<'_, PyCouponType>>,
+        coupon_type: PyRef<'_, PyCouponType>,
     ) -> PyResult<Self> {
         Ok(Self {
-            inner: StepUpCouponSpec {
-                coupon_type: coupon_type.map(|c| c.inner).unwrap_or_default(),
-                initial_rate: decimal_from_any(initial_rate)?,
-                step_schedule: date_decimal_pairs(step_schedule)?,
-                schedule: schedule.inner.clone(),
-            },
+            inner: StepUpCouponSpec::new(
+                decimal_from_any(initial_rate)?,
+                date_decimal_pairs(step_schedule)?,
+                schedule.inner.clone(),
+                coupon_type.inner,
+            )
+            .map_err(core_to_py)?,
         })
     }
 }

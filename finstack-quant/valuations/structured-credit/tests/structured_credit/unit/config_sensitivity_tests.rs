@@ -76,7 +76,9 @@ fn tranches() -> TrancheStructure {
             80.0,
             TrancheSeniority::Senior,
             Money::new(800_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             legal_maturity(),
         )
         .unwrap(),
@@ -86,7 +88,9 @@ fn tranches() -> TrancheStructure {
             100.0,
             TrancheSeniority::Equity,
             Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             legal_maturity(),
         )
         .unwrap(),
@@ -113,7 +117,7 @@ fn structured_credit() -> StructuredCredit {
     .with_calendar_id("nyse");
     sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+    sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
         sc.credit_model.prepayment_spec.clone(),
     ));
@@ -260,7 +264,7 @@ fn loss_allocation_policy_changes_the_senior_note_flows() {
     let market = fixed_market();
     let mut base = structured_credit();
     base.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.30).expect("valid model");
-    base.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+    base.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
 
     let mut written_down = base.clone();
     written_down.loss_allocation = Some(LossAllocationPolicy::WriteDown);

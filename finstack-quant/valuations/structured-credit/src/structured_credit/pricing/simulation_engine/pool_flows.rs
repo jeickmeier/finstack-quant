@@ -1,5 +1,6 @@
 use super::period_helpers::collateral_asset_rate_for_period;
 use super::pool_flow_source::period_mortality;
+use super::recovery::RecoveryFactor;
 use super::state::SimulationState;
 use crate::structured_credit::types::{
     AdvancingPolicy, CardPortfolioSpec, DealFees, DelinquencyModel, PoolState,
@@ -34,10 +35,8 @@ pub(crate) struct PoolFlows {
     /// Special-servicing workout and liquidation fees taken inside the pool
     /// flows; `interest` / `recovery` are already net of them.
     pub(super) special_servicing_fees: Money,
-    /// Balloon workouts booked this period, as `(effective default date,
-    /// recovery, defaulted par)`: the date is shifted so the deal's recovery
-    /// lag releases the recovery `workout_months` after maturity. Included
-    /// in `default` / `recovery`; the engine queues them separately.
+    /// Workouts as (contractual receipt date, recovery, defaulted par).
+    /// The recovery queue takes the receipt date directly, without reversing a month shift.
     pub(super) workout_claims: Vec<(Date, Money, Money)>,
 }
 
@@ -72,7 +71,7 @@ impl PoolFlows {
 pub(super) struct PoolFlowRates {
     pub(super) smm: f64,
     pub(super) mdr: f64,
-    pub(super) recovery_rate: f64,
+    pub(super) recovery_rate: RecoveryFactor,
 }
 
 /// Per-asset monthly prepayment and default rates resolved from each dated
@@ -162,9 +161,9 @@ impl SpecialServicingFees {
     }
 
     /// Split liquidation `proceeds` into `(net proceeds, fee)`.
-    fn liquidation_split(self, proceeds: f64) -> (f64, f64) {
-        let fee = proceeds.max(0.0) * self.liquidation.clamp(0.0, 1.0);
-        (proceeds - fee, fee)
+    fn liquidation_split(self, proceeds: Money) -> Result<(Money, f64)> {
+        let fee = proceeds.checked_mul_f64(self.liquidation.clamp(0.0, 1.0))?;
+        Ok((proceeds.checked_sub(fee)?, fee.amount()))
     }
 }
 
@@ -178,23 +177,23 @@ fn settle_charged_off_advances(
     pool_state: &mut PoolState,
     i: usize,
     share: f64,
-    proceeds: f64,
+    proceeds: Money,
     reimburse_from_collections: bool,
     non_recoverable: &mut f64,
-) -> f64 {
+) -> Result<Money> {
     let share = share.clamp(0.0, 1.0);
     if share <= 0.0 {
-        return proceeds;
+        return Ok(proceeds);
     }
     pool_state.arrears_interest[i] *= 1.0 - share;
     pool_state.arrears_principal[i] *= 1.0 - share;
     let written_off = pool_state.advances[i] * share;
     pool_state.advances[i] -= written_off;
-    let reimbursed = proceeds.max(0.0).min(written_off);
+    let reimbursed = proceeds.amount().max(0.0).min(written_off);
     if reimburse_from_collections {
         *non_recoverable += written_off - reimbursed;
     }
-    proceeds - reimbursed
+    proceeds.checked_sub(Money::from_model_value(reimbursed, proceeds.currency())?)
 }
 
 pub(super) struct RatedPoolFlowRequest<'a, 's> {
@@ -266,17 +265,13 @@ impl PoolFlowTotals {
         }
     }
 
-    fn book_default_and_recovery(&mut self, default_amt: f64, recovery_amt: f64) -> Result<()> {
+    fn book_default_and_recovery(&mut self, default_amt: f64, recovery_amt: Money) -> Result<()> {
         if default_amt != 0.0 {
             self.default = self
                 .default
                 .checked_add(Money::from_model_value(default_amt, self.currency)?)?;
         }
-        if recovery_amt != 0.0 {
-            self.recovery = self
-                .recovery
-                .checked_add(Money::from_model_value(recovery_amt, self.currency)?)?;
-        }
+        self.recovery = self.recovery.checked_add(recovery_amt)?;
         Ok(())
     }
 
@@ -363,17 +358,13 @@ fn resolve_npl_asset(
     }
     state.pool_state.liquidation[i] = None;
     let liquidated = balance * (1.0 - spec.reperformance_prob.clamp(0.0, 1.0));
-    let proceeds = liquidated * spec.net_proceeds_fraction();
+    let proceeds = Money::from_model_value(liquidated, totals.currency)?
+        .checked_mul_f64(spec.net_proceeds_fraction())?;
     totals.book_default_and_recovery(liquidated, proceeds)?;
     if liquidated > 0.0 {
-        // Dated so the deal's recovery lag lands the release today.
-        let claim_date = pay_date.add_months(-super::period_helpers::months_i32(
-            state.recovery_lag_months,
-            "recovery lag months",
-        )?)?;
         totals.workout_claims.push((
-            claim_date,
-            Money::from_model_value(proceeds, totals.currency)?,
+            pay_date,
+            proceeds,
             Money::from_model_value(liquidated, totals.currency)?,
         ));
     }
@@ -400,7 +391,7 @@ fn settle_matured_asset(
     i: usize,
     balance_after_default: f64,
     has_delinquency: bool,
-    asset_recovery_rate: f64,
+    asset_recovery_rate: RecoveryFactor,
     pay_date: Date,
     totals: &mut PoolFlowTotals,
 ) -> Result<()> {
@@ -416,9 +407,13 @@ fn settle_matured_asset(
     };
     if matured_delinquent > 0.0 {
         state.pool_state.special_serviced[i] = true;
-        let (matured_recovery, liquidation_fee) = totals
-            .special_servicing
-            .liquidation_split(matured_delinquent * asset_recovery_rate);
+        let (matured_recovery, liquidation_fee) =
+            totals
+                .special_servicing
+                .liquidation_split(asset_recovery_rate.proceeds(Money::from_model_value(
+                    matured_delinquent,
+                    totals.currency,
+                )?)?)?;
         totals.special_servicing_fees += liquidation_fee;
         // Everything still delinquent charges off: its arrears and
         // the advances on them are written off against the proceeds.
@@ -429,7 +424,7 @@ fn settle_matured_asset(
             matured_recovery,
             totals.reimburse_from_collections,
             &mut totals.non_recoverable_advances,
-        );
+        )?;
         totals.book_default_and_recovery(matured_delinquent, matured_recovery)?;
     }
     // Balloon: the loss share defaults into a workout, the extension
@@ -445,26 +440,22 @@ fn settle_matured_asset(
                 // liquidation fee comes out of the workout proceeds.
                 state.pool_state.special_serviced[i] = true;
                 let (recovery, liquidation_fee) = totals.special_servicing.liquidation_split(
-                    workout * (1.0 - spec.severity_pct.clamp(0.0, 100.0) / 100.0),
-                );
+                    RecoveryFactor::Severity(spec.severity_pct / 100.0)
+                        .proceeds(Money::from_model_value(workout, totals.currency)?)?,
+                )?;
                 totals.special_servicing_fees += liquidation_fee;
-                // The recovery arrives `workout_months` after maturity:
-                // the claim is dated so the deal's recovery lag lands
-                // it there (the deal lag itself when 0).
-                let shift = if spec.workout_months == 0 {
-                    0
+                // The contract uses the deal lag when no separate workout term applies.
+                let lag = if spec.workout_months == 0 {
+                    state.recovery_lag_months
                 } else {
-                    super::period_helpers::months_i32(spec.workout_months, "workout months")?
-                        - super::period_helpers::months_i32(
-                            state.recovery_lag_months,
-                            "recovery lag months",
-                        )?
+                    spec.workout_months
                 };
-                let claim_date = pay_date.add_months(shift)?;
+                let claim_date = pay_date
+                    .add_months(super::period_helpers::months_i32(lag, "workout months")?)?;
                 totals.book_default_and_recovery(workout, recovery)?;
                 totals.workout_claims.push((
                     claim_date,
-                    Money::from_model_value(recovery, totals.currency)?,
+                    recovery,
                     Money::from_model_value(workout, totals.currency)?,
                 ));
             }
@@ -889,17 +880,18 @@ pub(super) fn calculate_pool_flows_with_rates(
             Some((_, performing)) => performing.clamp(0.0, balance_after_default),
             None => balance_after_default,
         };
-        let asset_recovery_rate =
-            state.pool_state.recovery_rates[i].unwrap_or(match per_name_claim {
-                Some((_, recovery)) => recovery,
+        let asset_recovery_rate = state.pool_state.recovery_rates[i]
+            .map(RecoveryFactor::Rate)
+            .unwrap_or(match per_name_claim {
+                Some((_, recovery)) => RecoveryFactor::Rate(recovery),
                 None => request.rates.recovery_rate,
             });
         if default_amt > 0.0 {
             state.pool_state.special_serviced[i] = true;
         }
-        let (recovery_amt, liquidation_fee) = totals
-            .special_servicing
-            .liquidation_split(default_amt * asset_recovery_rate);
+        let (recovery_amt, liquidation_fee) = totals.special_servicing.liquidation_split(
+            asset_recovery_rate.proceeds(Money::from_model_value(default_amt, totals.currency)?)?,
+        )?;
         totals.special_servicing_fees += liquidation_fee;
         let charged_share = match &delinquency_roll {
             Some((outcome, _)) => {
@@ -919,7 +911,7 @@ pub(super) fn calculate_pool_flows_with_rates(
             recovery_amt,
             totals.reimburse_from_collections,
             &mut totals.non_recoverable_advances,
-        );
+        )?;
         totals.book_default_and_recovery(default_amt, recovery_amt)?;
 
         let delinquency = delinquency_roll.map(|(outcome, _)| DelinquencyStep {

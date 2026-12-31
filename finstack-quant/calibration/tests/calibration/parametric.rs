@@ -18,7 +18,7 @@ use finstack_quant_calibration::api::schema::{
 use finstack_quant_calibration::quotes::{Pillar, QuoteId, RateQuote};
 use finstack_quant_calibration::{CalibrationConfig, ResidualUnits};
 use finstack_quant_cashflows::builder::{
-    BuildPeriodsParams, FloatingLegCompounding, RollRule, build_periods,
+    BuildPeriodsParams, FloatingLegCompounding, build_periods,
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
@@ -657,17 +657,25 @@ fn parametric_delivered_curve_reprices_ois_with_payment_lag_analytically() {
             frequency: fixed.frequency,
             stub: fixed.stub,
             business_day_convention: fixed.business_day_convention,
-            calendar_id,
-            end_of_month: fixed.end_of_month,
+            calendar_id: Some(calendar_id),
+            grid: if fixed.end_of_month {
+                finstack_quant_core::dates::GridMode::EndOfMonth
+            } else {
+                finstack_quant_core::dates::GridMode::Natural
+            },
             day_count: fixed.day_count,
             payment_lag_days: fixed.payment_lag_days,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: None,
             reset_lag_days: None,
             adjust_accrual_dates: swap.adjust_fixed_accrual_dates,
-            roll_rule: RollRule::None,
         })
         .expect("actual contractual schedule");
         assert_eq!(
-            periods.iter().map(|p| p.payment_date).collect::<Vec<_>>(),
+            periods
+                .iter()
+                .map(|p| p.get_payment_date())
+                .collect::<Vec<_>>(),
             payments
         );
         let pv = swap

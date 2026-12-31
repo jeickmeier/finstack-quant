@@ -950,7 +950,7 @@
       "oneOf": [
         {
           "const": "simple",
-          "description": "Simple term-rate projection: one fixing or forward over the period.\n\n`Coupon = Notional × (Forward_Rate + Spread) × DCF`. This is the\ndefault; a registered overnight RFR index rejects it.",
+          "description": "Simple term-rate projection: one fixing or forward over the period.\n\n`Coupon = Notional × (Forward_Rate + Spread) × DCF`. This is the\nsimple form assumes unit gearing. Registered overnight indices reject it.",
           "type": "string"
         },
         {
@@ -968,7 +968,7 @@
                 "lookback_days": {
                   "description": "Business days by which observation dates move backward while the\nday-count weights stay on the original accrual dates (\"lookback\nwithout observation shift\", ISDA 2021 / ARRC). `0` is plain\nin-arrears, the cleared-OIS convention.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -994,7 +994,7 @@
                 "shift_days": {
                   "description": "Business days to count back from each end of the accrual period.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -1020,7 +1020,7 @@
                 "cutoff_days": {
                   "description": "Business days before period end over which the rate is frozen.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -1040,7 +1040,7 @@
     },
     "FloatingRateSpec": {
       "additionalProperties": false,
-      "description": "Canonical floating rate specification for all instruments.\n\nUsed by bonds, swaps, credit facilities, and structured products.\nAll instruments should compose this type rather than defining their own\nfloating rate specifications.\n\n# Rate Calculation\n\nThe all-in rate is computed as:\n1. Look up forward rate from `forward_curve_id` curve for the accrual period\n2. Apply `index_floor_bp` / `index_cap_bp` to the index rate (if specified),\n   BEFORE adding spread\n3. Combine with `spread_bp` and `gearing`: `(index + spread) * gearing` by\n   default, `index * gearing + spread` when `gearing_includes_spread` is false\n4. Apply `all_in_floor_bp` / `all_in_cap_bp` to the result (if specified),\n   AFTER spread and gearing\n\nDefault formula: `all_in_bounds(gearing * (index_bounds(index) + spread))`\n\n# Negative Rate Handling\n\nNegative index rates are supported and will flow through calculations\nunless constrained by floors. For markets with negative rates (EUR, JPY, CHF):\n\n- Set `index_floor_bp: Some(0.0)` to floor the index at zero\n- Set `all_in_floor_bp: Some(0.0)` to floor the total coupon at zero\n- Omit floors to allow negative coupons (rare but valid in some structures)\n\nThe implementation does not reject negative rates; the policy is controlled\nby the floor configuration.\n\n# Seasoned Instruments (Historical Fixings)\n\nHistorical fixings **are supported** via the `MarketContext`: store a\n`ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see\n`finstack_quant_core::market_data::fixings`) containing realized index\nobservations. An observation published before the valuation cutoff then\nresolves from that series instead of the curve. The cutoff is the valuation\ndate given to `build`, or the market's fixings-known-through date when that\nis later:\n\n- **Overnight observations** (compounded/averaged paths) use exact-date\n  lookup on the index's fixing business days. Weekend and holiday carry\n  comes from each observation's accrual-day weight, so a missing required\n  business-day fixing is an error rather than reuse of an older fixing.\n  A partially seasoned compounding window mixes realized fixings and\n  curve-projected forwards with identical `(rate, days)` weighting.\n- **Term-rate resets** use exact-date lookup on the (business-day\n  adjusted) reset date — a term rate fixes on a specific published date.\n  The fixing is the index rate only; gearing/spread/floors/caps apply on\n  top exactly as for projected rates.\n\nAn observation published on the cutoff date itself is realized only when the\nmarket marks that index as published for the day\n(`MarketContext::with_published_fixings`); otherwise it projects from the\ncurve, even if the series already holds a value for it.\n\nPublished observations must be supplied exactly. Only pending observations\nuse a projection curve; missing dependencies are reported as errors.\n\n# Example\n\n```rust\nuse finstack_quant_core::dates::Tenor;\nuse finstack_quant_cashflows::builder::{FloatingRateSpec, OvernightIndexConstraintApplication};\nuse rust_decimal_macros::dec;\n\n// 3M SOFR + 200bps with 0% floor\nlet spec = FloatingRateSpec {\n    index_id: \"USD-SOFR-3M\".into(),\n    forward_curve_id: \"USD-SOFR-3M\".into(),\n    spread_bp: dec!(200.0),\n    gearing: dec!(1.0),\n    gearing_includes_spread: true,\n    index_floor_bp: Some(dec!(0.0)),\n    all_in_floor_bp: None,\n    all_in_cap_bp: None,\n    index_cap_bp: None,\n    overnight_index_constraints: OvernightIndexConstraintApplication::Daily,\n    reset_frequency: Tenor::quarterly(),\n    index_tenor: None,\n    reset_lag_days: 2,\n    fixing_calendar_id: None,\n    compounding: None,\n    overnight_basis: None,\n    index_day_count: None,\n};\n```",
+      "description": "Floating coupon benchmark and exact controls. Simple term requests use\nthe registered benchmark tenor, independently of the payment frequency.",
       "properties": {
         "all_in_cap_bp": {
           "anyOf": [
@@ -1067,15 +1067,8 @@
           "description": "Floor on all-in rate in basis points (Min Coupon).\n\nApplied to the final calculated rate after gearing and spread."
         },
         "compounding": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/FloatingLegCompounding"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "How each accrual period's fixings combine into the period rate.\n\nAn overnight variant (anything but `simple`) computes the period rate\nfrom daily overnight fixings. `simple` projects one term forward over\nthe period. `None` leaves the choice to the instrument: revolving credit\nfacilities resolve it from the rate-index convention registry. The\ncashflow builder, and the bonds and term loans that use it, read `None`\nas `simple` and reject both for a registered overnight index such as\n`USD-SOFR`, because one fixing cannot set the rate of a whole period."
+          "$ref": "#/$defs/FloatingLegCompounding",
+          "description": "One term fixing (`Simple`) or an explicit overnight aggregation method."
         },
         "fixing_calendar_id": {
           "anyOf": [
@@ -1090,17 +1083,22 @@
           "description": "Calendar on which the reset lag is counted and overnight rates are\nobserved.\n\nWhen omitted, a registered index uses its own fixing calendar (`sofr`\nfor `USD-SOFR`) and any other index uses weekends only. The coupon\nschedule's calendar never supplies it."
         },
         "forward_curve_id": {
-          "$ref": "#/$defs/Id",
-          "description": "Forward curve identifier (e.g., \"USD-SOFR-3M\", \"EUR-EURIBOR-6M\")."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Associated projection factor curve, required only for unpublished observations."
         },
         "gearing": {
           "$ref": "#/$defs/DecimalWire",
-          "default": "1",
-          "description": "Gearing/leverage multiplier (default: 1.0), applied before the all-in\nfloor and cap; [`Self::gearing_includes_spread`] sets whether it also\nscales the spread.\n\nExample: gearing = 2.0 with the default `gearing_includes_spread`\ndoubles `index + spread`.\n\n**Restriction:** gearing must be strictly positive (`gearing > 0`);\nprojection rejects zero or negative gearing, so inverse floaters\n(negative gearing) are not currently expressible with this field."
+          "description": "Gearing/leverage multiplier, applied before the all-in\nfloor and cap; [`Self::gearing_includes_spread`] sets whether it also\nscales the spread.\n\nExample: gearing = 2.0 with `gearing_includes_spread = true`\ndoubles `index + spread`.\n\n**Restriction:** gearing must be strictly positive (`gearing > 0`);\nprojection rejects zero or negative gearing, so inverse floaters\n(negative gearing) are not currently expressible with this field."
         },
         "gearing_includes_spread": {
-          "default": true,
-          "description": "Whether gearing includes the spread (default: true).\n\n- `true`: `rate = (index + spread) * gearing`\n- `false`: `rate = (index * gearing) + spread` (Affine model)",
+          "description": "Whether gearing includes the spread.\n\n- `true`: `rate = (index + spread) * gearing`\n- `false`: `rate = (index * gearing) + spread` (Affine model)",
           "type": "boolean"
         },
         "index_cap_bp": {
@@ -1124,7 +1122,7 @@
               "type": "null"
             }
           ],
-          "description": "Annualization convention for a custom term benchmark. Registered indices\nrequire the registered day count if this is supplied. When the custom\nindex value period differs from the coupon period this field is required."
+          "description": "Annualization convention for a custom term benchmark. Registered indices\nrequire the registered day count if this is supplied. Custom variable-term\nobservations require an explicit day count for their own index interval."
         },
         "index_floor_bp": {
           "anyOf": [
@@ -1140,18 +1138,7 @@
         },
         "index_id": {
           "$ref": "#/$defs/Id",
-          "description": "Contractual rate index used for historical observations in FIXING series."
-        },
-        "index_tenor": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Tenor"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Contractual term-index tenor. Registered indices derive this from the\nbenchmark conventions. An explicit tenor must match both the registry\nand any tenor on the resolved curve. A custom index without a specified\ntenor uses the contractual accrual interval. Ignored for overnight rates."
+          "description": "Contractual index in the selected annual-decimal fixing snapshot."
         },
         "overnight_basis": {
           "anyOf": [
@@ -1162,19 +1149,21 @@
               "type": "null"
             }
           ],
-          "description": "Day-count basis for the overnight compounding denominator.\n\nThis controls the annualization factor used when compounding daily\novernight fixings: 360 for SOFR and €STR, 365 for SONIA and TONA. It\nbelongs to the index and never comes from the coupon's accrual day count.\n\nWhen `None` and `compounding` is an overnight variant, a registered index\nsupplies its own day count. An index that is not registered needs an\nexplicit `Act360` or `Act365F`. A value that contradicts the registered\nindex is an error. Ignored when `compounding` is not an overnight variant."
+          "description": "Day-count basis for the overnight compounding denominator.\n\nThis controls the annualization factor used when compounding daily\novernight fixings: 360 for SOFR and €STR, 365 for SONIA and TONA. It\nbelongs to the index and never comes from the coupon's accrual day count.\n\nWhen `None` and `compounding` is an overnight variant, a registered index\nsupplies its own day count. An index that is not registered needs an\nexplicit `Act360` or `Act365F`. A value that contradicts the registered\nindex is an error. Forbidden for term coupons."
         },
         "overnight_index_constraints": {
-          "$ref": "#/$defs/OvernightIndexConstraintApplication",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OvernightIndexConstraintApplication"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "description": "Index floor/cap application policy for overnight-compounded coupons.\n\nWith changing principal, the builder retains daily compounded-rate\nincrements. Any bound applied to the final period index or all-in\nrate contributes a uniform annual-rate adjustment over the coupon's\ncontractual accrual time; interim cumulative prefixes are not bounded."
         },
-        "reset_frequency": {
-          "$ref": "#/$defs/Tenor",
-          "description": "Contractual reset frequency. A simple coupon uses one observation per\nreset component. A payment containing multiple resets requires its\ninstrument owner to supply the component dates. Overnight coupons\nobserve every fixing business day."
-        },
         "reset_lag_days": {
-          "default": 2,
-          "description": "Reset lag in business days (e.g., 2 for T-2 SOFR convention).",
+          "description": "Term reset lag in business days before the actual parent start. Overnight methods require zero.",
           "format": "int32",
           "type": "integer"
         },
@@ -1185,11 +1174,33 @@
       },
       "required": [
         "index_id",
-        "forward_curve_id",
         "spread_bp",
-        "reset_frequency"
+        "gearing",
+        "gearing_includes_spread",
+        "reset_lag_days",
+        "compounding"
       ],
       "type": "object"
+    },
+    "GridMode": {
+      "description": "Regular-grid selection for schedule generation (record\nCORE-CONVENTIONS-008 #2, #5, #6).\n\nExactly one grid is chosen; there is no default. Every regular roll is\ncomputed from the original anchor (`start` for no-stub and back-stub\npolicies, `end` for front-stub policies) and then snapped to the grid:\n\n- **`Natural`**: the date the tenor arithmetic produces (month-end\n  clamping only for month/year tenors).\n- **`EndOfMonth`**: the last calendar day of each target month. Requires a\n  month/year frequency and a calendar month-end regular anchor.\n- **`QuarterlyImm`**: the third Wednesday of Mar/Jun/Sep/Dec. Requires a\n  whole number of quarters and an IMM-date regular anchor; the anchor's\n  month sets the phase of 6M, 9M, 1Y and longer frequencies.\n\nOnly the declared stub side of a schedule may be off the grid; with\n[`StubKind::None`] both endpoints must be on it. These are unadjusted grid\ndates, not exchange expiries or settlement dates.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::GridMode;\n\nassert_eq!(\"end_of_month\".parse::<GridMode>()?, GridMode::EndOfMonth);\nassert_eq!(GridMode::QuarterlyImm.to_string(), \"quarterly_imm\");\n# Ok::<(), finstack_quant_core::Error>(())\n```",
+      "oneOf": [
+        {
+          "const": "natural",
+          "description": "Tenor-arithmetic dates with no snapping.",
+          "type": "string"
+        },
+        {
+          "const": "end_of_month",
+          "description": "Last calendar day of each month.",
+          "type": "string"
+        },
+        {
+          "const": "quarterly_imm",
+          "description": "Third Wednesday of March, June, September and December.",
+          "type": "string"
+        }
+      ]
     },
     "Id": {
       "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
@@ -1230,7 +1241,7 @@
       ]
     },
     "RateSpec": {
-      "description": "Contractual coupon of a loan facility or note: a fixed all-in rate or a\nfloating index plus spread.\n\nShared by the valuations term loan, revolving credit facility, asset-backed\nfacility and structured-credit tranche coupons.\n\n# Examples\n\n```rust\nuse finstack_quant_cashflows::builder::RateSpec;\n\nlet fixed = RateSpec::Fixed { rate: 0.06 }; // 6% all-in\nassert!(matches!(fixed, RateSpec::Fixed { .. }));\n```",
+      "description": "A fixed all-in coupon or a floating benchmark plus contractual controls.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -1240,9 +1251,8 @@
               "additionalProperties": false,
               "properties": {
                 "rate": {
-                  "description": "Annual rate as a decimal (`0.06` = 6%).",
-                  "format": "double",
-                  "type": "number"
+                  "$ref": "#/$defs/DecimalWire",
+                  "description": "Annual decimal rate, e.g. 0.06 for 6%."
                 }
               },
               "required": [
@@ -1258,7 +1268,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Floating index plus spread, with the canonical floor, cap, gearing and\nreset conventions of [`FloatingRateSpec`].\n\nSingle-observation term coupons share the builder's benchmark projection\nand fixing selection; without a fixing calendar they count weekdays.",
+          "description": "Floating quote. Period evaluation supports one term observation.",
           "properties": {
             "floating": {
               "$ref": "#/$defs/FloatingRateSpec"
@@ -1271,71 +1281,59 @@
         }
       ]
     },
-    "RollRule": {
-      "description": "Roll-date rule applied when generating schedule anchors.\n\nSelects the core `ScheduleBuilder` date-generation mode.\n\n# Variants\n\n- **`None`**: plain tenor stepping from the schedule boundaries (default).\n- **`Imm`**: the IMM roll convention (FpML `IMM`). Regular periods roll on\n  the third Wednesday of Mar/Jun/Sep/Dec at the schedule `frequency`, which\n  must be a whole number of quarters; the `stub` rule picks forward or\n  backward generation and short or long stubs, as in\n  `ScheduleBuilder::imm`. The contractual start and maturity are always\n  kept, so an off-cycle date becomes a stub period, and a schedule with no\n  IMM date strictly inside it is a single period.\n\nThere is no generic CDS grid: a CDS product selects its own named date\nregime (record CALIBRATION-FRAMEWORK-007, O7).\n\nAn IMM roll grid cannot be combined with `end_of_month`. Third-Wednesday\nIMM with ACT/ACT ICMA is rejected because the available ICMA reference\ncalculation requires nominal month-grid coupons.\n\n# Examples\n\n```rust\nuse finstack_quant_cashflows::builder::RollRule;\n\nlet rule = RollRule::default();\nassert_eq!(rule, RollRule::None);\n```\n\n# References\n\n- `docs/REFERENCES.md#isda-cds-standard-model`\n- CME IMM date rules (third Wednesday of the contract month)",
-      "oneOf": [
-        {
-          "const": "none",
-          "description": "Plain tenor stepping from the schedule boundaries (no roll-date grid).",
-          "type": "string"
-        },
-        {
-          "const": "imm",
-          "description": "Standard IMM dates: third Wednesday of Mar/Jun/Sep/Dec.",
-          "type": "string"
-        }
-      ]
-    },
     "ScheduleParams": {
       "additionalProperties": false,
-      "description": "Canonical schedule-generation parameters for coupons and periodic fees.\n\nThis type controls how accrual boundaries and payment dates are generated.\nThe fields describe schedule construction conventions, not discounting or\nvaluation conventions.",
+      "description": "Validated contractual schedule conventions for coupons and periodic fees.",
       "properties": {
         "adjust_accrual_dates": {
-          "description": "Whether accrual-period boundaries are business-day adjusted with\n`business_day_convention`.\n\n- `false` (default, bond convention): accrual periods run between the\n  unadjusted schedule anchors; only payment dates roll.\n- `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):\n  both accrual-period boundaries are rolled with `business_day_convention` before year\n  fractions and overnight observation windows are computed.\n\nSerialized only when `true`, so existing wire payloads are unchanged.",
+          "description": "Apply the payment adjustment rule to each shared accrual boundary.",
           "type": "boolean"
         },
         "business_day_convention": {
           "$ref": "#/$defs/BusinessDayConvention",
-          "description": "Business-day convention applied when rolling **payment dates** onto\nvalid business days.\n\nAccrual boundaries are left unadjusted (bond/ICMA convention) unless\n[`Self::adjust_accrual_dates`] is `true`, in which case the same\nconvention also rolls both accrual-period boundaries (swap/ISDA 2006\n§4.10 convention). Required: there is no default convention."
+          "description": "Adjustment applied to payment dates and, if selected, accrual dates."
         },
         "calendar_id": {
-          "$ref": "#/$defs/Id",
-          "description": "Holiday calendar identifier used together with `business_day_convention`.\n\nUse `\"weekends_only\"` when only Saturday/Sunday adjustment is needed."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Registered schedule calendar. Required for adjustments, positive payment lags and Bus/252."
         },
         "day_count": {
           "$ref": "#/$defs/DayCount",
-          "description": "Day-count convention used to convert each generated accrual period into a\nyear fraction."
-        },
-        "end_of_month": {
-          "default": false,
-          "description": "Whether end-of-month rolling should be preserved when generating the\nschedule.\n\nIncompatible with explicit IMM roll rules. With ACT/ACT ICMA, the\nregular grid anchor must be month-end: maturity for front stubs, or\nstart for back stubs and schedules without stubs. An irregular opposite\nendpoint remains supported.",
-          "type": "boolean"
+          "description": "Contractual basis for coupon year fractions."
         },
         "frequency": {
           "$ref": "#/$defs/Tenor",
-          "description": "Accrual and payment frequency used to generate the schedule boundaries."
+          "description": "Positive interval between nominal coupons."
+        },
+        "grid": {
+          "$ref": "#/$defs/GridMode",
+          "description": "Natural tenor, calendar month-end or quarterly IMM roll."
         },
         "payment_lag_days": {
           "default": 0,
-          "description": "Payment lag in business days after the adjusted accrual end date.",
+          "description": "Nonnegative business days added after payment adjustment. Defaults to zero on the wire.",
           "format": "int32",
           "type": "integer"
         },
-        "roll_rule": {
-          "$ref": "#/$defs/RollRule",
-          "description": "Roll-date rule for schedule anchors (plain or standard IMM grid).\n\n[`RollRule::None`] (default) keeps plain tenor stepping.\n[`RollRule::Imm`] rolls on IMM dates at `frequency` with `stub`;\nSee [`RollRule`].\n\nSerialized only when not `None`, so existing wire payloads are\nunchanged."
-        },
         "stub": {
           "$ref": "#/$defs/StubKind",
-          "default": "short_front",
-          "description": "Stub-handling rule used when the start/end dates do not fit an exact\nwhole number of periods."
+          "description": "Which endpoint may depart from a regular grid and how to handle the stub."
         }
       },
       "required": [
         "frequency",
         "day_count",
         "business_day_convention",
-        "calendar_id"
+        "stub",
+        "grid",
+        "adjust_accrual_dates"
       ],
       "type": "object"
     },
@@ -1570,18 +1568,19 @@
       "periodic_fee_bp": "0",
       "rate": {
         "fixed": {
-          "rate": 0.06
+          "rate": "0.06"
         }
       },
       "schedule": {
+        "adjust_accrual_dates": false,
         "business_day_convention": "following",
         "calendar_id": "sifma",
         "day_count": "act_act_isma",
-        "end_of_month": false,
         "frequency": {
           "count": 6,
           "unit": "months"
         },
+        "grid": "natural",
         "payment_lag_days": 0,
         "stub": "none"
       },

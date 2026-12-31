@@ -346,9 +346,17 @@ impl TermLoanValuator {
         // Helper: outstanding BEFORE a target date (pre-exercise).
         // Initialise with the schedule's actually funded balance. The facility
         // limit includes undrawn DDTL commitment and is not current principal.
-        let initial_funded =
-            crate::balance_path::balance_on(&out_path, origin, schedule.get_notional().initial)
-                .amount();
+        let initial_funded = crate::balance_path::balance_on(
+            &out_path,
+            origin,
+            schedule
+                .get_opening()
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation("tracked principal required".into())
+                })?
+                .balance,
+        )
+        .amount();
         let outstanding_before = |target: Date| -> f64 {
             let mut last = initial_funded;
             for (d, amt) in &out_path {
@@ -434,7 +442,7 @@ impl TermLoanValuator {
                 }
                 // Signed principal cashflows: positive repayments/prepayments/redemption
                 // and negative future DDTL funding legs. Zero-cash PrincipalPosting rows
-                // carry `settlement_cash = Some(0)` and book 0.0 without double-counting.
+                // carry `cash = 0` and book 0.0 without double-counting.
                 CFKind::Amortization | CFKind::Notional | CFKind::PrePayment => {
                     book(
                         &mut principal_vec,
@@ -624,9 +632,7 @@ impl TermLoanValuator {
         build_node_coupons(
             &NodeCouponBuildInputs {
                 schedule,
-                params: finstack_quant_cashflows::builder::FloatingRateParams::try_from(
-                    float_spec,
-                )?,
+                params: finstack_quant_cashflows::builder::RateControls::try_from(float_spec)?,
                 grid_origin: self.origin,
                 time_steps: &self.time_steps,
                 day_count: disc.day_count(),
@@ -1000,8 +1006,15 @@ impl TermLoanTreePricer {
             let mut tree = RatesCreditTree::new(tree_cfg);
             tree.calibrate(&targets)?;
             let node_coupons = if tree.get_config().rate_vol > 0.0 {
-                let coupons = valuator.stochastic_node_coupons(market)?;
+                let mut coupons = valuator.stochastic_node_coupons(market)?;
                 valuator.restrict_exercise_to_reset_boundaries(&coupons);
+                // A holiday can defer publication past settlement even when
+                // the accrual starts at the root. Keep that period's exercise
+                // boundaries. The unique root state has today's projected
+                // coupon already booked, so its stochastic increment is zero.
+                // Recomputing it by rollback introduces a spurious rate from
+                // floating-point cancellation against the market forward.
+                coupons.retain(|coupon| coupon.reset_step > 0);
                 coupons
             } else {
                 Vec::new()
@@ -1456,10 +1469,15 @@ mod tests {
             origin: date!(2025 - 01 - 01),
             schedule: finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
                 Vec::new(),
-                finstack_quant_cashflows::builder::Notional::par(outstanding, Currency::USD)
-                    .expect("notional"),
-                finstack_quant_core::dates::DayCount::Act360,
-                Default::default(),
+                Some(finstack_quant_cashflows::builder::Opening {
+                    opening_date: date!(2025 - 01 - 01),
+                    balance: finstack_quant_core::money::Money::new(outstanding, Currency::USD)
+                        .expect("notional"),
+                    through_date: date!(2026 - 01 - 01),
+                }),
+                finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                ),
             )
             .expect("valid schedule fixture"),
         }

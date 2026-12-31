@@ -186,6 +186,33 @@ impl<'de> Deserialize<'de> for Tranche {
 }
 
 impl Tranche {
+    /// Notes observe the registered term market's adjusted publication date.
+    /// Payment and accrual dates remain on the deal schedule.
+    pub(crate) fn term_request<'a>(
+        &self,
+        start: Date,
+        end: Date,
+        as_of: Date,
+        market: Option<&'a finstack_quant_core::market_data::context::MarketContext>,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_cashflows::builder::TermRequest<'a>>>
+    {
+        let RateSpec::Floating(spec) = &self.coupon else {
+            return Ok(None);
+        };
+        Ok(Some(finstack_quant_cashflows::builder::TermRequest {
+            currency: self.original_balance.currency(),
+            start,
+            end,
+            as_of,
+            fixing_convention: spec.get_term_market_convention()?,
+            market: market.ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "floating tranche requires a market snapshot".into(),
+                )
+            })?,
+        }))
+    }
+
     /// Whether the coupon is a non-deferrable claim: the explicit
     /// `non_deferrable` when set, else `true` for senior notes only.
     #[must_use]
@@ -1020,7 +1047,9 @@ mod tests {
                 detach,
                 TrancheSeniority::Senior,
                 Money::from((original_balance, Currency::USD)),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 test_date(),
             )
         };
@@ -1058,7 +1087,9 @@ mod tests {
                 .id("A")
                 .seniority(TrancheSeniority::Senior)
                 .balance(Money::from((10_000_000_i64, Currency::USD)))
-                .coupon(RateSpec::Fixed { rate: 0.05 })
+                .coupon(RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                })
                 .maturity(test_date())
         };
         let both = builder()
@@ -1092,7 +1123,9 @@ mod tests {
             10.0,
             TrancheSeniority::Equity,
             Money::from((100_000_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.12 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(12, 2),
+            },
             test_date(),
         )
         .expect("should succeed");
@@ -1110,7 +1143,9 @@ mod tests {
             15.0,
             TrancheSeniority::Mezzanine,
             Money::from((50_000_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.08 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(8, 2),
+            },
             test_date(),
         )
         .expect("should succeed");
@@ -1136,7 +1171,9 @@ mod tests {
             .attach_detach(0.0, 10.0)
             .seniority(TrancheSeniority::Equity)
             .balance(Money::from((100_000_000_i64, Currency::USD)))
-            .coupon(RateSpec::Fixed { rate: 0.12 })
+            .coupon(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(12, 2),
+            })
             .maturity(test_date())
             .build()
             .expect("should succeed");
@@ -1149,7 +1186,7 @@ mod tests {
             .coupon(RateSpec::Floating(
                 finstack_quant_cashflows::builder::FloatingRateSpec {
                     index_id: "SOFR-3M".into(),
-                    forward_curve_id: CurveId::new("SOFR-3M".to_string()),
+                    forward_curve_id: Some(CurveId::new("SOFR-3M".to_string())),
                     spread_bp: rust_decimal::Decimal::try_from(150.0).expect("valid"),
                     gearing: rust_decimal::Decimal::ONE,
                     gearing_includes_spread: true,
@@ -1157,12 +1194,10 @@ mod tests {
                     all_in_cap_bp: None,
                     all_in_floor_bp: None,
                     index_cap_bp: None,
-                    overnight_index_constraints: Default::default(),
-                    reset_frequency: finstack_quant_core::dates::Tenor::quarterly(),
-                    index_tenor: None,
+                    overnight_index_constraints: None,
                     reset_lag_days: 2,
                     fixing_calendar_id: None,
-                    compounding: None,
+                    compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
                     overnight_basis: None,
                     index_day_count: None,
                 },

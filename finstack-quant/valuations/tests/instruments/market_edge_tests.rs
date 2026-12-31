@@ -285,7 +285,7 @@ mod bond_market_edge {
     //! Bond market edge case tests.
 
     use finstack_quant_cashflows::CashflowProvider;
-    use finstack_quant_cashflows::accrual::accrued_interest_amount;
+    use finstack_quant_cashflows::accrual::accrued_interest;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{Date, DayCount, Tenor};
     use finstack_quant_core::market_data::context::MarketContext;
@@ -415,28 +415,32 @@ mod bond_market_edge {
         let schedule = bond
             .cashflow_schedule(&MarketContext::new(), coupon_date)
             .unwrap();
-        let config = bond.accrual_config();
+        let config = bond.first_ex_dates(&schedule).unwrap();
 
         let record_date = date!(2025 - 06 - 24);
         let before_record = date!(2025 - 06 - 23);
-        let accrued_before = accrued_interest_amount(&schedule, before_record, &config)
-            .unwrap()
-            .amount();
+        let accrued_before =
+            accrued_interest(&schedule, before_record, bond.notional.currency(), &config)
+                .unwrap()
+                .amount();
 
-        let accrued_record = accrued_interest_amount(&schedule, record_date, &config)
-            .unwrap()
-            .amount();
+        let accrued_record =
+            accrued_interest(&schedule, record_date, bond.notional.currency(), &config)
+                .unwrap()
+                .amount();
 
         let after_record = date!(2025 - 06 - 25);
-        let accrued_after = accrued_interest_amount(&schedule, after_record, &config)
-            .unwrap()
-            .amount();
+        let accrued_after =
+            accrued_interest(&schedule, after_record, bond.notional.currency(), &config)
+                .unwrap()
+                .amount();
 
         // 5 days before coupon = within ex-coupon window
         let within_ex = date!(2025 - 06 - 26);
-        let accrued_within = accrued_interest_amount(&schedule, within_ex, &config)
-            .unwrap()
-            .amount();
+        let accrued_within =
+            accrued_interest(&schedule, within_ex, bond.notional.currency(), &config)
+                .unwrap()
+                .amount();
 
         // The US corporate bond pays $30 semiannually on 30/360. From Jan 1,
         // June 23/24/25/26 have 172/173/174/175 convention days of accrual.
@@ -501,11 +505,11 @@ mod bond_market_edge {
         let schedule = bond
             .cashflow_schedule(&MarketContext::new(), issue)
             .unwrap();
-        let config = bond.accrual_config();
+        let config = bond.first_ex_dates(&schedule).unwrap();
 
         // 2 months into the stub period
         let as_of = date!(2025 - 05 - 01);
-        let accrued = accrued_interest_amount(&schedule, as_of, &config)
+        let accrued = accrued_interest(&schedule, as_of, bond.notional.currency(), &config)
             .unwrap()
             .amount();
 
@@ -573,15 +577,23 @@ mod bond_market_edge {
         // Feb 29 (leap day) - ~59 days into a 180-day period
         let leap_day = date!(2024 - 02 - 29);
 
-        let accrued_30_360 =
-            accrued_interest_amount(&sched_30_360, leap_day, &bond_30_360.accrual_config())
-                .unwrap()
-                .amount();
+        let accrued_30_360 = accrued_interest(
+            &sched_30_360,
+            leap_day,
+            bond_30_360.notional.currency(),
+            &bond_30_360.first_ex_dates(&sched_30_360).unwrap(),
+        )
+        .unwrap()
+        .amount();
 
-        let accrued_act_365 =
-            accrued_interest_amount(&sched_act_365, leap_day, &bond_act_365.accrual_config())
-                .unwrap()
-                .amount();
+        let accrued_act_365 = accrued_interest(
+            &sched_act_365,
+            leap_day,
+            bond_act_365.notional.currency(),
+            &bond_act_365.first_ex_dates(&sched_act_365).unwrap(),
+        )
+        .unwrap()
+        .amount();
 
         // Expected accrued: ~59 days out of ~180 days period, 3% semi-annual coupon = $30
         // 59/180 * $30 ≈ $9.83

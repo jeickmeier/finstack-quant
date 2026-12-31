@@ -2,53 +2,50 @@
 
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::{Error, Result};
 use rust_decimal::Decimal;
-use smallvec::{SmallVec, smallvec};
+use smallvec::SmallVec;
 
 /// Sample the economic outstanding balance in effect on `date`.
 #[inline]
-pub(super) fn balance_at(history: &[(Date, Decimal)], date: Date, fallback: Decimal) -> Decimal {
-    if let Some(&(last_date, last_bal)) = history.last()
-        && last_date <= date
-    {
-        return last_bal;
-    }
+pub(super) fn balance_at(history: &[(Date, Decimal)], date: Date) -> Result<Decimal> {
     let first = history.partition_point(|(d, _)| *d <= date);
-    first.checked_sub(1).map_or(fallback, |i| history[i].1)
+    first
+        .checked_sub(1)
+        .map(|i| history[i].1)
+        .ok_or_else(|| Error::Validation(format!("outstanding history does not cover {date}")))
 }
 
-/// Partition an accrual window only where the economic balance changes.
+/// Partition a covered half-open interval only where principal changes.
 pub(super) fn balance_segments(
     history: &[(Date, Decimal)],
     start: Date,
     end: Date,
-    fallback: Decimal,
-) -> SmallVec<[(Date, Date, Decimal); 1]> {
+) -> Result<SmallVec<[(Date, Date, Decimal); 1]>> {
     if start >= end {
-        return SmallVec::new();
+        return Err(Error::Validation(
+            "principal accrual interval must increase".into(),
+        ));
     }
-    if let Some(&(last_date, last_bal)) = history.last() {
-        if last_date <= start {
-            return smallvec![(start, end, last_bal)];
-        }
-    } else {
-        return smallvec![(start, end, fallback)];
-    }
-    let first = history.partition_point(|(date, _)| *date <= start);
-    let mut balance = first.checked_sub(1).map_or(fallback, |i| history[i].1);
+    let mut balance = balance_at(history, start)?;
+    let first = history.partition_point(|(d, _)| *d <= start);
     let mut segment_start = start;
     let mut segments = SmallVec::new();
     for &(date, next_balance) in history[first..].iter().take_while(|(date, _)| *date < end) {
         if next_balance != balance {
-            if segment_start < date {
-                segments.push((segment_start, date, balance));
-            }
+            segments
+                .try_reserve(1)
+                .map_err(|_| Error::Internal("principal interval allocation failed".into()))?;
+            segments.push((segment_start, date, balance));
             segment_start = date;
             balance = next_balance;
         }
     }
-    segments.push((segment_start, end, balance));
     segments
+        .try_reserve(1)
+        .map_err(|_| Error::Internal("principal interval allocation failed".into()))?;
+    segments.push((segment_start, end, balance));
+    Ok(segments)
 }
 
 /// Close a model-generated stock change using Money's representational precision.
@@ -90,17 +87,17 @@ mod tests {
             (repayment, dec!(50)),
             (end, dec!(0)),
         ];
-        assert!(balance_segments(&history, start, start, dec!(0)).is_empty());
+        assert!(balance_segments(&history, start, start).is_err());
+        assert!(balance_segments(&[], start, end).is_err());
+        assert!(balance_segments(&history[1..], start, end).is_err());
         assert_eq!(
-            balance_segments(&[], start, end, dec!(25)).as_slice(),
-            &[(start, end, dec!(25))]
-        );
-        assert_eq!(
-            balance_segments(&history[..1], start, end, dec!(0)).as_slice(),
+            balance_segments(&history[..1], start, end)
+                .unwrap()
+                .as_slice(),
             &[(start, end, dec!(100))]
         );
         assert_eq!(
-            balance_segments(&history, start, end, dec!(0)).as_slice(),
+            balance_segments(&history, start, end).unwrap().as_slice(),
             &[
                 (start, draw, dec!(100)),
                 (draw, repayment, dec!(150)),

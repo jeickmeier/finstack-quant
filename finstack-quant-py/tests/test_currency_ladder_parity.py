@@ -30,6 +30,17 @@ def test_period_pv_preserves_admitted_native_money() -> None:
 
     fixture = json.loads(FIXTURE.read_text())
     envelope = InstrumentCashflowEnvelope.from_json(json.dumps(fixture["envelope"]))
-    by_period = envelope.native_pv_by_period(build_periods("2026Q1..Q4").periods)
+    by_period = envelope.native_pv_by_period(build_periods("2026Q1..Q4"))
     assert by_period["2026Q1"]["EUR"].amount == 9.0
     assert by_period["2026Q2"]["USD"].amount == 18.0
+
+
+def test_cents_survive_native_totals_above_binary64_precision() -> None:
+    from finstack_quant.core.dates import build_periods
+
+    # Opposite USD 2^53 payments plus a cent carried only by the exact receipt.
+    fixture = json.loads(FIXTURE.read_text())
+    envelope = InstrumentCashflowEnvelope.from_json(json.dumps(fixture["cent_cancellation"]))
+    assert envelope.cash_amount(["fixed"], "2026-01-01", "2026-12-31").amount == 0.01
+    assert envelope.calendar_year_ladder_by_currency()[0]["rows"][0]["pv"] == 0.01
+    assert envelope.native_pv_by_period(build_periods("2026..2026"))["2026"]["USD"].amount == 0.01

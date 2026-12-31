@@ -20,7 +20,7 @@ fn make_float_spec(spread_bp: Decimal) -> FloatingCouponSpec {
     FloatingCouponSpec {
         rate_spec: FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: "USD-SOFR-3M".into(),
+            forward_curve_id: Some("USD-SOFR-3M".into()),
             spread_bp,
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -28,33 +28,35 @@ fn make_float_spec(spread_bp: Decimal) -> FloatingCouponSpec {
             all_in_cap_bp: None,
             all_in_floor_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
-            overnight_basis: Some(DayCount::Act360),
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
+            overnight_basis: None,
             index_day_count: None,
         },
         coupon_type: CouponType::Cash,
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::Following,
-            calendar_id: "weekends_only".into(),
-            stub: StubKind::None,
-            end_of_month: false,
-            payment_lag_days: 0,
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+        schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::quarterly(),
+                day_count: DayCount::Act360,
+                business_day_convention: BusinessDayConvention::Following,
+                calendar_id: Some("weekends_only".into()),
+                stub: StubKind::None,
+                grid: finstack_quant_core::dates::GridMode::Natural,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )
+        .expect("valid schedule conventions"),
     }
 }
 
 #[test]
 fn term_coupon_uses_the_actual_reset_date_fixing() {
     use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::fixings::ProjectedFixing;
+    use finstack_quant_core::market_data::scalars::{SeriesExtrapolation, SeriesInterpolation};
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
 
     let base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -85,9 +87,16 @@ fn term_coupon_uses_the_actual_reset_date_fixing() {
         .principal(
             Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
             issue,
+            issue,
             maturity,
         )
-        .floating_cf(spec);
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
     let schedule = builder
         .build(Some(&market), Some(date!(2025 - 01 - 16)))
         .expect("floating schedule should build");
@@ -110,41 +119,54 @@ fn term_coupon_uses_the_actual_reset_date_fixing() {
         Date::from_calendar_date(2025, Month::January, 13).expect("valid reset date")
     );
     assert!((built_rate - 0.042).abs() < RATE_TOLERANCE);
+    let observed = schedule.get_meta().coupon_calculations[0]
+        .term
+        .as_ref()
+        .expect("published term");
+    assert!(observed.published);
+    assert!(observed.model.is_none());
+
+    // A scenario can supply the same reset via a previously frozen model.
+    // It remains a model observation, without creating a fresh projection.
+    let model = ProjectedFixing::new(
+        "USD-SOFR-3M",
+        date!(2025 - 01 - 13),
+        0.039,
+        base,
+        "SOFR-MODEL",
+    )
+    .expect("retained model observation");
+    let history = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR-3M",
+        vec![(issue, 0.071)],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("issue-date history")
+    .with_model_fixings(vec![model.clone()])
+    .expect("retained reset");
+    let scenario = MarketContext::new().insert_series(history);
+    let frozen = builder
+        .build(Some(&scenario), Some(date!(2025 - 01 - 16)))
+        .expect("frozen reset needs no curve");
+    let retained = frozen.get_meta().coupon_calculations[0]
+        .term
+        .as_ref()
+        .expect("retained term");
+    assert!(!retained.published);
+    assert_eq!(retained.model.as_ref(), Some(&model));
+    assert_eq!(retained.rate, dec!(0.039));
+    assert!(frozen.get_meta().projected_fixings.is_empty());
 }
 
 #[test]
-fn unresolved_multiple_resets_require_an_explicit_grid() {
-    use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::market_data::term_structures::ForwardCurve;
 
-    let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2026, Month::January, 15).unwrap();
-    let init = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
-
-    let mut spec = make_float_spec(dec!(0.0));
-    spec.schedule.frequency = Tenor::semi_annual();
-    spec.rate_spec.reset_frequency = Tenor::quarterly();
-
-    let fwd = ForwardCurve::from_zero_rates(
-        "USD-SOFR-3M",
-        issue,
-        &[(0.0, 0.02), (0.25, 0.03), (0.5, 0.05), (1.0, 0.07)],
-        finstack_quant_core::math::Compounding::Continuous,
-        DayCount::Act360,
-        finstack_quant_core::math::interp::InterpStyle::LogLinear,
-        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-    )
-    .expect("ForwardCurve should succeed");
-    let market = MarketContext::new()
-        .insert(fwd)
-        .expect("insert market curve");
-
-    let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
-    assert!(
-        b.build(Some(&market), None).is_err(),
-        "multiple resets require explicit reset components"
-    );
+fn a_term_rate_requires_one_explicit_method() {
+    let spec = make_float_spec(dec!(0));
+    let mut wire = serde_json::to_value(spec.rate_spec).unwrap();
+    wire.as_object_mut().unwrap().remove("compounding");
+    assert!(serde_json::from_value::<FloatingRateSpec>(wire).is_err());
 }
 
 #[test]
@@ -156,7 +178,15 @@ fn test_unpublished_floating_rate_requires_projection_curve() {
     let spec = make_float_spec(dec!(200.0));
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
 
     let result = b.build(None, None);
     assert!(
@@ -191,7 +221,15 @@ fn test_floating_rate_projects_index_and_spread() {
         .expect("insert market curve");
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
 
     let schedule = b
         .build(Some(&market), Some(issue))
@@ -236,7 +274,15 @@ fn test_pik_flow_metadata() {
     spec.coupon_type = CouponType::Pik;
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
 
     let schedule = b
         .build(Some(&make_flat_forward_market(issue, 0.0)), Some(issue))
@@ -323,18 +369,19 @@ fn make_flat_forward_market(
         .expect("insert market curve")
 }
 
-// Independent ACT/360 deposit strips. QuantLib's SOFR calendar gives
-// 91-day deposits through July 17, then two 92-day deposits. Overnight
-// strips below likewise use independently tabulated business-day nodes.
+// QuantLib 1.44.1 UnitedStates::SOFR confirms open observation dates on
+// 22 Jan, Apr, Jul and Oct 2024. T+2 deposits run from the 24th to the 24th
+// for 91, 91, 92 and 92 days. Independent Decimal ACT/360 strips use those
+// simple deposit rates and the same first-interval log slope back to Jan 22.
 const TERM_450_BP: &[(Date, f64)] = &[
-    (date!(2024 - 01 - 15), 1.0),
-    (date!(2024 - 07 - 17), 0.9773893689151159),
-    (date!(2025 - 01 - 17), 0.9552913310230577),
+    (date!(2024 - 01 - 22), 1.0),
+    (date!(2024 - 07 - 24), 0.9773893689151159),
+    (date!(2025 - 01 - 24), 0.9552913310230577),
 ];
 const TERM_MINUS_40_BP: &[(Date, f64)] = &[
-    (date!(2024 - 01 - 15), 1.0),
-    (date!(2024 - 07 - 17), 1.0020475721406352),
-    (date!(2025 - 01 - 17), 1.0040993482530038),
+    (date!(2024 - 01 - 22), 1.0),
+    (date!(2024 - 07 - 24), 1.0020475721406352),
+    (date!(2025 - 01 - 24), 1.0040993482530038),
 ];
 const SEASONED_TERM_300_BP: &[(Date, f64)] = &[
     (date!(2025 - 06 - 15), 1.0),
@@ -366,12 +413,20 @@ fn deposit_market(
 }
 
 fn attach_fixings(
+    market: finstack_quant_core::market_data::context::MarketContext,
+    fixings: &[(Date, f64)],
+) -> finstack_quant_core::market_data::context::MarketContext {
+    attach_index_fixings(market, "FIXING:USD-SOFR-3M", fixings)
+}
+
+fn attach_index_fixings(
     mut market: finstack_quant_core::market_data::context::MarketContext,
+    series_id: &str,
     fixings: &[(Date, f64)],
 ) -> finstack_quant_core::market_data::context::MarketContext {
     if !fixings.is_empty() {
         let series = ScalarTimeSeries::new(
-            "FIXING:USD-SOFR-3M",
+            series_id,
             fixings.to_vec(),
             None,
             finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
@@ -387,12 +442,36 @@ fn attach_fixings(
 // ACT/360, for 91, 91, 92 and 92 days. USD 1e-7 covers daily product
 // and rate-conversion rounding, well below one cent.
 fn assert_quarterly(schedule: &CashFlowSchedule, expected: [(f64, f64); 4]) {
-    let dates = [
-        (date!(2024 - 04 - 15), 0.25277777777777777),
-        (date!(2024 - 07 - 15), 0.25277777777777777),
-        (date!(2024 - 10 - 15), 0.25555555555555554),
-        (date!(2025 - 01 - 15), 0.25555555555555554),
-    ];
+    assert_quarterly_on_dates(
+        schedule,
+        expected,
+        [
+            (date!(2024 - 04 - 15), 0.25277777777777777),
+            (date!(2024 - 07 - 15), 0.25277777777777777),
+            (date!(2024 - 10 - 15), 0.25555555555555554),
+            (date!(2025 - 01 - 15), 0.25555555555555554),
+        ],
+    );
+}
+
+fn assert_quarterly_22(schedule: &CashFlowSchedule, expected: [(f64, f64); 4]) {
+    assert_quarterly_on_dates(
+        schedule,
+        expected,
+        [
+            (date!(2024 - 04 - 22), 0.25277777777777777),
+            (date!(2024 - 07 - 22), 0.25277777777777777),
+            (date!(2024 - 10 - 22), 0.25555555555555554),
+            (date!(2025 - 01 - 22), 0.25555555555555554),
+        ],
+    );
+}
+
+fn assert_quarterly_on_dates(
+    schedule: &CashFlowSchedule,
+    expected: [(f64, f64); 4],
+    dates: [(Date, f64); 4],
+) {
     let coupons: Vec<_> = schedule.coupons().collect();
     assert_eq!(coupons.len(), expected.len());
     for ((coupon, (day, fraction)), (rate, cash)) in coupons.iter().zip(dates).zip(expected) {
@@ -418,8 +497,8 @@ fn assert_quarterly(schedule: &CashFlowSchedule, expected: [(f64, f64); 4]) {
 /// Each quarterly coupon ~ $1M x 0.065 x (days/360)
 #[test]
 fn test_floating_rate_value_sofr_200bp() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+    let issue = Date::from_calendar_date(2024, Month::January, 22).unwrap();
+    let maturity = Date::from_calendar_date(2025, Month::January, 22).unwrap();
     let notional = 1_000_000.0;
     let init = Money::new(notional, Currency::USD).expect("valid money fixture");
 
@@ -427,13 +506,21 @@ fn test_floating_rate_value_sofr_200bp() {
     let market = deposit_market(issue, TERM_450_BP);
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
 
     let schedule = b
         .build(Some(&market), Some(issue))
         .expect("SOFR+200bp build should succeed with flat curve");
 
-    assert_quarterly(
+    assert_quarterly_22(
         &schedule,
         [
             (0.065, 16430.555555555555),
@@ -447,8 +534,8 @@ fn test_floating_rate_value_sofr_200bp() {
 /// Expected value: SOFR + 0bp. Rate should equal index rate (4.5%).
 #[test]
 fn test_floating_rate_value_zero_spread() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+    let issue = Date::from_calendar_date(2024, Month::January, 22).unwrap();
+    let maturity = Date::from_calendar_date(2025, Month::January, 22).unwrap();
     let notional = 1_000_000.0;
     let init = Money::new(notional, Currency::USD).expect("valid money fixture");
 
@@ -456,13 +543,21 @@ fn test_floating_rate_value_zero_spread() {
     let market = deposit_market(issue, TERM_450_BP);
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
 
     let schedule = b
         .build(Some(&market), Some(issue))
         .expect("zero-spread build should succeed with flat curve");
 
-    assert_quarterly(
+    assert_quarterly_22(
         &schedule,
         [
             (0.045, 11375.0),
@@ -477,8 +572,8 @@ fn test_floating_rate_value_zero_spread() {
 /// With gearing_includes_spread=true: rate = 1.5 * (4.5% + 2.0%) = 9.75%
 #[test]
 fn test_floating_rate_value_gearing_includes_spread() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+    let issue = Date::from_calendar_date(2024, Month::January, 22).unwrap();
+    let maturity = Date::from_calendar_date(2025, Month::January, 22).unwrap();
     let notional = 1_000_000.0;
     let init = Money::new(notional, Currency::USD).expect("valid money fixture");
 
@@ -489,13 +584,21 @@ fn test_floating_rate_value_gearing_includes_spread() {
     let market = deposit_market(issue, TERM_450_BP);
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
 
     let schedule = b
         .build(Some(&market), Some(issue))
         .expect("gearing (includes spread) build should succeed");
 
-    assert_quarterly(
+    assert_quarterly_22(
         &schedule,
         [
             (0.0975, 24645.833333333332),
@@ -510,8 +613,8 @@ fn test_floating_rate_value_gearing_includes_spread() {
 /// With gearing_includes_spread=false: rate = (1.5 * 4.5%) + 2.0% = 6.75% + 2.0% = 8.75%
 #[test]
 fn test_floating_rate_value_gearing_excludes_spread() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+    let issue = Date::from_calendar_date(2024, Month::January, 22).unwrap();
+    let maturity = Date::from_calendar_date(2025, Month::January, 22).unwrap();
     let notional = 1_000_000.0;
     let init = Money::new(notional, Currency::USD).expect("valid money fixture");
 
@@ -522,13 +625,21 @@ fn test_floating_rate_value_gearing_excludes_spread() {
     let market = deposit_market(issue, TERM_450_BP);
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
 
     let schedule = b
         .build(Some(&market), Some(issue))
         .expect("gearing (excludes spread) build should succeed");
 
-    assert_quarterly(
+    assert_quarterly_22(
         &schedule,
         [
             (0.0875, 22118.055555555555),
@@ -543,8 +654,8 @@ fn test_floating_rate_value_gearing_excludes_spread() {
 /// Flat curve at -0.4% with floor at 0 -> all-in rate = 0% + spread.
 #[test]
 fn test_floating_rate_index_floor_zero() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+    let issue = Date::from_calendar_date(2024, Month::January, 22).unwrap();
+    let maturity = Date::from_calendar_date(2025, Month::January, 22).unwrap();
     let notional = 1_000_000.0;
     let init = Money::new(notional, Currency::USD).expect("valid money fixture");
 
@@ -554,13 +665,21 @@ fn test_floating_rate_index_floor_zero() {
     let market = make_flat_forward_market(issue, -0.004); // -0.4% flat curve
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
 
     let schedule = b
         .build(Some(&market), Some(issue))
         .expect("Index floor test should succeed with flat curve");
 
-    assert_quarterly(
+    assert_quarterly_22(
         &schedule,
         [
             (0.03, 7583.333333333333),
@@ -575,8 +694,8 @@ fn test_floating_rate_index_floor_zero() {
 /// Flat curve at 6% with index_cap at 5% -> all-in = 5% + spread.
 #[test]
 fn test_floating_rate_index_cap() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+    let issue = Date::from_calendar_date(2024, Month::January, 22).unwrap();
+    let maturity = Date::from_calendar_date(2025, Month::January, 22).unwrap();
     let notional = 1_000_000.0;
     let init = Money::new(notional, Currency::USD).expect("valid money fixture");
 
@@ -586,13 +705,21 @@ fn test_floating_rate_index_cap() {
     let market = make_flat_forward_market(issue, 0.06); // 6% flat curve
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
 
     let schedule = b
         .build(Some(&market), Some(issue))
         .expect("Index cap test should succeed with flat curve");
 
-    assert_quarterly(
+    assert_quarterly_22(
         &schedule,
         [
             (0.07, 17694.444444444445),
@@ -607,8 +734,8 @@ fn test_floating_rate_index_cap() {
 /// Flat curve at 6%, spread 200bp, cap at 7% -> uncapped = 8%, capped = 7%.
 #[test]
 fn test_floating_rate_all_in_cap() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+    let issue = Date::from_calendar_date(2024, Month::January, 22).unwrap();
+    let maturity = Date::from_calendar_date(2025, Month::January, 22).unwrap();
     let notional = 1_000_000.0;
     let init = Money::new(notional, Currency::USD).expect("valid money fixture");
 
@@ -618,13 +745,21 @@ fn test_floating_rate_all_in_cap() {
     let market = make_flat_forward_market(issue, 0.06); // 6% flat curve
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
 
     let schedule = b
         .build(Some(&market), Some(issue))
         .expect("All-in cap test should succeed with flat curve");
 
-    assert_quarterly(
+    assert_quarterly_22(
         &schedule,
         [
             (0.07, 17694.444444444445),
@@ -635,12 +770,12 @@ fn test_floating_rate_all_in_cap() {
     );
 }
 
-/// Negative rate: EUR EURIBOR at -0.40% + 300bp spread, no floor.
+/// Negative rate: USD Term SOFR at -0.40% + 300bp spread, no floor.
 /// All-in rate = -0.004 + 0.03 = 0.026.
 #[test]
 fn test_floating_rate_negative_index_no_floor() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+    let issue = Date::from_calendar_date(2024, Month::January, 22).unwrap();
+    let maturity = Date::from_calendar_date(2025, Month::January, 22).unwrap();
     let notional = 1_000_000.0;
     let init = Money::new(notional, Currency::USD).expect("valid money fixture");
 
@@ -649,13 +784,21 @@ fn test_floating_rate_negative_index_no_floor() {
     let market = deposit_market(issue, TERM_MINUS_40_BP); // -0.4% flat curve
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
 
     let schedule = b
         .build(Some(&market), Some(issue))
         .expect("Negative index no-floor test should succeed with flat curve");
 
-    assert_quarterly(
+    assert_quarterly_22(
         &schedule,
         [
             (0.026, 6572.222222222223),
@@ -670,8 +813,8 @@ fn test_floating_rate_negative_index_no_floor() {
 /// Flat curve at -2%, spread 200bp -> uncapped = -2% + 2% = 0%, but all-in floor at 1% -> rate = 1%.
 #[test]
 fn test_floating_rate_all_in_floor() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+    let issue = Date::from_calendar_date(2024, Month::January, 22).unwrap();
+    let maturity = Date::from_calendar_date(2025, Month::January, 22).unwrap();
     let notional = 1_000_000.0;
     let init = Money::new(notional, Currency::USD).expect("valid money fixture");
 
@@ -681,13 +824,21 @@ fn test_floating_rate_all_in_floor() {
     let market = make_flat_forward_market(issue, -0.02); // -2% flat curve
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
 
     let schedule = b
         .build(Some(&market), Some(issue))
         .expect("All-in floor test should succeed with flat curve");
 
-    assert_quarterly(
+    assert_quarterly_22(
         &schedule,
         [
             (0.01, 2527.777777777778),
@@ -706,7 +857,13 @@ fn make_overnight_float_spec(
     spread_bp: Decimal,
 ) -> FloatingCouponSpec {
     let mut spec = make_float_spec(spread_bp);
-    spec.rate_spec.compounding = Some(method);
+    // The projection strip is shared with the term tests. Daily fixings
+    // use their own index and publish on the observation date.
+    spec.rate_spec.index_id = "USD-DAILY".into();
+    spec.rate_spec.compounding = method;
+    spec.rate_spec.overnight_index_constraints =
+        Some(finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily);
+    spec.rate_spec.overnight_basis = Some(DayCount::Act360);
     spec.rate_spec.fixing_calendar_id = Some("weekends_only".into());
     spec
 }
@@ -721,7 +878,15 @@ fn check_flat_overnight_schedule(method: FloatingLegCompounding, expected: [(f64
     let spec = make_overnight_float_spec(method, dec!(200.0));
     let market = make_flat_forward_market(issue, 0.045);
     let mut builder = CashFlowSchedule::builder();
-    let _ = builder.principal(init, issue, maturity).floating_cf(spec);
+    let _ = builder
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
     let schedule = builder
         .build(Some(&market), Some(issue))
         .expect("overnight schedule");
@@ -739,7 +904,7 @@ fn overnight_rate_from_varying_fixings(method: FloatingLegCompounding) -> f64 {
         (date!(2025 - 06 - 05), 0.06),
         (date!(2025 - 06 - 06), 0.08),
     ];
-    let market = make_market_with_fixings(maturity, 0.09, &fixings);
+    let market = make_market_with_fixings("FIXING:USD-DAILY", maturity, 0.09, &fixings);
     build_single_overnight_coupon(method, issue, maturity, &market, maturity)
         .expect("seasoned coupon")
 }
@@ -863,13 +1028,33 @@ fn test_overnight_observation_shift_samples_pre_accrual_window() {
 
     let arrears_schedule = {
         let mut b = CashFlowSchedule::builder();
-        let _ = b.principal(init, issue, maturity).floating_cf(arrears_spec);
+        let _ = b
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .floating_cf(arrears_spec)
+            .expect("valid floating cf");
         b.build(Some(&market), Some(base))
             .expect("in-arrears schedule builds")
     };
     let shifted_schedule = {
         let mut b = CashFlowSchedule::builder();
-        let _ = b.principal(init, issue, maturity).floating_cf(shifted_spec);
+        let _ = b
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .floating_cf(shifted_spec)
+            .expect("valid floating cf");
         b.build(Some(&market), Some(base))
             .expect("observation-shifted schedule builds")
     };
@@ -983,15 +1168,33 @@ fn test_overnight_lookback_samples_pre_accrual_rates() {
 
     let arrears_schedule = {
         let mut b = CashFlowSchedule::builder();
-        let _ = b.principal(init, issue, maturity).floating_cf(arrears_spec);
+        let _ = b
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .floating_cf(arrears_spec)
+            .expect("valid floating cf");
         b.build(Some(&market), Some(base))
             .expect("in-arrears schedule builds")
     };
     let lookback_schedule = {
         let mut b = CashFlowSchedule::builder();
         let _ = b
-            .principal(init, issue, maturity)
-            .floating_cf(lookback_spec);
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .floating_cf(lookback_spec)
+            .expect("valid floating cf");
         b.build(Some(&market), Some(base))
             .expect("lookback schedule builds")
     };
@@ -1066,7 +1269,15 @@ fn test_unpublished_overnight_compounding_requires_curve() {
     );
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
 
     let result = b.build(None, None);
     assert!(
@@ -1075,36 +1286,51 @@ fn test_unpublished_overnight_compounding_requires_curve() {
     );
 }
 
-/// Overnight compounding should produce the same result as the term rate path
-/// when the curve is flat (verifying both paths converge for simple cases).
+/// The same continuous slope implies different simple daily and quarterly quotes.
+/// The Jan 22 cycle starts each deposit on a valid term publication day.
 #[test]
-fn test_overnight_vs_term_rate_flat_curve_equivalence() {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2025, Month::January, 15).unwrap();
+fn daily_and_term_quotes_use_their_own_tenors_on_a_flat_curve() {
+    let issue = Date::from_calendar_date(2024, Month::January, 22).unwrap();
+    let maturity = Date::from_calendar_date(2025, Month::January, 22).unwrap();
     let notional = 1_000_000.0;
     let init = Money::new(notional, Currency::USD).expect("valid money fixture");
     let market = make_flat_forward_market(issue, 0.045);
 
-    let overnight_spec =
+    let mut overnight_spec =
         make_overnight_float_spec(FloatingLegCompounding::SimpleAverage, dec!(200.0));
+    overnight_spec.rate_spec.index_id = "USD-SOFR".into();
     let mut b1 = CashFlowSchedule::builder();
     let _ = b1
-        .principal(init, issue, maturity)
-        .floating_cf(overnight_spec);
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(overnight_spec)
+        .expect("valid floating cf");
     let overnight_schedule = b1
         .build(Some(&market), Some(issue))
         .expect("Overnight build should succeed");
 
     let term_spec = make_float_spec(dec!(200.0));
     let mut b2 = CashFlowSchedule::builder();
-    let _ = b2.principal(init, issue, maturity).floating_cf(term_spec);
+    let _ = b2
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(term_spec)
+        .expect("valid floating cf");
     let term_schedule = b2
         .build(Some(&market), Some(issue))
         .expect("Term rate build should succeed");
 
     // Simple daily averaging and a full term deposit have different
     // returns even at one continuous slope.
-    assert_quarterly(
+    assert_quarterly_22(
         &overnight_schedule,
         [
             (0.0650052237333034, 16431.875999251693),
@@ -1113,7 +1339,7 @@ fn test_overnight_vs_term_rate_flat_curve_equivalence() {
             (0.06500519752551957, 16612.439367632778),
         ],
     );
-    assert_quarterly(
+    assert_quarterly_22(
         &term_schedule,
         [
             (0.06525691069563708, 16495.49687028604),
@@ -1152,17 +1378,8 @@ fn test_overnight_vs_term_rate_flat_curve_equivalence() {
     }
 }
 
-/// Verifies that overnight compounding correctly accounts for non-business days
-/// at the start of an accrual period (e.g., accrual_start on a Saturday).
-///
-/// Jan 4, 2025 is a Saturday. Using Unadjusted BDC preserves this as the raw
-/// accrual start. The fix ensures the Saturday and Sunday (2 days) before the
-/// first business day (Monday Jan 6) are assigned to Monday's fixing weight,
-/// so no accrual days are lost.
-///
-/// We build two schedules — one starting Saturday (Unadjusted), one starting
-/// Monday (Following) — and verify they produce approximately equal coupons.
-/// Without the fix, the Saturday-start schedule would lose 2 days of accrual.
+/// Friday's fixing carries through Saturday and Sunday. The first period
+/// keeps the two days before Monday even when the coupon starts on Saturday.
 #[test]
 fn test_overnight_compounding_weekend_start_no_lost_days() {
     use finstack_quant_cashflows::builder::FloatingLegCompounding;
@@ -1188,7 +1405,7 @@ fn test_overnight_compounding_weekend_start_no_lost_days() {
     let make_spec = |business_day_convention| FloatingCouponSpec {
         rate_spec: FloatingRateSpec {
             index_id: "USD-SOFR-ON".into(),
-            forward_curve_id: "USD-SOFR-ON".into(),
+            forward_curve_id: Some("USD-SOFR-ON".into()),
             spread_bp: dec!(0),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -1196,40 +1413,52 @@ fn test_overnight_compounding_weekend_start_no_lost_days() {
             all_in_cap_bp: None,
             all_in_floor_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: Some(OvernightIndexConstraintApplication::Daily),
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+            compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
             overnight_basis: Some(DayCount::Act360),
             index_day_count: None,
         },
         coupon_type: CouponType::Cash,
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention,
-            calendar_id: "weekends_only".into(),
-            stub: StubKind::ShortBack,
-            end_of_month: false,
-            payment_lag_days: 0,
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+        schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::quarterly(),
+                day_count: DayCount::Act360,
+                business_day_convention,
+                calendar_id: Some("weekends_only".into()),
+                stub: StubKind::ShortBack,
+                grid: finstack_quant_core::dates::GridMode::Natural,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )
+        .expect("valid schedule conventions"),
     };
 
     // Schedule 1: Saturday start with Unadjusted BDC (accrual_start = Saturday)
     let sat_schedule = CashFlowSchedule::builder()
-        .principal(init, saturday, maturity)
+        .principal(init, saturday, saturday, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .floating_cf(make_spec(BusinessDayConvention::Unadjusted))
+        .expect("valid floating cf")
         .build(Some(&market), Some(friday))
         .expect("Unadjusted Saturday start should build");
 
     // Schedule 2: Monday start with Following BDC (baseline)
     let mon_schedule = CashFlowSchedule::builder()
-        .principal(init, monday, maturity)
+        .principal(init, monday, monday, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .floating_cf(make_spec(BusinessDayConvention::Following))
+        .expect("valid floating cf")
         .build(Some(&market), Some(friday))
         .expect("Following Monday start should build");
 
@@ -1310,7 +1539,7 @@ fn test_weekend_only_stub_requires_and_carries_preceding_fixing() {
     let spec = FloatingCouponSpec {
         rate_spec: FloatingRateSpec {
             index_id: "USD-SOFR-ON".into(),
-            forward_curve_id: "USD-SOFR-ON".into(),
+            forward_curve_id: Some("USD-SOFR-ON".into()),
             spread_bp: dec!(100),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -1318,31 +1547,39 @@ fn test_weekend_only_stub_requires_and_carries_preceding_fixing() {
             all_in_cap_bp: None,
             all_in_floor_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: Some(OvernightIndexConstraintApplication::Daily),
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+            compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
             overnight_basis: Some(DayCount::Act360),
             index_day_count: None,
         },
         coupon_type: CouponType::Cash,
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::Unadjusted,
-            calendar_id: "weekends_only".into(),
-            stub: StubKind::ShortFront,
-            end_of_month: false,
-            payment_lag_days: 0,
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+        schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::quarterly(),
+                day_count: DayCount::Act360,
+                business_day_convention: BusinessDayConvention::Unadjusted,
+                calendar_id: Some("weekends_only".into()),
+                stub: StubKind::ShortFront,
+                grid: finstack_quant_core::dates::GridMode::Natural,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )
+        .expect("valid schedule conventions"),
     };
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
     let err = b
         .build(Some(&market), Some(issue))
         .expect_err("preceding historical fixing must be supplied");
@@ -1387,7 +1624,15 @@ fn test_seasoned_coupon_before_curve_base_errors_by_default() {
 
     let spec = make_float_spec(dec!(0.0));
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
 
     let err = b
         .build(Some(&market), Some(curve_base))
@@ -1443,16 +1688,28 @@ fn test_overnight_sampling_uses_fixing_calendar() {
             FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
             dec!(0.0),
         );
+        spec.rate_spec.index_id = "USD-SOFR".into();
         spec.rate_spec.fixing_calendar_id = fixing_calendar_id.map(Into::into);
         let mut b = CashFlowSchedule::builder();
-        let _ = b.principal(init, issue, maturity).floating_cf(spec);
+        let _ = b
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .floating_cf(spec)
+            .expect("valid floating cf");
         b.build(Some(&market), Some(base)).expect("schedule builds")
     };
 
     let weekends_only = build_with_fixing_cal(Some("weekends_only".to_string()));
     let usny = build_with_fixing_cal(Some("usny".to_string()));
-    // The registered fixing calendar of USD-SOFR-3M.
+    // The registered SOFR calendar also closes for Good Friday.
     let omitted = build_with_fixing_cal(None);
+    let sofr = build_with_fixing_cal(Some("sofr".to_string()));
 
     let first_rate = |s: &CashFlowSchedule| {
         s.get_flows()
@@ -1463,22 +1720,28 @@ fn test_overnight_sampling_uses_fixing_calendar() {
     };
 
     let july_fourth = Date::from_calendar_date(2025, Month::July, 4).unwrap();
-    let expects_fixing = |schedule: &CashFlowSchedule| {
+    let expects_fixing = |schedule: &CashFlowSchedule, day: Date| {
         schedule
             .get_meta()
             .projected_fixings
             .iter()
-            .any(|fixing| fixing.date == july_fourth)
+            .any(|fixing| fixing.date() == day)
     };
-    assert!(expects_fixing(&weekends_only));
-    assert!(!expects_fixing(&usny));
+    assert!(expects_fixing(&weekends_only, july_fourth));
+    assert!(!expects_fixing(&usny, july_fourth));
+    assert!(!expects_fixing(&omitted, july_fourth));
+    let good_friday = date!(2025 - 04 - 18);
+    assert!(expects_fixing(&weekends_only, good_friday));
+    assert!(!expects_fixing(&omitted, good_friday));
     assert_eq!(
         omitted.get_meta().projected_fixings,
-        usny.get_meta().projected_fixings
+        sofr.get_meta().projected_fixings
     );
     // Apr 15 to Jul 15 is a full 91-day deposit in either calendar.
     // Cubic Hermite integration of the Hagan-West forward strip.
-    assert!((first_rate(&usny) - 0.40465296516949284).abs() < RATE_TOLERANCE);
+    for schedule in [&weekends_only, &usny, &omitted, &sofr] {
+        assert!((first_rate(schedule) - 0.40465296516949284).abs() < RATE_TOLERANCE);
+    }
     assert!((first_rate(&weekends_only) - first_rate(&usny)).abs() < 1e-12);
 }
 
@@ -1512,12 +1775,27 @@ fn an_omitted_fixing_calendar_observes_the_index_on_its_own_days() {
         );
         spec.rate_spec.index_id = "USD-SOFR".into();
         spec.rate_spec.fixing_calendar_id = None;
-        spec.schedule.calendar_id = coupon_calendar.into();
-        spec.schedule.stub = StubKind::ShortFront;
+        spec.schedule
+            .update(|input| input.calendar_id = Some(coupon_calendar.into()))
+            .expect("valid schedule update");
+        spec.schedule.set_stub(StubKind::ShortFront);
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
-            .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
-            .floating_cf(spec);
+            .principal(
+                Money::from((1_000_000_i64, Currency::USD)),
+                issue,
+                issue,
+                maturity,
+            )
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .floating_cf(spec)
+            .expect("valid floating cf");
         let schedule = builder
             .build(Some(&market), Some(date!(2025 - 04 - 22)))
             .expect("published coupon");
@@ -1558,13 +1836,26 @@ fn builder_and_rate_spec_reset_on_the_same_default_calendar() {
     let mut spec = make_float_spec(dec!(0.0));
     spec.rate_spec.index_id = "EUR-EURIBOR-3M".into();
     spec.rate_spec.reset_lag_days = 2;
-    spec.schedule.calendar_id = "usny".into();
+    spec.schedule
+        .update(|input| input.calendar_id = Some("usny".into()))
+        .expect("valid schedule update");
     let rate_spec = RateSpec::Floating(spec.rate_spec.clone());
 
     let mut builder = CashFlowSchedule::builder();
     let _ = builder
-        .principal(Money::from((1_000_000_i64, Currency::EUR)), start, end)
-        .floating_cf(spec);
+        .principal(
+            Money::from((1_000_000_i64, Currency::EUR)),
+            start,
+            start,
+            end,
+        )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
     let schedule = builder
         .build(Some(&market), Some(as_of))
         .expect("published coupon");
@@ -1573,22 +1864,34 @@ fn builder_and_rate_spec_reset_on_the_same_default_calendar() {
     assert_eq!(coupon.get_rate(), Some(0.021));
     assert_eq!(
         rate_spec
-            .rate_for_period(start, end, 92.0 / 360.0, as_of, &market)
+            .get_rate(Some(finstack_quant_cashflows::builder::TermRequest {
+                fixing_convention: None,
+                currency: finstack_quant_core::currency::Currency::EUR,
+                start,
+                end,
+                as_of,
+                market: &market
+            }))
             .expect("period rate"),
-        0.021
+        dec!(0.021)
     );
 }
 
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 
 /// Helper: flat "USD-SOFR-3M" forward market plus an optional
-/// `FIXING:USD-SOFR-3M` historical fixing series.
+/// historical series belonging to the contractual index.
 fn make_market_with_fixings(
+    series_id: &str,
     curve_base: Date,
     flat_rate: f64,
     fixings: &[(Date, f64)],
 ) -> finstack_quant_core::market_data::context::MarketContext {
-    attach_fixings(make_flat_forward_market(curve_base, flat_rate), fixings)
+    attach_index_fixings(
+        make_flat_forward_market(curve_base, flat_rate),
+        series_id,
+        fixings,
+    )
 }
 
 // Offline daily deposit strips. Monday through Thursday settle on
@@ -1646,16 +1949,23 @@ fn build_single_overnight_coupon(
     as_of: Date,
 ) -> finstack_quant_core::Result<f64> {
     let mut spec = make_overnight_float_spec(method, dec!(0.0));
-    spec.schedule.stub = StubKind::ShortFront;
+    spec.schedule.set_stub(StubKind::ShortFront);
 
     let mut b = CashFlowSchedule::builder();
     let _ = b
         .principal(
             Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
             issue,
+            issue,
             maturity,
         )
-        .floating_cf(spec);
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
     let schedule = b.build(Some(market), Some(as_of))?;
     Ok(schedule
         .get_flows()
@@ -1667,7 +1977,7 @@ fn build_single_overnight_coupon(
 
 /// Partially seasoned compounded-in-arrears coupon: the curve is based
 /// mid-accrual-period and the realized stretch resolves from the
-/// `FIXING:USD-SOFR-3M` series. The expected value mixes hand-compounded realized
+/// `FIXING:USD-DAILY` series. The expected value mixes hand-compounded realized
 /// fixings (distinct from the curve rate so mixing errors are detectable)
 /// with curve-projected forwards under identical `(rate, days)` weighting.
 #[test]
@@ -1699,7 +2009,11 @@ fn test_seasoned_overnight_coupon_mixes_fixings_and_curve() {
             0.024,
         ),
     ];
-    let market = attach_fixings(deposit_market(curve_base, JUNE_9_500_BP), &fixings);
+    let market = attach_index_fixings(
+        deposit_market(curve_base, JUNE_9_500_BP),
+        "FIXING:USD-DAILY",
+        &fixings,
+    );
 
     let rate = build_single_overnight_coupon(
         FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
@@ -1773,7 +2087,7 @@ fn test_fully_seasoned_overnight_coupon_from_fixings_only() {
         ),
     ];
     // Curve flat at 9% — far from every fixing, so any curve leakage is loud.
-    let market = make_market_with_fixings(curve_base, 0.09, &fixings);
+    let market = make_market_with_fixings("FIXING:USD-DAILY", curve_base, 0.09, &fixings);
 
     let rate = build_single_overnight_coupon(
         FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
@@ -1841,22 +2155,31 @@ fn test_seasoned_overnight_coupon_rejects_missing_business_day_fixing() {
             0.029,
         ),
     ];
-    let market = make_market_with_fixings(curve_base, 0.09, &fixings);
+    let market = make_market_with_fixings("FIXING:USD-DAILY", curve_base, 0.09, &fixings);
 
     {
         let mut spec = make_overnight_float_spec(
             FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
             dec!(0.0),
         );
-        spec.schedule.stub = StubKind::ShortBack;
+        spec.schedule.set_stub(StubKind::ShortBack);
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
             .principal(
                 Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
                 issue,
+                issue,
                 maturity,
             )
-            .floating_cf(spec);
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .floating_cf(spec)
+            .expect("valid floating cf");
         let err = builder
             .build(Some(&market), Some(maturity))
             .expect_err("history must contain the exact required fixing");
@@ -1902,9 +2225,13 @@ fn test_seasoned_overnight_coupon_prefers_fixing_on_curve_base_date() {
             0.030,
         ),
     ];
-    let market = attach_fixings(deposit_market(curve_base, JUNE_9_500_BP), &fixings)
-        .with_published_fixings(curve_base, vec!["USD-SOFR-3M".into()])
-        .unwrap();
+    let market = attach_index_fixings(
+        deposit_market(curve_base, JUNE_9_500_BP),
+        "FIXING:USD-DAILY",
+        &fixings,
+    )
+    .with_published_fixings(curve_base, vec!["USD-DAILY".into()])
+    .unwrap();
 
     let rate = build_single_overnight_coupon(
         FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
@@ -1945,7 +2272,7 @@ fn test_seasoned_overnight_lockout_resolves_from_fixings() {
         .collect();
 
     // Seasoned: curve based on maturity, whole window realized from fixings.
-    let seasoned_market = make_market_with_fixings(maturity, 0.04, &fixings);
+    let seasoned_market = make_market_with_fixings("FIXING:USD-DAILY", maturity, 0.04, &fixings);
     let seasoned =
         build_single_overnight_coupon(method, issue, maturity, &seasoned_market, maturity)
             .expect("seasoned lockout coupon resolves from fixings");
@@ -1993,7 +2320,11 @@ fn test_seasoned_overnight_lookback_resolves_from_fixings() {
     .map(|d| (d, 0.04))
     .collect();
 
-    let seasoned_market = attach_fixings(deposit_market(curve_base, JUNE_9_400_BP), &fixings);
+    let seasoned_market = attach_index_fixings(
+        deposit_market(curve_base, JUNE_9_400_BP),
+        "FIXING:USD-DAILY",
+        &fixings,
+    );
     let seasoned =
         build_single_overnight_coupon(method, issue, maturity, &seasoned_market, curve_base)
             .expect("seasoned lookback coupon resolves shifted observations from fixings");
@@ -2045,7 +2376,15 @@ fn test_seasoned_term_reset_resolves_from_exact_fixing_with_spread_and_gearing()
     spec.rate_spec.gearing = dec!(2.0);
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
     let schedule = b
         .build(Some(&market), Some(curve_base))
         .expect("seasoned term resets should resolve from exact-date fixings");
@@ -2086,13 +2425,26 @@ fn test_term_reset_before_curve_base_uses_fixing_when_accrual_starts_on_base() {
     let init = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
     let curve_base = issue;
     let reset_date = Date::from_calendar_date(2025, Month::June, 12).unwrap();
-    let market = make_market_with_fixings(curve_base, 0.03, &[(reset_date, 0.0475)]);
+    let market = make_market_with_fixings(
+        "FIXING:USD-SOFR-3M",
+        curve_base,
+        0.03,
+        &[(reset_date, 0.0475)],
+    );
 
     let mut spec = make_float_spec(dec!(125.0));
     spec.rate_spec.reset_lag_days = 2;
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).floating_cf(spec);
+    let _ = b
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
     let schedule = b
         .build(Some(&market), Some(issue))
         .expect("reset before curve base should use exact fixing");
@@ -2111,7 +2463,7 @@ fn test_term_reset_before_curve_base_uses_fixing_when_accrual_starts_on_base() {
 }
 
 #[test]
-fn test_overnight_index_floor_defaults_to_daily_fixing_application() {
+fn test_overnight_index_floor_applies_to_each_daily_fixing() {
     let issue = Date::from_calendar_date(2025, Month::June, 2).unwrap();
     let maturity = Date::from_calendar_date(2025, Month::June, 5).unwrap();
     let curve_base = maturity;
@@ -2129,23 +2481,30 @@ fn test_overnight_index_floor_defaults_to_daily_fixing_application() {
             -0.010,
         ),
     ];
-    let market = make_market_with_fixings(curve_base, 0.00, &fixings);
+    let market = make_market_with_fixings("FIXING:USD-DAILY", curve_base, 0.00, &fixings);
 
     let mut spec = make_overnight_float_spec(
         FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
         dec!(0.0),
     );
     spec.rate_spec.index_floor_bp = Some(dec!(0.0));
-    spec.schedule.stub = StubKind::ShortFront;
+    spec.schedule.set_stub(StubKind::ShortFront);
 
     let mut b = CashFlowSchedule::builder();
     let _ = b
         .principal(
             Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
             issue,
+            issue,
             maturity,
         )
-        .floating_cf(spec);
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
     let schedule = b
         .build(Some(&market), Some(maturity))
         .expect("overnight coupon");
@@ -2187,7 +2546,15 @@ fn test_term_reset_on_curve_base_projects_without_same_day_fixing() {
 
     let spec = make_float_spec(dec!(0.0));
     let mut builder = CashFlowSchedule::builder();
-    let _ = builder.principal(init, issue, maturity).floating_cf(spec);
+    let _ = builder
+        .principal(init, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
     let schedule = builder
         .build(Some(&market), Some(issue))
         .expect("a reset on the curve base should remain projectable");
@@ -2218,12 +2585,22 @@ fn test_seasoned_term_reset_missing_exact_fixing_errors() {
         Date::from_calendar_date(2025, Month::January, 15).unwrap(),
         0.040,
     )];
-    let market = make_market_with_fixings(curve_base, 0.03, &fixings);
+    let market = make_market_with_fixings("FIXING:USD-SOFR-3M", curve_base, 0.03, &fixings);
 
     {
         let spec = make_float_spec(dec!(0.0));
         let mut b = CashFlowSchedule::builder();
-        let _ = b.principal(init, issue, maturity).floating_cf(spec);
+        let _ = b
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .floating_cf(spec)
+            .expect("valid floating cf");
 
         let err = b
             .build(Some(&market), Some(curve_base))
@@ -2265,15 +2642,24 @@ fn overnight_projection_is_invariant_to_the_curve_day_count_clock() {
             dec!(0.0),
         );
         spec.rate_spec.overnight_basis = Some(DayCount::Act360);
-        spec.schedule.stub = StubKind::ShortBack;
+        spec.schedule.set_stub(StubKind::ShortBack);
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
             .principal(
                 Money::new(100_000_000.0, Currency::USD).expect("valid money fixture"),
                 issue,
+                issue,
                 maturity,
             )
-            .floating_cf(spec);
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .floating_cf(spec)
+            .expect("valid floating cf");
         let schedule = builder
             .build(Some(&market), Some(issue))
             .expect("overnight coupon");
@@ -2301,7 +2687,9 @@ fn make_overnight_spec_with_day_count(
         FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
         dec!(0.0),
     );
-    spec.schedule.day_count = day_count;
+    spec.schedule
+        .update(|input| input.day_count = day_count)
+        .expect("valid schedule update");
     spec.rate_spec.overnight_basis = overnight_basis;
     spec
 }
@@ -2320,11 +2708,24 @@ fn an_explicit_overnight_basis_sets_the_daily_factors() {
         (DayCount::Act360, 0.05031730761830315, 12544.862995248182),
     ] {
         let schedule = CashFlowSchedule::builder()
-            .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+            .principal(
+                Money::from((1_000_000_i64, Currency::USD)),
+                issue,
+                issue,
+                maturity,
+            )
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
             .floating_cf(make_overnight_spec_with_day_count(
                 DayCount::Act365F,
                 Some(basis),
             ))
+            .expect("valid floating cf")
             .build(Some(&market), Some(issue))
             .expect("overnight schedule should build");
         let coupon = schedule
@@ -2340,17 +2741,10 @@ fn an_explicit_overnight_basis_sets_the_daily_factors() {
 /// An index outside the registry has no quoting basis to fall back on.
 #[test]
 fn an_unregistered_overnight_index_needs_an_explicit_basis() {
-    let issue = date!(2024 - 01 - 15);
-    let market = make_flat_forward_market(issue, 0.05);
     for day_count in [DayCount::Act360, DayCount::Act365F, DayCount::Thirty360] {
-        let error = CashFlowSchedule::builder()
-            .principal(
-                Money::from((1_000_000_i64, Currency::USD)),
-                issue,
-                date!(2025 - 01 - 15),
-            )
-            .floating_cf(make_overnight_spec_with_day_count(day_count, None))
-            .build(Some(&market), Some(issue))
+        let error = make_overnight_spec_with_day_count(day_count, None)
+            .rate_spec
+            .validate()
             .expect_err("the coupon day count is not the index basis")
             .to_string();
         assert!(error.contains("overnight_basis"), "{day_count:?}: {error}");
@@ -2394,7 +2788,10 @@ fn sizing_and_cash_use_the_same_published_fixing_with_and_without_payment_lag() 
         .expect("market");
 
     for (lag, payment) in [(0, maturity), (2, date!(2025 - 04 - 17))] {
-        request.schedule.payment_lag_days = lag;
+        request
+            .schedule
+            .update(|input| input.payment_lag_days = lag)
+            .expect("valid schedule update");
         for snapshot in [&market, &known, &released] {
             let result = sculpt_debt(&request, Some(snapshot)).expect("observed reset");
             // One USD 32,000 service discounted at 6% plus a 35 bp
@@ -2439,9 +2836,16 @@ fn published_term_fixing_prices_with_no_projection_curve() {
         .principal(
             Money::new(1_000_000.0, Currency::USD).unwrap(),
             issue,
+            issue,
             maturity,
         )
-        .floating_cf(spec);
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
     let schedule = b.build(Some(&market), Some(date!(2025 - 01 - 16))).unwrap();
     let cash = schedule
         .get_flows()
@@ -2482,7 +2886,7 @@ fn euribor_fixing_before_curve_origin_projects_its_spot_quarter_not_the_coupon_s
     let m = MarketContext::new().insert(curve).unwrap();
     let mut spec = FloatingRateSpec {
         index_id: "EUR-EURIBOR-3M".into(),
-        forward_curve_id: "EUR-EURIBOR-3M".into(),
+        forward_curve_id: Some("EUR-EURIBOR-3M".into()),
         spread_bp: Decimal::ZERO,
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -2490,25 +2894,30 @@ fn euribor_fixing_before_curve_origin_projects_its_spot_quarter_not_the_coupon_s
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: Some(Tenor::quarterly()),
+        overnight_index_constraints: None,
         reset_lag_days: 2,
         fixing_calendar_id: Some("target2".into()),
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     };
-    spec.forward_curve_id = "PROXY".into();
+    spec.forward_curve_id = Some("PROXY".into());
     let rate = RateSpec::Floating(spec)
-        .rate_for_period(spot, stub_end, 0.08493150684931507, fixing, &m)
+        .get_rate(Some(finstack_quant_cashflows::builder::TermRequest {
+            fixing_convention: None,
+            currency: finstack_quant_core::currency::Currency::EUR,
+            start: spot,
+            end: stub_end,
+            as_of: fixing,
+            market: &m,
+        }))
         .unwrap();
-    assert!((rate - 0.06).abs() < 1e-13);
+    assert!((rate.as_f64() - 0.06).abs() < 1e-13);
 }
 
 #[test]
 fn friday_sofr_quotes_the_weekend_and_obeys_monday_publication() {
-    use finstack_quant_cashflows::fixings::materialize_fixings;
+    use finstack_quant_cashflows::fixings::roll_fixings;
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::scalars::{SeriesExtrapolation, SeriesInterpolation};
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
@@ -2538,13 +2947,24 @@ fn friday_sofr_quotes_the_weekend_and_obeys_monday_publication() {
         Decimal::ZERO,
     );
     spec.rate_spec.index_id = "USD-SOFR".into();
-    spec.rate_spec.forward_curve_id = "USD-SOFR".into();
+    spec.rate_spec.forward_curve_id = Some("USD-SOFR".into());
     spec.rate_spec.fixing_calendar_id = Some("sofr".into());
-    spec.schedule.stub = StubKind::ShortBack;
+    spec.schedule.set_stub(StubKind::ShortBack);
     let mut b = CashFlowSchedule::builder();
     let _ = b
-        .principal(Money::new(100_000_000.0, Currency::USD).unwrap(), fri, sat)
-        .floating_cf(spec);
+        .principal(
+            Money::new(100_000_000.0, Currency::USD).unwrap(),
+            fri,
+            fri,
+            sat,
+        )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
     let fixing = ScalarTimeSeries::new(
         "FIXING:USD-SOFR",
         vec![(fri, 0.03)],
@@ -2576,15 +2996,25 @@ fn friday_sofr_quotes_the_weekend_and_obeys_monday_publication() {
     assert!(b.build(Some(&missing), Some(mon)).is_err());
     let projected = b.build(Some(&market), Some(fri)).unwrap();
     assert!(
-        materialize_fixings(&market, &projected.get_meta().projected_fixings, fri, mon)
+        roll_fixings(&market, &projected.get_meta().projected_fixings, fri, mon)
             .unwrap()
             .get_series("FIXING:USD-SOFR")
             .is_err()
     );
     let post_session = market
+        .insert_series(
+            finstack_quant_core::market_data::scalars::ScalarTimeSeries::new(
+                "FIXING:USD-SOFR",
+                vec![],
+                None,
+                finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+                finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+            )
+            .unwrap(),
+        )
         .with_published_fixings(fri, vec!["USD-SOFR".into()])
         .unwrap();
-    let rolled = materialize_fixings(
+    let rolled = roll_fixings(
         &post_session,
         &projected.get_meta().projected_fixings,
         fri,
@@ -2604,7 +3034,7 @@ fn friday_sofr_quotes_the_weekend_and_obeys_monday_publication() {
 }
 
 #[test]
-fn zero_lag_term_sofr_selects_the_published_business_date() {
+fn zero_lag_term_sofr_requires_a_publication_date_or_explicit_adjustment() {
     use finstack_quant_cashflows::builder::{RateSpec, term_reset_date};
     use finstack_quant_core::market_data::context::MarketContext;
     let holiday = date!(2024 - 01 - 15);
@@ -2619,7 +3049,7 @@ fn zero_lag_term_sofr_selects_the_published_business_date() {
     // T+2 for the Wednesday fixing skips Good Friday on the securities calendar.
     let (spot, index_maturity, _) = finstack_quant_cashflows::builder::term_index_interval(
         spec.rate_spec.index_id.as_str(),
-        spec.rate_spec.index_tenor,
+        None,
         spec.rate_spec.index_day_count,
         wednesday,
         (
@@ -2634,34 +3064,64 @@ fn zero_lag_term_sofr_selects_the_published_business_date() {
         (spot, index_maturity),
         (date!(2025 - 04 - 21), date!(2025 - 07 - 21))
     );
-    let rate = RateSpec::Floating(spec.rate_spec.clone())
-        .rate_for_period(holiday, maturity, 0.25277777777777777, as_of, &market)
-        .unwrap();
-    assert_eq!(rate, 0.05);
+    let rate = RateSpec::Floating(spec.rate_spec.clone());
+    let request = |start| finstack_quant_cashflows::builder::TermRequest {
+        fixing_convention: None,
+        currency: Currency::USD,
+        start,
+        end: maturity,
+        as_of,
+        market: &market,
+    };
+    assert!(
+        rate.get_rate(Some(request(holiday)))
+            .unwrap_err()
+            .to_string()
+            .contains("no publication")
+    );
+    assert_eq!(rate.get_rate(Some(request(following))).unwrap(), dec!(0.05));
     let mut builder = CashFlowSchedule::builder();
     let _ = builder
         .principal(
             Money::from((1_000_000_i64, Currency::USD)),
             holiday,
+            holiday,
             maturity,
         )
-        .floating_cf(spec);
-    let schedule = builder.build(Some(&market), Some(as_of)).unwrap();
-    let coupon = schedule
-        .get_flows()
-        .iter()
-        .find(|flow| flow.get_kind() == CFKind::Floating)
-        .unwrap();
-    assert_eq!(coupon.get_reset_date(), Some(following));
-    assert_eq!(coupon.get_rate(), Some(0.05));
-    let only_holiday = attach_fixings(MarketContext::new(), &[(holiday, 0.99)]);
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(spec)
+        .expect("valid floating cf");
     assert!(
         builder
-            .build(Some(&only_holiday), Some(as_of))
+            .build(Some(&market), Some(as_of))
             .unwrap_err()
             .to_string()
-            .contains("2024-01-16")
+            .contains("no publication")
     );
+
+    // An explicit product convention moves only the fixing. The original
+    // 91-day ACT/360 accrual remains unchanged through restoration.
+    let schedule = builder
+        .compile_plan()
+        .unwrap()
+        .with_term_fixing_convention(BusinessDayConvention::ModifiedFollowing)
+        .unwrap()
+        .project_as_of(&market, as_of)
+        .expect("explicit publication adjustment");
+    let wire = serde_json::to_string(&schedule).unwrap();
+    let restored: CashFlowSchedule =
+        serde_json::from_str(&wire).expect("retained fixing authority");
+    let coupon = restored.coupons().next().expect("one term coupon");
+    assert_eq!(coupon.get_reset_date(), Some(following));
+    assert_eq!(
+        coupon.get_accrual().as_ref().expect("coupon").get_start(),
+        holiday
+    );
+    assert!((coupon.get_amount().amount() - 12638.888888888889).abs() < 1e-8);
 
     // Good Friday is a US banking business day and a CME Term SOFR nonpublication day.
     let good_friday = date!(2025 - 04 - 18);

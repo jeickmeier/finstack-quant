@@ -432,7 +432,8 @@ fn test_cashflow_provider_trait() {
 
     // Act
     let flows =
-        finstack_quant_cashflows::CashflowProvider::dated_cashflows(&ilb, &ctx, as_of).unwrap();
+        finstack_quant_cashflows::CashflowProvider::get_settlements(&ilb, &ctx, as_of, as_of, true)
+            .unwrap();
 
     // Assert
     assert!(!flows.is_empty());

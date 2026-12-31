@@ -53,7 +53,7 @@ fn test_bond_cashflows_include_today_and_redeem_at_maturity() {
     let as_of = date!(2025 - 01 - 15);
 
     let cashflows = bond
-        .dated_cashflows(&market, as_of)
+        .get_settlements(&market, as_of, as_of, true)
         .expect("Failed to build cashflow schedule");
 
     // The public schedule includes the coupon due today. In 2028 and 2029

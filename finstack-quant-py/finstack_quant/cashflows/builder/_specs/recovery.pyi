@@ -3,151 +3,159 @@
 from __future__ import annotations
 
 from typing import Any
+from finstack_quant._factory_only import _FactoryOnly
 
-class RecoveryModelSpec:
+class RecoveryModelSpec(_FactoryOnly):
     """
     Recovery model specification for defaulted credit exposures.
 
-    Combines a recovery rate fraction with the lag between default and the
-    recovery cashflow.
+    Use either flat recovery or severity by default month, together with
+    the lag between default and the recovery cashflow.
 
     Examples
     --------
     >>> from finstack_quant.cashflows.builder import RecoveryModelSpec
-    >>> spec = RecoveryModelSpec(rate=0.40, recovery_lag=12)
-    >>> spec.recovery_lag
+    >>> spec = RecoveryModelSpec.constant(rate=0.40, lag_months=12)
+    >>> spec.get_lag_months()
     12
     """
 
-    def __init__(self, rate: float, recovery_lag: int) -> None:
+    @staticmethod
+    def constant(rate: float, lag_months: int) -> RecoveryModelSpec:
         """
-        Construct a recovery model with a rate and recovery lag.
+        Construct a constant model for recovery after default.
 
         Parameters
         ----------
         rate : float
-            Recovery rate as a fraction in ``[0.0, 1.0]`` (e.g. ``0.40``
-            for 40%).
-        recovery_lag : int
-            Number of months between default and the recovery cashflow.
-
-        Raises
-        ------
-        ValueError
-            If the rate is nonfinite or outside ``[0, 1]``.
-        OverflowError
-            If ``recovery_lag`` is outside the unsigned 32-bit integer range.
-        """
-        ...
-
-    @property
-    def rate(self) -> float:
-        """
-        Recovery rate as a fraction.
-
-        Returns
-        -------
-        float
-            The configured recovery rate, expected in ``[0.0, 1.0]``.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def recovery_lag(self) -> int:
-        """
-        Months between default and recovery cash receipt.
-
-        Returns
-        -------
-        int
-            The number of months between default and recovery cashflow.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    def with_severity_vector(self, severity_vector: list[float]) -> RecoveryModelSpec:
-        """
-        Return a copy carrying a seasoning-indexed severity vector.
-
-        Parameters
-        ----------
-        severity_vector : list[float]
-            Nonempty sequence of loss severities in ``[0, 1]``, starting at
-            month one. The last entry extends to later months, overriding
-            the flat severity ``1 - rate``.
+            Decimal recovery fraction of defaulted par in [0, 1].
+        lag_months : int
+            Calendar months from default to receipt, including zero.
 
         Returns
         -------
         RecoveryModelSpec
-            A new spec with the vector attached (this spec is unchanged).
+            Validated recovery assumptions for all default vintages.
 
         Raises
         ------
         TypeError
-            If ``severity_vector`` is not a sequence of numbers.
+            If any input has the wrong numeric type.
         ValueError
-            If the sequence is empty or any severity is nonfinite or outside ``[0, 1]``.
+            If the primary input is empty, nonfinite or outside the unit interval.
+        OverflowError
+            If the lag is outside unsigned 32-bit integers.
 
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import RecoveryModelSpec
-        >>> RecoveryModelSpec(0.4, 12).with_severity_vector([0.5, 0.6]).recovery_rate(1)
-        0.5
+        >>> RecoveryModelSpec.constant(0.4, 6).get_lag_months()
+        6
         """
         ...
 
-    @property
-    def severity_vector(self) -> list[float] | None:
+    @staticmethod
+    def vector(severity_by_month: list[float], lag_months: int) -> RecoveryModelSpec:
         """
-        Severity vector by seasoning month.
-
-        Returns
-        -------
-        list[float] | None
-            ``None`` when only ``rate`` applies.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    def recovery_rate(self, seasoning_months: int) -> float:
-        """
-        Recovery rate for the supplied seasoning.
+        Construct a vector model for recovery after default.
 
         Parameters
         ----------
-        seasoning_months : int
-            Months since origination of the defaulting balance
-            (1-indexed, ``>= 1``). Months past the vector end hold the last
-            entry.
+        severity_by_month : list[float]
+            Nonempty loss fractions in [0, 1], month one first, last held.
+        lag_months : int
+            Calendar months from default to receipt, including zero.
+
+        Returns
+        -------
+        RecoveryModelSpec
+            Validated recovery assumptions for all default vintages.
+
+        Raises
+        ------
+        TypeError
+            If any input has the wrong numeric type.
+        ValueError
+            If the primary input is empty, nonfinite or outside the unit interval.
+        OverflowError
+            If the lag is outside unsigned 32-bit integers.
+
+        Examples
+        --------
+        >>> from finstack_quant.cashflows.builder import RecoveryModelSpec
+        >>> RecoveryModelSpec.vector([0.5, 0.6], 6).get_lag_months()
+        6
+        """
+        ...
+
+    def get_rate(self, default_month: int) -> float:
+        """
+        Read the recovery fraction for a cohort at the time of economic default.
+
+        Parameters
+        ----------
+        default_month : int
+            Positive model month of default, independent of receipt lag.
 
         Returns
         -------
         float
-            ``1 - severity`` from the vector when present, else ``rate``.
+            Decimal recovery fraction in [0, 1], using a rounded complement when secondary.
 
         Raises
         ------
+        TypeError
+            If the month is not an integer.
         ValueError
-            If ``seasoning_months`` is ``0`` or the recovery specification is
-            invalid.
+            If the month is zero.
         OverflowError
-            If ``seasoning_months`` is outside the unsigned 32-bit range.
+            If the month is outside unsigned 32-bit integers.
+        """
+        ...
+
+    def get_severity(self, default_month: int) -> float:
+        """
+        Read the loss severity for a cohort at the time of economic default.
+
+        Parameters
+        ----------
+        default_month : int
+            Positive model month of default, independent of receipt lag.
+
+        Returns
+        -------
+        float
+            Decimal loss severity in [0, 1], using a rounded complement when secondary.
+
+        Raises
+        ------
+        TypeError
+            If the month is not an integer.
+        ValueError
+            If the month is zero.
+        OverflowError
+            If the month is outside unsigned 32-bit integers.
+        """
+        ...
+
+    def get_lag_months(self) -> int:
+        """
+        Read the lag between default and recovery cash receipt.
+
+        Returns
+        -------
+        int
+            Nonnegative lag in calendar months.
+
+        Notes
+        -----
+        Reading this stored value does not raise.
         """
         ...
 
     def validate(self) -> None:
         """
-        Check the base recovery rate and the complete severity curve, if supplied.
+        Recheck the selected flat recovery rate or the complete severity vector.
 
         Raises
         ------
@@ -174,7 +182,7 @@ class RecoveryModelSpec:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import RecoveryModelSpec
-        >>> isinstance(RecoveryModelSpec(0.4, 12).to_json(), str)
+        >>> isinstance(RecoveryModelSpec.constant(0.4, 12).to_json(), str)
         True
         """
         ...
@@ -203,7 +211,7 @@ class RecoveryModelSpec:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import RecoveryModelSpec
-        >>> value = RecoveryModelSpec(0.4, 12)
+        >>> value = RecoveryModelSpec.constant(0.4, 12)
         >>> RecoveryModelSpec.from_json(value.to_json()).to_json() == value.to_json()
         True
         """

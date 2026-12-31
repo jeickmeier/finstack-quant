@@ -489,14 +489,15 @@ class TrancheMetrics(_FactoryOnly):
         ...
 
     @property
-    def wal(self) -> float:
+    def wal(self) -> float | None:
         """
         Weighted-average life, in years.
 
         Returns
         -------
-        float
-            The weighted-average life.
+        float or None
+            ACT/365F years weighted by retired par on eligible payment dates,
+            or None if there are no eligible repayments.
 
         Notes
         -----
@@ -730,7 +731,7 @@ class TrancheMetrics(_FactoryOnly):
         Export as a single-row :class:`~finstack_quant.core.table.ArrowTable`.
 
         Columns: ``tranche_id``, ``currency``, ``pv``, ``clean_price_pct``,
-        ``dirty_price_pct``, ``accrued``, ``factor``, ``wal``, ``ytm``,
+        ``dirty_price_pct``, ``accrued``, ``factor``, ``wal`` (nullable), ``ytm``,
         ``z_spread_bp``, ``cs01``, ``spread_duration``, ``spread_convexity``,
         ``effective_duration``, ``effective_convexity``, ``target_price_pct``,
         ``wal_to_call``, ``z_spread_to_call_bp``, ``dm_to_call_bp``, ``dm_bp``.
@@ -753,7 +754,7 @@ class TrancheMetrics(_FactoryOnly):
         Export as a single-row pandas ``DataFrame``.
 
         Columns: ``tranche_id``, ``currency``, ``pv``, ``clean_price_pct``,
-        ``dirty_price_pct``, ``accrued``, ``factor``, ``wal``, ``ytm``,
+        ``dirty_price_pct``, ``accrued``, ``factor``, ``wal`` (nullable), ``ytm``,
         ``z_spread_bp``, ``cs01``, ``spread_duration``, ``spread_convexity``,
         ``effective_duration``, ``effective_convexity``, ``target_price_pct``,
         ``wal_to_call``, ``z_spread_to_call_bp``, ``dm_to_call_bp``, ``dm_bp`` --
@@ -964,7 +965,7 @@ class ScenarioTable(_FactoryOnly):
 
         Each cell is a dict with keys ``cpr`` (annual decimal), ``cdr``
         (annual decimal), ``severity`` (decimal), ``price`` (percentage of
-        current balance), ``wal`` (years), and ``writedown`` (units of
+        current balance), ``wal`` (ACT/365F years, null without repayments), and ``writedown`` (units of
         ``currency``). :func:`scenario_table_field_units` states these units.
 
         Returns
@@ -983,7 +984,7 @@ class ScenarioTable(_FactoryOnly):
         Export the evaluated cells as an :class:`~finstack_quant.core.table.ArrowTable`.
 
         Columns: ``tranche_id``, ``cpr``, ``cdr``, ``severity``, ``price``
-        (percentage of current balance), ``wal`` (years), ``writedown``
+        (percentage of current balance), ``wal`` (ACT/365F years, null without repayments), ``writedown``
         (currency units). One row per cell, in CPR-major then CDR then
         severity order -- the same cells and order as ``cells``.
 
@@ -1005,7 +1006,7 @@ class ScenarioTable(_FactoryOnly):
         Export the evaluated cells as a pandas ``DataFrame``.
 
         Columns: ``tranche_id``, ``cpr``, ``cdr``, ``severity``, ``price``
-        (percentage of current balance), ``wal`` (years), ``writedown``
+        (percentage of current balance), ``wal`` (ACT/365F years, null without repayments), ``writedown``
         (currency units). One row per cell, in CPR-major then CDR then
         severity order -- the same cells and order as ``cells``.
 

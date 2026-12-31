@@ -174,7 +174,7 @@ fn last_scheduled_payment(
 ) -> finstack_quant_core::Result<Option<Date>> {
     Ok(finstack_quant_cashflows::builder::build_periods(params)?
         .iter()
-        .map(|period| period.payment_date)
+        .map(|period| period.get_payment_date())
         .max())
 }
 
@@ -834,7 +834,7 @@ mod tests {
             )
             .expect("periods")
             .iter()
-            .map(|period| period.accrual_end)
+            .map(|period| period.get_accrual_end())
             .collect::<Vec<_>>()
         };
         assert_eq!(

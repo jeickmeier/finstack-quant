@@ -92,10 +92,10 @@ impl CompiledOisSwap {
         let fixed_sched = build_periods(fixed.schedule_params(swap.adjust_fixed_accrual_dates))?;
         let mut fixed_flows = Vec::with_capacity(fixed_sched.len());
         for period in fixed_sched {
-            if period.payment_date > as_of {
+            if period.get_payment_date() > as_of {
                 fixed_flows.push((
-                    period.payment_date,
-                    notional * fixed_rate * period.accrual_year_fraction,
+                    period.get_payment_date(),
+                    notional * fixed_rate * period.get_accrual_year_fraction(),
                 ));
             }
         }
@@ -105,15 +105,15 @@ impl CompiledOisSwap {
             swap.adjust_float_accrual_dates,
         ))?;
         let accrual_calendar = calendar_by_id_strict(float.calendar_or_weekends())?;
-        let final_period_end = float_sched.last().map(|p| p.accrual_end);
+        let final_period_end = float_sched.last().map(|p| p.get_accrual_end());
         let mut float_coupons = Vec::with_capacity(float_sched.len());
         for period in float_sched {
-            if period.payment_date <= as_of {
+            if period.get_payment_date() <= as_of {
                 continue;
             }
             let (accrual_start, accrual_end) = adjust_overnight_accrual_boundaries(
-                period.accrual_start,
-                period.accrual_end,
+                period.get_accrual_start(),
+                period.get_accrual_end(),
                 float.business_day_convention,
                 accrual_calendar,
             )?;
@@ -155,7 +155,7 @@ impl CompiledOisSwap {
                 return Ok(None);
             }
             let coupon_period = if float.day_count == DayCount::Act365L {
-                (period.accrual_start, period.accrual_end)
+                (period.get_accrual_start(), period.get_accrual_end())
             } else {
                 (accrual_start, accrual_end)
             };
@@ -163,7 +163,7 @@ impl CompiledOisSwap {
                 calendar: Some(cal),
                 frequency: Some(float.frequency),
                 coupon_period: Some(coupon_period),
-                end_is_termination_date: Some(Some(period.accrual_end) == final_period_end),
+                end_is_termination_date: Some(Some(period.get_accrual_end()) == final_period_end),
                 ..DayCountContext::default()
             };
             let accrual_yf = float
@@ -176,7 +176,7 @@ impl CompiledOisSwap {
                 fixing_start,
                 fixing_end,
                 cut_fixings,
-                payment_date: period.payment_date,
+                payment_date: period.get_payment_date(),
                 accrual_yf,
             });
         }

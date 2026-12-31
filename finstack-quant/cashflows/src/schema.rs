@@ -1,7 +1,7 @@
 //! JSON Schema registry owned by the cashflows crate.
 
-use crate::accrual::AccrualConfig;
 use crate::aggregation::PeriodAggregation;
+use crate::builder::Opening;
 use crate::builder::{
     AmortizationSpec, CashFlowSchedule, DefaultModelSpec, FeeSpec, FixedCouponSpec,
     FloatingCouponSpec, PrepaymentModelSpec, RecoveryModelSpec, ScheduleParams, StepUpCouponSpec,
@@ -11,7 +11,6 @@ use crate::sculpting::{
     CfadsAlignment, SculptedDebtResult, SculptingConstraints, SculptingRequest, TargetDscrSpec,
     sculpt_debt,
 };
-use crate::traits::ScheduleBuildOpts;
 use finstack_quant_core::{dates::Date, money::Money};
 fn coupon_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
     serialize_example(&example_fixed_coupon()?, "fixed coupon spec")
@@ -20,7 +19,7 @@ fn coupon_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
 /// The coupon shared by the coupon and build-spec examples.
 fn example_fixed_coupon() -> finstack_quant_core::Result<crate::builder::FixedCouponSpec> {
     Ok(crate::builder::FixedCouponSpec {
-        coupon_type: Default::default(),
+        coupon_type: crate::builder::CouponType::Cash,
         rate: "0.0425".parse().map_err(|error| {
             finstack_quant_core::Error::Internal(format!("parse example coupon rate: {error}"))
         })?,
@@ -31,7 +30,7 @@ fn example_fixed_coupon() -> finstack_quant_core::Result<crate::builder::FixedCo
 /// Canonical `PrepaymentModelSpec`: a flat 6% annual CPR.
 fn prepayment_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
     serialize_example(
-        &crate::builder::PrepaymentModelSpec::Constant { cpr: 0.06 },
+        &PrepaymentModelSpec::constant_cpr(0.06)?,
         "prepayment model spec",
     )
 }
@@ -59,52 +58,36 @@ fn schedule_params_examples() -> finstack_quant_core::Result<Vec<serde_json::Val
 
 /// The schedule shared by the schedule and coupon examples.
 fn example_schedule() -> finstack_quant_core::Result<crate::builder::ScheduleParams> {
-    Ok(crate::builder::ScheduleParams {
+    crate::builder::ScheduleParams::new(crate::builder::ScheduleParamsInput {
         frequency: finstack_quant_core::dates::Tenor::parse("6M").map_err(|error| {
             finstack_quant_core::Error::Internal(format!("parse example frequency: {error}"))
         })?,
         day_count: finstack_quant_core::dates::DayCount::ActActIsma,
         business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
-        calendar_id: "sifma".into(),
+        calendar_id: Some("sifma".into()),
         stub: Default::default(),
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: Default::default(),
     })
 }
 
 /// Canonical `RecoveryModelSpec`: 40% recovery, three-month lag.
 fn recovery_model_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
     serialize_example(
-        &crate::builder::RecoveryModelSpec {
-            rate: 0.40,
-            recovery_lag: 3,
-            severity_vector: None,
-        },
+        &RecoveryModelSpec::constant(0.40, 3)?,
         "recovery model spec",
     )
 }
 
-/// Canonical `AmortizationSpec`: the bullet default.
+/// Canonical `AmortizationSpec`: an explicit bullet.
 fn amortization_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    serialize_example(
-        &crate::builder::AmortizationSpec::default(),
-        "amortization spec",
-    )
+    serialize_example(&crate::builder::AmortizationSpec::None, "amortization spec")
 }
 
 /// Canonical `DefaultModelSpec`: a flat 2% annual CDR.
 fn default_model_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    serialize_example(
-        &crate::builder::DefaultModelSpec::Constant { cdr: 0.02 },
-        "default model spec",
-    )
-}
-
-/// Canonical `AccrualConfig`: linear cash-coupon quotation with no ex-coupon rule.
-fn accrual_config_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    serialize_example(&crate::accrual::AccrualConfig::default(), "accrual config")
+    serialize_example(&DefaultModelSpec::constant_cdr(0.02)?, "default model spec")
 }
 
 /// A one-year, USD 1mm, 4.25% semi-annual bullet bond.
@@ -114,13 +97,14 @@ fn example_build_spec() -> finstack_quant_core::Result<crate::json::CashflowSche
             finstack_quant_core::Error::Internal(format!("build example schedule date: {error}"))
         })
     };
-    Ok(crate::json::CashflowScheduleBuildSpec {
+    CashflowScheduleBuildSpec::new(crate::json::CashflowScheduleBuildInput {
         notional: crate::builder::Notional {
             initial: finstack_quant_core::money::Money::from((
                 1_000_000_i64,
                 finstack_quant_core::currency::Currency::USD,
             )),
-            amort: Default::default(),
+            opening_date: date(2025, time::Month::January, 15)?,
+            amort: crate::builder::AmortizationSpec::None,
         },
         issue_date: date(2025, time::Month::January, 15)?,
         maturity: date(2026, time::Month::January, 15)?,
@@ -130,7 +114,7 @@ fn example_build_spec() -> finstack_quant_core::Result<crate::json::CashflowSche
         payment_program: Vec::new(),
         fees: Vec::new(),
         principal_events: Vec::new(),
-        principal_exchange: Default::default(),
+        principal_exchange: crate::builder::PrincipalExchange::InitialAndFinal,
         prepayment_application_order: Default::default(),
         as_of: None,
     })
@@ -165,7 +149,9 @@ fn example_sculpting_request() -> finstack_quant_core::Result<SculptingRequest> 
         ],
         cfads_alignment: CfadsAlignment::Exact,
         target_dscr: TargetDscrSpec::Constant { dscr: 1.30 },
-        rate: crate::builder::RateSpec::Fixed { rate: 0.06 },
+        rate: crate::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
         schedule: example_schedule()?,
         periodic_fee_bp: rust_decimal::Decimal::ZERO,
         constraints: SculptingConstraints::default(),
@@ -194,28 +180,24 @@ fn cashflow_schedule_examples() -> finstack_quant_core::Result<Vec<serde_json::V
 fn period_aggregation_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
     let schedule = example_build_spec()?.build(None, None)?;
     let flows: Vec<(Date, Money)> = schedule
-        .flows
+        .get_flows()
         .iter()
         .map(|flow| (flow.get_date(), flow.get_amount()))
         .collect();
     let plan = finstack_quant_core::dates::build_periods("2025Q1..2026Q1", None)?;
     serialize_example(
-        &crate::aggregation::aggregate_by_period(&flows, plan.get_periods())?,
+        &crate::aggregation::aggregate_by_period(&flows, &plan)?,
         "period aggregation",
     )
 }
 
-/// Canonical `ScheduleBuildOpts`: a notional hint over default metadata.
-fn schedule_build_opts_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
+fn opening_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
+    let schedule = example_build_spec()?.build(None, None)?;
     serialize_example(
-        &crate::traits::ScheduleBuildOpts {
-            notional_hint: Some(finstack_quant_core::money::Money::from((
-                1_000_000_i64,
-                finstack_quant_core::currency::Currency::USD,
-            ))),
-            meta: Default::default(),
-        },
-        "schedule build opts",
+        schedule.get_opening().ok_or_else(|| {
+            finstack_quant_core::Error::Internal("missing principal example".into())
+        })?,
+        "opening",
     )
 }
 
@@ -224,16 +206,20 @@ fn floating_coupon_examples() -> finstack_quant_core::Result<Vec<serde_json::Val
     let spec: crate::builder::FloatingCouponSpec = serde_json::from_value(serde_json::json!({
         "rate_spec": {
             "index_id": "USD-SOFR-3M", "forward_curve_id": "USD-SOFR-3M",
-            "spread_bp": "150",
-            "reset_frequency": {"count": 3, "unit": "months"}
+            "spread_bp": "150", "reset_lag_days": 0,
+            "compounding":"simple", "gearing":"1","gearing_includes_spread":true, "reset_lag_days":2
         },
-        "frequency": {"count": 3, "unit": "months"},
-        "day_count": "act_360",
-        "business_day_convention": "modified_following",
-        "calendar_id": "nyse",
-        "stub": "none",
-        "end_of_month": false,
-        "payment_lag_days": 0
+        "coupon_type": "cash",
+        "schedule": {
+          "frequency": {"count": 3, "unit": "months"},
+          "day_count": "act_360",
+          "business_day_convention": "modified_following",
+          "calendar_id": "nyse",
+          "stub": "none",
+          "grid": "natural",
+          "payment_lag_days": 0,
+          "adjust_accrual_dates": false
+        }
     }))
     .map_err(|error| {
         finstack_quant_core::Error::Internal(format!("parse example floating coupon: {error}"))
@@ -254,7 +240,7 @@ fn step_up_coupon_examples() -> finstack_quant_core::Result<Vec<serde_json::Valu
                 finstack_quant_core::Error::Internal(format!("build example step date: {error}"))
             })?;
     let spec = crate::builder::StepUpCouponSpec {
-        coupon_type: Default::default(),
+        coupon_type: crate::builder::CouponType::Cash,
         initial_rate: parse("0.0425")?,
         step_schedule: vec![(step_date, parse("0.0525")?)],
         schedule: example_schedule()?,
@@ -278,17 +264,6 @@ fn serialize_example<T: serde::Serialize>(
 /// contract tests and the bindings all render from one definition. Render an
 /// entry with [`finstack_quant_core::schema::SchemaArtifact::generate`].
 pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
-    finstack_quant_core::schema_artifact!(
-        AccrualConfig,
-        "cashflow",
-        "accrual_config",
-        Input,
-        "Schedule-driven accrued-interest configuration."
-    )
-    .with_summary(
-        "Optional ex-coupon rule for linear quotation of the original cash coupon.",
-    )
-    .with_examples(accrual_config_examples),
     finstack_quant_core::schema_artifact!(
         AmortizationSpec,
         "cashflow",
@@ -363,7 +338,7 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Output,
         "Currency-preserving cashflow totals by reporting period."
     )
-    .with_summary("Per-period, per-currency cashflow totals keyed by period code.")
+    .with_summary("Complete reporting plan and sparse native-currency totals in plan and currency order.")
     .with_examples(period_aggregation_examples),
     finstack_quant_core::schema_artifact!(
         PrepaymentModelSpec,
@@ -384,16 +359,11 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
     .with_summary("Recovery rate and lag applied to defaulted balances.")
     .with_examples(recovery_model_examples),
     finstack_quant_core::schema_artifact!(
-        ScheduleBuildOpts,
-        "cashflow",
-        "schedule_build_opts",
-        Input,
-        "Schedule-level inputs for building a schedule from existing flows."
+        Opening, "cashflow","opening",Component,
+        "Dated principal opening."
     )
-    .with_summary(
-        "Notional hint and metadata stamped on a schedule built from dated or classified flows.",
-    )
-    .with_examples(schedule_build_opts_examples),
+    .with_summary("Exact balance before the opening date's movements and inclusive economic coverage.")
+    .with_examples(opening_examples),
     finstack_quant_core::schema_artifact!(
         ScheduleParams,
         "cashflow",

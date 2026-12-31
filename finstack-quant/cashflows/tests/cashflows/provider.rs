@@ -1,23 +1,22 @@
 //! Cashflow provider lifecycle, principal tracking and dated settlement output.
 
 use finstack_quant_cashflows::builder::{
-    CashFlowMeta, CashFlowSchedule, CashflowRepresentation, Notional,
+    CashFlowMeta, CashFlowSchedule, CashflowRepresentation, Opening,
 };
 use finstack_quant_cashflows::{
-    CashflowProvider, CashflowScheduleSource, DatedFlowJson, ScheduleBuildOpts,
-    schedule_from_classified_flows, schedule_from_dated_flows,
+    CashflowProvider, CashflowScheduleSource, DatedFlowJson, schedule_from_dated_flows,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use time::Month;
 
 #[test]
-fn dated_flows_rejects_invalid_principal_state() {
+fn from_flows_rejects_invalid_principal_state() {
     let date = Date::from_calendar_date(2025, Month::June, 15).expect("valid date");
-    let schedule = schedule_from_classified_flows(
+    let schedule = CashFlowSchedule::from_flows(
         vec![
             CashFlowParams::new(
                 date,
@@ -31,11 +30,12 @@ fn dated_flows_rejects_invalid_principal_state() {
             .build()
             .expect("valid cashflow"),
         ],
-        DayCount::Act360,
-        ScheduleBuildOpts {
-            notional_hint: Some(Money::from((100_i64, Currency::USD))),
-            ..Default::default()
-        },
+        Some(Opening {
+            opening_date: date,
+            balance: Money::from((100_i64, Currency::USD)),
+            through_date: date,
+        }),
+        CashFlowMeta::new(CashflowRepresentation::Contractual),
     );
     let error = schedule.expect_err("over-amortization must fail before publication");
     assert!(error.to_string().contains("repayments exceed outstanding"));
@@ -44,7 +44,7 @@ fn dated_flows_rejects_invalid_principal_state() {
 #[test]
 fn native_settlements_support_multiple_principal_currencies() {
     let date = Date::from_calendar_date(2025, Month::June, 15).expect("valid date");
-    let schedule = schedule_from_classified_flows(
+    let schedule = CashFlowSchedule::from_flows(
         vec![
             (
                 Money::from((100_i64, Currency::USD)),
@@ -63,14 +63,8 @@ fn native_settlements_support_multiple_principal_currencies() {
                 .expect("valid cashflow")
         })
         .collect(),
-        DayCount::Act360,
-        ScheduleBuildOpts {
-            notional_hint: Some(Money::from((100_i64, Currency::USD))),
-            meta: CashFlowMeta {
-                untracked_principal: true,
-                ..Default::default()
-            },
-        },
+        None,
+        CashFlowMeta::new(CashflowRepresentation::Contractual),
     )
     .expect("untracked native settlements");
     schedule
@@ -84,11 +78,13 @@ fn native_settlements_support_multiple_principal_currencies() {
         (date, Money::from((100_i64, Currency::USD))),
     ];
     assert_eq!(
-        schedule.dated_flows().expect("native settlements"),
+        schedule
+            .get_settlements(date, true)
+            .expect("native settlements"),
         expected
     );
     let decoded: Vec<DatedFlowJson> = schedule
-        .dated_flows()
+        .get_settlements(date, true)
         .expect("native settlements")
         .into_iter()
         .map(DatedFlowJson::from)
@@ -103,7 +99,7 @@ fn native_settlements_support_multiple_principal_currencies() {
 }
 
 #[test]
-fn dated_flows_omits_non_cash_state_and_matches_json() {
+fn settlements_omit_non_cash_state_and_match_json() {
     let date = Date::from_calendar_date(2025, Month::June, 15).expect("valid date");
     // The fixture independently identifies settlement and noncash rows.
     let rows = vec![
@@ -140,17 +136,20 @@ fn dated_flows_omits_non_cash_state_and_matches_json() {
         .build()
         .expect("writedown"),
     ];
-    let schedule = schedule_from_classified_flows(
+    let schedule = CashFlowSchedule::from_flows(
         rows,
-        DayCount::Act360,
-        ScheduleBuildOpts {
-            notional_hint: Some(Money::from((100_i64, Currency::USD))),
-            ..Default::default()
-        },
+        Some(Opening {
+            opening_date: date,
+            balance: Money::from((100_i64, Currency::USD)),
+            through_date: date,
+        }),
+        CashFlowMeta::new(CashflowRepresentation::Contractual),
     )
     .expect("valid schedule fixture");
 
-    let typed = schedule.dated_flows().expect("valid schedule");
+    let typed = schedule
+        .get_settlements(date, true)
+        .expect("valid schedule");
     assert_eq!(typed, vec![(date, Money::from((10_i64, Currency::USD)))]);
     let decoded: Vec<DatedFlowJson> = typed.iter().copied().map(DatedFlowJson::from).collect();
     assert_eq!(
@@ -176,7 +175,7 @@ impl CashflowScheduleSource for SuppliedSchedule {
 }
 
 #[test]
-fn dated_cashflows_matches_schedule_contents() {
+fn settlements_match_schedule_contents() {
     let curves = MarketContext::new();
     let d1 = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let d2 = Date::from_calendar_date(2025, Month::July, 1).expect("valid date");
@@ -187,15 +186,16 @@ fn dated_cashflows_matches_schedule_contents() {
     let raw = schedule_from_dated_flows(
         flows,
         CFKind::Fixed,
-        DayCount::Act365F,
-        ScheduleBuildOpts {
-            notional_hint: Some(Money::from((1_000_000_i64, Currency::USD))),
-            ..Default::default()
-        },
+        Some(Opening {
+            opening_date: d1,
+            balance: Money::from((1_000_000_i64, Currency::USD)),
+            through_date: d2,
+        }),
+        CashFlowMeta::new(CashflowRepresentation::Contractual),
     )
     .expect("dated input schedule");
     let dated_flows = SuppliedSchedule(raw)
-        .dated_cashflows(&curves, d1)
+        .get_settlements(&curves, d1, d1, true)
         .expect("should build flows");
     assert_eq!(dated_flows.len(), 2);
     assert_eq!(dated_flows[0].1.amount(), 100.0);
@@ -203,140 +203,63 @@ fn dated_cashflows_matches_schedule_contents() {
 }
 
 #[test]
-fn public_provider_owns_the_complete_cashflow_lifecycle() {
+fn provider_separates_information_date_from_payment_cutoff() {
     let curves = MarketContext::new();
-    let past = Date::from_calendar_date(2024, Month::December, 31).expect("valid date");
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let future = Date::from_calendar_date(2025, Month::February, 1).expect("valid date");
-    let flows = vec![
-        CashFlowParams::new(
-            future,
-            None,
-            Money::from((30_i64, Currency::USD)),
-            CFKind::Fixed,
-            0.0,
-            None,
-        )
-        .build()
-        .expect("valid cashflow"),
-        CashFlowParams::new(
-            future,
-            None,
-            Money::zero(Currency::USD),
-            CFKind::Pik,
-            0.0,
-            None,
-        )
-        .with_principal(Money::from((40_i64, Currency::USD)), future)
-        .build()
-        .expect("valid cashflow"),
-        CashFlowParams::new(
-            past,
-            None,
-            Money::from((10_i64, Currency::USD)),
-            CFKind::Fixed,
-            0.0,
-            None,
-        )
-        .build()
-        .expect("valid cashflow"),
-        CashFlowParams::new(
-            as_of,
-            None,
-            Money::from((20_i64, Currency::USD)),
-            CFKind::Fixed,
-            0.0,
-            None,
-        )
-        .build()
-        .expect("valid cashflow"),
-        CashFlowParams::new(
-            future,
-            None,
-            Money::zero(Currency::USD),
-            CFKind::DefaultedNotional,
-            0.0,
-            None,
-        )
-        .with_principal(Money::from((-50_i64, Currency::USD)), future)
-        .build()
-        .expect("valid cashflow"),
+    let early = time::macros::date!(2025 - 01 - 01);
+    let late = time::macros::date!(2025 - 07 - 01);
+    let rows = vec![
+        (early, Money::from((100_i64, Currency::USD))),
+        (late, Money::from((250_i64, Currency::USD))),
     ];
-    let raw = schedule_from_classified_flows(
-        flows,
-        DayCount::Act365F,
-        ScheduleBuildOpts {
-            notional_hint: Some(Money::from((100_i64, Currency::USD))),
-            meta: CashFlowMeta {
-                representation: CashflowRepresentation::Projected,
-                ..Default::default()
-            },
-        },
+    let raw = schedule_from_dated_flows(
+        rows.clone(),
+        CFKind::Fixed,
+        None,
+        CashFlowMeta::new(CashflowRepresentation::Contractual),
     )
-    .expect("classified input schedule");
-    let instrument = SuppliedSchedule(raw);
-    let schedule = instrument
-        .cashflow_schedule(&curves, as_of)
-        .expect("public schedule");
+    .unwrap();
+    let source = SuppliedSchedule(raw);
     assert_eq!(
-        schedule.get_meta().representation,
-        CashflowRepresentation::Projected
-    );
-    assert_eq!(schedule.get_flows().len(), 4);
-    assert_eq!(schedule.get_flows()[0].get_date(), as_of);
-    assert_eq!(
-        schedule.get_flows()[1].get_date(),
-        time::macros::date!(2025 - 02 - 01)
+        source.cashflow_schedule(&curves, late).unwrap().dates(),
+        vec![early, late]
     );
     assert_eq!(
-        schedule.get_flows()[2].get_date(),
-        time::macros::date!(2025 - 02 - 01)
+        source.get_settlements(&curves, late, early, true).unwrap(),
+        rows
     );
-    let capitalization = schedule
-        .get_flows()
-        .iter()
-        .find(|f| f.get_kind() == CFKind::Pik)
-        .expect("PIK principal movement");
-    assert_eq!(capitalization.get_amount().amount(), 0.0);
     assert_eq!(
-        capitalization
-            .get_principal_delta()
-            .expect("PIK delta")
-            .amount(),
-        40.0
+        source.get_settlements(&curves, early, late, true).unwrap(),
+        vec![(late, Money::from((250_i64, Currency::USD)))]
     );
-
-    let dated = instrument
-        .dated_cashflows(&curves, as_of)
-        .expect("dated cash settlements");
-    assert_eq!(dated.len(), 2);
-    assert_eq!(dated[0].1.amount(), 20.0);
-    assert_eq!(dated[1].1.amount(), 30.0);
+    assert!(
+        source
+            .get_settlements(&curves, late, late, false)
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
 fn empty_classified_schedule_preserves_non_default_representation() {
-    let schedule = schedule_from_classified_flows(
+    let schedule = CashFlowSchedule::from_flows(
         Vec::new(),
-        DayCount::Act365F,
-        ScheduleBuildOpts {
-            notional_hint: Some(Money::from((1_000_000_i64, Currency::USD))),
-            meta: CashFlowMeta {
-                representation: CashflowRepresentation::Placeholder,
-                ..Default::default()
-            },
-        },
+        Some(Opening {
+            opening_date: time::macros::date!(2025 - 01 - 01),
+            balance: Money::from((1_000_000_i64, Currency::USD)),
+            through_date: time::macros::date!(2025 - 01 - 01),
+        }),
+        CashFlowMeta::new(CashflowRepresentation::NoResidual),
     )
     .expect("valid schedule fixture");
     assert!(schedule.get_flows().is_empty());
     assert_eq!(
         schedule.get_meta().representation,
-        CashflowRepresentation::Placeholder
+        CashflowRepresentation::NoResidual
     );
 }
 
 #[test]
-fn schedule_from_dated_flows_uses_notional_hint() {
+fn schedule_from_dated_flows_uses_declared_balance() {
     let flows = vec![(
         Date::from_calendar_date(2025, Month::January, 1).expect("valid date"),
         Money::from((100_i64, Currency::USD)),
@@ -345,37 +268,34 @@ fn schedule_from_dated_flows_uses_notional_hint() {
     let schedule = schedule_from_dated_flows(
         flows,
         CFKind::Fixed,
-        DayCount::Act365F,
-        ScheduleBuildOpts {
-            notional_hint: Some(notional),
-            ..Default::default()
-        },
+        Some(Opening {
+            opening_date: time::macros::date!(2025 - 01 - 01),
+            balance: notional,
+            through_date: time::macros::date!(2025 - 01 - 01),
+        }),
+        CashFlowMeta::new(CashflowRepresentation::Contractual),
     )
     .expect("valid schedule");
-    assert_eq!(schedule.get_notional().initial.amount(), 5_000_000.0);
-    assert_eq!(schedule.get_notional().initial.currency(), Currency::USD);
+    assert_eq!(
+        schedule
+            .get_opening()
+            .expect("tracked principal")
+            .balance
+            .amount(),
+        5_000_000.0
+    );
+    assert_eq!(
+        schedule
+            .get_opening()
+            .expect("tracked principal")
+            .balance
+            .currency(),
+        Currency::USD
+    );
 }
 
 #[test]
-fn schedule_from_dated_flows_defaults_currency() {
-    let flows = vec![(
-        Date::from_calendar_date(2025, Month::January, 1).expect("valid date"),
-        Money::from((100_i64, Currency::EUR)),
-    )];
-    let schedule = schedule_from_dated_flows(
-        flows,
-        CFKind::Fixed,
-        DayCount::Thirty360,
-        ScheduleBuildOpts::default(),
-    )
-    .expect("valid schedule");
-    assert_eq!(schedule.get_notional().initial.amount(), 0.0);
-    assert_eq!(schedule.get_notional().initial.currency(), Currency::EUR);
-    assert_eq!(schedule.get_day_count(), DayCount::Thirty360);
-}
-
-#[test]
-fn schedule_from_classified_flows_preserves_kinds() {
+fn from_flows_preserves_kinds() {
     let date = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let flows = vec![
         {
@@ -398,13 +318,14 @@ fn schedule_from_classified_flows_preserves_kinds() {
         .expect("valid cashflow"),
     ];
 
-    let schedule = schedule_from_classified_flows(
+    let schedule = CashFlowSchedule::from_flows(
         flows,
-        DayCount::Act365F,
-        ScheduleBuildOpts {
-            notional_hint: Some(Money::from((100_i64, Currency::USD))),
-            ..Default::default()
-        },
+        Some(Opening {
+            opening_date: date,
+            balance: Money::from((100_i64, Currency::USD)),
+            through_date: date,
+        }),
+        CashFlowMeta::new(CashflowRepresentation::Contractual),
     )
     .expect("valid schedule fixture");
 
@@ -426,11 +347,12 @@ fn schedule_from_dated_flows_with_kind_applies_requested_kind() {
     let schedule = schedule_from_dated_flows(
         flows.clone(),
         CFKind::Fee,
-        DayCount::Act365F,
-        ScheduleBuildOpts {
-            notional_hint: Some(Money::from((100_i64, Currency::USD))),
-            ..Default::default()
-        },
+        Some(Opening {
+            opening_date: time::macros::date!(2025 - 01 - 01),
+            balance: Money::from((100_i64, Currency::USD)),
+            through_date: time::macros::date!(2025 - 01 - 01),
+        }),
+        CashFlowMeta::new(CashflowRepresentation::Contractual),
     )
     .expect("valid schedule");
 
@@ -441,15 +363,15 @@ fn schedule_from_dated_flows_with_kind_applies_requested_kind() {
     let error = schedule_from_dated_flows(
         flows,
         CFKind::Notional,
-        DayCount::Act365F,
-        ScheduleBuildOpts::default(),
+        None,
+        CashFlowMeta::new(CashflowRepresentation::Contractual),
     )
     .expect_err("principal kinds need explicit effects");
-    assert!(error.to_string().contains("explicit principal_delta"));
+    assert!(error.to_string().contains("full event details"));
 }
 
 #[test]
-fn schedule_from_classified_flows_preserves_notional_and_meta() {
+fn from_flows_preserves_opening_and_meta() {
     let date = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let flows = vec![
         CashFlowParams::new(
@@ -463,10 +385,11 @@ fn schedule_from_classified_flows_preserves_notional_and_meta() {
         .build()
         .expect("valid cashflow"),
     ];
-    let notional = Notional::par(250.0, Currency::USD).expect("valid notional fixture");
+    let notional = Money::from((250_i64, Currency::USD));
     let meta = CashFlowMeta {
+        coupon_calculations: Vec::new(),
+        retained_fixings: None,
         overnight_coupons: Vec::new(),
-        untracked_principal: false,
         projected_fixings: Vec::new(),
         representation: CashflowRepresentation::Contractual,
         calendar_ids: vec!["weekends_only".to_string()],
@@ -475,49 +398,26 @@ fn schedule_from_classified_flows_preserves_notional_and_meta() {
         maturity: None,
     };
 
-    let schedule = schedule_from_classified_flows(
+    let schedule = CashFlowSchedule::from_flows(
         flows,
-        DayCount::Act365F,
-        ScheduleBuildOpts {
-            notional_hint: Some(notional.initial),
-            meta: meta.clone(),
-        },
+        Some(Opening {
+            opening_date: date,
+            balance: notional,
+            through_date: date,
+        }),
+        meta.clone(),
     )
     .expect("valid schedule fixture");
 
     assert_eq!(
-        schedule.get_notional().initial.amount(),
-        notional.initial.amount()
+        schedule
+            .get_opening()
+            .expect("tracked principal")
+            .balance
+            .amount(),
+        notional.amount()
     );
     assert_eq!(schedule.get_meta().issue_date, meta.issue_date);
     assert_eq!(schedule.get_meta().commitment, meta.commitment);
     assert_eq!(schedule.get_meta().calendar_ids, meta.calendar_ids);
-}
-
-#[test]
-fn schedule_build_opts_wire_defaults_every_field_and_rejects_unknown_ones() {
-    let empty: ScheduleBuildOpts = serde_json::from_str("{}").expect("empty options parse");
-    assert!(empty.notional_hint.is_none());
-    assert_eq!(
-        empty.meta.representation,
-        CashflowRepresentation::Contractual
-    );
-    assert_eq!(
-        serde_json::to_value(&empty).expect("serialize")["meta"]["representation"],
-        "contractual"
-    );
-
-    let hinted: ScheduleBuildOpts =
-        serde_json::from_str(r#"{"notional_hint":{"amount":"250","currency":"USD"}}"#)
-            .expect("hint parses");
-    assert_eq!(
-        hinted.notional_hint,
-        Some(Money::from((250_i64, Currency::USD)))
-    );
-    let round_trip: ScheduleBuildOpts =
-        serde_json::from_value(serde_json::to_value(&hinted).expect("serialize"))
-            .expect("round trip");
-    assert_eq!(round_trip.notional_hint, hinted.notional_hint);
-
-    assert!(serde_json::from_str::<ScheduleBuildOpts>(r#"{"notional":1}"#).is_err());
 }

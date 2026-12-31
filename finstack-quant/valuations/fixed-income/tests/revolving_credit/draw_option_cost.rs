@@ -33,7 +33,14 @@ fn raw_cashflow_schedule_matches_independent_six_path_fixture() {
         .expect("stochastic schedule");
     let rows = schedule.get_flows();
     let balances = schedule.outstanding_by_date().expect("drawn stock");
-    assert_eq!(schedule.get_notional().initial.amount(), 10_000_000.0);
+    assert_eq!(
+        schedule
+            .get_opening()
+            .expect("tracked principal")
+            .balance
+            .amount(),
+        10_000_000.0
+    );
     assert_eq!(rows.len(), 61);
 
     // Deterministic Philox4x32-10 + OU schedule regression pin:
@@ -120,9 +127,11 @@ fn raw_cashflow_schedule_matches_independent_six_path_fixture() {
             0.0,
         ),
     ];
-    assert_eq!(balances.len(), principal.len());
-    for ((date, cash, delta, balance), (stock_date, stock)) in principal.into_iter().zip(&balances)
-    {
+    let (opening, changes) = balances.split_first().expect("opening balance");
+    assert_eq!(opening.0, AS_OF);
+    assert_eq!(opening.1.amount(), 10_000_000.0);
+    assert_eq!(changes.len(), principal.len());
+    for ((date, cash, delta, balance), (stock_date, stock)) in principal.into_iter().zip(changes) {
         assert_eq!(*stock_date, date);
         assert!((stock.amount() - balance).abs() < 1e-6, "{date}: {stock:?}");
         let row = rows

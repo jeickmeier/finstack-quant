@@ -1,7 +1,7 @@
 //! Term loan cashflow generation tests.
 
+use finstack_quant_cashflows::builder::CouponType;
 use finstack_quant_cashflows::builder::{AmortizationSpec, RateSpec};
-use finstack_quant_cashflows::builder::{CouponType, RollRule};
 use finstack_quant_cashflows::{CashflowProvider, CashflowScheduleSource};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -40,7 +40,9 @@ fn test_fixed_coupon_cashflows() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2026 - 01 - 01)) // 1 year
-        .rate(RateSpec::Fixed { rate: 0.05 }) // 5%
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        }) // 5%
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -61,7 +63,7 @@ fn test_fixed_coupon_cashflows() {
     // Act
     let market = build_market_context();
     let as_of = date!(2025 - 01 - 01);
-    let cashflows = loan.dated_cashflows(&market, as_of).unwrap();
+    let cashflows = loan.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // USD 10m bullet. The four ACT/360 quarters have 90, 91, 92 and 92 days.
     let expected = [
@@ -89,7 +91,9 @@ fn test_pik_interest_capitalization() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.08 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        })
         .frequency(Tenor::semi_annual())
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .day_count(DayCount::Act360)
@@ -110,7 +114,7 @@ fn test_pik_interest_capitalization() {
     // Act
     let market = build_market_context();
     let as_of = date!(2025 - 01 - 01);
-    let cashflows = loan.dated_cashflows(&market, as_of).unwrap();
+    let cashflows = loan.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // Offline decimal compounding of ten semiannual ACT/360 periods at 8%.
     // Only funding and the capitalized redemption settle in cash.
@@ -149,18 +153,20 @@ fn sculpted_pik_terms_replay_cash_and_principal_after_serialization() {
         ],
         cfads_alignment: CfadsAlignment::Exact,
         target_dscr: TargetDscrSpec::Constant { dscr: 1.30 },
-        rate: RateSpec::Fixed { rate: 0.07 },
-        schedule: ScheduleParams {
+        rate: RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(7, 2),
+        },
+        schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::annual(),
             business_day_convention: BusinessDayConvention::Unadjusted,
             stub: StubKind::None,
             day_count: DayCount::Thirty360,
-            calendar_id: "weekends_only".into(),
-            end_of_month: false,
+            calendar_id: Some("weekends_only".into()),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        },
+        })
+        .expect("valid schedule conventions"),
         periodic_fee_bp: rust_decimal::Decimal::ZERO,
         constraints: SculptingConstraints {
             non_negative_principal: false,
@@ -176,12 +182,12 @@ fn sculpted_pik_terms_replay_cash_and_principal_after_serialization() {
         .issue_date(request.issue_date)
         .maturity(request.maturity)
         .rate(request.rate)
-        .frequency(request.schedule.frequency)
+        .frequency(request.schedule.get_frequency())
         .quote_compounding(Compounding::Periodic(std::num::NonZeroU32::MIN))
-        .day_count(request.schedule.day_count)
+        .day_count(request.schedule.get_day_count())
         .yield_basis(YieldBasis::Act365F)
-        .business_day_convention(request.schedule.business_day_convention)
-        .stub(request.schedule.stub)
+        .business_day_convention(request.schedule.get_business_day_convention())
+        .stub(request.schedule.get_stub())
         .discount_curve_id(CurveId::from("USD-OIS"))
         .amortization(result.amortization)
         .attributes(Default::default())
@@ -194,8 +200,13 @@ fn sculpted_pik_terms_replay_cash_and_principal_after_serialization() {
         .cashflow_schedule(&MarketContext::new(), request.issue_date)
         .expect("rebuild from signed installments");
     assert_eq!(
-        replay.dated_flows().unwrap(),
-        result.schedule.dated_flows().unwrap()
+        replay
+            .get_settlements(finstack_quant_core::dates::Date::MIN, true)
+            .unwrap(),
+        result
+            .schedule
+            .get_settlements(finstack_quant_core::dates::Date::MIN, true)
+            .unwrap()
     );
     // Independent annual debt-service strip for 1.30 DSCR and 7% coupons.
     // The first payment covers only part of the cash interest.
@@ -269,7 +280,9 @@ fn test_fixed_amount_oid_prorated_across_draws() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.06 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -288,7 +301,7 @@ fn test_fixed_amount_oid_prorated_across_draws() {
         .unwrap();
 
     let market = build_market_context();
-    let flows = loan.dated_cashflows(&market, issue).unwrap();
+    let flows = loan.get_settlements(&market, issue, issue, true).unwrap();
 
     // Draw dates fall mid-quarter, so the only flows on those dates are the
     // funding legs. Pro-rata OID: 300k × 6/10 = 180k, 300k × 4/10 = 120k.
@@ -312,7 +325,9 @@ fn test_over_amortization_is_capped() {
         .notional_limit(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2026 - 01 - 01)) // 1 year, 4 quarterly periods
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -361,7 +376,9 @@ fn test_linear_amort_no_event_at_issue_date() {
         .notional_limit(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(maturity)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -421,7 +438,9 @@ fn test_percent_per_period_full_amort() {
         .notional_limit(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2026 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -473,7 +492,9 @@ fn test_percent_of_original_notional_flat_dollar() {
         .notional_limit(Money::new(notional, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2026 - 01 - 01)) // 1 year, 4 quarterly periods
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -534,7 +555,9 @@ fn test_flat_vs_geometric_amort_differ() {
             .notional_limit(Money::new(notional, Currency::USD).expect("valid money fixture"))
             .issue_date(date!(2025 - 01 - 01))
             .maturity(date!(2026 - 01 - 01))
-            .rate(RateSpec::Fixed { rate: 0.05 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            })
             .frequency(Tenor::quarterly())
             .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
             .day_count(DayCount::Act360)
@@ -604,7 +627,9 @@ fn test_ddtl_partial_draw_amort_uses_funded_amount() {
         .notional_limit(Money::new(commitment, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(date!(2026 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -671,7 +696,9 @@ fn test_commitment_fees_use_correct_kind() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(date!(2027 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -772,7 +799,7 @@ mod margin_stepup_period_semantics {
             .maturity(date!(2026 - 01 - 01))
             .rate(RateSpec::Floating(FloatingRateSpec {
                 index_id: "USD-SOFR".into(),
-                forward_curve_id: CurveId::from("USD-SOFR"),
+                forward_curve_id: Some(CurveId::from("USD-SOFR")),
                 spread_bp: Decimal::from(200),
                 gearing: Decimal::from(1),
                 gearing_includes_spread: true,
@@ -780,14 +807,15 @@ mod margin_stepup_period_semantics {
                 all_in_floor_bp: None,
                 all_in_cap_bp: None,
                 index_cap_bp: None,
-                overnight_index_constraints: Default::default(),
-                reset_frequency: Tenor::quarterly(),
-                index_tenor: None,
+                overnight_index_constraints: Some(
+                    finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
+                ),
                 reset_lag_days: 0,
                 fixing_calendar_id: Some("weekends_only".into()),
-                compounding: Some(finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
-                    lookback_days: 0,
-                }),
+                compounding:
+                    finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
+                        lookback_days: 0,
+                    },
                 overnight_basis: None,
                 index_day_count: None,
             }))
@@ -816,7 +844,9 @@ mod margin_stepup_period_semantics {
             .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
             .issue_date(date!(2025 - 01 - 01))
             .maturity(date!(2026 - 01 - 01))
-            .rate(RateSpec::Fixed { rate: 0.065 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(65, 3),
+            })
             .frequency(Tenor::quarterly())
             .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
             .day_count(DayCount::Act360)
@@ -953,6 +983,7 @@ mod month_end_coupon_grid {
         issue: Date,
         maturity: Date,
         stub: StubKind,
+        reset_frequency: Tenor,
         rate: RateSpec,
         covenants: TermLoanCovenantEvents,
     ) -> TermLoan {
@@ -964,6 +995,7 @@ mod month_end_coupon_grid {
             .maturity(maturity)
             .rate(rate)
             .frequency(Tenor::quarterly())
+            .reset_frequency_opt((reset_frequency != Tenor::quarterly()).then_some(reset_frequency))
             .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
@@ -981,14 +1013,13 @@ mod month_end_coupon_grid {
             .expect("loan")
     }
 
-    fn term_rate(index: &str, reset: Tenor) -> RateSpec {
+    fn term_rate(index: &str) -> RateSpec {
         let spec: FloatingRateSpec = serde_json::from_value(serde_json::json!({
             "index_id": index,
             "forward_curve_id": index,
             "spread_bp": "0",
-            "reset_frequency": reset,
-            "reset_lag_days": 2,
-        }))
+            "gearing": "1", "gearing_includes_spread": true, "compounding": "simple",
+            "reset_lag_days": 2}))
         .expect("rate spec");
         RateSpec::Floating(spec)
     }
@@ -1050,10 +1081,10 @@ mod month_end_coupon_grid {
         }
     }
 
-    /// The coupon to 28 February resets on 30 December and 30 January. The index
+    /// Monthly coupons reset on the 30th, including the period ending in February. The index
     /// falls to 3.75% on 26 December and to 3.50% on 27 January.
     #[test]
-    fn monthly_resets_keep_the_30th_in_the_february_coupon() {
+    fn monthly_coupons_keep_the_30th_before_february() {
         let index = "USD-SOFR-1M";
         let as_of = date!(2026 - 02 - 27);
         let market = market(index, date!(2025 - 11 - 03), as_of, |day| {
@@ -1075,7 +1106,8 @@ mod month_end_coupon_grid {
                 date!(2025 - 11 - 30),
                 date!(2026 - 11 - 30),
                 stub,
-                term_rate(index, Tenor::monthly()),
+                Tenor::monthly(),
+                term_rate(index),
                 TermLoanCovenantEvents::default(),
             );
             // 30, 31 and 29 days, USD 938,194.44 in all.
@@ -1160,13 +1192,15 @@ mod month_end_coupon_grid {
         let market_3m = market(index, date!(2024 - 12 - 02), as_of, |_| 0.04);
         for stub in [StubKind::None, StubKind::ShortFront, StubKind::ShortBack] {
             for (label, rate, covenants, amounts) in [
+                ("margin", term_rate(index), &margin, floating),
                 (
-                    "margin",
-                    term_rate(index, Tenor::quarterly()),
-                    &margin,
-                    floating,
+                    "pik",
+                    RateSpec::Fixed {
+                        rate: rust_decimal::Decimal::new(8, 2),
+                    },
+                    &pik,
+                    fixed,
                 ),
-                ("pik", RateSpec::Fixed { rate: 0.08 }, &pik, fixed),
             ] {
                 let expected: Vec<_> = quarters
                     .iter()
@@ -1175,7 +1209,14 @@ mod month_end_coupon_grid {
                     .collect();
                 assert_rows(
                     &interest(
-                        &loan(issue, maturity, stub, rate, covenants.clone()),
+                        &loan(
+                            issue,
+                            maturity,
+                            stub,
+                            Tenor::quarterly(),
+                            rate,
+                            covenants.clone(),
+                        ),
                         &market_3m,
                         as_of,
                     ),
@@ -1185,13 +1226,14 @@ mod month_end_coupon_grid {
             }
         }
 
-        // With monthly resets the same step could not be priced at all.
+        // Monthly earning periods retain their own anchored starts within quarterly payments.
         let index = "USD-SOFR-1M";
         let monthly = loan(
             issue,
             maturity,
             StubKind::ShortFront,
-            term_rate(index, Tenor::monthly()),
+            Tenor::monthly(),
+            term_rate(index),
             margin,
         );
         let rows = interest(
@@ -1236,7 +1278,9 @@ fn commitment_fees_are_paid_once_per_period_on_the_payment_date() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("money"))
         .issue_date(issue)
         .maturity(date!(2026 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -1289,7 +1333,9 @@ fn remaining_amortization_includes_same_date_pik() {
     loan.issue_date = date!(2025 - 01 - 01);
     loan.maturity = date!(2027 - 01 - 01);
     loan.notional_limit = Money::new(100.0, Currency::USD).unwrap();
-    loan.rate = RateSpec::Fixed { rate: 0.10 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(10, 2),
+    };
     loan.frequency = Tenor::annual();
     loan.day_count = DayCount::Thirty360;
     loan.business_day_convention = BusinessDayConvention::Unadjusted;

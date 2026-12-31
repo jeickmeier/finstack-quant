@@ -217,7 +217,7 @@ export function pricingReport(): string {
   const facility = example
     .toBuilder()
     .creditCurveId('CREDIT')
-    .rate({ fixed: { rate: 0.06 } })
+    .rate({ fixed: { rate: '0.06' } })
     .drawRepaySpec({
       stochastic: {
         utilization_process: { mean_reverting: { theta: 0.6, kappa: 1, sigma: 0.25 } },

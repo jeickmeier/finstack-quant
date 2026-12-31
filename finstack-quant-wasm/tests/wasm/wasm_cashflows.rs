@@ -13,19 +13,19 @@ use wasm_bindgen_test::*;
 fn accrued_interest(
     schedule_json: &str,
     as_of: &str,
-    config_json: Option<&str>,
+    first_ex_dates: &str,
 ) -> Result<f64, JsValue> {
     let schedule =
         cashflows::schedule::JsCashFlowSchedule::from_json(JsValue::from(schedule_json))?;
-    let config = config_json.map(js_sys::JSON::parse).transpose()?;
-    let money =
-        cashflows::accrual::accrued_interest_amount(&schedule, JsValue::from(as_of), config)?;
+    let money = cashflows::accrual::accrued_interest(
+        &schedule,
+        JsValue::from(as_of),
+        JsValue::from("USD"),
+        js_sys::JSON::parse(first_ex_dates)?,
+    )?;
     let text: String = js_sys::JSON::stringify(&money)?.into();
     let money: serde_json::Value = serde_json::from_str(&text).unwrap();
-    Ok(match &money["amount"] {
-        serde_json::Value::String(amount) => amount.parse().unwrap(),
-        amount => amount.as_f64().unwrap(),
-    })
+    Ok(money["amount"].as_str().unwrap().parse().unwrap())
 }
 
 fn cashflow_spec_json() -> String {
@@ -33,7 +33,9 @@ fn cashflow_spec_json() -> String {
         "notional": {
             "initial": {"amount": "1000000", "currency": "USD"},
             "amort": "none",
+            "opening_date": "2024-08-31",
         },
+        "principal_exchange": "initial_and_final",
         "issue_date": "2024-08-31",
         "maturity": "2025-08-31",
         "coupon_program": [{
@@ -41,13 +43,16 @@ fn cashflow_spec_json() -> String {
             "spec": {
               "coupon_type": "cash",
               "rate": "0.06",
-              "frequency": {"count": 12, "unit": "months"},
-              "day_count": "30_360",
-              "business_day_convention": "following",
-              "calendar_id": "weekends_only",
-              "stub": "none",
-              "end_of_month": false,
-              "payment_lag_days": 0,
+              "schedule": {
+                "frequency": {"count": 12, "unit": "months"},
+                "day_count": "30_360",
+                "business_day_convention": "following",
+                "calendar_id": "weekends_only",
+                "stub": "none",
+                "grid": "natural",
+                "payment_lag_days": 0,
+                "adjust_accrual_dates": false
+              },
             },
         }],
     })
@@ -80,7 +85,9 @@ fn floating_cashflow_spec_json() -> String {
         "notional": {
             "initial": {"amount": "1000000", "currency": "USD"},
             "amort": "none",
+            "opening_date": "2025-01-15",
         },
+        "principal_exchange": "initial_and_final",
         "issue_date": "2025-01-15",
         "maturity": "2026-01-15",
         "coupon_program": [{
@@ -95,20 +102,13 @@ fn floating_cashflow_spec_json() -> String {
                 "all_in_floor_bp": null,
                 "all_in_cap_bp": null,
                 "index_cap_bp": null,
-                "reset_frequency": {"count": 3, "unit": "months"},
+
                 "reset_lag_days": 0,
                 "fixing_calendar_id": null,
-                "compounding": null,
-                "overnight_basis": null,
-              },
+                "compounding": "simple",
+                "overnight_basis": null},
               "coupon_type": "cash",
-              "frequency": {"count": 3, "unit": "months"},
-              "day_count": "act_360",
-              "business_day_convention": "following",
-              "calendar_id": "weekends_only",
-              "stub": "none",
-              "end_of_month": false,
-              "payment_lag_days": 0,
+              "schedule": canonical_schedule_params_json(),
             },
         }],
     })
@@ -120,7 +120,9 @@ fn step_up_cashflow_spec_json() -> String {
         "notional": {
             "initial": {"amount": "1000000", "currency": "USD"},
             "amort": "none",
+            "opening_date": "2024-01-01",
         },
+        "principal_exchange": "initial_and_final",
         "issue_date": "2024-01-01",
         "maturity": "2026-01-01",
         "coupon_program": [{
@@ -129,18 +131,23 @@ fn step_up_cashflow_spec_json() -> String {
                 "coupon_type": "cash",
                 "initial_rate": "0.06",
                 "step_schedule": [["2025-01-01", "0.07"]],
-                "frequency": {"count": 12, "unit": "months"},
-                "day_count": "30_360",
-                "business_day_convention": "following",
-                "calendar_id": "weekends_only",
-                "stub": "none",
+                "schedule": {
+                  "frequency": {"count": 12, "unit": "months"},
+                  "day_count": "30_360",
+                  "business_day_convention": "following",
+                  "calendar_id": "weekends_only",
+                  "stub": "none",
+                  "grid": "natural",
+                  "adjust_accrual_dates": false,
+                  "payment_lag_days": 0
+                },
             },
         }],
         "payment_program": [{
             "kind": "program",
             "steps": [
-                {"date": "2025-01-01", "split": "pik"},
-                {"date": "2026-01-01", "split": "cash"},
+                {"until": "2025-01-01", "split": "pik"},
+                {"until": "2026-01-01", "split": "cash"},
             ],
         }],
     })
@@ -154,27 +161,21 @@ fn canonical_schedule_params_json() -> serde_json::Value {
         "business_day_convention": "following",
         "calendar_id": "weekends_only",
         "stub": "none",
-        "end_of_month": false,
+        "grid": "natural",
+        "adjust_accrual_dates": false,
         "payment_lag_days": 0,
     })
 }
 
-fn canonical_floating_coupon_json() -> serde_json::Value {
+fn canonical_floating_coupon_json(lag: u32) -> serde_json::Value {
     serde_json::json!({
         "rate_spec": {
             "index_id": "USD-SOFR-3M", "forward_curve_id": "USD-SOFR-3M",
             "spread_bp": "150",
-            "reset_frequency": {"count": 3, "unit": "months"},
-            "reset_lag_days": 0,
-        },
+            "gearing": "1", "gearing_includes_spread": true, "compounding": "simple",
+            "reset_lag_days": lag},
         "coupon_type": "cash",
-        "frequency": {"count": 3, "unit": "months"},
-        "day_count": "act_360",
-        "business_day_convention": "following",
-        "calendar_id": "weekends_only",
-        "stub": "none",
-        "end_of_month": false,
-        "payment_lag_days": 0,
+        "schedule": canonical_schedule_params_json(),
     })
 }
 
@@ -186,7 +187,9 @@ fn canonical_program_spec_json(
         "notional": {
             "initial": {"amount": "1000000", "currency": "USD"},
             "amort": "none",
+            "opening_date": "2025-01-01",
         },
+        "principal_exchange": "initial_and_final",
         "issue_date": "2025-01-01",
         "maturity": "2027-01-01",
         "coupon_program": coupon_program,
@@ -258,10 +261,10 @@ fn validate_schedule_json(schedule_json: &str) -> Result<String, JsValue> {
     schedule.to_json()
 }
 
-fn dated_flows_json(schedule_json: &str) -> Result<String, JsValue> {
+fn settlements_json(schedule_json: &str) -> Result<String, JsValue> {
     let schedule =
         cashflows::schedule::JsCashFlowSchedule::from_json(JsValue::from(schedule_json))?;
-    let flows = schedule.dated_flows()?;
+    let flows = schedule.get_settlements(JsValue::from("2024-08-31"), JsValue::TRUE)?;
     js_sys::JSON::stringify(&flows).map(String::from)
 }
 
@@ -274,16 +277,17 @@ fn cashflows_json_bridge_builds_accrues_and_prices_custom_bond() {
         serde_json::from_str::<serde_json::Value>(&schedule_json).unwrap(),
         serde_json::from_str::<serde_json::Value>(&validated).unwrap()
     );
-    let flows_json = dated_flows_json(&schedule_json).expect("dated flows");
+    let flows_json = settlements_json(&schedule_json).expect("dated flows");
     let flows: Vec<serde_json::Value> = serde_json::from_str(&flows_json).unwrap();
     let schedule: serde_json::Value = serde_json::from_str(&schedule_json).unwrap();
     assert_eq!(flows.len(), schedule["flows"].as_array().unwrap().len());
-    assert!(accrued_interest(&schedule_json, "2025-02-28", None).unwrap() > 0.0);
+    assert!(accrued_interest(&schedule_json, "2025-02-28", "[]").unwrap() > 0.0);
 
     let instrument_json = JsBond::from_cashflows(
         JsValue::from("CUSTOM-CF"),
         &cashflows::schedule::JsCashFlowSchedule::from_json(JsValue::from(&schedule_json))
             .expect("typed schedule"),
+        JsValue::from("30_360"),
         JsValue::from("{\"periodic\":4}"),
         JsValue::from("USD-OIS"),
         Some(JsValue::from(99.0)),
@@ -387,21 +391,23 @@ fn cashflows_json_bridge_builds_step_up_with_payment_program() {
 
 #[wasm_bindgen_test]
 fn cashflows_json_bridge_builds_fixed_to_float_and_explicit_windows() {
-    let mut fixed = canonical_schedule_params_json();
-    fixed["coupon_type"] = serde_json::json!("cash");
-    fixed["rate"] = serde_json::json!("0.04");
-    let fixed_to_float = canonical_program_spec_json(
-        serde_json::json!([{
-            "kind": "fixed_to_float",
-            "switch": "2026-01-01",
-            "fixed": fixed,
-            "floating": canonical_floating_coupon_json(),
-        }]),
-        serde_json::json!([]),
-    );
+    let fixed_to_float = |lag| {
+        canonical_program_spec_json(
+            serde_json::json!([{
+                "kind": "fixed_to_float",
+                "switch": "2026-01-01",
+                "fixed": {"coupon_type": "cash", "rate": "0.04", "schedule": canonical_schedule_params_json()},
+                "floating": canonical_floating_coupon_json(lag),
+            }]),
+            serde_json::json!([]),
+        )
+    };
     let market = floating_market_context_json();
-    let schedule = build_schedule_json(&fixed_to_float, Some(&market), Some("2025-01-15"))
-        .expect("fixed-to-float schedule builds");
+    let error = build_schedule_json(&fixed_to_float(0), Some(&market), Some("2025-01-15"))
+        .expect_err("New Year's Day has no Term SOFR publication");
+    assert!(format!("{error:?}").contains("no publication on 2026-01-01"));
+    let schedule = build_schedule_json(&fixed_to_float(2), Some(&market), Some("2025-01-15"))
+        .expect("T-2 fixed-to-float schedule builds");
     let schedule: serde_json::Value = serde_json::from_str(&schedule).expect("schedule parses");
     let kinds: std::collections::HashSet<_> = schedule["flows"]
         .as_array()
@@ -421,18 +427,14 @@ fn cashflows_json_bridge_builds_fixed_to_float_and_explicit_windows() {
                 "spec": {
                     "coupon_type": "cash",
                     "rate": "0.04",
-                    "frequency": {"count": 3, "unit": "months"},
-                    "day_count": "act_360",
-                    "business_day_convention": "following",
-                    "calendar_id": "weekends_only",
-                    "stub": "none",
+                    "schedule": canonical_schedule_params_json(),
                 },
             },
             {
                 "kind": "floating_window",
                 "start": "2026-01-01",
                 "end": "2027-01-01",
-                "spec": canonical_floating_coupon_json(),
+                "spec": canonical_floating_coupon_json(2),
             },
         ]),
         serde_json::json!([]),
@@ -449,11 +451,7 @@ fn cashflows_json_bridge_reports_overlapping_payment_windows() {
             "spec": {
                 "coupon_type": "cash",
                 "rate": "0.04",
-                "frequency": {"count": 3, "unit": "months"},
-                "day_count": "act_360",
-                "business_day_convention": "following",
-                "calendar_id": "weekends_only",
-                "stub": "none",
+                "schedule": canonical_schedule_params_json(),
             },
         }]),
         serde_json::json!([
@@ -477,22 +475,19 @@ fn cashflows_json_bridge_reports_overlapping_payment_windows() {
 }
 
 #[wasm_bindgen_test]
-fn cashflows_json_bridge_accepts_config_and_missing_quoted_clean_price_pct() {
+fn cashflows_json_bridge_accepts_ex_dates_and_missing_quoted_clean_price_pct() {
     let schedule_json =
         build_schedule_json(&cashflow_spec_json(), None, None).expect("schedule should build");
-    let config_json = serde_json::json!({
-        "ex_coupon": {"days_before_coupon": 5},
-    })
-    .to_string();
-
-    assert!(accrued_interest(&schedule_json, "2025-02-28", Some(&config_json)).unwrap() > 0.0);
-    assert!(accrued_interest(&schedule_json, "2025-08-29", Some(&config_json)).unwrap() < 0.0);
-    assert!(accrued_interest(&schedule_json, "2025-08-29", None).unwrap() > 0.0);
+    let first_ex_dates = r#"["2025-08-27"]"#;
+    assert!(accrued_interest(&schedule_json, "2025-02-28", first_ex_dates).unwrap() > 0.0);
+    assert!(accrued_interest(&schedule_json, "2025-08-29", first_ex_dates).unwrap() < 0.0);
+    assert!(accrued_interest(&schedule_json, "2025-08-29", "[]").unwrap() > 0.0);
 
     let instrument_json = JsBond::from_cashflows(
         JsValue::from("CUSTOM-CF-NO-QUOTE"),
         &cashflows::schedule::JsCashFlowSchedule::from_json(JsValue::from(&schedule_json))
             .expect("typed schedule"),
+        JsValue::from("30_360"),
         JsValue::from("{\"periodic\":1}"),
         JsValue::from("USD-OIS"),
         None,
@@ -510,9 +505,9 @@ fn cashflows_json_bridge_rejects_bad_inputs() {
         build_schedule_json(&cashflow_spec_json(), None, None).expect("schedule should build");
 
     assert!(validate_schedule_json("{not json").is_err());
-    assert!(accrued_interest(&schedule_json, "2025-02-30", None).is_err());
+    assert!(accrued_interest(&schedule_json, "2025-02-30", "[]").is_err());
     let obsolete = r#"{"frequency":{"count":12,"unit":"months"}}"#;
-    assert!(accrued_interest(&schedule_json, "2025-02-28", Some(obsolete)).is_err());
+    assert!(accrued_interest(&schedule_json, "2025-02-28", obsolete).is_err());
 }
 
 #[wasm_bindgen_test]
@@ -528,6 +523,8 @@ fn cashflows_json_bridge_rejects_amortization_over_notional() {
             "reset_date": null,
             "amount": {"amount": "1000011", "currency": "USD"},
             "kind": "amortization",
+            "principal_delta": {"amount": "-1000011", "currency": "USD"},
+            "principal_date": "2025-03-31",
             "accrual_factor": 0.0,
             "rate": null,
         }));

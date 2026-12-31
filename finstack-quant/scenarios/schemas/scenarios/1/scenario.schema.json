@@ -945,7 +945,7 @@
         }
       ]
     },
-    "DefaultModelSpec": {
+    "DefaultCurve": {
       "description": "Default curve shape.",
       "oneOf": [
         {
@@ -955,6 +955,8 @@
             "cdr": {
               "description": "Annual decimal CDR in `[0, 1]`.",
               "format": "double",
+              "maximum": 1.0,
+              "minimum": 0.0,
               "type": "number"
             },
             "curve": {
@@ -970,15 +972,17 @@
         },
         {
           "additionalProperties": false,
-          "description": "SDA standard curve: ramps to peak then declines",
+          "description": "SDA age profile only, excluding maturity and liquidation rules.",
           "properties": {
             "curve": {
-              "const": "sda",
+              "const": "sda_age",
               "type": "string"
             },
             "speed_multiplier": {
               "description": "Speed multiplier (1.0 = 100% SDA)",
               "format": "double",
+              "maximum": 166.66666666666666,
+              "minimum": 0.0,
               "type": "number"
             }
           },
@@ -992,35 +996,42 @@
           "additionalProperties": false,
           "description": "Explicit annual CDR for each month of seasoning; the last value is\nheld for later months.",
           "properties": {
-            "curve": {
-              "const": "vector",
-              "type": "string"
-            },
-            "monthly_cdr": {
+            "annual_cdr": {
               "description": "Annual CDR per month of seasoning as decimals, month 1 first.",
               "items": {
                 "format": "double",
+                "maximum": 1.0,
+                "minimum": 0.0,
                 "type": "number"
               },
+              "maxItems": 4294967295,
+              "minItems": 1,
               "type": "array"
+            },
+            "curve": {
+              "const": "vector",
+              "type": "string"
             }
           },
           "required": [
             "curve",
-            "monthly_cdr"
+            "annual_cdr"
           ],
           "type": "object"
         },
         {
           "additionalProperties": false,
-          "description": "Cumulative net loss curve (rating-agency ABS convention): losses as a\npercent of the original pool balance by month of seasoning, with a\nconstant loss severity. Defaults in month `t` are\n`Δloss_t / severity` of the original balance; see\n[`DefaultModelSpec::mdr_with_survival`] for the conversion to a\nmonthly rate on the surviving balance. Cumulative defaults may exceed\nthe original balance after replenishment or par build.",
+          "description": "Cumulative net loss curve: losses as a\npercent of the original pool balance by month of seasoning, with a\nconstant loss severity. Defaults in month `t` are\n`Δloss_t / severity` of the original balance; see\n[`DefaultModelSpec::mdr`] for the conversion to a\nmonthly rate on the surviving balance. Cumulative defaults may exceed\nthe original balance after replenishment or par build.",
           "properties": {
             "cumulative_net_loss_pct": {
               "description": "Cumulative net loss in percent of the original balance per month\nof seasoning (`1.5` = 1.5%), non-decreasing, month 1 first; the\nlast value is held.",
               "items": {
                 "format": "double",
+                "minimum": 0.0,
                 "type": "number"
               },
+              "maxItems": 4294967295,
+              "minItems": 1,
               "type": "array"
             },
             "curve": {
@@ -1030,6 +1041,8 @@
             "severity": {
               "description": "Loss severity as a decimal fraction of defaulted par in `(0, 1]`.",
               "format": "double",
+              "maximum": 1.0,
+              "minimum": 5e-324,
               "type": "number"
             }
           },
@@ -1042,19 +1055,24 @@
         },
         {
           "additionalProperties": false,
-          "description": "Rating-agency default timing: a lifetime cumulative default rate\nspread over the years of the pool's life. Defaults within a year\naccrue linearly by month.",
+          "description": "Default timing: a lifetime cumulative default rate\nspread over the years of the pool's life. Defaults within a year\naccrue linearly by month.",
           "properties": {
             "annual_weights": {
               "description": "Nonnegative relative weights by seasoning year. At least one weight must\nbe positive. For instance, `[1, 3]` allocates 25% and 75%.",
               "items": {
                 "format": "double",
+                "minimum": 0.0,
                 "type": "number"
               },
+              "maxItems": 357913941,
+              "minItems": 1,
               "type": "array"
             },
             "cumulative_default_rate": {
               "description": "Lifetime defaults as a decimal fraction of the original balance.",
               "format": "double",
+              "maximum": 1.0,
+              "minimum": 0.0,
               "type": "number"
             },
             "curve": {
@@ -1070,6 +1088,10 @@
           "type": "object"
         }
       ]
+    },
+    "DefaultModelSpec": {
+      "$ref": "#/$defs/DefaultCurve",
+      "description": "Immutable default assumptions, checked across the entire model horizon."
     },
     "HierarchyTarget": {
       "additionalProperties": false,
@@ -2135,7 +2157,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Replace the collateral prepayment, default and recovery assumptions of\nevery structured-credit deal and structured-credit note in the\ninstrument inventory.\n\nEach supplied spec replaces the deal's own; an omitted one is left as\nit is. At least one spec is required. A note is repriced on its deal\nwith the new assumptions; its identifier and tranche are kept.\n\n# Example\n```rust\nuse finstack_quant_cashflows::builder::{DefaultModelSpec, RecoveryModelSpec};\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::StructuredCreditAssumptions {\n    prepayment_spec: None,\n    default_spec: Some(DefaultModelSpec::constant_cdr(0.05).unwrap()),\n    recovery_spec: Some(RecoveryModelSpec::with_lag(0.25, 6).unwrap()),\n};\nassert_eq!(op.kind(), \"structured_credit_assumptions\");\n```",
+          "description": "Replace the collateral prepayment, default and recovery assumptions of\nevery structured-credit deal and structured-credit note in the\ninstrument inventory.\n\nEach supplied spec replaces the deal's own; an omitted one is left as\nit is. At least one spec is required. A note is repriced on its deal\nwith the new assumptions; its identifier and tranche are kept.\n\n# Example\n```rust\nuse finstack_quant_cashflows::builder::{DefaultModelSpec, RecoveryModelSpec};\nuse finstack_quant_scenarios::OperationSpec;\n\nlet op = OperationSpec::StructuredCreditAssumptions {\n    prepayment_spec: None,\n    default_spec: Some(DefaultModelSpec::constant_cdr(0.05).unwrap()),\n    recovery_spec: Some(RecoveryModelSpec::constant(0.25, 6).unwrap()),\n};\nassert_eq!(op.kind(), \"structured_credit_assumptions\");\n```",
           "properties": {
             "default_spec": {
               "anyOf": [
@@ -2352,16 +2374,18 @@
         }
       ]
     },
-    "PrepaymentModelSpec": {
-      "description": "Prepayment curve shape.",
+    "PrepaymentCurve": {
+      "description": "Curve parameters for inspection and risk transformations.\nOnly a validated [`PrepaymentModelSpec`] can evaluate mortality.",
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Constant CPR (no seasoning effect)",
+          "description": "Constant annual CPR.",
           "properties": {
             "cpr": {
-              "description": "Annual decimal CPR in `[0, 1]`.",
+              "description": "Annual decimal CPR in [0, 1].",
               "format": "double",
+              "maximum": 1.0,
+              "minimum": 0.0,
               "type": "number"
             },
             "curve": {
@@ -2377,15 +2401,16 @@
         },
         {
           "additionalProperties": false,
-          "description": "PSA standard curve: ramps to 6% CPR over 30 months",
+          "description": "PSA seasoning ramp to month 30, capped at 100% annual CPR.",
           "properties": {
             "curve": {
               "const": "psa",
               "type": "string"
             },
             "speed_multiplier": {
-              "description": "Speed multiplier (1.0 = 100% PSA)",
+              "description": "Nonnegative speed multiplier (1.0 = 100% PSA).",
               "format": "double",
+              "minimum": 0.0,
               "type": "number"
             }
           },
@@ -2397,21 +2422,23 @@
         },
         {
           "additionalProperties": false,
-          "description": "CMBS-style lockout: zero prepayment for an initial period, then constant CPR.\n\nCommercial mortgage-backed securities typically have prepayment lockout\nperiods (defeasance/yield maintenance) lasting 5-10 years, after which\nvoluntary prepayment resumes at the specified CPR.",
+          "description": "Zero prepayment for an initial period, followed by constant CPR.",
           "properties": {
             "curve": {
-              "const": "cmbs_lockout",
+              "const": "lockout",
               "type": "string"
             },
             "lockout_months": {
-              "description": "Number of months with zero prepayment (e.g., 60 for 5-year lockout)",
+              "description": "Initial number of months with zero prepayment.",
               "format": "uint32",
               "minimum": 0,
               "type": "integer"
             },
             "post_lockout_cpr": {
-              "description": "Annual decimal CPR after lockout, in `[0, 1]`.",
+              "description": "Annual decimal CPR after lockout, in [0, 1].",
               "format": "double",
+              "maximum": 1.0,
+              "minimum": 0.0,
               "type": "number"
             }
           },
@@ -2424,15 +2451,17 @@
         },
         {
           "additionalProperties": false,
-          "description": "ABS speed: each month a constant share of the *original* balance\nprepays, so the single-month mortality rises with seasoning,\n`SMM_t = ABS / (1 − ABS·(t − 1))` (Fabozzi, *Handbook of Fixed Income\nSecurities*, auto-loan ABS convention).",
+          "description": "ABS loan-count benchmark indexed by loan age.",
           "properties": {
             "curve": {
               "const": "abs",
               "type": "string"
             },
             "speed": {
-              "description": "Monthly prepayment as a decimal fraction of the original balance\n(`0.015` = 1.5% ABS).",
+              "description": "Monthly fraction of the original loan count in [0, 1].",
               "format": "double",
+              "maximum": 1.0,
+              "minimum": 0.0,
               "type": "number"
             }
           },
@@ -2444,28 +2473,36 @@
         },
         {
           "additionalProperties": false,
-          "description": "Explicit annual CPR for each month of seasoning; the last value is\nheld for later months.",
+          "description": "Annual CPR by applied month, holding the final entry thereafter.",
           "properties": {
+            "annual_cpr": {
+              "description": "Annual decimal CPRs, month one first.",
+              "items": {
+                "format": "double",
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              "maxItems": 4294967295,
+              "minItems": 1,
+              "type": "array"
+            },
             "curve": {
               "const": "vector",
               "type": "string"
-            },
-            "monthly_cpr": {
-              "description": "Annual CPR per month of seasoning as decimals, month 1 first.",
-              "items": {
-                "format": "double",
-                "type": "number"
-              },
-              "type": "array"
             }
           },
           "required": [
             "curve",
-            "monthly_cpr"
+            "annual_cpr"
           ],
           "type": "object"
         }
       ]
+    },
+    "PrepaymentModelSpec": {
+      "$ref": "#/$defs/PrepaymentCurve",
+      "description": "An immutable prepayment assumption. Every parameter is checked at construction\nand on deserialization, including rates that apply only to future months."
     },
     "RateBindingSpec": {
       "additionalProperties": false,
@@ -2508,38 +2545,77 @@
       ],
       "type": "object"
     },
-    "RecoveryModelSpec": {
-      "additionalProperties": false,
-      "description": "Recovery model specification.",
-      "properties": {
-        "rate": {
-          "description": "Recovery rate as fraction (0.0 to 1.0, e.g., 0.40 for 40%)",
-          "format": "double",
-          "type": "number"
-        },
-        "recovery_lag": {
-          "description": "Recovery lag in months",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "severity_vector": {
-          "description": "Loss severity (`1 − recovery`) by month of default as decimals in\n`[0, 1]`, month 1 first; the last value is held. When present it\nreplaces `rate` for defaults in that month.",
-          "items": {
-            "format": "double",
-            "type": "number"
+    "RecoveryCurve": {
+      "description": "Primary recovery input and its associated receipt lag.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Flat recovery fraction.",
+          "properties": {
+            "curve": {
+              "const": "constant",
+              "type": "string"
+            },
+            "lag_months": {
+              "description": "Unsigned calendar months after default.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rate": {
+              "description": "Primary recovery fraction in [0, 1].",
+              "format": "double",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            }
           },
-          "type": [
-            "array",
-            "null"
-          ]
+          "required": [
+            "curve",
+            "rate",
+            "lag_months"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Severity by month of default.",
+          "properties": {
+            "curve": {
+              "const": "vector",
+              "type": "string"
+            },
+            "lag_months": {
+              "description": "Unsigned calendar months after default.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "severity_by_month": {
+              "description": "Loss fractions in [0, 1], starting with month one and holding the last value.",
+              "items": {
+                "format": "double",
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              "maxItems": 4294967295,
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "curve",
+            "severity_by_month",
+            "lag_months"
+          ],
+          "type": "object"
         }
-      },
-      "required": [
-        "rate",
-        "recovery_lag"
-      ],
-      "type": "object"
+      ]
+    },
+    "RecoveryModelSpec": {
+      "$ref": "#/$defs/RecoveryCurve",
+      "description": "Immutable, validated assumptions with exactly one primary credit input."
     },
     "ResolutionMode": {
       "description": "Controls how shocks at multiple hierarchy levels combine for a single market target.",

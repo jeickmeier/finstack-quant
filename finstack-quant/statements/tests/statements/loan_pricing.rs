@@ -50,7 +50,9 @@ fn loan() -> FinancialStatementInstrument {
     loan.notional_limit = usd(10_000_000);
     loan.issue_date = ISSUE;
     loan.maturity = date!(2030 - 01 - 01);
-    loan.rate = RateSpec::Fixed { rate: 0.06 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(6, 2),
+    };
     loan.frequency = Tenor::quarterly();
     loan.day_count = DayCount::Thirty360;
     loan.business_day_convention = BusinessDayConvention::Unadjusted;
@@ -68,7 +70,9 @@ fn revolver() -> FinancialStatementInstrument {
     revolver.drawn = usd(4_000_000);
     revolver.issue_date = ISSUE;
     revolver.maturity = date!(2030 - 01 - 01);
-    revolver.rate = RateSpec::Fixed { rate: 0.06 };
+    revolver.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(6, 2),
+    };
     revolver.frequency = Tenor::quarterly();
     revolver.day_count = DayCount::Thirty360;
     revolver.business_day_convention = BusinessDayConvention::Unadjusted;

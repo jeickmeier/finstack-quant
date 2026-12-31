@@ -43,7 +43,9 @@ fn base_loan() -> TermLoan {
     loan.call_schedule = None;
     loan.credit_curve_id = None;
     loan.discount_curve_id = "D".into();
-    loan.rate = RateSpec::Fixed { rate: 0.1 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(1, 1),
+    };
     loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
     loan
 }
@@ -63,36 +65,30 @@ fn discount_market(as_of: Date) -> MarketContext {
         .expect("insert market curve")
 }
 
-fn overnight_loan(mode: FloatingLegCompounding) -> (TermLoan, MarketContext, Date) {
+fn loan_with_fixings(mode: FloatingLegCompounding) -> (TermLoan, MarketContext, Date) {
     let mut loan = base_loan();
     loan.maturity = date!(2025 - 04 - 01);
     loan.frequency = Tenor::quarterly();
     loan.day_count = DayCount::Act360;
-    let mut spec = FloatingRateSpec {
-        index_id: "USD-SOFR".into(),
-        forward_curve_id: "USD-SOFR".into(),
-        spread_bp: 0.into(),
+    let overnight = mode.is_overnight();
+    loan.rate = RateSpec::Floating(FloatingRateSpec {
+        index_id: "TEST-ON".into(),
+        forward_curve_id: Some("TEST-ON".into()),
+        spread_bp: Decimal::ZERO,
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
         index_floor_bp: None,
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: overnight
+            .then_some(OvernightIndexConstraintApplication::Daily),
         reset_lag_days: 0,
-        fixing_calendar_id: Some("sofr".into()),
-        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
-        overnight_basis: Some(DayCount::Act360),
-        index_day_count: None,
-    };
-    spec.index_id = "TEST-ON".into();
-    spec.forward_curve_id = "TEST-ON".into();
-    spec.reset_frequency = Tenor::quarterly();
-    spec.compounding = Some(mode);
-    spec.fixing_calendar_id = Some("weekends_only".into());
-    loan.rate = RateSpec::Floating(spec);
+        fixing_calendar_id: Some("weekends_only".into()),
+        compounding: mode,
+        overnight_basis: overnight.then_some(DayCount::Act360),
+        index_day_count: (!overnight).then_some(DayCount::Act360),
+    });
     let as_of = date!(2025 - 01 - 15);
     let daily_cont = 0.099_986_113_682_607_47;
     let forward =
@@ -149,7 +145,7 @@ fn seasoned_overnight_coupon_retains_observation_aggregation() {
             1_025_054.593_043_180_1,
         ),
     ] {
-        let (loan, market, as_of) = overnight_loan(mode);
+        let (loan, market, as_of) = loan_with_fixings(mode);
         let schedule = loan.cashflow_schedule(&market, as_of).expect("schedule");
         let row = schedule
             .get_flows()
@@ -173,7 +169,7 @@ fn seasoned_overnight_coupon_retains_observation_aggregation() {
 #[test]
 fn seasoned_compounded_coupon_matches_daily_product_and_tree() {
     let (mut loan, market, as_of) =
-        overnight_loan(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 });
+        loan_with_fixings(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 });
     // Same zero-lookback replay as the cashflow test above.
     let expected = 1_025_054.830_148_718_3;
     assert!((loan.value(&market, as_of).expect("value").amount() - expected).abs() < 1e-6);
@@ -190,7 +186,7 @@ fn seasoned_compounded_coupon_matches_daily_product_and_tree() {
 
 #[test]
 fn seasoned_term_reset_still_uses_the_single_contractual_fixing() {
-    let (loan, market, as_of) = overnight_loan(FloatingLegCompounding::Simple);
+    let (loan, market, as_of) = loan_with_fixings(FloatingLegCompounding::Simple);
     let pv = loan.value(&market, as_of).expect("term value").amount();
     assert!((pv - 1_002_500.0).abs() < 1e-6, "{pv}");
 }
@@ -201,7 +197,7 @@ fn seasoned_overnight_preserves_an_intraperiod_balance_change() {
         CashSweepEvent, TermLoanCovenantEvents,
     };
     let (mut loan, market, as_of) =
-        overnight_loan(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 });
+        loan_with_fixings(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 });
     loan.covenants = Some(TermLoanCovenantEvents {
         cash_sweeps: vec![CashSweepEvent {
             date: date!(2025 - 02 - 14),

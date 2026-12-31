@@ -1,8 +1,8 @@
 use super::state::SimulationState;
 use crate::structured_credit::types::{PoolState, StructuredCredit, Tranche};
 use finstack_quant_cashflows::builder::{
-    project_index_rate, rate_publication_date, term_index_interval, term_reset_date,
-    validate_projection_tenor,
+    RatePublication, project_index_rate, rate_publication_date, term_index_interval,
+    term_reset_date, validate_projection_tenor,
 };
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{
@@ -41,7 +41,8 @@ pub(crate) fn collateral_reset(
     reset_lag_days: i32,
     as_of: Date,
 ) -> Result<(Date, bool)> {
-    let fixing_date = term_reset_date(index_id, accrual_start, reset_lag_days, None, None)?;
+    let convention = RatePublication::resolve(index_id)?.get_term_market_convention();
+    let fixing_date = term_reset_date(index_id, accrual_start, reset_lag_days, convention, None)?;
     let publication = rate_publication_date(index_id, fixing_date)?;
     let published = publication < as_of
         || (publication == as_of && context.get_fixing_published(index_id, as_of));
@@ -279,13 +280,10 @@ pub(super) fn tranche_period_interest_due(
         tranche
             .day_count
             .year_fraction(dates.start, dates.end, DayCountContext::default())?;
-    let raw = tranche.coupon.rate_for_period(
-        dates.start,
-        dates.end,
-        accrual,
-        dates.valuation,
-        context,
-    )?;
+    let raw = tranche
+        .coupon
+        .get_rate(tranche.term_request(dates.start, dates.end, dates.valuation, Some(context))?)?
+        .as_f64();
     // Shift FLOATING tranche coupons onto the simulated rate path so a
     // floating-rate note's coupon and its discount factors move together. A
     // fixed coupon is contractual and unaffected. Floored at zero so a deeply

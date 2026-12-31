@@ -212,7 +212,9 @@ mod tests {
             90.0,
             TrancheSeniority::Senior,
             usd(9_000_000.0),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             date!(2030 - 01 - 01),
         )
         .expect("senior");
@@ -222,7 +224,9 @@ mod tests {
             100.0,
             TrancheSeniority::Equity,
             usd(1_000_000.0),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             date!(2030 - 01 - 01),
         )
         .expect("equity");
@@ -331,7 +335,9 @@ mod tests {
             .drawn(usd(10_000_000.0))
             .issue_date(closing)
             .maturity(maturity)
-            .rate(RateSpec::Fixed { rate: 0.06 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(6, 2),
+            })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())
@@ -357,7 +363,9 @@ mod tests {
                 10.0,
                 TrancheSeniority::Equity,
                 usd(1_000_000.0),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity,
             )
             .expect("equity"),
@@ -367,7 +375,9 @@ mod tests {
                 100.0,
                 TrancheSeniority::Senior,
                 usd(9_000_000.0),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity,
             )
             .expect("senior"),

@@ -53,10 +53,7 @@ use rust_decimal::Decimal;
 /// // 40% of each coupon capitalizes from the period starting 1 April.
 /// let election = CouponElection {
 ///     effective_date: date!(2025 - 04 - 01),
-///     coupon_type: CouponType::Split {
-///         cash_fraction: dec!(0.6),
-///         pik_fraction: dec!(0.4),
-///     },
+///     coupon_type: CouponType::split(dec!(0.6)).expect("cash share"),
 ///     pik_margin_step_bp: dec!(75),
 /// };
 /// assert_eq!(election.effective_date, date!(2025 - 04 - 01));
@@ -373,16 +370,14 @@ impl PrincipalPosting {
         }
     }
 
-    pub(crate) fn principal_event(&self) -> PrincipalEventSpec {
-        PrincipalEventSpec {
-            settlement_cash: Some(Money::zero(self.delta.currency())),
-            ..PrincipalEventSpec::new(
-                self.effective_date,
-                self.effective_date,
-                self.delta,
-                self.get_kind(),
-            )
-        }
+    pub(crate) fn principal_event(&self) -> finstack_quant_core::Result<PrincipalEventSpec> {
+        PrincipalEventSpec::new(
+            self.effective_date,
+            self.effective_date,
+            self.delta,
+            Money::zero(self.delta.currency()),
+            self.get_kind(),
+        )
     }
 }
 
@@ -642,8 +637,7 @@ pub(crate) fn apply_rate_and_margin_steps(
     use finstack_quant_cashflows::builder::{FloatingCouponSpec, RateSpec, StepUpCouponSpec};
     match rate {
         RateSpec::Fixed { rate } => {
-            let initial_rate = finstack_quant_core::decimal::f64_to_decimal(*rate)?
-                + base_delta_bp / Decimal::from(10_000);
+            let initial_rate = *rate + base_delta_bp / Decimal::from(10_000);
             let mut running_rate = initial_rate;
             let mut step_schedule = Vec::with_capacity(margin_deltas.len());
             for (date, delta_bp) in margin_deltas {
@@ -655,7 +649,7 @@ pub(crate) fn apply_rate_and_margin_steps(
                 initial_rate,
                 step_schedule,
                 schedule,
-            });
+            })?;
         }
         RateSpec::Floating(spec) => {
             // LSTA convention: a margin change takes effect from the start of
@@ -679,10 +673,27 @@ pub(crate) fn apply_rate_and_margin_steps(
                     schedule,
                 },
                 steps,
-            );
+            )?;
         }
     }
     Ok(())
+}
+
+/// Resolve loan-owned coupon or reset starts against the original contractual horizon.
+pub(crate) fn loan_period_starts(
+    schedule: &finstack_quant_cashflows::builder::ScheduleParams,
+    cadence: finstack_quant_core::dates::Tenor,
+    issue: Date,
+    maturity: Date,
+) -> finstack_quant_core::Result<Vec<Date>> {
+    use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
+    let mut params =
+        BuildPeriodsParams::from_schedule(schedule, issue, maturity, None, None, Some(true));
+    params.frequency = cadence;
+    Ok(build_periods(params)?
+        .into_iter()
+        .map(|period| period.get_accrual_start())
+        .collect())
 }
 
 #[cfg(test)]

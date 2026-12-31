@@ -109,8 +109,9 @@ impl PathTrancheMetrics {
             }
         }
 
-        let wal = crate::structured_credit::metrics::pricing::wal::future_repayment_life(
-            cashflows, as_of,
+        // The stochastic price above selects strictly future payments.
+        let wal = crate::structured_credit::metrics::pricing::wal::tranche_repayment_life(
+            cashflows, as_of, false,
         )?;
 
         Ok(Self {
@@ -195,11 +196,8 @@ impl TrancheScenarioStats {
             .sqrt();
         let es = expected_shortfall(&mut self.losses, ES_CONFIDENCE);
 
-        let wal = if self.paths_with_principal > 0 {
-            self.wal_sum / self.paths_with_principal as f64
-        } else {
-            0.0
-        };
+        let wal = (self.paths_with_principal > 0)
+            .then(|| self.wal_sum / self.paths_with_principal as f64);
         build_tranche_pricing_result(TranchePricingBuildArgs {
             tranche_id: self.tranche_id,
             seniority: self.seniority,
@@ -213,6 +211,7 @@ impl TrancheScenarioStats {
             es,
             wal,
             paths_with_principal: self.paths_with_principal,
+            total_paths: num_paths,
             credit_duration: self.duration_sum / paths,
             draw_option_cost: self.option_cost_stats.get_mean()?.unwrap_or(0.0),
         })
@@ -428,10 +427,8 @@ impl ScenarioCollector {
             .iter()
             .zip(by_idx)
             .map(|(tranche, metrics)| {
-                let (wal, paths_with_principal) = match metrics.wal {
-                    Some(w) => (w, total_paths),
-                    None => (0.0, 0),
-                };
+                let wal = metrics.wal;
+                let paths_with_principal = if wal.is_some() { total_paths } else { 0 };
                 build_tranche_pricing_result(TranchePricingBuildArgs {
                     tranche_id: tranche.id.to_string(),
                     seniority: tranche.seniority,
@@ -445,6 +442,7 @@ impl ScenarioCollector {
                     es: metrics.loss,
                     wal,
                     paths_with_principal,
+                    total_paths,
                     credit_duration: metrics.duration,
                     draw_option_cost: metrics.option_cost,
                 })
@@ -466,8 +464,9 @@ struct TranchePricingBuildArgs {
     mean_loss: f64,
     loss_std: f64,
     es: f64,
-    wal: f64,
+    wal: Option<f64>,
     paths_with_principal: usize,
+    total_paths: usize,
     credit_duration: f64,
     draw_option_cost: f64,
 }
@@ -490,8 +489,7 @@ fn build_tranche_pricing_result(args: TranchePricingBuildArgs) -> Result<Tranche
         Money::new(args.loss_std, args.currency)?,
         Money::new(args.es, args.currency)?,
     )
-    .with_wal(args.wal)
-    .with_paths_with_principal(args.paths_with_principal)
+    .with_wal(args.wal, args.paths_with_principal, args.total_paths)?
     .with_credit_duration(args.credit_duration)
     .with_draw_option_cost(Money::new(args.draw_option_cost, args.currency)?))
 }

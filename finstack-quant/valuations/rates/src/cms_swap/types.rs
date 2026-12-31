@@ -174,11 +174,13 @@ impl From<finstack_quant_cashflows::builder::SchedulePeriod> for FundingPeriod {
     ///   denotes a simple funding coupon observed on its accrual start.
     fn from(period: finstack_quant_cashflows::builder::SchedulePeriod) -> Self {
         Self {
-            accrual_start: period.accrual_start,
-            accrual_end: period.accrual_end,
-            payment_date: period.payment_date,
-            reset_date: period.reset_date.unwrap_or(period.accrual_start),
-            accrual_year_fraction: period.accrual_year_fraction,
+            accrual_start: period.get_accrual_start(),
+            accrual_end: period.get_accrual_end(),
+            payment_date: period.get_payment_date(),
+            reset_date: period
+                .get_reset_date()
+                .unwrap_or(period.get_accrual_start()),
+            accrual_year_fraction: period.get_accrual_year_fraction(),
         }
     }
 }
@@ -408,13 +410,14 @@ impl CmsSwap {
             frequency: cms_frequency,
             stub: StubKind::ShortFront,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id,
-            end_of_month: false,
+            calendar_id: Some(calendar_id),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             day_count,
             payment_lag_days: 0,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: Some(reference_conventions.fixing_calendar_id.as_str()),
             reset_lag_days: Some(reset_lag_days),
             adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
         })?;
 
         if cms_periods.is_empty() {
@@ -425,12 +428,12 @@ impl CmsSwap {
 
         let fixing_dates: Vec<Date> = cms_periods
             .iter()
-            .map(|p| p.reset_date.unwrap_or(p.accrual_start))
+            .map(|p| p.get_reset_date().unwrap_or(p.get_accrual_start()))
             .collect();
-        let payment_dates: Vec<Date> = cms_periods.iter().map(|p| p.payment_date).collect();
+        let payment_dates: Vec<Date> = cms_periods.iter().map(|p| p.get_payment_date()).collect();
         let accrual_fractions: Vec<f64> = cms_periods
             .iter()
-            .map(|p| p.accrual_year_fraction)
+            .map(|p| p.get_accrual_year_fraction())
             .collect();
 
         let funding_leg = match funding_leg {
@@ -444,13 +447,14 @@ impl CmsSwap {
                     frequency: cms_frequency,
                     stub: StubKind::ShortFront,
                     business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                    calendar_id,
-                    end_of_month: false,
+                    calendar_id: Some(calendar_id),
+                    grid: finstack_quant_core::dates::GridMode::Natural,
                     day_count: funding_day_count,
                     payment_lag_days: 0,
+                    end_is_termination_date: Some(true),
+                    fixing_calendar_id: None,
                     reset_lag_days: None,
                     adjust_accrual_dates: false,
-                    roll_rule: finstack_quant_cashflows::builder::RollRule::None,
                 })?;
                 FundingLeg::Fixed {
                     rate,
@@ -469,13 +473,14 @@ impl CmsSwap {
                     frequency: cms_frequency,
                     stub: StubKind::ShortFront,
                     business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                    calendar_id,
-                    end_of_month: false,
+                    calendar_id: Some(calendar_id),
+                    grid: finstack_quant_core::dates::GridMode::Natural,
                     day_count: funding_day_count,
                     payment_lag_days: 0,
+                    end_is_termination_date: Some(true),
+                    fixing_calendar_id: None,
                     reset_lag_days: None,
                     adjust_accrual_dates: false,
-                    roll_rule: finstack_quant_cashflows::builder::RollRule::None,
                 })?;
                 FundingLeg::Floating {
                     spread_bp,
@@ -859,15 +864,15 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsSwap {
                         Some(fixing_id),
                     )
                 {
-                    projected_fixings.push(finstack_quant_cashflows::fixings::ProjectedFixing {
-                        series_id: finstack_quant_core::market_data::fixings::fixing_series_id(
+                    projected_fixings.push(
+                        finstack_quant_cashflows::fixings::ProjectedFixing::new(
                             fixing_id.as_str(),
-                        ),
-                        date: fixing_date,
-                        value: Some(
+                            fixing_date,
                             super::pricer::cms_forward_and_ttf(self, market, as_of, fixing_date)?.0,
-                        ),
-                    });
+                            as_of,
+                            self.forward_curve_id.as_str(),
+                        )?,
+                    );
                 }
             }
         }
@@ -877,14 +882,27 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsSwap {
         } = &self.funding_leg
         {
             for flow in &funding_flows {
-                if let (Some(date), Some(accrual)) = (flow.get_reset_date(), &flow.get_accrual()) {
-                    projected_fixings.push(finstack_quant_cashflows::fixings::ProjectedFixing {
-                        series_id: finstack_quant_core::market_data::fixings::fixing_series_id(
+                if let Some(date) = flow.get_reset_date()
+                    && date >= as_of
+                {
+                    let raw = flow
+                        .get_accrual()
+                        .as_ref()
+                        .and_then(|a| a.get_projected_index_rate())
+                        .ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(
+                                "missing raw funding projection".into(),
+                            )
+                        })?;
+                    projected_fixings.push(
+                        finstack_quant_cashflows::fixings::ProjectedFixing::new(
                             forward_curve_id.as_str(),
-                        ),
-                        date,
-                        value: accrual.get_projected_index_rate(),
-                    });
+                            date,
+                            raw,
+                            as_of,
+                            forward_curve_id.as_str(),
+                        )?,
+                    );
                 }
             }
         }
@@ -893,17 +911,16 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsSwap {
             .into_iter()
             .chain(funding_flows)
             .collect();
-        finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            self.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(self.notional),
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    projected_fixings,
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                    ..Default::default()
-                },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta {
+                projected_fixings,
+                representation:
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )
     }
@@ -984,7 +1001,7 @@ mod tests {
             ));
 
         let flows = swap
-            .dated_cashflows(&market, as_of)
+            .get_settlements(&market, as_of, as_of, true)
             .expect("cms contractual schedule should build");
         let schedule = swap
             .cashflow_schedule(&market, as_of)

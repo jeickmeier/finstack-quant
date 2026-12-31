@@ -1,340 +1,232 @@
-//! Prepayment model specifications for credit instruments.
+//! Monthly prepayment assumptions for credit instruments.
 
 use super::vectors::{check_unit_vector, vector_at};
-use crate::builder::credit_rates::{check_speed, check_unit_interval};
+use crate::builder::credit_rates::{
+    PSA_RAMP_MONTHS, abs_to_smm, annual_to_monthly, benchmark_monthly, check_speed,
+    check_unit_interval,
+};
+use finstack_quant_core::{Error, Result};
 
-/// Prepayment curve shape.
+/// An immutable prepayment assumption. Every parameter is checked at construction
+/// and on deserialization, including rates that apply only to future months.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(try_from = "PrepaymentCurve")]
+#[schemars(!try_from)]
+pub struct PrepaymentModelSpec(PrepaymentCurve);
+
+/// Curve parameters for inspection and risk transformations.
+/// Only a validated [`PrepaymentModelSpec`] can evaluate mortality.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "curve", rename_all = "snake_case", deny_unknown_fields)]
-pub enum PrepaymentModelSpec {
-    /// Constant CPR (no seasoning effect)
+pub enum PrepaymentCurve {
+    /// Constant annual CPR.
     Constant {
-        /// Annual decimal CPR in `[0, 1]`.
+        /// Annual decimal CPR in [0, 1].
+        #[schemars(range(min = 0.0, max = 1.0))]
         cpr: f64,
     },
-    /// PSA standard curve: ramps to 6% CPR over 30 months
+    /// PSA seasoning ramp to month 30, capped at 100% annual CPR.
     Psa {
-        /// Speed multiplier (1.0 = 100% PSA)
+        /// Nonnegative speed multiplier (1.0 = 100% PSA).
+        #[schemars(range(min = 0.0))]
         speed_multiplier: f64,
     },
-    /// CMBS-style lockout: zero prepayment for an initial period, then constant CPR.
-    ///
-    /// Commercial mortgage-backed securities typically have prepayment lockout
-    /// periods (defeasance/yield maintenance) lasting 5-10 years, after which
-    /// voluntary prepayment resumes at the specified CPR.
-    CmbsLockout {
-        /// Number of months with zero prepayment (e.g., 60 for 5-year lockout)
+    /// Zero prepayment for an initial period, followed by constant CPR.
+    Lockout {
+        /// Initial number of months with zero prepayment.
         lockout_months: u32,
-        /// Annual decimal CPR after lockout, in `[0, 1]`.
+        /// Annual decimal CPR after lockout, in [0, 1].
+        #[schemars(range(min = 0.0, max = 1.0))]
         post_lockout_cpr: f64,
     },
-    /// ABS speed: each month a constant share of the *original* balance
-    /// prepays, so the single-month mortality rises with seasoning,
-    /// `SMM_t = ABS / (1 − ABS·(t − 1))` (Fabozzi, *Handbook of Fixed Income
-    /// Securities*, auto-loan ABS convention).
+    /// ABS loan-count benchmark indexed by loan age.
     Abs {
-        /// Monthly prepayment as a decimal fraction of the original balance
-        /// (`0.015` = 1.5% ABS).
+        /// Monthly fraction of the original loan count in [0, 1].
+        #[schemars(range(min = 0.0, max = 1.0))]
         speed: f64,
     },
-    /// Explicit annual CPR for each month of seasoning; the last value is
-    /// held for later months.
+    /// Annual CPR by applied month, holding the final entry thereafter.
     Vector {
-        /// Annual CPR per month of seasoning as decimals, month 1 first.
-        monthly_cpr: Vec<f64>,
+        /// Annual decimal CPRs, month one first.
+        #[schemars(
+            length(min = 1, max = 4_294_967_295u32),
+            inner(range(min = 0.0, max = 1.0))
+        )]
+        annual_cpr: Vec<f64>,
     },
 }
 
+impl TryFrom<PrepaymentCurve> for PrepaymentModelSpec {
+    type Error = Error;
+
+    fn try_from(curve: PrepaymentCurve) -> Result<Self> {
+        let model = Self(curve);
+        model.validate()?;
+        Ok(model)
+    }
+}
+
 impl PrepaymentModelSpec {
-    /// Calculate SMM (single-month mortality) for the supplied seasoning.
+    /// Explicit 100% PSA benchmark for products that select standard PSA.
+    pub const PSA_100: Self = Self(PrepaymentCurve::Psa {
+        speed_multiplier: 1.0,
+    });
+
+    /// Borrow the validated curve parameters for inspection.
+    pub fn curve(&self) -> &PrepaymentCurve {
+        &self.0
+    }
+
+    /// Return the conditional prepayment probability for one applied loan month.
     ///
-    /// # Formula
-    ///
-    /// For the constant curve, the method converts annual CPR to monthly SMM
-    /// using:
-    ///
-    /// `SMM = 1 - (1 - CPR)^(1/12)`
-    ///
-    /// For the PSA curve, the annual CPR is first derived from the seasoning:
-    ///
-    /// - months `1..=30`: `CPR = min(1.0, speed_multiplier * 0.06 * seasoning / 30)`
-    /// - months `> 30`: `CPR = min(1.0, speed_multiplier * 0.06)`
-    ///
-    /// For the CMBS lockout curve:
-    ///
-    /// - months `<= lockout_months`: `CPR = 0`
-    /// - months `> lockout_months`: `CPR = post_lockout_cpr`
-    ///
-    /// For the ABS curve the SMM is `speed / (1 − speed·(t − 1))` with
-    /// `t = seasoning >= 1`, capped at 1.0 once the original balance is
-    /// exhausted. For the vector curve the annual CPR is the entry for the
-    /// seasoning month (1-indexed; later months hold the last entry).
+    /// Annual CPR converts by twelve equal monthly survival steps. PSA uses
+    /// `min(speed_multiplier × min(month, 30) / 500, 1)`, preserving positive
+    /// survival immediately below the cap. ABS follows [`abs_to_smm`].
     ///
     /// # Arguments
     ///
-    /// * `seasoning_months` - Number of months since origination or pool start
-    ///   (`>= 1`).
-    ///
-    /// # Returns
-    ///
-    /// Monthly prepayment rate as a decimal.
+    /// * `month` - One-based applied loan month after the chosen seasoning origin.
+    ///   Products supply this index independently of payment-date adjustments.
     ///
     /// # Errors
     ///
-    /// Returns `Error::Validation` if:
-    /// - `seasoning_months == 0`
-    /// - the constant `cpr` or `post_lockout_cpr` is non-finite or outside `[0, 1]`
-    /// - the PSA `speed_multiplier` is non-finite (NaN/∞) or negative
-    /// - the ABS `speed` is outside `[0, 1]`
-    /// - the vector curve is empty or holds a value outside `[0, 1]`
-    ///
-    /// # References
-    ///
-    /// - `docs/REFERENCES.md#tuckman-serrat-fixed-income`
-    pub fn smm(&self, seasoning_months: u32) -> finstack_quant_core::Result<f64> {
-        self.validate()?;
-        if seasoning_months == 0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "seasoning_months must be >= 1".to_string(),
-            ));
+    /// Rejects month zero or a positive rate too small to resolve.
+    pub fn smm(&self, month: u32) -> Result<f64> {
+        if month == 0 {
+            return Err(Error::Validation("month must be >= 1".into()));
         }
-        let cpr = match self {
-            PrepaymentModelSpec::Constant { cpr } => *cpr,
-            PrepaymentModelSpec::Psa { speed_multiplier } => {
-                crate::builder::credit_rates::psa_cpr(*speed_multiplier, seasoning_months)?
+        match self.curve() {
+            PrepaymentCurve::Constant { cpr } => annual_to_monthly(*cpr),
+            PrepaymentCurve::Psa { speed_multiplier } => {
+                benchmark_monthly(*speed_multiplier, month.min(PSA_RAMP_MONTHS), 500)
             }
-            PrepaymentModelSpec::CmbsLockout {
+            PrepaymentCurve::Lockout {
                 lockout_months,
                 post_lockout_cpr,
             } => {
-                // Zero prepayment during lockout, then constant CPR
-                if seasoning_months <= *lockout_months {
-                    return Ok(0.0);
+                if month <= *lockout_months {
+                    Ok(0.0)
+                } else {
+                    annual_to_monthly(*post_lockout_cpr)
                 }
-                *post_lockout_cpr
             }
-            PrepaymentModelSpec::Abs { speed } => {
-                return crate::builder::credit_rates::abs_to_smm(*speed, seasoning_months);
+            PrepaymentCurve::Abs { speed } => abs_to_smm(*speed, month),
+            PrepaymentCurve::Vector { annual_cpr } => {
+                annual_to_monthly(vector_at(annual_cpr, month))
             }
-            PrepaymentModelSpec::Vector { monthly_cpr } => vector_at(monthly_cpr, seasoning_months),
-        };
-
-        use crate::builder::credit_rates::annual_to_monthly;
-        annual_to_monthly(cpr)
+        }
     }
 
-    fn checked(self) -> finstack_quant_core::Result<Self> {
-        self.validate()?;
-        Ok(self)
-    }
-
-    /// Validate the curve parameters without evaluating a particular month.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::Validation` for a constant or post-lockout CPR that is
-    /// non-finite or outside `[0, 1]`, a negative or non-finite PSA multiplier,
-    /// an ABS speed outside `[0, 1]`, or a vector curve that is empty or holds a
-    /// value outside `[0, 1]`. Post-lockout CPR is checked even during lockout.
-    pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        match self {
-            Self::Constant { cpr }
-            | Self::CmbsLockout {
+    /// Check every parameter including future vector entries and post-lockout CPR.
+    pub fn validate(&self) -> Result<()> {
+        match self.curve() {
+            PrepaymentCurve::Constant { cpr }
+            | PrepaymentCurve::Lockout {
                 post_lockout_cpr: cpr,
                 ..
             } => check_unit_interval("annual", *cpr),
-            Self::Psa { speed_multiplier } => check_speed("PSA", *speed_multiplier),
-            Self::Abs { speed } => check_unit_interval("abs speed", *speed),
-            Self::Vector { monthly_cpr } => check_unit_vector(monthly_cpr, "monthly_cpr"),
+            PrepaymentCurve::Psa { speed_multiplier } => check_speed("PSA", *speed_multiplier),
+            PrepaymentCurve::Abs { speed } => check_unit_interval("abs speed", *speed),
+            PrepaymentCurve::Vector { annual_cpr } => check_unit_vector(annual_cpr, "annual_cpr"),
         }
     }
 
-    /// Constant CPR (no curve).
+    /// Apply a fixed annual conditional rate at every loan age.
     ///
     /// # Arguments
     ///
-    /// * `cpr` - Annual constant prepayment rate as a decimal share.
-    ///
-    /// # Returns
-    ///
-    /// Prepayment model with no seasoning curve.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::Validation` if `cpr` is non-finite or outside `[0, 1]`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::PrepaymentModelSpec;
-    ///
-    /// let spec = PrepaymentModelSpec::constant_cpr(0.06)?;
-    /// assert!(spec.smm(12)? > 0.0);
-    /// # Ok::<(), finstack_quant_core::Error>(())
-    /// ```
-    pub fn constant_cpr(cpr: f64) -> finstack_quant_core::Result<Self> {
-        Self::Constant { cpr }.checked()
+    /// * `cpr` - Finite annual decimal probability in [0, 1].
+    pub fn constant_cpr(cpr: f64) -> Result<Self> {
+        PrepaymentCurve::Constant { cpr }.try_into()
     }
 
-    /// PSA curve with multiplier (1.0 = 100% PSA).
-    ///
-    /// The implementation uses the standard PSA ramp to a 6% annual CPR over
-    /// 30 months, then holds that terminal CPR flat (capping annual CPR at
-    /// `1.0` for high multipliers).
+    /// Apply the PSA ramp followed by its month-30 rate.
     ///
     /// # Arguments
     ///
-    /// * `speed_multiplier` - PSA speed multiplier, where `1.0` means 100% PSA.
-    ///
-    /// # Returns
-    ///
-    /// Prepayment model using the PSA seasoning curve.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::Validation` if the multiplier is non-finite or negative.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::PrepaymentModelSpec;
-    ///
-    /// let spec = PrepaymentModelSpec::psa(1.0)?;
-    /// assert!(spec.smm(30)? > spec.smm(1)?);
-    /// # Ok::<(), finstack_quant_core::Error>(())
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - `docs/REFERENCES.md#tuckman-serrat-fixed-income`
-    pub fn psa(speed_multiplier: f64) -> finstack_quant_core::Result<Self> {
-        Self::Psa { speed_multiplier }.checked()
+    /// * `speed_multiplier` - Finite nonnegative multiple of standard PSA (1 = 100%).
+    pub fn psa(speed_multiplier: f64) -> Result<Self> {
+        PrepaymentCurve::Psa { speed_multiplier }.try_into()
     }
 
-    /// CMBS-style lockout: zero prepayment for `lockout_months`, then constant CPR.
-    ///
-    /// This models the common CMBS pattern where commercial mortgage borrowers
-    /// face defeasance or yield maintenance penalties for an initial period,
-    /// effectively preventing voluntary prepayment.
+    /// Apply an initial period of zero prepayment, followed by constant CPR.
     ///
     /// # Arguments
     ///
-    /// * `lockout_months` - Number of months with zero prepayment (e.g., 60 for 5 years)
-    /// * `post_lockout_cpr` - Annual CPR after lockout expires (e.g., 0.10 for 10%)
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::Validation` if `post_lockout_cpr` is non-finite or outside
-    /// `[0, 1]`.
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::PrepaymentModelSpec;
-    ///
-    /// // 5-year lockout, then 10% CPR.
-    /// let spec = PrepaymentModelSpec::cmbs_with_lockout(60, 0.10)?;
-    /// assert_eq!(spec.smm(30)?, 0.0);
-    /// assert!(spec.smm(61)? > 0.0);
-    /// # Ok::<(), finstack_quant_core::Error>(())
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - `docs/REFERENCES.md#tuckman-serrat-fixed-income`
-    pub fn cmbs_with_lockout(
-        lockout_months: u32,
-        post_lockout_cpr: f64,
-    ) -> finstack_quant_core::Result<Self> {
-        Self::CmbsLockout {
+    /// * `lockout_months` - Number of initial monthly intervals with zero prepayment.
+    /// * `post_lockout_cpr` - Finite annual decimal CPR in [0, 1] after those intervals.
+    pub fn lockout(lockout_months: u32, post_lockout_cpr: f64) -> Result<Self> {
+        PrepaymentCurve::Lockout {
             lockout_months,
             post_lockout_cpr,
         }
-        .checked()
+        .try_into()
     }
 
-    /// ABS speed curve (auto-loan and consumer ABS convention).
-    ///
-    /// Every month the same share `speed` of the *original* balance prepays,
-    /// so the single-month mortality on the remaining balance rises with
-    /// seasoning: `SMM_t = speed / (1 − speed·(t − 1))`.
+    /// Apply the ABS loan-count benchmark.
     ///
     /// # Arguments
     ///
-    /// * `speed` - Monthly prepayment as a decimal fraction of the original
-    ///   balance (`0.015` = 1.5% ABS), in `[0, 1]`.
-    ///
-    /// # Returns
-    ///
-    /// Prepayment model using the ABS curve.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::Validation` if `speed` is non-finite or outside `[0, 1]`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::PrepaymentModelSpec;
-    ///
-    /// let spec = PrepaymentModelSpec::abs(0.015)?;
-    /// assert!((spec.smm(1)? - 0.015).abs() < 1e-15);
-    /// assert!(spec.smm(36)? > spec.smm(1)?);
-    /// # Ok::<(), finstack_quant_core::Error>(())
-    /// ```
-    ///
-    /// # References
-    ///
-    /// - Fabozzi, F. J. (ed.), *The Handbook of Fixed Income Securities*,
-    ///   auto-loan ABS prepayment conventions.
-    pub fn abs(speed: f64) -> finstack_quant_core::Result<Self> {
-        Self::Abs { speed }.checked()
+    /// * `speed` - Monthly share of the original loan count in [0, 1].
+    pub fn abs(speed: f64) -> Result<Self> {
+        PrepaymentCurve::Abs { speed }.try_into()
     }
 
-    /// Explicit annual CPR per month of seasoning (the last value is held).
+    /// Set annual CPR for each loan month, holding the last rate thereafter.
     ///
     /// # Arguments
     ///
-    /// * `monthly_cpr` - Annual CPR per seasoning month as decimals in
-    ///   `[0, 1]`, month 1 first; must be non-empty.
-    ///
-    /// # Returns
-    ///
-    /// Prepayment model using the vector curve.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::Validation` if the vector is empty or holds a value outside
-    /// `[0, 1]`.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::PrepaymentModelSpec;
-    ///
-    /// let spec = PrepaymentModelSpec::vector(vec![0.02, 0.04, 0.06])?;
-    /// assert_eq!(spec.smm(3)?, spec.smm(12)?);
-    /// # Ok::<(), finstack_quant_core::Error>(())
-    /// ```
-    pub fn vector(monthly_cpr: Vec<f64>) -> finstack_quant_core::Result<Self> {
-        Self::Vector { monthly_cpr }.checked()
+    /// * `annual_cpr` - One to u32::MAX finite annual decimal probabilities in
+    ///   [0, 1], in month order starting with month one.
+    pub fn vector(annual_cpr: Vec<f64>) -> Result<Self> {
+        PrepaymentCurve::Vector { annual_cpr }.try_into()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::PrepaymentModelSpec;
+    use super::*;
 
     #[test]
-    fn lockout_validation_checks_the_post_lockout_cpr() {
-        for lockout_months in [0, 30, 60, u32::MAX] {
+    fn lockout_and_vector_boundaries() -> Result<()> {
+        for months in [0, 30, 60, u32::MAX] {
             for cpr in [-0.1, 1.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-                assert!(PrepaymentModelSpec::cmbs_with_lockout(lockout_months, cpr).is_err());
+                assert!(PrepaymentModelSpec::lockout(months, cpr).is_err());
             }
-            for cpr in [0.0, 0.1, 1.0] {
-                PrepaymentModelSpec::cmbs_with_lockout(lockout_months, cpr)
-                    .expect("valid post-lockout CPR");
-            }
+        }
+        assert_eq!(PrepaymentModelSpec::lockout(0, 1.)?.smm(1)?, 1.);
+        assert_eq!(
+            PrepaymentModelSpec::lockout(u32::MAX, 1.)?.smm(u32::MAX)?,
+            0.
+        );
+        for model in [
+            PrepaymentModelSpec::constant_cpr(0.)?,
+            PrepaymentModelSpec::lockout(12, 0.06)?,
+            PrepaymentModelSpec::psa(0.)?,
+            PrepaymentModelSpec::abs(0.)?,
+            PrepaymentModelSpec::vector(vec![0.0, 0.06])?,
+        ] {
+            assert!(model.smm(0).is_err());
+        }
+        let lockout = PrepaymentModelSpec::lockout(12, 0.06)?;
+        assert_eq!(lockout.smm(12)?, 0.);
+        assert!((lockout.smm(13)? - 0.005143012831822946).abs() < 1e-16);
+        let vector = PrepaymentModelSpec::vector(vec![0.0, 0.06])?;
+        assert_eq!(vector.smm(1)?, 0.);
+        assert!((vector.smm(u32::MAX)? - 0.005143012831822946).abs() < 1e-16);
+        Ok(())
+    }
+
+    #[test]
+    fn restore_rejects_invalid_future_entries_and_obsolete_fields() {
+        for wire in [
+            r#"{"curve":"vector","annual_cpr":[0,0.2,1.1]}"#,
+            r#"{"curve":"vector","monthly_cpr":[0.2]}"#,
+            r#"{"curve":"lockout","lockout_months":60,"post_lockout_cpr":-0.1}"#,
+            r#"{"curve":"cmbs_lockout","lockout_months":60,"post_lockout_cpr":0.1}"#,
+            r#"{"curve":"constant","cpr":0.1,"speed":0.2}"#,
+        ] {
+            assert!(serde_json::from_str::<PrepaymentModelSpec>(wire).is_err());
         }
     }
 }

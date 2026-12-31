@@ -15,8 +15,9 @@ full build pipeline as well.
 
 Examples
 --------
->>> from finstack_quant.cashflows.builder import Notional
->>> Notional.par(1_000_000.0, "USD").initial.amount
+>>> from finstack_quant.cashflows.builder import AmortizationSpec, Notional
+>>> from finstack_quant.core.money import Money
+>>> Notional(Money(1_000_000.0, "USD"), "2025-01-15", AmortizationSpec.NONE).initial.amount
 1000000.0
 
 """
@@ -51,7 +52,6 @@ from finstack_quant.cashflows.builder._specs.prepayment import PrepaymentModelSp
 from finstack_quant.cashflows.builder._specs.recovery import RecoveryModelSpec as RecoveryModelSpec
 from finstack_quant.cashflows.builder._specs.schedule import (
     PrincipalExchange as PrincipalExchange,
-    RollRule as RollRule,
     ScheduleParams as ScheduleParams,
 )
 
@@ -80,7 +80,6 @@ __all__ = [
     "PrepaymentModelSpec",
     "PrincipalExchange",
     "RecoveryModelSpec",
-    "RollRule",
     "ScheduleParams",
     "StepUpCouponSpec",
     "abs_to_smm",

@@ -140,7 +140,7 @@ pub fn compute_quotes(
 
     // Quote normalization (clean/dirty conversion) must use accrued at quote/settlement date.
     let quote_ctx = QuoteDateContext::new(&bond_for_metrics, market, as_of)?;
-    let accrued_currency = quote_ctx.accrued_at_quote_date;
+    let accrued_currency = quote_ctx.accrued_at_quote_date()?;
 
     // 1) Stamp the quote input into the corresponding settlement-price driver,
     //    validate it through the canonical bond boundary, and normalize it

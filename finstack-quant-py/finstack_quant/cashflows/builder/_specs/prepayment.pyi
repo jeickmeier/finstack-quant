@@ -10,7 +10,7 @@ class PrepaymentModelSpec(_FactoryOnly):
     Prepayment rate model used to project prepayments across a pool.
 
     Constructed via named factories (:meth:`constant_cpr`, :meth:`psa`,
-    :meth:`cmbs_with_lockout`) mirroring the Rust curve
+    :meth:`lockout`) mirroring the Rust curve
     presets.
 
     Examples
@@ -55,6 +55,9 @@ class PrepaymentModelSpec(_FactoryOnly):
         """
         PSA (Public Securities Association) seasoning curve.
 
+        Annual CPR rises through loan month 30, then stays flat. Scaling
+        the benchmark by the supplied speed caps annual CPR at one.
+
         Parameters
         ----------
         speed_multiplier : float
@@ -79,9 +82,9 @@ class PrepaymentModelSpec(_FactoryOnly):
         ...
 
     @staticmethod
-    def cmbs_with_lockout(lockout_months: int, post_lockout_cpr: float) -> PrepaymentModelSpec:
+    def lockout(lockout_months: int, post_lockout_cpr: float) -> PrepaymentModelSpec:
         """
-        Apply zero prepayments during the CMBS lockout and a constant CPR afterwards.
+        Apply zero prepayments during the lockout and a constant CPR afterwards.
 
         Parameters
         ----------
@@ -106,7 +109,7 @@ class PrepaymentModelSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import PrepaymentModelSpec
-        >>> PrepaymentModelSpec.cmbs_with_lockout(24, 0.10) is not None
+        >>> PrepaymentModelSpec.lockout(24, 0.10) is not None
         True
         """
         ...
@@ -114,13 +117,14 @@ class PrepaymentModelSpec(_FactoryOnly):
     @staticmethod
     def abs(speed: float) -> PrepaymentModelSpec:
         """
-        ABS convention: ``speed`` of the ORIGINAL balance prepays each month,
-        so ``SMM_t = speed / (1 - speed * (t - 1))``.
+        ABS convention: ``speed`` of the original loan count prepays each month,
+        with SMM equal to speed divided by the remaining count fraction.
+        From the first month that exhausts the count, SMM stays at one.
 
         Parameters
         ----------
         speed : float
-            Monthly prepayment as a decimal fraction of the original balance
+            Monthly prepayment as a decimal fraction of the original loan count
             (``0.015`` = 1.5% ABS), in ``[0, 1]``.
 
         Returns
@@ -143,13 +147,13 @@ class PrepaymentModelSpec(_FactoryOnly):
         ...
 
     @staticmethod
-    def vector(monthly_cpr: list[float]) -> PrepaymentModelSpec:
+    def vector(annual_cpr: list[float]) -> PrepaymentModelSpec:
         """
         Set annual prepayment rates by seasoning month and hold the last rate to maturity.
 
         Parameters
         ----------
-        monthly_cpr : list[float]
+        annual_cpr : list[float]
             Nonempty sequence of annual rates in ``[0, 1]``, starting at month one.
 
         Returns
@@ -160,7 +164,7 @@ class PrepaymentModelSpec(_FactoryOnly):
         Raises
         ------
         TypeError
-            If ``monthly_cpr`` is not a sequence of numbers.
+            If ``annual_cpr`` is not a sequence of numbers.
         ValueError
             If the sequence is empty or any rate is nonfinite or outside ``[0, 1]``.
 
@@ -168,7 +172,7 @@ class PrepaymentModelSpec(_FactoryOnly):
         --------
         >>> import json
         >>> from finstack_quant.cashflows.builder import PrepaymentModelSpec
-        >>> json.loads(PrepaymentModelSpec.vector([0.05, 0.10]).to_json())["monthly_cpr"]
+        >>> json.loads(PrepaymentModelSpec.vector([0.05, 0.10]).to_json())["annual_cpr"]
         [0.05, 0.1]
         """
         ...
@@ -185,14 +189,14 @@ class PrepaymentModelSpec(_FactoryOnly):
         """
         ...
 
-    def smm(self, seasoning_months: int) -> float:
+    def smm(self, month: int) -> float:
         """
         Single-month mortality (SMM) for the supplied seasoning.
 
         Parameters
         ----------
-        seasoning_months : int
-            Months since origination or pool start (1-indexed, ``>= 1``).
+        month : int
+            One-based applied month after the chosen origin. ABS uses loan age.
 
         Returns
         -------
@@ -203,8 +207,11 @@ class PrepaymentModelSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``seasoning_months`` is ``0`` or the underlying curve parameters
-            are invalid, such as a negative PSA speed multiplier.
+            If the month is zero.
+        OverflowError
+            If the month is negative or exceeds 4,294,967,295.
+        RuntimeError
+            If the monthly rate is positive but too small to resolve.
         """
         ...
 

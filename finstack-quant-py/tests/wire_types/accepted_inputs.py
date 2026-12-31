@@ -57,10 +57,16 @@ SWAP_WIRE: ConventionSwapParams = {
 CASHFLOW_WIRE: CashflowSpec = {
     "fixed": {
         "rate": "0.05",
-        "frequency": {"count": 6, "unit": "months"},
-        "day_count": "30_360",
-        "business_day_convention": "following",
-        "calendar_id": "weekends_only",
+        "coupon_type": "cash",
+        "schedule": {
+            "frequency": {"count": 6, "unit": "months"},
+            "day_count": "30_360",
+            "business_day_convention": "following",
+            "calendar_id": "weekends_only",
+            "stub": "short_front",
+            "grid": "natural",
+            "adjust_accrual_dates": False,
+        },
     }
 }
 
@@ -68,10 +74,16 @@ CASHFLOW_WIRE: CashflowSpec = {
 CASHFLOW_HOST_LEAVES: CashflowSpec = {
     "fixed": {
         "rate": Decimal("0.05"),
-        "frequency": Tenor.parse("6M"),
-        "day_count": DayCount.THIRTY_360,
-        "business_day_convention": "following",
-        "calendar_id": "weekends_only",
+        "coupon_type": "cash",
+        "schedule": {
+            "frequency": Tenor.parse("6M"),
+            "day_count": DayCount.THIRTY_360,
+            "business_day_convention": "following",
+            "calendar_id": "weekends_only",
+            "stub": "short_front",
+            "grid": "natural",
+            "adjust_accrual_dates": False,
+        },
     }
 }
 
@@ -80,10 +92,16 @@ CASHFLOW_HOST_VARIANT: CashflowSpec = {
     "fixed": FixedCouponSpec.from_json(
         json.dumps({
             "rate": "0.05",
-            "frequency": {"count": 6, "unit": "months"},
-            "day_count": "30_360",
-            "business_day_convention": "following",
-            "calendar_id": "weekends_only",
+            "coupon_type": "cash",
+            "schedule": {
+                "frequency": {"count": 6, "unit": "months"},
+                "day_count": "30_360",
+                "business_day_convention": "following",
+                "calendar_id": "weekends_only",
+                "stub": "short_front",
+                "grid": "natural",
+                "adjust_accrual_dates": False,
+            },
         })
     )
 }

@@ -1242,7 +1242,7 @@ def test_position_value_exports_the_fx_rate_applied() -> None:
 
 def test_portfolio_cashflows_to_dataframe() -> None:
     """One row per dated event, with Money flattened into amount + currency."""
-    cashflows = aggregate_full_cashflows(Portfolio.from_json(_portfolio_json()), _market())
+    cashflows = aggregate_full_cashflows(Portfolio.from_json(_portfolio_json()), _market(), AS_OF, True)
     df = cashflows.to_pandas()
 
     assert isinstance(df, pd.DataFrame)

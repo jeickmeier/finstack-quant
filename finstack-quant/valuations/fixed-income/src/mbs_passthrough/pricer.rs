@@ -253,7 +253,7 @@ pub(crate) fn project_cashflows(
     max_periods: Option<u32>,
 ) -> Result<MbsProjection> {
     let diagnostics = generate_cashflows(mbs, as_of, max_periods)?;
-    let schedule = schedule_from_projection(mbs, &diagnostics)?;
+    let schedule = schedule_from_projection(mbs, as_of, &diagnostics)?;
     Ok(MbsProjection {
         schedule,
         diagnostics,
@@ -262,12 +262,17 @@ pub(crate) fn project_cashflows(
 
 fn schedule_from_projection(
     mbs: &AgencyMbsPassthrough,
+    as_of: Date,
     projected: &[MbsCashflow],
 ) -> finstack_quant_core::Result<CashFlowSchedule> {
     let mut flows = Vec::with_capacity(projected.len() * 3);
     let mut opening_face = mbs.current_face;
     let ccy = opening_face.currency();
+    // Each projection period supplies a closing stock, including periods
+    // with no settlement cash and payments delayed beyond legal maturity.
+    let mut through_date = as_of;
     for cf in projected {
+        through_date = cf.payment_date;
         let interest = Money::from_model_value(cf.interest, ccy)?;
         if !interest.amount_decimal().is_zero() {
             flows.push(
@@ -309,22 +314,23 @@ fn schedule_from_projection(
         opening_face = closing_face;
     }
 
-    finstack_quant_cashflows::schedule_from_classified_flows(
+    finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
         flows,
-        mbs.day_count,
-        finstack_quant_cashflows::ScheduleBuildOpts {
-            notional_hint: Some(mbs.current_face),
-            meta: CashFlowMeta {
-                overnight_coupons: Vec::new(),
-                untracked_principal: false,
-                projected_fixings: Vec::new(),
-                representation:
-                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                calendar_ids: Vec::new(),
-                commitment: None,
-                issue_date: Some(mbs.issue_date),
-                maturity: None,
-            },
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: as_of,
+            balance: mbs.current_face,
+            through_date,
+        }),
+        CashFlowMeta {
+            coupon_calculations: Vec::new(),
+            retained_fixings: None,
+            overnight_coupons: Vec::new(),
+            projected_fixings: Vec::new(),
+            representation: finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+            calendar_ids: Vec::new(),
+            commitment: None,
+            issue_date: Some(mbs.issue_date),
+            maturity: None,
         },
     )
 }
@@ -700,7 +706,10 @@ mod tests {
         for speed in [0.0, 1.0, 5.0] {
             pool.prepayment_spec = PrepaymentModelSpec::psa(speed).expect("valid model");
             let schedule = build_projected_schedule(&pool, as_of, None).unwrap();
-            assert_eq!(schedule.get_notional().initial, pool.current_face);
+            assert_eq!(
+                schedule.get_opening().expect("tracked principal").balance,
+                pool.current_face
+            );
             let balances = schedule.outstanding_by_date().expect("principal ledger");
             assert_eq!(
                 balances.last().expect("terminal balance").1,

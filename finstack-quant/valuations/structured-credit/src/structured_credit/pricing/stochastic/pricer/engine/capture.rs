@@ -183,7 +183,7 @@ impl<'a> SelectedScenario<'a> {
                 .periods
                 .iter()
                 .zip(&prepared.sim.periods)
-                .take_while(|(record, period)| record.payment_date == period.payment_date)
+                .take_while(|(record, period)| record.payment_date == period.get_payment_date())
                 .count();
             path.simulation_states
                 .truncate(periods.saturating_mul(months));
@@ -243,7 +243,7 @@ impl<'a> SelectedScenario<'a> {
                     .sim
                     .periods
                     .get(index)
-                    .is_some_and(|p| p.payment_date == date)
+                    .is_some_and(|p| p.get_payment_date() == date)
             {
                 for (name, value) in ["systematic_z", "smm", "mdr", "recovery_rate"]
                     .into_iter()

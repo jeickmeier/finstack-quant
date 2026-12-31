@@ -222,7 +222,7 @@ def _tranche(id_: str, attach: float, detach: float, seniority: str, balance: fl
         .detach_pct(detach)
         .seniority(seniority)
         .balance(Money(balance, Currency("USD")))
-        .coupon({"fixed": {"rate": 0.05}})
+        .coupon({"fixed": {"rate": "0.05"}})
         .maturity("2031-01-15")
         .build()
     )
@@ -246,7 +246,7 @@ def test_tranche_value_object_contract() -> None:
 
 
 def test_tranche_coupon_uses_tagged_rate_terms() -> None:
-    assert _tranche("A", 0.0, 100.0, "senior", 100.0).coupon == {"fixed": {"rate": 0.05}}
+    assert _tranche("A", 0.0, 100.0, "senior", 100.0).coupon == {"fixed": {"rate": "0.05"}}
     with pytest.raises(TypeError):
         Tranche.builder().coupon(0.05)
     with pytest.raises(ValueError, match="coupon"):

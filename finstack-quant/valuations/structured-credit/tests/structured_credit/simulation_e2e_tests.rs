@@ -114,7 +114,9 @@ fn simple_tranches(maturity: Date) -> TrancheStructure {
             70.0,
             TrancheSeniority::Senior,
             Money::new(70_000_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity,
         )
         .unwrap(),
@@ -124,7 +126,9 @@ fn simple_tranches(maturity: Date) -> TrancheStructure {
             90.0,
             TrancheSeniority::Mezzanine,
             Money::new(20_000_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.07 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(7, 2),
+            },
             maturity,
         )
         .unwrap(),
@@ -134,7 +138,9 @@ fn simple_tranches(maturity: Date) -> TrancheStructure {
             100.0,
             TrancheSeniority::Equity,
             Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity,
         )
         .unwrap(),
@@ -168,7 +174,7 @@ fn build_simple_clo(
     clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
     clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
     clo.credit_model.recovery_spec =
-        RecoveryModelSpec::with_lag(recovery, recovery_lag).expect("valid model");
+        RecoveryModelSpec::constant(recovery, recovery_lag).expect("valid model");
     clo
 }
 
@@ -839,7 +845,7 @@ fn e2e_multi_asset_pool_aggregates_correctly() {
 
     clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    clo.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
+    clo.credit_model.recovery_spec = RecoveryModelSpec::constant(0.0, 0).expect("valid model");
 
     let results = clo
         .run_simulation(&market, as_of())

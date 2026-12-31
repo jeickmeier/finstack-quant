@@ -72,7 +72,7 @@ test('Bond.fixed constructs, round-trips through the canonical envelope', () => 
   assert.equal(payload.schema, 'finstack_quant.instrument/1');
   assert.equal(payload.instrument.type, 'bond');
   assert.equal(payload.instrument.spec.id, 'BOND-1');
-  assert.equal(payload.instrument.spec.cashflow_spec.fixed.stub, 'none');
+  assert.equal(payload.instrument.spec.cashflow_spec.fixed.schedule.stub, 'none');
   const roundTripped = valuations.instruments.Bond.fromJson(json);
   assert.equal(roundTripped.toJson(), json);
   assert.throws(() => valuations.instruments.Bond.fromJson(JSON.stringify(payload.instrument)));
@@ -107,14 +107,14 @@ test('Bond.withConvention applies a preset and withStub overrides its stub', () 
   const presetSpec = JSON.parse(gilt.toJson()).instrument.spec;
   const longBack = gilt.withStub('long_back');
   const spec = JSON.parse(longBack.toJson()).instrument.spec;
-  assert.equal(spec.cashflow_spec.fixed.stub, 'long_back');
+  assert.equal(spec.cashflow_spec.fixed.schedule.stub, 'long_back');
   // Only the stub changes; the receiver keeps the preset's stub.
   assert.equal(
-    JSON.parse(gilt.toJson()).instrument.spec.cashflow_spec.fixed.stub,
-    presetSpec.cashflow_spec.fixed.stub
+    JSON.parse(gilt.toJson()).instrument.spec.cashflow_spec.fixed.schedule.stub,
+    presetSpec.cashflow_spec.fixed.schedule.stub
   );
-  delete spec.cashflow_spec.fixed.stub;
-  delete presetSpec.cashflow_spec.fixed.stub;
+  delete spec.cashflow_spec.fixed.schedule.stub;
+  delete presetSpec.cashflow_spec.fixed.schedule.stub;
   assert.deepEqual(spec, presetSpec);
   assert.throws(
     () => gilt.withStub('not_a_stub'),
@@ -209,7 +209,7 @@ const FLAT_MARKET = JSON.stringify({
 test('RevolvingCredit.price retains complete stochastic economics through shared capture', () => {
   const envelope = JSON.parse(valuations.instruments.RevolvingCredit.example().toJson());
   const spec = envelope.instrument.spec;
-  spec.rate = { fixed: { rate: 0.06 } };
+  spec.rate = { fixed: { rate: '0.06' } };
   const fixed = valuations.instruments.RevolvingCredit.fromJson(JSON.stringify(envelope));
   spec.draw_repay_spec = {
     stochastic: {
@@ -275,8 +275,8 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
   );
   assert.ok(Math.abs(first.states[3] - 0.2894526750124693) < 1e-14);
   assert.equal(first.schedule.flows.length, 61);
-  assert.equal(first.schedule.notional.initial.amount, '10000000');
-  assert.equal(first.schedule.day_count, 'act_360');
+  assert.equal(first.schedule.opening.balance.amount, '10000000');
+  assert.equal(first.schedule.flows[1].accrual.day_count, 'act_360');
   assert.equal(first.schedule.flows[1].accrual.end, first.dates[1]);
   assert.deepEqual(first.schedule.flows[1].amount, {
     amount: '185584.13927556124068947187448',
@@ -1071,6 +1071,11 @@ test('quarterly term-loan resets settle together on the semiannual date', () => 
     )
   );
   const loan = valuations.instruments.TermLoan.fromJson(JSON.stringify(fixture.instrument));
+  assert.deepEqual(loan.resetFrequency, { count: 3, unit: 'months' });
+  assert.equal(
+    loan.toBuilder().resetFrequency({ count: 3, unit: 'months' }).build().toJson(),
+    loan.toJson()
+  );
   const result = valuations.instruments.instrumentCashflows(
     loan.toJson(),
     JSON.stringify(fixture.market),

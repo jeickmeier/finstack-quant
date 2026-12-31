@@ -45,7 +45,7 @@
 //!
 //! ```rust
 //! use finstack_quant_cashflows::builder::{
-//!     CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
+//!     CashFlowSchedule, CouponType, FixedCouponSpec, ScheduleParams,
 //! };
 //! use finstack_quant_core::currency::Currency;
 //! use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
@@ -58,22 +58,23 @@
 //! let maturity = Date::from_calendar_date(2026, Month::January, 15)?;
 //!
 //! let schedule = CashFlowSchedule::builder()
-//!     .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+//!     .principal(Money::from((1_000_000_i64, Currency::USD)), issue, issue, maturity)?
+//!     .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)?
+//!     .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)?
 //!     .fixed_cf(FixedCouponSpec {
 //!         coupon_type: CouponType::Cash,
 //!         rate: dec!(0.05),
-//!         schedule: ScheduleParams {
+//!         schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
 //!             frequency: Tenor::semi_annual(),
 //!             day_count: DayCount::Thirty360,
 //!             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-//!             calendar_id: "weekends_only".into(),
+//!             calendar_id: Some("weekends_only".into()),
 //!             stub: StubKind::ShortFront,
-//!             end_of_month: false,
+//!             grid: finstack_quant_core::dates::GridMode::Natural,
 //!             payment_lag_days: 0,
 //!             adjust_accrual_dates: false,
-//!             roll_rule: RollRule::None,
-//!         },
-//!     })
+//!         }).expect("valid schedule conventions"),
+//!     })?
 //!     .build(None, None)?;
 //!
 //! assert!(!schedule.get_flows().is_empty());
@@ -103,13 +104,10 @@ mod json;
 pub mod schema;
 
 pub use json::{
-    CashflowScheduleBuildSpec, CouponLegSpec, DatedFlowJson, MarginStepSpec, PaymentProgramSpec,
-    PaymentStepSpec,
+    CashflowScheduleBuildInput, CashflowScheduleBuildSpec, CouponLegSpec, DatedFlowJson,
+    MarginStepSpec, PaymentProgramSpec, PaymentStepSpec,
 };
-pub use traits::{
-    CashflowProvider, CashflowScheduleSource, ScheduleBuildOpts, schedule_from_classified_flows,
-    schedule_from_dated_flows,
-};
+pub use traits::{CashflowProvider, CashflowScheduleSource, schedule_from_dated_flows};
 
 /// Compiles the crate `README.md` Rust samples as doctests.
 ///

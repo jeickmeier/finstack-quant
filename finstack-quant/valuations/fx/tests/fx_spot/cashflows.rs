@@ -32,7 +32,7 @@ fn test_settlement_lag_default() {
     let market = MarketContext::new();
     let as_of = d(2025, 1, 15); // Wednesday
 
-    let cashflows = fx.dated_cashflows(&market, as_of).unwrap();
+    let cashflows = fx.get_settlements(&market, as_of, as_of, true).unwrap();
 
     assert_eq!(cashflows.len(), 1);
     // T+2 business days from Wed Jan 15 = Fri Jan 17
@@ -49,7 +49,7 @@ fn test_settlement_already_settled() {
     let market = MarketContext::new();
     let as_of = d(2025, 1, 15);
 
-    let cashflows = fx.dated_cashflows(&market, as_of).unwrap();
+    let cashflows = fx.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // Already settled - no cashflows
     assert_eq!(cashflows.len(), 0);
@@ -64,7 +64,9 @@ fn test_settlement_on_valuation_date() {
     };
     let market = MarketContext::new();
 
-    let cashflows = fx.dated_cashflows(&market, settlement).unwrap();
+    let cashflows = fx
+        .get_settlements(&market, settlement, settlement, true)
+        .unwrap();
 
     // End-of-day policy: settlement remains live on the event date.
     assert_eq!(cashflows.len(), 1);
@@ -80,7 +82,9 @@ fn test_settlement_from_fx_matrix() {
     };
     let market = market_with_fx_matrix();
 
-    let cashflows = fx.dated_cashflows(&market, test_date()).unwrap();
+    let cashflows = fx
+        .get_settlements(&market, test_date(), test_date(), true)
+        .unwrap();
 
     assert_eq!(cashflows.len(), 1);
     assert_eq!(cashflows[0].1.currency(), Currency::USD);
@@ -100,7 +104,9 @@ fn test_settlement_explicit_rate_overrides_matrix() {
     };
     let market = market_with_fx_matrix(); // Has EUR/USD = 1.20
 
-    let cashflows = fx.dated_cashflows(&market, test_date()).unwrap();
+    let cashflows = fx
+        .get_settlements(&market, test_date(), test_date(), true)
+        .unwrap();
 
     assert_eq!(cashflows.len(), 1);
     // Should use explicit rate 1.25, not matrix rate 1.20
@@ -127,7 +133,7 @@ fn test_settlement_lag_custom() {
     let market = MarketContext::new();
     let as_of = d(2025, 1, 15); // Wednesday
 
-    let cashflows = fx.dated_cashflows(&market, as_of).unwrap();
+    let cashflows = fx.get_settlements(&market, as_of, as_of, true).unwrap();
 
     assert_eq!(cashflows.len(), 1);
     assert_eq!(cashflows[0].0, d(2025, 1, 16));
@@ -139,7 +145,7 @@ fn test_settlement_lag_over_weekend() {
     let market = MarketContext::new();
     let as_of = d(2025, 1, 17); // Friday
 
-    let cashflows = fx.dated_cashflows(&market, as_of).unwrap();
+    let cashflows = fx.get_settlements(&market, as_of, as_of, true).unwrap();
 
     assert_eq!(cashflows.len(), 1);
     // T+2 business days from Fri Jan 17 = Tue Jan 21 (skips weekend)
@@ -156,7 +162,9 @@ fn test_settlement_zero_notional() {
     };
     let market = MarketContext::new();
 
-    let cashflows = fx.dated_cashflows(&market, test_date()).unwrap();
+    let cashflows = fx
+        .get_settlements(&market, test_date(), test_date(), true)
+        .unwrap();
 
     assert_eq!(cashflows.len(), 1);
     approx_eq(
@@ -181,8 +189,8 @@ fn test_multiple_instruments_independent_settlement() {
     let market = MarketContext::new();
     let as_of = test_date();
 
-    let cf1 = fx1.dated_cashflows(&market, as_of).unwrap();
-    let cf2 = fx2.dated_cashflows(&market, as_of).unwrap();
+    let cf1 = fx1.get_settlements(&market, as_of, as_of, true).unwrap();
+    let cf2 = fx2.get_settlements(&market, as_of, as_of, true).unwrap();
 
     assert_eq!(cf1.len(), 1);
     assert_eq!(cf2.len(), 1);
@@ -202,7 +210,7 @@ fn test_settlement_without_rate_or_matrix_fails() {
     };
     let market = MarketContext::new(); // No FX matrix
 
-    let result = fx.dated_cashflows(&market, test_date());
+    let result = fx.get_settlements(&market, test_date(), test_date(), true);
     assert!(result.is_err());
 }
 
@@ -217,7 +225,7 @@ fn test_value_matches_provider_flows() {
 
     let value = fx.value(&market, as_of).expect("fx spot value");
     let provider_flows = fx
-        .dated_cashflows(&market, as_of)
+        .get_settlements(&market, as_of, as_of, true)
         .expect("provider flows should build");
     let expected = Money::from((1_200_000_i64, Currency::USD));
     assert_eq!(provider_flows, vec![(d(2025, 1, 17), expected)]);
@@ -240,7 +248,7 @@ fn test_settlement_lag_negative() {
     let market = MarketContext::new();
     let as_of = d(2025, 1, 17); // Friday
 
-    let cashflows = fx.dated_cashflows(&market, as_of).unwrap();
+    let cashflows = fx.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // Past date means no cashflow
     assert_eq!(cashflows.len(), 0);
@@ -263,7 +271,7 @@ fn test_calendar_aware_settlement_lag() {
     let market = MarketContext::new();
     let as_of = d(2025, 1, 15);
 
-    let cashflows = fx.dated_cashflows(&market, as_of).unwrap();
+    let cashflows = fx.get_settlements(&market, as_of, as_of, true).unwrap();
 
     assert_eq!(cashflows.len(), 1);
     // Should respect calendar holidays if any
@@ -313,7 +321,7 @@ fn cashflow_uses_valuation_date_spot_not_settlement_date_rate() {
     ));
 
     let cashflows = spot
-        .dated_cashflows(&market, as_of)
+        .get_settlements(&market, as_of, as_of, true)
         .expect("cashflow schedule");
     assert_eq!(cashflows.len(), 1);
     approx_eq(

@@ -388,7 +388,7 @@ fn test_npv_consistency_with_schedule() {
     assert!(pv.amount() < 3_000_000.0);
 
     // Routing invariant: the instrument and core NPV APIs agree on the same schedule.
-    let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
+    let flows = ilb.get_settlements(&ctx, as_of, as_of, true).unwrap();
     let disc = ctx.get_discount(ilb.discount_curve_id.as_str()).unwrap();
     let expected_pv =
         finstack_quant_core::cashflow::npv(disc.as_ref(), disc.base_date(), &flows, false).unwrap();

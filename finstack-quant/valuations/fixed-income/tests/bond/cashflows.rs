@@ -83,7 +83,7 @@ fn test_fixed_rate_cashflows() {
     .unwrap();
 
     let curves = create_test_curves(as_of);
-    let flows = bond.dated_cashflows(&curves, as_of).unwrap();
+    let flows = bond.get_settlements(&curves, as_of, as_of, true).unwrap();
 
     // Should have coupons + principal
     assert!(!flows.is_empty());
@@ -115,7 +115,7 @@ fn test_cashflow_dates_alignment() {
     .unwrap();
 
     let curves = create_test_curves(as_of);
-    let flows = bond.dated_cashflows(&curves, as_of).unwrap();
+    let flows = bond.get_settlements(&curves, as_of, as_of, true).unwrap();
 
     // Verify dates are in chronological order (allowing for same-date flows)
     for i in 1..flows.len() {
@@ -153,7 +153,7 @@ fn test_quarterly_coupon_frequency() {
         .unwrap();
 
     let curves = create_test_curves(as_of);
-    let flows = bond.dated_cashflows(&curves, as_of).unwrap();
+    let flows = bond.get_settlements(&curves, as_of, as_of, true).unwrap();
 
     // 1 year = 4 quarters + principal + initial negative notional
     assert_eq!(flows.len(), 6);
@@ -185,7 +185,7 @@ fn test_floating_rate_cashflows() {
         .unwrap();
 
     let curves = create_test_curves(as_of);
-    let flows = bond.dated_cashflows(&curves, as_of).unwrap();
+    let flows = bond.get_settlements(&curves, as_of, as_of, true).unwrap();
 
     // Should have floating coupons + principal
     assert!(!flows.is_empty());
@@ -218,7 +218,7 @@ fn test_amortizing_bond_linear() {
         .unwrap();
 
     let curves = create_test_curves(as_of);
-    let flows = bond.dated_cashflows(&curves, as_of).unwrap();
+    let flows = bond.get_settlements(&curves, as_of, as_of, true).unwrap();
 
     // Should have cashflows (coupons + amortization + redemption)
     assert!(!flows.is_empty(), "Amortizing bond should have cashflows");
@@ -241,36 +241,44 @@ fn test_custom_cashflows_from_schedule() {
 
     // Build custom step-up schedule
     let step1 = date!(2026 - 01 - 01);
-    let params = ScheduleParams {
+    let params = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::semi_annual(),
         day_count: DayCount::Act365F,
         business_day_convention: BusinessDayConvention::Following,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::None,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-    };
+    })
+    .expect("valid schedule conventions");
 
     let custom_schedule = CashFlowSchedule::builder()
         .principal(
             Money::new(1000.0, Currency::USD).expect("valid money fixture"),
             issue,
+            issue,
             maturity,
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .step_up_cf(finstack_quant_cashflows::builder::StepUpCouponSpec {
             coupon_type: CouponType::Cash,
             initial_rate: Decimal::new(4, 2),
             step_schedule: vec![(step1, Decimal::new(6, 2))],
             schedule: params,
         })
+        .expect("valid step up cf")
         .build(None, None)
         .unwrap();
 
     let bond = Bond::from_cashflows(
         "CUSTOM",
         custom_schedule,
+        finstack_quant_core::dates::DayCount::Act365F,
         finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         "USD-OIS",
         Some(98.0),
@@ -278,7 +286,7 @@ fn test_custom_cashflows_from_schedule() {
     .unwrap();
 
     let curves = create_test_curves(issue);
-    let flows = bond.dated_cashflows(&curves, issue).unwrap();
+    let flows = bond.get_settlements(&curves, issue, issue, true).unwrap();
 
     // Should use custom cashflows
     assert!(!flows.is_empty());
@@ -294,36 +302,46 @@ fn test_pik_cashflows() {
         .principal(
             Money::new(1000.0, Currency::USD).expect("valid money fixture"),
             issue,
+            issue,
             maturity,
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Pik,
             rate: rust_decimal::Decimal::try_from(0.08).expect("valid"),
-            schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                frequency: Tenor::semi_annual(),
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: Tenor::semi_annual(),
 
-                day_count: DayCount::Act365F,
+                    day_count: DayCount::Act365F,
 
-                business_day_convention: BusinessDayConvention::Following,
+                    business_day_convention: BusinessDayConvention::Following,
 
-                calendar_id: "weekends_only".into(),
+                    calendar_id: Some("weekends_only".into()),
 
-                stub: StubKind::None,
+                    stub: StubKind::None,
 
-                end_of_month: false,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
 
-                payment_lag_days: 0,
+                    payment_lag_days: 0,
 
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+                    adjust_accrual_dates: false,
+                },
+            )
+            .expect("valid schedule conventions"),
         })
+        .expect("valid fixed cf")
         .build(None, None)
         .unwrap();
 
     let bond = Bond::from_cashflows(
         "PIK",
         custom_schedule,
+        finstack_quant_core::dates::DayCount::Act365F,
         finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         "USD-OIS",
         None,
@@ -340,15 +358,16 @@ fn test_pik_cashflows() {
             .any(|cf| cf.get_kind() == finstack_quant_core::cashflow::CFKind::Pik),
         "canonical schedules must retain PIK for accrued interest and balance replay"
     );
-    let settlements = bond.dated_cashflows(&curves, issue).unwrap();
+    let settlements = bond.get_settlements(&curves, issue, issue, true).unwrap();
     assert_eq!(settlements.len(), 2, "PIK is not settlement cash");
     assert_eq!(settlements[0].1.amount(), -1000.0);
     assert!(settlements[1].1.amount() > 1000.0);
     assert_eq!(
-        finstack_quant_cashflows::accrual::accrued_interest_amount(
+        finstack_quant_cashflows::accrual::accrued_interest(
             &schedule,
             date!(2025 - 04 - 01),
-            &finstack_quant_cashflows::accrual::AccrualConfig::default(),
+            finstack_quant_core::currency::Currency::USD,
+            &[],
         )
         .unwrap()
         .amount(),
@@ -375,7 +394,7 @@ fn test_cashflows_for_matured_bond() {
     .unwrap();
 
     let curves = create_test_curves(as_of);
-    let flows = bond.dated_cashflows(&curves, as_of).unwrap();
+    let flows = bond.get_settlements(&curves, as_of, as_of, true).unwrap();
 
     // The cashflow builder generates all flows from issue to maturity.
     // The CashflowProvider trait's dated_cashflows path filters to future holder-view flows.
@@ -402,24 +421,26 @@ fn test_cashflows_with_short_front_stub() {
         .cashflow_spec(CashflowSpec::Fixed(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: rust_decimal::Decimal::try_from(0.05).expect("valid"),
-            schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                frequency: Tenor::semi_annual(),
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: Tenor::semi_annual(),
 
-                day_count: DayCount::Act365F,
+                    day_count: DayCount::Act365F,
 
-                business_day_convention: BusinessDayConvention::Following,
+                    business_day_convention: BusinessDayConvention::Following,
 
-                calendar_id: "weekends_only".into(),
+                    calendar_id: Some("weekends_only".into()),
 
-                stub: StubKind::ShortFront,
+                    stub: StubKind::ShortFront,
 
-                end_of_month: false,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
 
-                payment_lag_days: 0,
+                    payment_lag_days: 0,
 
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+                    adjust_accrual_dates: false,
+                },
+            )
+            .expect("valid schedule conventions"),
         }))
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .discount_curve_id("USD-OIS".into())
@@ -427,7 +448,7 @@ fn test_cashflows_with_short_front_stub() {
         .unwrap();
 
     let curves = create_test_curves(as_of);
-    let flows = bond.dated_cashflows(&curves, as_of).unwrap();
+    let flows = bond.get_settlements(&curves, as_of, as_of, true).unwrap();
 
     // Should generate cashflows with stub handling
     assert!(!flows.is_empty());
@@ -458,7 +479,7 @@ fn test_zero_coupon_cashflows() {
     .unwrap();
 
     let curves = create_test_curves(as_of);
-    let flows = bond.dated_cashflows(&curves, as_of).unwrap();
+    let flows = bond.get_settlements(&curves, as_of, as_of, true).unwrap();
 
     // Zero coupon bond: only principal at maturity
     // The schedule builder may still generate coupon periods but with 0 amounts
@@ -541,7 +562,14 @@ fn test_cashflow_schedule_fixed() {
 
     // Should have flows with CFKind metadata
     assert!(!full_schedule.get_flows().is_empty());
-    assert_eq!(full_schedule.get_notional().initial.amount(), 1000.0);
+    assert_eq!(
+        full_schedule
+            .get_opening()
+            .expect("tracked principal")
+            .balance
+            .amount(),
+        1000.0
+    );
 }
 
 #[test]
@@ -603,7 +631,7 @@ fn test_cashflows_day_count_conventions() {
             .unwrap();
 
         let curves = create_test_curves(as_of);
-        let flows = bond.dated_cashflows(&curves, as_of).unwrap();
+        let flows = bond.get_settlements(&curves, as_of, as_of, true).unwrap();
 
         // All day count conventions should produce valid cashflows
         assert!(!flows.is_empty());
@@ -633,7 +661,7 @@ fn test_amortizing_full_redemption() {
         .unwrap();
 
     let curves = create_test_curves(as_of);
-    let flows = bond.dated_cashflows(&curves, as_of).unwrap();
+    let flows = bond.get_settlements(&curves, as_of, as_of, true).unwrap();
 
     // Should have amortization flows throughout
     assert!(!flows.is_empty());
@@ -656,19 +684,21 @@ fn test_actact_isma_daycount_context() {
         .cashflow_spec(CashflowSpec::Fixed(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: rust_decimal::Decimal::try_from(0.06).expect("valid"),
-            schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                // 6% coupon
-                frequency: Tenor::semi_annual(),
-                day_count: DayCount::ActActIsma,
-                // ISMA convention requires frequency context
-                business_day_convention: BusinessDayConvention::Following,
-                calendar_id: "weekends_only".into(),
-                stub: StubKind::None,
-                end_of_month: false,
-                payment_lag_days: 0,
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    // 6% coupon
+                    frequency: Tenor::semi_annual(),
+                    day_count: DayCount::ActActIsma,
+                    // ISMA convention requires frequency context
+                    business_day_convention: BusinessDayConvention::Following,
+                    calendar_id: Some("weekends_only".into()),
+                    stub: StubKind::None,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )
+            .expect("valid schedule conventions"),
         }))
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .discount_curve_id("USD-OIS".into())
@@ -745,20 +775,22 @@ fn test_bus252_daycount_with_calendar() {
         .cashflow_spec(CashflowSpec::Fixed(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: rust_decimal::Decimal::try_from(0.05).expect("valid"),
-            schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                // 5% coupon
-                frequency: Tenor::quarterly(),
-                day_count: DayCount::Bus252,
-                // Requires calendar context
-                business_day_convention: BusinessDayConvention::Following,
-                calendar_id: "USNY".into(),
-                // New York calendar
-                stub: StubKind::None,
-                end_of_month: false,
-                payment_lag_days: 0,
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    // 5% coupon
+                    frequency: Tenor::quarterly(),
+                    day_count: DayCount::Bus252,
+                    // Requires calendar context
+                    business_day_convention: BusinessDayConvention::Following,
+                    calendar_id: Some("USNY".into()),
+                    // New York calendar
+                    stub: StubKind::None,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )
+            .expect("valid schedule conventions"),
         }))
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .discount_curve_id("USD-OIS".into())

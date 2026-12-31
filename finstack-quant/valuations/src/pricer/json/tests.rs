@@ -1131,7 +1131,9 @@ fn revolving_credit_custom_metrics_use_as_of_drawn_balance() {
     // the example's 5M draw on 2024-03-01 lies in the future and must not
     // enter the as-of metrics.
     let mut facility = RevolvingCredit::example().expect("revolving credit");
-    facility.rate = RateSpec::Fixed { rate: 0.05 };
+    facility.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(5, 2),
+    };
     let json = envelope_json(InstrumentJson::RevolvingCredit(facility));
     let result = price_instrument_from_json(
         &json,

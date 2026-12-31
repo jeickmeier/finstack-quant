@@ -54,7 +54,7 @@ pub fn cf_kind_is_principal_like(
 /// Whether a cashflow kind settles in cash.
 ///
 /// Non-cash state rows (`pik`, `defaulted_notional`) are excluded from
-/// settlement sums such as `datedFlows`.
+/// settlement sums such as `getSettlements`.
 ///
 /// @param kind - `CFKind` wire string.
 /// @returns `true` when flows of this kind are paid or received in cash.

@@ -136,13 +136,16 @@ pub(super) fn visit_three_factor_paths(
         Option<Vec<f64>>,
         f64,
     ) = match &facility.rate {
-        RateSpec::Fixed { rate } => (InterestRateSpec::Fixed { rate: *rate }, None, 0.0),
+        RateSpec::Fixed { rate } => (
+            InterestRateSpec::Fixed {
+                rate: rate.as_f64(),
+            },
+            None,
+            0.0,
+        ),
         RateSpec::Floating(spec) => {
             let overnight =
-                crate::revolving_credit::schedule_projection::resolved_overnight_compounding_for_index(
-                    spec.forward_curve_id.as_str(),
-                    spec.compounding.as_ref(),
-                )?;
+                crate::revolving_credit::schedule_projection::resolved_overnight_compounding(spec)?;
             if overnight.is_some()
                 && matches!(
                     &mc_config.interest_rate_process,
@@ -190,7 +193,7 @@ pub(super) fn visit_three_factor_paths(
                 }
                 None => {
                     // Use deterministic forward curve
-                    let fwd = market.get_forward(spec.forward_curve_id.as_str())?;
+                    let fwd = market.get_forward(spec.get_forward_curve_id()?.as_str())?;
                     let times = fwd.knots().to_vec();
                     let rates = times
                         .iter()
@@ -279,13 +282,13 @@ pub(super) fn visit_three_factor_paths(
                 .map(|(d, _)| d),
         );
         for period in build_payment_periods(facility)? {
-            discount_dates.push(period.payment_date);
-            let mut start = period.accrual_start.max(as_of);
-            if period.accrual_end > start {
+            discount_dates.push(period.get_payment_date());
+            let mut start = period.get_accrual_start().max(as_of);
+            if period.get_accrual_end() > start {
                 let mut commitment = facility.commitment_at(start);
                 for step in &facility.commitment_steps {
                     if step.date > start
-                        && step.date < period.accrual_end
+                        && step.date < period.get_accrual_end()
                         && step.amount != commitment
                     {
                         discount_dates.push(principal_date(start, step.date));
@@ -293,7 +296,7 @@ pub(super) fn visit_three_factor_paths(
                         commitment = step.amount;
                     }
                 }
-                discount_dates.push(principal_date(start, period.accrual_end));
+                discount_dates.push(principal_date(start, period.get_accrual_end()));
             }
         }
         discount_dates.retain(|d| *d >= as_of);
@@ -990,7 +993,7 @@ mod tests {
                 .expect("periods")
                 .last()
                 .expect("last period")
-                .payment_date;
+                .get_payment_date();
         assert_eq!(final_cash_date, date!(2027 - 01 - 11));
         let mut rate_and_discount = OnlineCovariance::new();
         let mut utilization_and_rate = OnlineCovariance::new();
@@ -1029,7 +1032,9 @@ mod tests {
     #[test]
     fn visit_three_factor_paths_rejects_non_increasing_payment_dates() {
         let mut facility = RevolvingCredit::example().expect("facility");
-        facility.rate = finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.05 };
+        facility.rate = finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        };
         let market = MarketContext::new()
             .insert(
                 DiscountCurve::builder(facility.discount_curve_id.clone())

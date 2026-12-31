@@ -262,7 +262,7 @@ def _instruments(calls: _Calls) -> None:
     calls(config().toggle_model, credit.ToggleExerciseModel.threshold("leverage", 0.8, "above"))
     calls(config().calibration, ins.MertonMcCalibrationSpec({"z_spread": 0.03}, "asset_vol", low_paths=500))
     calls(config().cashflow_dfs, [(0.0, 1.0), (1.0, 0.96), (5.0, 0.8)])
-    calls(calls.samples["InstrumentCashflowEnvelope"].native_pv_by_period, build_periods("2025Q1..Q2").periods)
+    calls(calls.samples["InstrumentCashflowEnvelope"].native_pv_by_period, build_periods("2025Q1..Q2"))
     calls.restore(calls.samples["BondBreakevenLadder"].rows[0])
     floating = sc._valid_deal_json()
     floating["instrument"]["spec"]["tranches"]["tranches"][0]["coupon"] = {
@@ -272,7 +272,7 @@ def _instruments(calls: _Calls) -> None:
             "spread_bp": "150",
             "gearing": "1",
             "gearing_includes_spread": True,
-            "reset_frequency": {"count": 3, "unit": "months"},
+            "compounding": "simple",
             "reset_lag_days": 2,
             "fixing_calendar_id": "usny",
         }
@@ -305,12 +305,18 @@ def _cashflows(calls: _Calls) -> None:
         calls(coupon.with_accrual, accrual)
         return
     amort = b.AmortizationSpec.linear_to(cf.usd(400_000))
-    calls(b.Notional, cf.usd(1_000_000), amort)
+    calls(b.Notional, cf.usd(1_000_000), cf.ISSUE, amort)
     calls(cf.builder().amortization, amort)
     calls(cf.builder().prepayment_application_order, "forward_order")
     calls(
         cf.builder().add_principal_event,
-        {"date": "2025-10-15", "payment_date": "2025-10-17", "delta": cf.usd(-100_000), "kind": "amortization"},
+        {
+            "date": "2025-10-15",
+            "payment_date": "2025-10-17",
+            "delta": cf.usd(-100_000),
+            "cash": cf.usd(100_000),
+            "kind": "amortization",
+        },
     )
     calls(cf.builder().fee, b.FeeSpec.fixed(switch, cf.usd(500)))
     calls(cf.builder().floating_cf, cf.floating())
@@ -320,12 +326,16 @@ def _cashflows(calls: _Calls) -> None:
     calls(cf.builder().add_fixed_window, cf.ISSUE, cf.MATURITY, cf.fixed())
     calls(cf.builder().add_floating_window, cf.ISSUE, cf.MATURITY, cf.floating())
     calls(cf.builder().add_payment_window, cf.ISSUE, cf.MATURITY, b.CouponType.PIK)
-    calls(cf.builder().payment_split_program, [(switch, b.CouponType.PIK)])
+    calls(cf.builder().payment_splits_until, [(switch, b.CouponType.PIK)])
     calls(cf.builder().fixed_to_float, switch, cf.fixed(), cf.floating())
     calls(cf.builder().float_margin_steps, [(switch, "250")], cf.floating())
     calls(cf.builder().fixed_cf(cf.fixed()).build, cf.market(), cf.ISSUE)
     calls(schedule.calendar_year_ladder)
-    calls(b.DefaultModelSpec.sda(1.5).mdr, 6)
+    calls(schedule.get_settlements, cf.ISSUE, True)
+    recovery = b.RecoveryModelSpec.constant(rate=0.4, lag_months=6)
+    calls(recovery.get_rate, 1)
+    calls(recovery.get_severity, 1)
+    calls(b.DefaultModelSpec.sda_age(1.5).mdr, 6, None)
     calls(b.PrepaymentModelSpec.psa(1.5).smm, 6)
     for method in _TABLES:
         calls(getattr(schedule, method), True)
@@ -490,7 +500,7 @@ def _portfolio(calls: _Calls) -> None:
     calls(metrics.require_total, "dv01")
     calls(metrics.get_position_metrics, "P1")
     calls(metrics.to_bucketed_table, "bucketed_dv01", orient="long")
-    flows = p.aggregate_full_cashflows(pf, _market())
+    flows = p.aggregate_full_cashflows(pf, _market(), AS_OF, True)
     calls(flows.net_in_currency_by_date, "USD")
     calls(flows.collapse_to_base_by_date_kind, _market(), "USD", AS_OF, {"USD": "USD-OIS"})
     candidate = calls(p.CandidatePosition, "C1", "ACME", _bond("B2"), unit="face_value", max_weight=0.5)

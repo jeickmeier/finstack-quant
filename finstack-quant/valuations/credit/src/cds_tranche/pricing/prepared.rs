@@ -193,12 +193,12 @@ impl CdsTranchePricer {
                     .or_insert_with(|| discount.df_between_dates(as_of, date));
             };
             for (period, timing) in projection.periods.iter().zip(&projection.timing) {
-                retain(period.payment_date);
-                if period.accrual_end > as_of {
+                retain(period.get_payment_date());
+                if period.get_accrual_end() > as_of {
                     retain(default_date(
                         as_of,
                         timing.protection_start,
-                        period.accrual_end,
+                        period.get_accrual_end(),
                         timing.default_fraction,
                     ));
                 }
@@ -233,20 +233,20 @@ impl CdsTranchePricer {
         let mut rows = Vec::new();
         let close = as_of.next_day().unwrap_or(as_of);
         for period in self.generate_coupon_periods(tranche, as_of)? {
-            let end = close.min(period.accrual_end);
-            if period.payment_date < as_of || end <= period.accrual_start {
+            let end = close.min(period.get_accrual_end());
+            if period.get_payment_date() < as_of || end <= period.get_accrual_start() {
                 continue;
             }
-            let elapsed = tranche.historical_accrual(period.accrual_start, end)?;
+            let elapsed = tranche.historical_accrual(period.get_accrual_start(), end)?;
             if elapsed > 0.0 && coupon != 0.0 {
                 let amount = tranche.notional.amount() * tranche.side.sign() * coupon * elapsed;
                 rows.push(ProjectedDiscountedRow {
                     cashflow: CashFlowParams::new(
-                        period.payment_date,
+                        period.get_payment_date(),
                         None,
                         Money::from_model_value(amount, tranche.notional.currency())?,
                         CFKind::Fixed,
-                        period.accrual_year_fraction,
+                        period.get_accrual_year_fraction(),
                         Some(coupon),
                     )
                     .build()?,
@@ -305,7 +305,7 @@ impl CdsTranchePricer {
         let mut prev_el_fraction = erosion.prior_loss;
         let mut prev_wd_fraction = erosion.prior_wd;
         for (i, period) in periods.iter().enumerate() {
-            let payment_date = period.payment_date;
+            let payment_date = period.get_payment_date();
             let el_fraction = el_curve[i].el_fraction;
             let wd_fraction = el_curve[i].wd_fraction;
             let delta_el_fraction = (el_fraction - prev_el_fraction).max(0.0);
@@ -314,7 +314,7 @@ impl CdsTranchePricer {
             // erosion and top-down recovery writedown (senior amortization).
             let outstanding_notional =
                 tranche_notional * (1.0 - prev_el_fraction - prev_wd_fraction).max(0.0);
-            let accrual_period = period.accrual_year_fraction;
+            let accrual_period = period.get_accrual_year_fraction();
             let PeriodTiming {
                 protection_start,
                 remaining_accrual,
@@ -332,16 +332,19 @@ impl CdsTranchePricer {
             let delta_erosion = delta_el_fraction + delta_wd_fraction;
             let aod_adjustment =
                 (1.0 - default_fraction) * remaining_accrual * tranche_notional * delta_erosion;
-            let elapsed_end = as_of.next_day().unwrap_or(as_of).min(period.accrual_end);
+            let elapsed_end = as_of
+                .next_day()
+                .unwrap_or(as_of)
+                .min(period.get_accrual_end());
             let mut coupon_balance = accrual_period * outstanding_notional;
-            if !tranche.credit_events.is_empty() && elapsed_end > period.accrual_start {
+            if !tranche.credit_events.is_empty() && elapsed_end > period.get_accrual_start() {
                 let elapsed = tranche.day_count.year_fraction(
-                    period.accrual_start,
+                    period.get_accrual_start(),
                     elapsed_end,
                     finstack_quant_core::dates::DayCountContext::default(),
                 )?;
                 coupon_balance += tranche_notional
-                    * tranche.historical_accrual(period.accrual_start, elapsed_end)?
+                    * tranche.historical_accrual(period.get_accrual_start(), elapsed_end)?
                     - elapsed * outstanding_notional;
             }
             let premium_amount = coupon * (coupon_balance - aod_adjustment).max(0.0);
@@ -394,7 +397,7 @@ impl CdsTranchePricer {
                     // discount curve's axis in `discount_projected_rows`.
                     discount_at: DiscountAt::WithinPeriod {
                         start: protection_start,
-                        end: period.accrual_end,
+                        end: period.get_accrual_end(),
                         fraction: default_fraction,
                     },
                 });

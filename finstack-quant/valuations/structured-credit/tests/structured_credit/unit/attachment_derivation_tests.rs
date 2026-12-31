@@ -35,7 +35,9 @@ fn note(id: &str, seniority: TrancheSeniority, balance: f64, rate: f64) -> Tranc
         id,
         seniority,
         usd(balance),
-        RateSpec::Fixed { rate },
+        RateSpec::Fixed {
+            rate: finstack_quant_core::decimal::f64_to_decimal(rate).expect("exact fixture rate"),
+        },
         maturity(),
     )
     .expect("tranche")
@@ -55,7 +57,9 @@ fn declared(
         b,
         seniority,
         usd(balance),
-        RateSpec::Fixed { rate },
+        RateSpec::Fixed {
+            rate: finstack_quant_core::decimal::f64_to_decimal(rate).expect("exact fixture rate"),
+        },
         maturity(),
     )
     .expect("tranche")
@@ -198,7 +202,9 @@ fn from_balances_discards_declared_points_and_missing_points_are_filled() {
             .attach_detach(0.0, 10.0)
             .seniority(TrancheSeniority::Equity)
             .balance(usd(1.0))
-            .coupon(RateSpec::Fixed { rate: 0.0 })
+            .coupon(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1)
+            })
             .maturity(maturity())
             .build()
             .is_ok()
@@ -207,7 +213,9 @@ fn from_balances_discards_declared_points_and_missing_points_are_filled() {
         .id("X")
         .seniority(TrancheSeniority::Equity)
         .balance(usd(1.0))
-        .coupon(RateSpec::Fixed { rate: 0.0 })
+        .coupon(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(0, 1),
+        })
         .maturity(maturity())
         .build()
         .expect("no points");
@@ -246,7 +254,7 @@ fn deal(tranches: TrancheStructure) -> StructuredCredit {
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.03).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.4, 12).expect("valid model");
     deal
 }
 

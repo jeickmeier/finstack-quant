@@ -723,7 +723,8 @@ impl MarketContext {
     ///
     /// # Errors
     ///
-    /// Returns a validation error if the index name is empty, untrimmed, or prefixed.
+    /// Returns a validation error for empty, untrimmed, or prefixed index names
+    /// or if assigning a different index to previously realized model quotes.
     pub fn insert_fixing(
         &mut self,
         index_id: &str,
@@ -731,6 +732,11 @@ impl MarketContext {
     ) -> crate::Result<&mut Self> {
         use crate::market_data::fixings::{fixing_series_id, validate_fixing_index_id};
         let id = fixing_series_id(validate_fixing_index_id(index_id)?);
+        if !series.model_fixings().is_empty() && id != series.id().as_str() {
+            return Err(crate::Error::Validation(
+                "cannot relabel retained hypothetical fixing history".into(),
+            ));
+        }
         Ok(self.insert_series_mut(series.with_id(id.into())))
     }
 

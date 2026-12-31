@@ -26,7 +26,9 @@ fn build_simple_term_loan(as_of: Date, maturity: Date) -> TermLoan {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(as_of)
         .maturity(maturity)
-        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.06 }) // 6%
+        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        }) // 6%
         .frequency(Tenor::semi_annual())
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .day_count(DayCount::Act360)
@@ -171,7 +173,7 @@ fn test_floating_rate_term_loan_yield_and_dm() {
         .maturity(maturity)
         .rate(RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR".into(),
-            forward_curve_id: CurveId::from("USD-SOFR"),
+            forward_curve_id: Some(CurveId::from("USD-SOFR")),
             spread_bp: Decimal::from(250),
             gearing: Decimal::from(1),
             gearing_includes_spread: true,
@@ -179,16 +181,15 @@ fn test_floating_rate_term_loan_yield_and_dm() {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: Some(
+                finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
+            ),
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: Some(
+            compounding:
                 finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
                     lookback_days: 0,
                 },
-            ),
             overnight_basis: None,
             index_day_count: None,
         }))

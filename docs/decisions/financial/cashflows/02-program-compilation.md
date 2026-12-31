@@ -1,8 +1,8 @@
 # CASHFLOWS-002 — Coupon and payment program compilation
 
 - Decision status: **Accepted — complete coupon/payment-program compilation package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, scoped below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded program/date examples and read-only compiler/API/host/reference reviews are reported below; these do not qualify production compilation, market observations or financial product contracts.
+- Implementation status: **Implemented** in the Rust builder, typed and JSON schedule specifications, and Python and WASM bindings.
+- Validation status: **Production compiler and builder regression tests executed.** The checks below cover program admission and schedule cuts. They do not certify provider observations or a particular financial product.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice, rationale and domain
@@ -17,8 +17,7 @@ Accepted on **2026-11-08** after whole-record review. Inherit accepted
 [cashflow metadata](../core-conventions/015-cashflow-semantics.md#accepted-decision-cash-settlement-principal-effects-and-accrual-metadata),
 [financial clocks](../conventions/0045-financial-clocks-and-date-boundaries.md)
 and [bounded strict admission](../core-numerics/contracts-and-diagnostics.md#accepted-decision-bounded-contract-loading-validation-and-diagnostics).
-Runtime/caller/host/schema reconciliation and independent qualification remain
-pending; observed source behavior is retained separately below.
+The [006 calendar amendment](06-floating-rate-projection.md#amendment-2026-12-22-default-fixing-calendar) governs fixing-calendar resolution in clause 13.
 
 1. **Adopt one explicit independent-window compilation contract.** Every
    supplied coupon or payment-window boundary is a contractual schedule cut.
@@ -160,8 +159,10 @@ pending; observed source behavior is retained separately below.
     historical/future fixing and fallback rules remain006/007/0045-owned, not
     newly adopted here. Inactive validated specs need no observation queries.
 
-13. **Preserve actual calendar and market failures.** Apply accepted001's
-    explicit fixing-calendar requirement and no schedule-calendar fallback.
+13. **Preserve actual calendar and market failures.** Resolve a named
+    fixing calendar strictly. Otherwise use a registered index’s fixing calendar
+    or weekdays for an unregistered index. Never use the payment calendar as a
+    substitute.
     Resolve only market data actually required by active instructions under
    006/007, preserving missing versus invalid/unsupported/computation/poison
     causes. Remove .ok() conversions that erase a real source failure before
@@ -222,8 +223,7 @@ pending; observed source behavior is retained separately below.
     payload-before-shadow validation, helper endpoints/tails, period-start step
     sampling, exact-money/cutoff/error transport and complete-output behavior.
     Reference examples/source reviews are not executed production, provider replay
-    or market-product qualification. This review changes no runtime, tests,
-    generators, schemas, fixtures, hosts or financial defaults in code.
+    or market-product qualification.
 
 ## Boundary examples for the accepted package
 
@@ -247,46 +247,45 @@ pending; observed source behavior is retained separately below.
 | No coupon/payment instructions | Valid couponless program, subject to separately owned principal/fee admission. |
 | Active floating program with absent as_of | Input error; no curve-base knowledge-date inference. |
 
-## Observed algorithm
+## Implementation and evidence
 
-1. Builder methods accumulate instructions; the first deferred error remains authoritative. `principal()` replaces principal/dates without clearing that error. Full-horizon bounds resolve only during build, allowing principal and coupon setup in either order.
-2. Resolve every window and discard only the special empty issue/maturity edge pieces. Require all remaining windows to be positive and inside `[issue,maturity]`.
-3. Sort and deduplicate issue, maturity, every coupon boundary and every payment boundary. For each adjacent interval, require exactly one coupon piece covering the whole interval. Missing coverage or overlapping coupon pieces fail.
-4. Select the narrowest currently encountered containing payment window, otherwise the coupon's own split. Partial-overlap checking compares only with that current winner: an innermost window can mask crossing outer windows, so rejection can depend on insertion order. Equal windows follow the containment branch and a later supplied matching window replaces the earlier one. No distinct economic rationale for this tie rule was located.
-5. Generate a fresh schedule for each interval using [CASHFLOWS-001](01-schedule-periods.md). A short-front off-cycle cut changes earlier payment anchors in its window. Only the initial CDS window may extend front accrual before issue; subsequent windows clip the first accrual start at the switch to avoid double accrual.
-6. Fixed step-up rates use the latest step date `<= unadjusted period start`. Step dates must strictly increase. An off-cycle rate step waits until the next period start and does not split that period. Adjacent equal-rate periods are grouped. Payment-program cuts still partition the horizon before this grouping.
-7. Floating windows resolve the named fixing calendar or the index's own (since 2026-12-22, [006](06-floating-rate-projection.md#amendment-2026-12-22-default-fixing-calendar)); convert and validate rate controls. Check duplicate payment dates across the complete coupon program.
+- [Builder updates](../../../../finstack-quant/cashflows/src/builder/coupon_api.rs)
+  validate local inputs before committing them. An invalid compound program
+  leaves earlier instructions available for another build. Symbolic endpoints
+  resolve against the final principal dates.
+- The [compiler](../../../../finstack-quant/cashflows/src/builder/compiler.rs)
+  validates coverage and the full family of sorted payment windows before
+  constructing independent [001 grids](01-schedule-periods.md). Its interval
+  stack rejects duplicates and masked crossings. The innermost active override
+  wins, and uncovered intervals retain the coupon’s own settlement. Explicit
+  margin and payment boundaries cut the grid. Period-based rate and settlement
+  changes sample raw starts on the resulting grid.
+- [CashflowScheduleBuildSpec](../../../../finstack-quant/cashflows/src/json.rs)
+  admits typed inputs and wire data through the same Rust program compiler.
+  Each coupon carries its own settlement and nested schedule. Opening balance
+  date, amortization and principal exchange are explicit. The
+  [builder](../../../../finstack-quant/cashflows/src/builder/orchestrator.rs)
+  requires a cutoff for active floating coupons. [Python](../../../../finstack-quant-py/src/bindings/cashflows/schedule_json.rs)
+  and [WASM](../../../../finstack-quant-wasm/src/api/cashflows/schedule.rs)
+  use that path. Structural schema validation alone cannot check coverage.
+- Eight compiler unit tests passed, including six insertion orders of masked
+  crossings, a redundant payment cut that reanchors rate selection, omitted
+  helper heads and revalidation after horizon replacement.
+  [Program regressions](../../../../finstack-quant/cashflows/tests/cashflows/builder/compiler_regressions.rs)
+  exercise both adjustment directions and shared accrual boundaries.
+  [Principal program tests](../../../../finstack-quant/cashflows/tests/cashflows/builder/principal_events.rs)
+  verify a rejected update leaves the builder usable.
+  [Wire tests](../../../../finstack-quant/cashflows/tests/cashflows/schema_roundtrip.rs)
+  check required financial choices, canonical dates and strict key admission.
 
-`float_margin_steps` uses the base spread until the first date, then each new spread from its date. `payment_split_program` is different: each supplied split runs **until** its date; cash covers the final remainder. Both reject repeated or decreasing dates. `fixed_to_float` explicitly splits at the switch date. An empty coupon and payment program produces principal-only cashflows; a payment program without coupon coverage errors.
+## Basis for the project choices
 
-## Observed selection, wire defaults and failures
-
-`CashflowScheduleBuildSpec::build` dispatches every JSON leg/program variant to the same Rust builder, then calls `build(market)`. The JSON entry point has no explicit observation-date input; curve base dates supply fixing cutoffs. Principal exchange defaults to initial-and-final, lists to empty, and coupon split to cash. Unknown JSON fields are rejected, including flattened coupon input guards. Schema generation is a structural description and does not execute every economic validation.
-
-Fee periods compile separately across the whole horizon; they do not cut coupon windows. Fixed fees after raw maturity are rejected; fees before issue are permitted. See [CASHFLOWS-009](09-fees.md).
-
-## Observed alternatives
-
-Supported alternatives are explicit coupon windows, fixed step-up on a retained grid, and floating-margin windows. A global anchored coupon grid with pro-rata intra-period rate changes is not the implemented window model.
-
-## Evidence
-
-- [compiler.rs](../../../../finstack-quant/cashflows/src/builder/compiler.rs), [coupon_api.rs](../../../../finstack-quant/cashflows/src/builder/coupon_api.rs), [json.rs](../../../../finstack-quant/cashflows/src/json.rs).
-- Compiler unit tests locate default cash, nested override, partial-overlap rejection and out-of-horizon rejection. [Compiler regressions](../../../../finstack-quant/cashflows/tests/cashflows/builder/compiler_regressions.rs) locate `step_up_uses_contractual_start_under_both_adjustment_directions`; [principal program tests](../../../../finstack-quant/cashflows/tests/cashflows/builder/principal_events.rs) locate margin-step order/boundary cases. These are implementation regression evidence, not independently sourced contract examples.
-- [ISDA 2006](../../../REFERENCES.md#isda-2006-definitions) supplies a general schedule-convention reference; no external standard establishing this program-partition policy was identified in the owned source.
-- Actual [builder lifecycle](../../../../finstack-quant/cashflows/src/builder/orchestrator.rs),
-  [projection/state handoffs](../../../../finstack-quant/cashflows/src/builder/pipeline.rs)
-  and [coupon specifications](../../../../finstack-quant/cashflows/src/builder/specs/coupon.rs)
-  identify sticky errors, exact-money detours, required cutoff transport and
-  unadopted split defaults. Current JSON has no observation-date argument, and
-  payment_split_program([]) appends a full-horizon Cash override. Located tests
-  exercise branches/fixtures, **not executed** for this review.
 - The [2006 ISDA Definitions](https://www.sc.com/en/uploads/sites/66/content/docs/2006-ISDA-Definitions.pdf),
-  sections4.9–4.13, distinguish payment, period-end, business-day adjustment and
+  sections 4.9–4.13, distinguish payment, period-end, business-day adjustment and
   calculation-period roles. [Official Strata schedule documentation](https://strata.opengamma.io/schedules/)
   describes explicit periodic rules/stubs. Neither supplies authority for this
   application's window regeneration, nested precedence, helper-tail or sampled-
-  step contract. Those are the explicit project choices proposed above, not
+  step contract. Those are the explicit project choices above, not
   claimed universal market conventions.
 
 - Independent **2026-11-08** standard-library date/Decimal checks passed for
@@ -294,12 +293,7 @@ Supported alternatives are explicit coupon windows, fixed step-up on a retained 
   aligned-cut nominal-phase differences, six permutations of masked crossing
   windows, 24 valid nesting permutations with invariant innermost winners,
   duplicate/touching intervals, an off-EOM cut and exact-money float loss. The
-  interval reference checks compare all pairs, independently of a future sorted
-  stack implementation. Four read-only source/caller/reference reviews checked
+  interval reference checks compare all pairs, independently of the production
+  interval stack. Four read-only source/caller/reference reviews checked
   the complete staged package. These are bounded accepted targets, not production
   compiler/provider/state execution or financial-product qualification.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).

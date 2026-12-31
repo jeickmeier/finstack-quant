@@ -343,7 +343,7 @@
               },
               "coupon": {
                 "fixed": {
-                  "rate": 0.05
+                  "rate": "0.05"
                 }
               },
               "oc_trigger": null,
@@ -377,7 +377,7 @@
               },
               "coupon": {
                 "fixed": {
-                  "rate": 0.07
+                  "rate": "0.07"
                 }
               },
               "oc_trigger": null,
@@ -411,7 +411,7 @@
               },
               "coupon": {
                 "fixed": {
-                  "rate": 0.0
+                  "rate": "0.0"
                 }
               },
               "oc_trigger": null,
@@ -457,8 +457,9 @@
           "cdr": 0.02
         },
         "recovery_spec": {
+          "curve": "constant",
           "rate": 0.4,
-          "recovery_lag": 12
+          "lag_months": 12
         },
         "deal_metadata": {
           "manager_id": null,

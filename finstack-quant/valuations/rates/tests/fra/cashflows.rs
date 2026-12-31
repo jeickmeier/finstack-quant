@@ -19,7 +19,9 @@ fn test_cashflow_date_is_start_date() {
     let market = standard_market();
     let fra = create_standard_fra();
 
-    let flows = fra.dated_cashflows(&market, BASE_DATE).unwrap();
+    let flows = fra
+        .get_settlements(&market, BASE_DATE, BASE_DATE, true)
+        .unwrap();
     assert_eq!(flows.len(), 1, "FRA should have one cashflow");
     let (date, _) = flows[0];
 
@@ -65,9 +67,9 @@ fn usd_term_sofr_settlement_keeps_reset_and_adjusted_accrual() {
     assert_eq!(meta.representation, CashflowRepresentation::Projected);
     assert_eq!(meta.projected_fixings.len(), 1);
     let fixing = &meta.projected_fixings[0];
-    assert_eq!(fixing.series_id, "FIXING:USD-SOFR-3M");
-    assert_eq!(fixing.date, reset);
-    let rate = fixing.value.expect("projected reset rate");
+    assert_eq!(fixing.index_id(), "USD-SOFR-3M");
+    assert_eq!(fixing.date(), reset);
+    let rate = fixing.value();
     assert_eq!(projected.get_flows().len(), 1);
     let flow = &projected.get_flows()[0];
     assert_eq!(flow.get_kind(), CFKind::Floating);
@@ -127,7 +129,9 @@ fn test_no_cashflows_if_settled() {
     let fra = create_standard_fra();
 
     let after_settlement = date!(2024 - 07 - 01); // after start_date
-    let flows = fra.dated_cashflows(&market, after_settlement).unwrap();
+    let flows = fra
+        .get_settlements(&market, after_settlement, after_settlement, true)
+        .unwrap();
 
     assert_eq!(flows.len(), 0, "No cashflows should exist after settlement");
 }
@@ -138,7 +142,9 @@ fn test_no_cashflows_on_settlement_date() {
     let fra = create_standard_fra();
 
     let on_settlement = fra.start_date;
-    let flows = fra.dated_cashflows(&market, on_settlement).unwrap();
+    let flows = fra
+        .get_settlements(&market, on_settlement, on_settlement, true)
+        .unwrap();
 
     assert_eq!(flows.len(), 0, "No cashflows on settlement date itself");
 }
@@ -149,7 +155,9 @@ fn test_cashflows_before_settlement() {
     let fra = create_standard_fra();
 
     let before_settlement = date!(2024 - 03 - 01);
-    let flows = fra.dated_cashflows(&market, before_settlement).unwrap();
+    let flows = fra
+        .get_settlements(&market, before_settlement, before_settlement, true)
+        .unwrap();
 
     assert_eq!(flows.len(), 1, "Should have cashflow before settlement");
 }
@@ -162,7 +170,9 @@ fn test_negative_cashflow_for_out_of_the_money() {
         .receive_fixed(true) // receive fixed rate
         .build();
 
-    let flows = fra.dated_cashflows(&market, BASE_DATE).unwrap();
+    let flows = fra
+        .get_settlements(&market, BASE_DATE, BASE_DATE, true)
+        .unwrap();
     let (_, amount) = flows[0];
 
     assert_negative(
@@ -180,7 +190,9 @@ fn test_cashflow_currency_matches_notional() {
         .notional(1_000_000.0, Currency::EUR)
         .build();
 
-    let flows = fra.dated_cashflows(&market, BASE_DATE).unwrap();
+    let flows = fra
+        .get_settlements(&market, BASE_DATE, BASE_DATE, true)
+        .unwrap();
     let (_, amount) = flows[0];
 
     assert_eq!(amount.currency(), Currency::EUR);

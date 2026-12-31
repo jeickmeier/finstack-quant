@@ -23,7 +23,7 @@
 //! - Every fixed-rate, fee, and principal flow.
 
 use finstack_quant_cashflows::builder::CashFlowSchedule;
-use finstack_quant_cashflows::builder::FloatingRateParams;
+use finstack_quant_cashflows::builder::RateControls;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::traits::Discounting;
@@ -46,7 +46,7 @@ pub(crate) struct NodeCouponBuildInputs<'a> {
     /// Canonical emitted schedule (already projected off today's curves).
     pub schedule: &'a CashFlowSchedule,
     /// Instrument-level floating-rate composition parameters.
-    pub params: FloatingRateParams,
+    pub params: RateControls,
     /// Valuation origin — the tree's `t = 0`.
     pub grid_origin: Date,
     /// Uniform tree time grid (`time_steps[0] == 0.0`).
@@ -87,7 +87,7 @@ pub(crate) fn build_node_coupons(
     let steps = inputs.time_steps.len() - 1;
     let mut coupons = Vec::new();
 
-    let mut params = inputs.params.clone();
+    let mut params = inputs.params;
     if inputs.strip_index_constraints {
         params.index_floor_bp = None;
         params.index_cap_bp = None;
@@ -166,7 +166,7 @@ pub(crate) fn build_node_coupons(
             base_index_rate,
             base_discount_forward,
             timing_scale,
-            params: params.clone(),
+            params,
         });
     }
 
@@ -210,17 +210,37 @@ mod tests {
         let origin = date!(2025 - 01 - 15);
         let maturity = date!(2026 - 01 - 15);
         let schedule = CashFlowSchedule::builder()
-            .principal(Money::from((100_i64, Currency::USD)), origin, maturity)
+            .principal(
+                Money::from((100_i64, Currency::USD)),
+                origin,
+                origin,
+                maturity,
+            )
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
             .build(None, None)
             .expect("schedule");
         let discount =
             DiscountCurve::flat("USD-OIS", origin, 0.04, DayCount::Act365F).expect("flat discount");
-        let params = finstack_quant_cashflows::builder::FloatingRateParams::default();
+        let params = finstack_quant_cashflows::builder::RateControls {
+            spread_bp: rust_decimal::Decimal::ZERO,
+            gearing: rust_decimal::Decimal::ONE,
+            gearing_includes_spread: true,
+            index_floor_bp: None,
+            index_cap_bp: None,
+            all_in_floor_bp: None,
+            all_in_cap_bp: None,
+        };
         for time_steps in [&[][..], &[0.0][..]] {
             let err = build_node_coupons(
                 &NodeCouponBuildInputs {
                     schedule: &schedule,
-                    params: params.clone(),
+                    params,
                     grid_origin: origin,
                     time_steps,
                     day_count: DayCount::Act365F,

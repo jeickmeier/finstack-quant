@@ -524,7 +524,7 @@ fn sample_bond(deflation_protection: DeflationProtection) -> InflationLinkedBond
 }
 
 fn real_accrued(bond: &InflationLinkedBond, as_of: Date) -> Result<f64> {
-    InflationLinkedBond::real_accrued_from(&bond.real_cashflow_schedule()?, as_of)
+    bond.real_accrued_from(&bond.real_cashflow_schedule()?, as_of)
 }
 
 #[test]

@@ -39,7 +39,29 @@ def test_cashflow_balances_match_the_values_pinned_for_both_hosts() -> None:
         PINNED["as_of"],
         PINNED["model"],
     )
-    actual = [[row["beginning_balance"], row["ending_balance"]] for row in envelope.flows]
-    assert len(actual) == len(PINNED["balances"])
-    for row, pinned in zip(actual, PINNED["balances"], strict=True):
-        assert row == pytest.approx(pinned, rel=1e-12, abs=1e-6)
+    # Quarterly repayments of 2.5% of the remaining face, then final redemption.
+    assert envelope.opening == {
+        "opening_date": "2024-01-01",
+        "balance": {"amount": "0", "currency": "USD"},
+        "through_date": "2029-01-01",
+    }
+    rows = [
+        row
+        for row in envelope.flows
+        if row.get("principal_delta") is not None and float(row["principal_delta"]["amount"]) < 0
+    ]
+    assert len(rows) == len(PINNED["closing_principal"])
+    # The residual after the last installment is the redemption cash.
+    # Both movements share one economic close under CASHFLOWS-012.
+    installment, redemption = rows[-2:]
+    assert installment["kind"] == "amortization"
+    assert redemption["kind"] == "notional"
+    assert installment["principal_date"] == redemption["principal_date"] == "2029-01-01"
+    assert float(redemption["native_amount"]["amount"]) == pytest.approx(
+        PINNED["terminal_redemption"], rel=1e-12, abs=1e-6
+    )
+    for row, closing in zip(rows, PINNED["closing_principal"], strict=True):
+        assert row["closing_outstanding"]["currency"] == "USD"
+        assert float(row["closing_outstanding"]["amount"]) == pytest.approx(closing, rel=1e-12, abs=1e-6)
+        assert row.get("beginning_balance") is None
+        assert row.get("ending_balance") is None

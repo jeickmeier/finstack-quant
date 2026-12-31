@@ -1,25 +1,24 @@
 # CASHFLOWS-012 — Canonical schedules, balance replay and explicit cash views
 
 - Decision status: **Accepted — complete validated schedule, balance and cash-view package, 2026-11-09**.
-- Implementation status: **Observed; reconciliation pending**, scoped to schedule construction/state, principal replay, provider views, composition and actual consumers.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact/date examples and read-only source/consumer reviews are reported below; these do not qualify production execution or instrument payoff completeness.
+- **Implementation** — Rust construction and restoration, date-level principal replay, provider settlement views, composition and consumer migrations implemented on 2026-12-30.
+- **Validation** — The Rust schedule, provider and lifecycle boundary tests listed below passed on 2026-12-30. These checks cover the declared representation and principal interval. They do not certify host parity, instrument payoff completeness or pricing accuracy.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice and domain
 
-The observed implementation preserves classified native-currency rows, explicit economic principal deltas and flow-owned accrual metadata. Its public provider methods normalize the raw schedule to a valuation date and expose settlement cash without paying PIK or default-state movements as cash. The accepted contract below removes that implicit normalization. There is no FX conversion in these operations. Source comments motivate keeping economic balance dates distinct from cash settlement dates.
+A schedule retains classified native-currency rows, explicit economic principal deltas and original accrual context. Each provider supplies its declared event scope at the requested information date. Cash selection has a separate cutoff and inclusion rule. Principal movements follow their economic dates even when payment falls outside that cash selection. No FX conversion occurs.
 
 ## Accepted decision: validated complete schedules, explicit balances and separate cash views
 
-Accepted on **2026-11-09** after complete whole-record review. Runtime/caller/host
-reconciliation and independent complete-path qualification remain pending. Inherit accepted
+Accepted on **2026-11-09** after complete whole-record review. Inherit accepted
 [003's dated exact principal and producer phases](03-principal-and-emission-order.md#accepted-decision-dated-opening-principal-signed-cash-and-atomic-event-phases),
 [005's original-parent calculation authority](05-coupon-cash-and-pik.md#accepted-decision-parent-coupon-accrual-exact-splits-and-capitalization),
 [core012's exact Money rules](../core-conventions/012-money-decimal-precision.md#accepted-decision-monetary-precision-rounding-and-currency-identity)
 and [core015's literal cash/principal/date semantics](../core-conventions/015-cashflow-semantics.md#accepted-decision-cash-settlement-principal-effects-and-accrual-metadata).
 This package keeps one source-faithful schedule and removes implicit residual
 rewriting. It selects no new rebasing, position, ledger, pricing or entitlement
-framework. No runtime changes are authorized here.
+framework.
 
 1. **Publish one immutable resolved schedule.** CashFlowSchedule retains
    canonical classified rows and truthful metadata, with an explicit optional
@@ -270,47 +269,28 @@ importing production functions, checked the selected boundaries:
 These are bounded arithmetic and contract examples, not executed production
 mutation/provider/host tests or full financial-model qualification.
 
-## Observed canonicalization and validation
+## Implementation and evidence, 2026-12-30
 
-Rows sort by payment date, then economic kind rank: interest; fees; amortization; prepayment; defaulted principal; recovery/default accrual; PIK; notionals/revolving movements; margin/collateral; other. Ties use currency, exact Decimal amount, reset/economic dates, accrual factor, rate, detailed accrual metadata, principal delta, kind discriminant and Decimal representation. This guarantees deterministic serialization beyond economic equality.
+[Schedule construction and restoration](../../../../finstack-quant/cashflows/src/builder/schedule/types.rs)
+validate classified rows, optional opening stock, source metadata and parent
+calculations together. [Principal replay](../../../../finstack-quant/cashflows/src/builder/schedule/balances.rs)
+groups explicit movements by economic date and checks the exact closing amount
+once per date. [Composition](../../../../finstack-quant/cashflows/src/builder/schedule/merge.rs)
+requires compatible untracked collections. A tracked or projected composite
+needs a product owner with the actual terms and observation context.
 
-`from_flows` validates each row then sorts; it does **not** perform full notional/principal validation. Serde sorts but is structural; `validate` separately checks notional, rows, sorted dates, principal balances and interest payments before issue. Flows over 100 years after issue warn rather than fail. Principal negative-balance rejection tolerance is `max(abs(initial)×1e-8,1e-6)`; replay itself warns below `-1e-9`. Mutators and scale/merge operations can require a later explicit validation. `try_update_flows` can leave earlier rows modified on callback failure and does not reach its final sort in that case.
+[Provider access](../../../../finstack-quant/cashflows/src/traits.rs) preserves
+the source schedule. A provider can supply a product-specific residual scope
+or report unsupported data. Selecting settlements never rebases stock or
+rewrites principal dates. [Table output](../../../../finstack-quant/cashflows/src/builder/schedule/table.rs)
+labels payment-date closing balances explicitly. Numeric display columns do
+not provide exact reconstruction inputs. [Custom bonds](../../../../finstack-quant/valuations/fixed-income/src/bond/types/construction.rs)
+take an explicit quote day count independently of coupon accrual.
 
-## Observed balance reconstruction
-
-1. Start with the schedule's initial notional. Order rows by `get_balance_date()` then canonical order. Explicit `principal_delta` overrides inferred movement.
-2. Skip exactly one inferred initial funding row: negative Notional, no explicit delta, cash date equal to funding anchor, and magnitude equal to initial principal within relative `1e-12` with scale floor one.
-3. Otherwise infer `+amount` for PIK; `−amount` for amortization, prepayment, defaulted principal, Notional, revolving draw or repayment; other kinds leave balance unchanged. Use checked Money arithmetic and emit closing balance per economic date.
-4. `outstanding_by_date` and `balances_by_flow` require explicit issue metadata. `outstanding_at_dates` requires sorted queries and returns the closing balance including movements on the query date. `outstanding_on` separately floors its lookup result at zero and assumes the supplied path is sorted.
-5. `balances_by_flow` records before/after principal; for nonmoving accrual rows it attaches balance held strictly before accrual end. It rounds displayed residues below half a currency minor unit to zero. That display cleanup does not redefine the underlying replay/validation tolerance.
-
-## Observed public residual algorithm
-
-`CashflowProvider` is blanket-implemented and always calls `raw_cashflow_schedule(...).normalize_public(as_of)`:
-
-- Rebase opening principal using economic movements strictly **before** `as_of` in the initial-notional currency. A movement exactly on `as_of` remains in the residual stream.
-- If that past movement's cash is still pending (`cash_date>=as_of`), preserve cash but set its explicit principal delta to zero, preventing double balance movement.
-- If cash settled before `as_of` but its economic date is still future/on-date, create a zero-cash Notional row retaining the future principal delta and economic date.
-- Clear the inception amortization recipe to None; retained rows already resolve remaining movements. Remove cash rows dated strictly before `as_of`, retain on-date rows and resort. Original issue/maturity metadata is retained.
-- Settlement view includes only `is_cash_settlement` kinds and excludes zero-cash rows carrying explicit deltas. PIK and DefaultedNotional are state, not cash. Provider's dated view directly uses normalized settlement rows; schedule's public `dated_flows` additionally calls native-cash validation.
-
-Full scalar-principal validation is unsuitable for multiple principal currencies. `dated_flows` validates structure/dates but skips single-balance validation when more than one nonzero principal currency is present. Raw adapters without a notional hint use zero in the first flow's currency, or USD when empty; they do not infer face principal from cash.
-
-## Observed merge and scale choices
-
-Merge concatenates/sorts rows, unions calendars, normalizes projected observations and keeps commitment/issue/maturity only when every input agrees. Representation precedence is Projected, Placeholder, Contractual, then NoResidual. Caller supplies combined notional and representative day count; merge does not prove economic consistency. `scale_amounts` scales cash and explicit principal deltas, not opening notional or amortization recipe, and resorts after sign changes. Caller must set compatible notional before asking for balance-based analytics.
-
-## Alternatives and evidence
-
-Cash-date-only filtering would lose pending economic movements; scalar validation across currencies would invent FX economics. Both differ from implementation.
-
-- [schedule.rs](../../../../finstack-quant/cashflows/src/builder/schedule.rs), [traits.rs](../../../../finstack-quant/cashflows/src/traits.rs), [JSON validate/dated adapters](../../../../finstack-quant/cashflows/src/json.rs).
-- Located invariant/regression tests in schedule source for exact canonical ordering, structural serde, mixed-currency merge, normalization before/after economic/cash dates, and same-day opening balance. Traits tests locate `public_provider_owns_the_complete_cashflow_lifecycle` and `native_settlements_support_multiple_principal_currencies`.
-- No external standard dictates this internal representation. Tests were not executed.
-- [IRS composition](../../../../finstack-quant/valuations/rates/src/irs/cashflow.rs) and [basis swaps](../../../../finstack-quant/valuations/rates/src/basis_swap/types.rs) use signed scaling/merge; [cashflow export](../../../../finstack-quant/valuations/core/src/instruments/cashflow_export.rs) consumes per-row balance pairs. [Python schedule bindings](../../../../finstack-quant-py/src/bindings/cashflows/builder/schedule.rs) and [WASM schedules](../../../../finstack-quant-wasm/src/api/cashflows/schedule.rs) expose the current state/views. These are actual reconciliation paths, not claims that their product or host behavior was executed.
-- The accepted deletion of implicit normalization is a library ownership choice informed by accepted003/core015 date and principal meanings. It is not an externally mandated settlement convention and introduces no residual/rebasing API. The independent checks above do not certify current production execution.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).
+A scoped Rust test run passed all 16 [schedule unit tests](../../../../finstack-quant/cashflows/src/builder/schedule/tests.rs),
+10 [provider tests](../../../../finstack-quant/cashflows/tests/cashflows/provider.rs)
+and seven [lifecycle boundary tests](../../../../finstack-quant/cashflows/tests/e2e_invariants/tier2_boundaries/schedule_lifecycle.rs).
+They exercise atomic same-date closes, invalid construction and restoration,
+incompatible merges, native currencies, equal-date cutoffs and preservation
+of both historical cash and pending principal. Product-level pricing,
+fixing materialization and accrual retain their own evidence requirements.

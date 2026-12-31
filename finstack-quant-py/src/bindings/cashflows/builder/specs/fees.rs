@@ -34,8 +34,8 @@ label_enum!(
     module = "finstack_quant.cashflows.builder._specs.fees",
     serde_label,
     {
-        POINT_IN_TIME => PointInTime,
-        TIME_WEIGHTED_AVERAGE => TimeWeightedAverage,
+        OPENING => Opening,
+        INTEGRATED => Integrated,
     }
 );
 
@@ -64,12 +64,12 @@ impl PyFeeBase {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.fees", "FeeBase.undrawn")]
     #[staticmethod]
     #[pyo3(text_signature = "(commitment)")]
-    fn undrawn(commitment: PyMoney) -> Self {
-        Self {
-            inner: FeeBase::Undrawn {
-                commitment: commitment.inner,
-            },
-        }
+    fn undrawn(commitment: PyMoney) -> PyResult<Self> {
+        let inner = FeeBase::Undrawn {
+            commitment: commitment.inner,
+        };
+        inner.validate().map_err(crate::errors::core_to_py)?;
+        Ok(Self { inner })
     }
 }
 
@@ -117,7 +117,7 @@ impl PyFeeSpec {
     #[staticmethod]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, base, bp, frequency, day_count, calendar_id, business_day_convention, stub='short_front', accrual_basis='point_in_time')"
+        text_signature = "(*, base, bp, frequency, day_count, calendar_id, business_day_convention, stub, accrual_basis)"
     )]
     fn periodic_bp(
         py: Python<'_>,

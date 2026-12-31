@@ -41,7 +41,9 @@ fn create_simple_tranches() -> TrancheStructure {
         100.0,
         TrancheSeniority::Senior,
         Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.035 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(35, 3),
+        },
         Date::from_calendar_date(2030, Month::January, 1).unwrap(),
     )
     .unwrap();

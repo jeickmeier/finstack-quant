@@ -23,27 +23,24 @@ impl MetricCalculator for Recovery01Calculator {
         // Get current recovery spec and create bumped versions; a severity
         // vector by month of default is bumped entry by entry.
         let base = &instrument.credit_model.recovery_spec;
-        let bumped = |delta: f64| -> RecoveryModelSpec {
-            let mut spec = base.clone();
-            spec.rate = (base.rate + delta).clamp(0.0, 1.0);
-            if let Some(severities) = &base.severity_vector {
-                spec.severity_vector = Some(
-                    severities
-                        .iter()
-                        .map(|severity| (severity - delta).clamp(0.0, 1.0))
-                        .collect(),
-                );
+        let bumped = |delta: f64| match base.curve() {
+            finstack_quant_cashflows::builder::RecoveryCurve::Constant { rate, lag_months } => {
+                RecoveryModelSpec::constant((rate + delta).clamp(0.0, 1.0), *lag_months)
             }
-            spec
+            finstack_quant_cashflows::builder::RecoveryCurve::Vector {
+                severity_by_month,
+                lag_months,
+            } => RecoveryModelSpec::vector(
+                severity_by_month
+                    .iter()
+                    .map(|severity| (severity - delta).clamp(0.0, 1.0))
+                    .collect(),
+                *lag_months,
+            ),
         };
-        let recovery_up = bumped(RECOVERY_BUMP);
-        let recovery_down = bumped(-RECOVERY_BUMP);
+        let recovery_up = bumped(RECOVERY_BUMP)?;
+        let recovery_down = bumped(-RECOVERY_BUMP)?;
 
-        // Actual symmetric bump width after clamping to [0, 1], measured on the
-        // effective (vector-averaged) recovery. Using the nominal 2·bump would
-        // halve/bias the sensitivity whenever the recovery rate sits within one
-        // bump of 0 or 1 (distressed-recovery or near-boundary deals), where
-        // one side clamps and the move becomes one-sided.
         let achieved_bump = effective_recovery(&recovery_up) - effective_recovery(&recovery_down);
 
         let mut inst_up = instrument.clone();
@@ -74,10 +71,11 @@ impl MetricCalculator for Recovery01Calculator {
 /// minus the average of the severity vector when it is present. Used by the
 /// recovery/severity sensitivities to measure the achieved bump width.
 fn effective_recovery(spec: &finstack_quant_cashflows::builder::RecoveryModelSpec) -> f64 {
-    match &spec.severity_vector {
-        Some(severities) if !severities.is_empty() => {
-            1.0 - severities.iter().sum::<f64>() / severities.len() as f64
-        }
-        _ => spec.rate,
+    match spec.curve() {
+        finstack_quant_cashflows::builder::RecoveryCurve::Vector {
+            severity_by_month: severities,
+            ..
+        } => 1.0 - severities.iter().sum::<f64>() / severities.len() as f64,
+        finstack_quant_cashflows::builder::RecoveryCurve::Constant { rate, .. } => *rate,
     }
 }

@@ -434,7 +434,7 @@ mod tests {
     fn floating_loan_for_fixings() -> TermLoan {
         let floating_rate = FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-3M"),
+            forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
             spread_bp: Decimal::new(300, 0),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -442,12 +442,10 @@ mod tests {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         };
@@ -632,13 +630,19 @@ mod tests {
         assert_eq!(principal, 100_000_000.0);
         assert!((earned_cash - 500_000.0).abs() < 0.01);
 
-        let quoted = finstack_quant_cashflows::accrual::accrued_interest_amount(
+        let quoted = finstack_quant_cashflows::accrual::accrued_interest(
             &schedule,
             reset_boundary,
-            &Default::default(),
+            finstack_quant_core::currency::Currency::USD,
+            &[],
         )
         .expect("linear whole-coupon quotation");
         assert!((quoted.amount() - 1_000_000.0).abs() < 0.01);
+
+        let (rows, opening, mut metadata) = schedule.into_parts();
+        metadata.coupon_calculations.pop().expect("second reset");
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(rows, opening, metadata)
+            .expect_err("a partial reset history cannot establish the full quotation clock");
 
         loan.coupon_type = CouponType::Pik;
         let capitalizing = loan

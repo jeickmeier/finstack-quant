@@ -224,8 +224,11 @@ pub(crate) fn lower_return_floor(
     let v0 = spec.issue_price.resolve(bond.notional)?;
     let issue = bond.issue_date;
     let schedule = bond.full_cashflow_schedule(curves, as_of)?;
-    let accrual_index =
-        finstack_quant_cashflows::accrual::AccrualIndex::build(&schedule, &bond.accrual_config())?;
+    let accrual_index = finstack_quant_cashflows::accrual::AccrualIndex::build(
+        &schedule,
+        bond.notional.currency(),
+        &bond.first_ex_dates(&schedule)?,
+    )?;
     // The XIRR floor discounts on the verification metric's fixed basis
     // (`core::cashflow::xirr`, ACT/365F) so the guarantee holds exactly.
     let day_count = DayCount::Act365F;
@@ -318,7 +321,7 @@ pub(crate) fn lower_return_floor(
             // BondValuator adds accrued interest to the exercise barrier,
             // so subtract it here to avoid paying accrued twice relative
             // to the total-return target.
-            let accrued = accrual_index.accrued_at(date)?.amount();
+            let accrued = accrual_index.get_accrued(date)?.amount();
             let clean_required = dirty_required - accrued;
             floor_by_date.insert(date, (100.0 * clean_required / outstanding).max(100.0));
         }

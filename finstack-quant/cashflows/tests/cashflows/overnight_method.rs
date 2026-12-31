@@ -21,10 +21,9 @@ fn rate_spec(index: &str, compounding: &Value) -> Value {
         "index_id": index,
         "forward_curve_id": index,
         "spread_bp": "0",
-        "reset_frequency": {"count": 3, "unit": "months"},
+        "gearing": "1", "gearing_includes_spread": true, "overnight_index_constraints": if compounding.is_object() {Some("daily")} else {None},
         "reset_lag_days": 0,
-        "compounding": compounding,
-    })
+        "compounding": compounding})
 }
 
 fn market(index: &str) -> MarketContext {
@@ -40,20 +39,39 @@ fn build(index: &str, compounding: Value) -> finstack_quant_core::Result<CashFlo
     let coupon: FloatingCouponSpec = serde_json::from_value(json!({
         "coupon_type": "cash",
         "rate_spec": rate_spec(index, &compounding),
-        "frequency": {"count": 3, "unit": "months"},
-        "day_count": "act_360",
-        "business_day_convention": "unadjusted",
-        "calendar_id": "weekends_only",
+        "schedule": {
+          "frequency": {"count": 3, "unit": "months"},
+          "day_count": "act_360",
+          "business_day_convention": "unadjusted",
+          "calendar_id": "weekends_only",
+          "stub": "short_front",
+          "grid": "natural",
+          "adjust_accrual_dates": false
+        },
     }))
     .expect("coupon spec");
     let mut builder = CashFlowSchedule::builder();
     let _ = builder
         .principal(
-            Money::from((1_000_000_i64, Currency::USD)),
+            Money::from((
+                1_000_000_i64,
+                match index {
+                    "GBP-SONIA" => Currency::GBP,
+                    "EUR-ESTR" => Currency::EUR,
+                    _ => Currency::USD,
+                },
+            )),
+            date!(2025 - 01 - 15),
             date!(2025 - 01 - 15),
             date!(2025 - 04 - 15),
         )
-        .floating_cf(coupon);
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .floating_cf(coupon)
+        .expect("valid floating cf");
     builder.build(Some(&market(index)), Some(date!(2025 - 01 - 15)))
 }
 
@@ -61,13 +79,7 @@ fn build(index: &str, compounding: Value) -> finstack_quant_core::Result<CashFlo
 fn the_builder_rejects_an_overnight_index_without_an_overnight_method() {
     for index in ["USD-SOFR", "GBP-SONIA", "EUR-ESTR"] {
         for method in [Value::Null, json!("simple")] {
-            let error = build(index, method.clone())
-                .expect_err("one fixing cannot set the period rate")
-                .to_string();
-            assert!(
-                error.contains(index) && error.contains("`compounding`"),
-                "{index} {method}: {error}"
-            );
+            assert!(serde_json::from_value::<FloatingRateSpec>(rate_spec(index, &method)).is_err());
         }
         build(
             index,
@@ -76,31 +88,50 @@ fn the_builder_rejects_an_overnight_index_without_an_overnight_method() {
         .expect("daily compounding builds");
     }
     // A term index sets the whole period with one fixing.
-    build("USD-SOFR-3M", Value::Null).expect("term coupon builds");
+    assert!(
+        serde_json::from_value::<FloatingRateSpec>(rate_spec("USD-SOFR-3M", &Value::Null)).is_err()
+    );
     build("USD-SOFR-3M", json!("simple")).expect("term coupon builds");
 }
 
 #[test]
 fn a_single_period_rate_rejects_an_overnight_index() {
     let (start, end) = (date!(2025 - 01 - 15), date!(2025 - 04 - 15));
-    let rate = |index: &str| {
+    let rate = |index: &str, method: Value| {
         let spec: FloatingRateSpec =
-            serde_json::from_value(rate_spec(index, &Value::Null)).expect("rate spec");
+            serde_json::from_value(rate_spec(index, &method)).expect("rate spec");
         let coupon = RateSpec::Floating(spec);
         let market = market(index);
         (
-            coupon.rate_for_period(start, end, 0.25, start, &market),
-            coupon.projected_fixing_for_period(start, end, 0.25, start, &market),
+            coupon.get_rate(Some(finstack_quant_cashflows::builder::TermRequest {
+                fixing_convention: None,
+                currency: finstack_quant_core::currency::Currency::USD,
+                start,
+                end,
+                as_of: start,
+                market: &market,
+            })),
+            coupon.projected_fixing(finstack_quant_cashflows::builder::TermRequest {
+                fixing_convention: None,
+                currency: finstack_quant_core::currency::Currency::USD,
+                start,
+                end,
+                as_of: start,
+                market: &market,
+            }),
         )
     };
-    let (period, fixing) = rate("USD-SOFR");
+    let (period, fixing) = rate(
+        "USD-SOFR",
+        json!({"compounded_in_arrears":{"lookback_days":0}}),
+    );
     for error in [
         period.expect_err("overnight rate").to_string(),
         fixing.expect_err("overnight fixing").to_string(),
     ] {
-        assert!(error.contains("USD-SOFR is an overnight index"), "{error}");
+        assert!(error.contains("term observation"), "{error}");
     }
-    let (period, fixing) = rate("USD-SOFR-3M");
+    let (period, fixing) = rate("USD-SOFR-3M", json!("simple"));
     assert!(period.is_ok(), "{period:?}");
     assert!(fixing.is_ok(), "{fixing:?}");
 }
@@ -139,20 +170,24 @@ fn sofr_coupon(day_count: &str, rate: Value) -> FloatingCouponSpec {
     serde_json::from_value(json!({
         "coupon_type": "cash",
         "rate_spec": rate_spec,
-        "frequency": {"count": 3, "unit": "months"},
-        "day_count": day_count,
-        "business_day_convention": "unadjusted",
-        "calendar_id": "usny",
-        "stub": "none",
+        "schedule": {
+          "frequency": {"count": 3, "unit": "months"},
+          "day_count": day_count,
+          "business_day_convention": "unadjusted",
+          "calendar_id": "usny",
+          "stub": "none",
+          "grid": "natural",
+          "adjust_accrual_dates": false
+        },
     }))
     .expect("coupon spec")
 }
 
 fn coupon_total(schedule: &CashFlowSchedule) -> f64 {
-    schedule
-        .coupons()
-        .map(|flow| flow.get_amount().amount())
-        .sum()
+    let mut rows = schedule.coupons();
+    let cash = rows.next().expect("one parent").get_amount().amount();
+    assert!(rows.next().is_none());
+    cash
 }
 
 /// SOFR is quoted on ACT/360 whatever day count the coupon accrues on. Ninety
@@ -164,21 +199,32 @@ fn a_registered_index_compounds_on_its_own_day_count() {
             .principal(
                 Money::from((1_000_000_i64, Currency::USD)),
                 date!(2025 - 01 - 15),
+                date!(2025 - 01 - 15),
                 date!(2025 - 04 - 15),
             )
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
             .floating_cf(coupon)
+            .expect("valid floating cf")
             .build(Some(&flat_sofr_history()), Some(date!(2025 - 05 - 09)))
     };
     for basis in [json!({}), json!({"overnight_basis": "act_360"})] {
         let schedule = build(sofr_coupon("act_365f", basis)).expect("coupon");
         assert!((coupon_total(&schedule) - 10_658.654_358_416_18).abs() < 1e-6);
     }
-    let error = build(sofr_coupon(
-        "act_365f",
-        json!({"overnight_basis": "act_365f"}),
-    ))
-    .expect_err("SOFR is not quoted on ACT/365F")
-    .to_string();
+    let mut invalid = rate_spec(
+        "USD-SOFR",
+        &json!({"compounded_in_arrears":{"lookback_days":0}}),
+    );
+    invalid["overnight_basis"] = json!("act_365f");
+    let error = serde_json::from_value::<FloatingRateSpec>(invalid)
+        .expect_err("SOFR is not quoted on ACT/365F")
+        .to_string();
     assert!(
         error.contains("USD-SOFR") && error.contains("overnight_basis"),
         "{error}"
@@ -196,19 +242,31 @@ fn a_repayment_on_the_31st_keeps_the_day_before_it() {
             .principal(
                 Money::from((1_000_000_i64, Currency::USD)),
                 date!(2025 - 01 - 30),
+                date!(2025 - 01 - 30),
                 end,
             )
-            .floating_cf(sofr_coupon("30_360", rate));
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .floating_cf(sofr_coupon("30_360", rate))
+            .expect("valid floating cf");
         if let Some(repaid) = repaid {
-            let _ = builder.add_principal_event(
-                serde_json::from_value(json!({
-                    "date": "2025-01-31",
-                    "payment_date": "2025-01-31",
-                    "kind": "amortization",
-                    "delta": {"amount": (-repaid).to_string(), "currency": "USD"},
-                }))
-                .expect("repayment"),
-            );
+            let _ = builder
+                .add_principal_event(
+                    serde_json::from_value(json!({
+                        "date": "2025-01-31",
+                        "payment_date": "2025-01-31",
+                        "kind": "amortization",
+                        "cash": {"amount": repaid.to_string(),"currency":"USD"},
+                        "delta": {"amount": (-repaid).to_string(), "currency": "USD"},
+                    }))
+                    .expect("repayment"),
+                )
+                .expect("add principal event");
         }
         builder
             .build(Some(&flat_sofr_history()), Some(date!(2025 - 05 - 09)))
@@ -234,18 +292,18 @@ fn a_repayment_on_the_31st_keeps_the_day_before_it() {
         );
     }
     let split = build(Some(250_000), json!({}));
-    let mut amounts: Vec<_> = split
-        .coupons()
-        .map(|flow| flow.get_amount().amount())
-        .collect();
-    amounts.sort_by(f64::total_cmp);
+    use rust_decimal::prelude::ToPrimitive;
+    let parts = &split.get_meta().coupon_calculations[0].contributions;
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0].prefix, rust_decimal::Decimal::ZERO);
+    assert_eq!(parts[0].end, date!(2025 - 01 - 31));
+    // The two signed unit contributions are retained despite only one posting.
     assert!(
-        (amounts[0] - 119.444_444_444_444).abs() < 1e-6,
-        "{amounts:?}"
+        (parts[0].unit_growth.to_f64().expect("first day") - 0.00011944444444444444).abs() < 1e-15
     );
     assert!(
-        (amounts[1] - 8_015.435_085_045_634).abs() < 1e-6,
-        "{amounts:?}"
+        (parts[1].unit_growth.to_f64().expect("remaining days") - 0.010687246780060846).abs()
+            < 1e-15
     );
 }
 
@@ -261,7 +319,7 @@ fn a_period_rate_realizes_fixings_known_through_a_later_date() {
     );
     // Two SOFR business days before April 1, skipping Good Friday.
     let reset: Date = date!(2024 - 03 - 27);
-    let mut spec = rate_spec(index, &Value::Null);
+    let mut spec = rate_spec(index, &json!("simple"));
     spec["reset_lag_days"] = json!(2);
     let rate = RateSpec::Floating(serde_json::from_value(spec).expect("rate spec"));
     let market = MarketContext::new()
@@ -277,21 +335,41 @@ fn a_period_rate_realizes_fixings_known_through_a_later_date() {
             )
             .expect("fixing"),
         );
-    let years = 91.0 / 360.0;
     assert!(
-        rate.projected_fixing_for_period(start, end, years, as_of, &market)
-            .expect("projection")
-            .is_some()
+        rate.projected_fixing(finstack_quant_cashflows::builder::TermRequest {
+            fixing_convention: None,
+            currency: finstack_quant_core::currency::Currency::USD,
+            start,
+            end,
+            as_of,
+            market: &market
+        })
+        .expect("projection")
+        .is_some()
     );
     let known = market.with_fixings_known_through(date!(2024 - 07 - 10));
     assert_eq!(
-        rate.rate_for_period(start, end, years, as_of, &known)
-            .expect("rate"),
-        0.075
+        rate.get_rate(Some(finstack_quant_cashflows::builder::TermRequest {
+            fixing_convention: None,
+            currency: finstack_quant_core::currency::Currency::USD,
+            start,
+            end,
+            as_of,
+            market: &known
+        }))
+        .expect("rate"),
+        rust_decimal::Decimal::new(75, 3)
     );
     assert!(
-        rate.projected_fixing_for_period(start, end, years, as_of, &known)
-            .expect("observed")
-            .is_none()
+        rate.projected_fixing(finstack_quant_cashflows::builder::TermRequest {
+            fixing_convention: None,
+            currency: finstack_quant_core::currency::Currency::USD,
+            start,
+            end,
+            as_of,
+            market: &known
+        })
+        .expect("observed")
+        .is_none()
     );
 }

@@ -19,7 +19,7 @@ fn test_dated_cashflows_semi_annual() {
     let as_of = d(2020, 1, 15);
 
     // Act
-    let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
+    let flows = ilb.get_settlements(&ctx, as_of, as_of, true).unwrap();
 
     // Assert
     assert!(!flows.is_empty());
@@ -54,7 +54,7 @@ fn test_dated_cashflows_annual() {
     let as_of = d(2020, 1, 15);
 
     // Act
-    let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
+    let flows = ilb.get_settlements(&ctx, as_of, as_of, true).unwrap();
 
     // Assert
     // 5 annual coupons + 1 principal = 6 flows
@@ -86,7 +86,7 @@ fn test_dated_cashflows_quarterly() {
     let as_of = d(2024, 1, 15);
 
     // Act
-    let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
+    let flows = ilb.get_settlements(&ctx, as_of, as_of, true).unwrap();
 
     // Assert
     // 4 quarterly coupons + 1 principal = 5 flows
@@ -135,7 +135,7 @@ fn test_coupon_amounts_reflect_inflation_adjustment() {
     let as_of = d(2024, 1, 1);
 
     // Act
-    let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
+    let flows = ilb.get_settlements(&ctx, as_of, as_of, true).unwrap();
 
     // Assert
     let coupon_flows: Vec<f64> = flows
@@ -198,7 +198,7 @@ fn test_schedule_respects_day_count_convention() {
     let as_of = d(2024, 1, 1);
 
     // Act
-    let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
+    let flows = ilb.get_settlements(&ctx, as_of, as_of, true).unwrap();
 
     // Assert - coupon amount should reflect actual day count
     // For Act/Act, 182/365 or 183/366 depending on leap year
@@ -232,7 +232,7 @@ fn test_schedule_with_deflation_protection() {
     let as_of = d(2024, 1, 1);
 
     // Act
-    let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
+    let flows = ilb.get_settlements(&ctx, as_of, as_of, true).unwrap();
 
     // Assert - all payments should be floored at notional (no deflation)
     for (_, amount) in &flows {
@@ -253,7 +253,7 @@ fn test_empty_schedule_when_no_dates() {
     let as_of = d(2025, 1, 1);
 
     // Act
-    let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
+    let flows = ilb.get_settlements(&ctx, as_of, as_of, true).unwrap();
 
     // Assert - should be empty or minimal
     assert!(flows.is_empty() || flows.len() == 1); // Might have just principal
@@ -267,7 +267,7 @@ fn test_schedule_uk_gilt_characteristics() {
     let as_of = d(2020, 3, 22);
 
     // Act
-    let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
+    let flows = ilb.get_settlements(&ctx, as_of, as_of, true).unwrap();
 
     // Assert
     assert!(!flows.is_empty());
@@ -293,7 +293,7 @@ fn test_cashflow_provider_trait() {
     let as_of = d(2020, 1, 15);
 
     // Act - call via trait
-    let flows = CashflowProvider::dated_cashflows(&ilb, &ctx, as_of).unwrap();
+    let flows = CashflowProvider::get_settlements(&ilb, &ctx, as_of, as_of, true).unwrap();
 
     // Assert
     assert!(!flows.is_empty());
@@ -311,7 +311,7 @@ fn long_dated_semiannual_schedule_has_expected_cashflow_count() {
     let as_of = d(2020, 1, 1);
 
     // Act
-    let flows = ilb.dated_cashflows(&ctx, as_of).unwrap();
+    let flows = ilb.get_settlements(&ctx, as_of, as_of, true).unwrap();
 
     // Assert
     // 30 years * 2 = 60 coupons + 1 principal

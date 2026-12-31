@@ -67,7 +67,7 @@ setters!(JsTrancheBuilder, "TrancheBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         seniority as seniority: "generated.valuations.Tranche['seniority']" => js_wire,
         /// Set the tranche's fixed or floating coupon terms.
-        /// @param value - Externally tagged `RateSpec` object. For example, `{"fixed":{"rate":0.05}}` is an annual coupon of 5%.
+        /// @param value - Externally tagged `RateSpec` object. For example, `{"fixed":{"rate":"0.05"}}` is an annual coupon of 5%.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         coupon as coupon: "generated.valuations.Tranche['coupon']" => from_js_json,

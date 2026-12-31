@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from finstack_quant.calibration import calibrate
-from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.market_data import MarketContext, ScalarTimeSeries
 from finstack_quant.scenarios import OperationSpec, ScenarioSpec, apply_scenario
 from finstack_quant.valuations.instruments import price_instrument
 
@@ -25,7 +25,9 @@ ROLLED = "2026-05-05"
 
 def _inputs() -> tuple[dict, MarketContext]:
     inputs = json.loads(INPUTS.read_text())
-    return inputs["instrument"], calibrate(inputs["envelope"]).market.with_published_fixings(AS_OF, ["USD-SOFR"])
+    market = calibrate(inputs["envelope"]).market.with_published_fixings(AS_OF, ["USD-SOFR"])
+    market.insert_series(ScalarTimeSeries("FIXING:USD-SOFR", [], "step", "error", "USD"))
+    return inputs["instrument"], market
 
 
 def test_ois_theta_observes_the_same_day_sofr_fixing_at_the_as_of_forward() -> None:
@@ -41,6 +43,10 @@ def test_ois_theta_observes_the_same_day_sofr_fixing_at_the_as_of_forward() -> N
     # and summation error, 1e-12 in the annualized overnight rate.
     assert opening["theta"] == pytest.approx(-9.203105660475558, abs=1e-6, rel=0)
     assert opening.price == pytest.approx(-91334.64664727062, abs=1e-6, rel=0)
+    state = json.loads(fixing.to_json())
+    assert state["observations"] == []
+    assert state["model_fixings"][0]["as_of"] == AS_OF
+    assert state["model_fixings"][0]["index_id"] == "USD-SOFR"
     assert fixing.get_value_exact(AS_OF) == pytest.approx(0.0362744934084791, abs=1e-12, rel=0)
     closing = price_instrument(instrument, rolled.market, ROLLED)
     assert closing.price == pytest.approx(-91343.8497529311, abs=1e-6, rel=0)

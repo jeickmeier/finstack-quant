@@ -53,7 +53,9 @@ fn term_loan(id: &str, amount: i64, rate: f64, issue: Date, maturity: Date) -> T
     loan.notional_limit = usd(amount);
     loan.issue_date = issue;
     loan.maturity = maturity;
-    loan.rate = RateSpec::Fixed { rate };
+    loan.rate = RateSpec::Fixed {
+        rate: finstack_quant_core::decimal::f64_to_decimal(rate).expect("exact fixture rate"),
+    };
     loan.frequency = Tenor::quarterly();
     loan.day_count = DayCount::Thirty360;
     loan.business_day_convention = BusinessDayConvention::Unadjusted;
@@ -646,7 +648,9 @@ fn a_fixed_discount_adds_to_the_size_of_the_new_debt() {
 fn the_fee_is_spread_at_the_margin_the_new_loan_starts_on() {
     let spread = |rate: f64, step_bp: Option<i64>| {
         let mut new = new_loan(12_000_000, MATURITY);
-        new.rate = RateSpec::Fixed { rate };
+        new.rate = RateSpec::Fixed {
+            rate: finstack_quant_core::decimal::f64_to_decimal(rate).expect("exact fixture rate"),
+        };
         let mut builder = loans(old_loan(), new);
         builder.refinancing(rule());
         if let Some(step_bp) = step_bp {

@@ -62,7 +62,10 @@ fn clo(tests: Vec<CoverageTestSpec>) -> (StructuredCredit, Date) {
             b,
             sen,
             usd(bal),
-            RateSpec::Fixed { rate: cpn },
+            RateSpec::Fixed {
+                rate: finstack_quant_core::decimal::f64_to_decimal(cpn)
+                    .expect("exact fixture rate"),
+            },
             maturity,
         )
         .expect("tranche")
@@ -123,7 +126,7 @@ fn clo(tests: Vec<CoverageTestSpec>) -> (StructuredCredit, Date) {
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 18).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.4, 18).expect("valid model");
     (deal, close)
 }
 

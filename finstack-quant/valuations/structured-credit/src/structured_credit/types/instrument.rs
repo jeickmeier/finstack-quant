@@ -1,11 +1,9 @@
 use super::{
     DealAccruals, StructuredCredit, TrancheAccrualPeriod, TrancheCashflows, TrancheSeniority,
 };
+use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_cashflows::builder::RateSpec;
-use finstack_quant_cashflows::{
-    CashflowProvider, ScheduleBuildOpts, schedule_from_classified_flows,
-};
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::cashflow::CashFlow;
 use finstack_quant_core::dates::{Date, DateExt};
@@ -56,8 +54,8 @@ impl StructuredCredit {
             collateral_reset, project_term_index,
         };
         use finstack_quant_cashflows::fixings::ProjectedFixing;
-        use finstack_quant_core::dates::{DayCount, DayCountContext};
-        use std::collections::{BTreeMap, BTreeSet};
+        use finstack_quant_core::dates::DayCount;
+        use std::collections::BTreeSet;
 
         let resolved = self.resolved_for_pricing()?;
         let Some(prepared) =
@@ -69,20 +67,18 @@ impl StructuredCredit {
         };
 
         let mut observations: Vec<ProjectedFixing> = Vec::new();
-        let mut seen: BTreeMap<(String, Date), f64> = BTreeMap::new();
+        let mut seen = BTreeSet::new();
         let mut push_unique = |obs: ProjectedFixing| {
-            let Some(val) = obs.value else {
+            let key = (
+                obs.index_id().to_owned(),
+                obs.date(),
+                obs.as_of(),
+                obs.source().to_owned(),
+                obs.value().to_bits(),
+            );
+            if seen.insert(key) {
                 observations.push(obs);
-                return;
-            };
-            let key = (obs.series_id.clone(), obs.date);
-            if let Some(prev) = seen.get(&key)
-                && prev.total_cmp(&val).is_eq()
-            {
-                return;
             }
-            seen.insert(key, val);
-            observations.push(obs);
         };
 
         // 1. Hedge swap schedules (canonical RateSpec/CashFlowSchedule).
@@ -122,18 +118,13 @@ impl StructuredCredit {
                 continue;
             }
             for period in &prepared.periods {
-                let accrual = tranche.day_count.year_fraction(
-                    period.accrual_start,
-                    period.accrual_end,
-                    DayCountContext::default(),
-                )?;
-                if let Some(pf) = tranche.coupon.projected_fixing_for_period(
-                    period.accrual_start,
-                    period.accrual_end,
-                    accrual,
+                if let Some(request) = tranche.term_request(
+                    period.get_accrual_start(),
+                    period.get_accrual_end(),
                     as_of,
-                    context,
-                )? {
+                    Some(context),
+                )? && let Some(pf) = tranche.coupon.projected_fixing(request)?
+                {
                     push_unique(pf);
                 }
             }
@@ -141,7 +132,7 @@ impl StructuredCredit {
 
         let canonical_keys: BTreeSet<(String, Date)> = observations
             .iter()
-            .map(|pf| (pf.series_id.clone(), pf.date))
+            .map(|pf| (pf.index_id().to_owned(), pf.date()))
             .collect();
 
         // 4. Floating pool assets and reinvestment assumptions (unadjusted pool
@@ -169,10 +160,15 @@ impl StructuredCredit {
         }
         for (fwd_id, day_count, reset_lag_days) in pool_specs {
             let fwd = context.get_forward(fwd_id)?;
-            let series_id = fixing_series_id(fwd_id);
+            let series_id = fwd_id.to_owned();
             for period in &prepared.periods {
-                let (fixing_date, published) =
-                    collateral_reset(fwd_id, context, period.accrual_start, reset_lag_days, as_of)?;
+                let (fixing_date, published) = collateral_reset(
+                    fwd_id,
+                    context,
+                    period.get_accrual_start(),
+                    reset_lag_days,
+                    as_of,
+                )?;
                 if published {
                     continue;
                 }
@@ -180,13 +176,19 @@ impl StructuredCredit {
                 if canonical_keys.contains(&key) || !pool_term_keys.insert(key) {
                     continue;
                 }
-                let rate =
-                    project_term_index(fwd.as_ref(), fixing_date, period.accrual_start, day_count)?;
-                observations.push(ProjectedFixing {
-                    series_id: series_id.clone(),
-                    date: fixing_date,
-                    value: Some(rate),
-                });
+                let rate = project_term_index(
+                    fwd.as_ref(),
+                    fixing_date,
+                    period.get_accrual_start(),
+                    day_count,
+                )?;
+                observations.push(ProjectedFixing::new(
+                    fwd_id,
+                    fixing_date,
+                    rate,
+                    as_of,
+                    fwd.id().as_str(),
+                )?);
             }
         }
 
@@ -200,17 +202,16 @@ impl StructuredCredit {
         detailed_flows: Vec<CashFlow>,
         projected_fixings: Vec<finstack_quant_cashflows::fixings::ProjectedFixing>,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             detailed_flows,
-            self.deal_type.schedule_day_count(),
-            ScheduleBuildOpts {
-                notional_hint: CashflowScheduleSource::notional(self)?,
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                    projected_fixings,
-                    ..Default::default()
-                },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta {
+                representation:
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                projected_fixings,
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )
     }
@@ -233,7 +234,7 @@ impl StructuredCredit {
             deal: self,
             run: &run,
         }
-        .dated_cashflows(market, as_of)?;
+        .get_settlements(market, as_of, as_of, false)?;
         let value = finstack_quant_core::cashflow::npv(disc.as_ref(), as_of, &flows, false)?;
         Ok((value, SimulationMetricSeed::from_run(run)))
     }
@@ -345,7 +346,9 @@ impl Instrument for StructuredCredit {
             .add_market_dependencies(self.closing_date, &mut deps)?;
         for tranche in &self.tranches.tranches {
             if let RateSpec::Floating(spec) = &tranche.coupon {
-                deps.add_forward_curve(spec.forward_curve_id.clone());
+                if let Some(id) = &spec.forward_curve_id {
+                    deps.add_forward_curve(id.clone());
+                }
                 deps.add_series_id(fixing_series_id(spec.index_id.as_str()));
             }
         }
@@ -368,6 +371,16 @@ impl Instrument for StructuredCredit {
             self.validate_coverage_tests(self.coverage_triggers.iter())?;
         }
         self.pool.validate_original_balance()?;
+        if self.credit_model.default_spec.is_target() && self.credit_model.card.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "card charge-off rates cannot be combined with target default curves".into(),
+            ));
+        }
+        if self.credit_model.default_spec.is_target() && self.pool.original_balance.is_none() {
+            return Err(finstack_quant_core::Error::Validation(
+                "target defaults require explicit pool original_balance".into(),
+            ));
+        }
         let currency = self.pool.get_currency();
         for hedge in &self.hedge_swaps {
             hedge.validate(currency, &self.tranches)?;
@@ -419,7 +432,7 @@ impl Instrument for StructuredCredit {
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
         let disc = context.get_discount(self.discount_curve_id.as_str())?;
-        let flows = self.dated_cashflows(context, as_of)?;
+        let flows = self.get_settlements(context, as_of, as_of, false)?;
 
         finstack_quant_core::cashflow::npv(disc.as_ref(), as_of, &flows, false)
     }
@@ -633,11 +646,7 @@ impl StructuredCredit {
             // A charge-off curve is inverted through the charge-off
             // probability to size the bucket entries; a bucket that never
             // rolls (or is fully modified every month) cannot be.
-            let charge_off_curve = matches!(
-                self.credit_model.default_spec,
-                finstack_quant_cashflows::builder::DefaultModelSpec::CumulativeLoss { .. }
-                    | finstack_quant_cashflows::builder::DefaultModelSpec::Timing { .. }
-            );
+            let charge_off_curve = self.credit_model.default_spec.is_target();
             if charge_off_curve && model.charge_off_probability() <= 0.0 {
                 return Err(invalid(
                     "credit_model.delinquency: every roll_rate must be positive and the \

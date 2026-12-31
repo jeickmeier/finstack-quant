@@ -267,7 +267,7 @@ def test_bhccn_callable_bond_uses_archived_quotes() -> None:
     assert as_of == date(2026, 5, 1)
     assert spec["settlement_days"] == 2
     # YAS and ASW list weekend payments on both 2028 coupon dates.
-    assert spec["cashflow_spec"]["fixed"]["business_day_convention"] == "unadjusted"
+    assert spec["cashflow_spec"]["fixed"]["schedule"]["business_day_convention"] == "unadjusted"
     assert spec["attributes"]["meta"]["oas_settlement_date"] == "2026-05-05"
     assert spec["call_put"]["calls"]
     assert spec["instrument_pricing_overrides"]["market_quotes"]["quoted_clean_price_pct"] == 103.3975

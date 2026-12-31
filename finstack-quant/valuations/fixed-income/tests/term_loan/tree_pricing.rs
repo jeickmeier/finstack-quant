@@ -25,7 +25,9 @@ fn build_callable_loan(as_of: Date) -> TermLoan {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(as_of)
         .maturity(maturity)
-        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.06 })
+        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -356,7 +358,9 @@ fn call_at_settlement_date_produces_nonzero_pv() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(as_of)
         .maturity(maturity)
-        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.06 })
+        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -484,7 +488,7 @@ fn build_floating_callable(as_of: Date) -> TermLoan {
         .maturity(date!(2030 - 01 - 01))
         .rate(RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-3M"),
+            forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
             spread_bp: Decimal::new(400, 0),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -492,12 +496,10 @@ fn build_floating_callable(as_of: Date) -> TermLoan {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         }))
@@ -613,7 +615,9 @@ fn off_cycle_immediate_par_call_includes_accrued() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.06 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -643,13 +647,10 @@ fn off_cycle_immediate_par_call_includes_accrued() {
     loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
     let market = base_market(as_of);
     let schedule = loan.cashflow_schedule(&market, as_of).expect("schedule");
-    let accrued = finstack_quant_cashflows::accrual::accrued_interest_amount(
-        &schedule,
-        as_of,
-        &loan.accrual_config(),
-    )
-    .expect("accrued")
-    .amount();
+    let accrued =
+        finstack_quant_cashflows::accrual::accrued_interest(&schedule, as_of, loan.currency, &[])
+            .expect("accrued")
+            .amount();
     let pricer = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer;
     let pv = pricer
         .price_callable(&loan, &market, as_of)
@@ -842,7 +843,7 @@ fn term_loan_tree_prices_prepayment_sweeps_matching_discounting() {
         "zero-vol no-credit tree PV ({tree_pv}) must match discounting PV ({disc_pv}) with PrePayment sweeps"
     );
 
-    // Non-cash PrincipalPosting rows carry CFKind::PrePayment with settlement_cash = 0,
+    // Non-cash PrincipalPosting rows carry CFKind::PrePayment with cash = 0,
     // so booking PrePayment cashflows contributes 0.0 and cannot double-count them.
     let postings = [PrincipalPosting {
         effective_date: date!(2026 - 07 - 01),

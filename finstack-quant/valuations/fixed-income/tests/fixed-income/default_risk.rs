@@ -112,7 +112,9 @@ fn revolver() -> RevolvingCredit {
         .drawn(usd(4_000_000.0))
         .issue_date(AS_OF)
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())

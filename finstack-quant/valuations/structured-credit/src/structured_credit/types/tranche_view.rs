@@ -2,7 +2,7 @@
 
 use super::StructuredCredit;
 use super::TrancheCashflows;
-use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows};
+
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
@@ -166,17 +166,16 @@ impl finstack_quant_cashflows::CashflowScheduleSource for StructuredCreditTranch
             .tranche_cashflows(&self.tranche_id, context, as_of)?
             .detailed_flows;
         let projected_fixings = self.deal.collect_projected_fixings(context, as_of)?;
-        schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            self.deal.deal_type.schedule_day_count(),
-            ScheduleBuildOpts {
-                notional_hint: finstack_quant_cashflows::CashflowScheduleSource::notional(self)?,
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                    projected_fixings,
-                    ..Default::default()
-                },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta {
+                representation:
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                projected_fixings,
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )
     }

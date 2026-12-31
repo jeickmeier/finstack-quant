@@ -98,7 +98,9 @@ fn cmbs_deal(loans: Vec<PoolAsset>, [senior, mezz, equity]: [f64; 3]) -> Structu
             70.0,
             TrancheSeniority::Senior,
             usd(senior),
-            RateSpec::Fixed { rate: 0.06 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(6, 2),
+            },
             cmbs_maturity(),
         )
         .expect("A"),
@@ -108,7 +110,9 @@ fn cmbs_deal(loans: Vec<PoolAsset>, [senior, mezz, equity]: [f64; 3]) -> Structu
             90.0,
             TrancheSeniority::Mezzanine,
             usd(mezz),
-            RateSpec::Fixed { rate: 0.09 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(9, 2),
+            },
             cmbs_maturity(),
         )
         .expect("B"),
@@ -118,7 +122,9 @@ fn cmbs_deal(loans: Vec<PoolAsset>, [senior, mezz, equity]: [f64; 3]) -> Structu
             100.0,
             TrancheSeniority::Equity,
             usd(equity),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             cmbs_maturity(),
         )
         .expect("E"),
@@ -280,7 +286,9 @@ fn cmbs_instrument() -> StructuredCredit {
         100.0,
         TrancheSeniority::Senior,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.04 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(4, 2),
+        },
         Date::from_calendar_date(2030, Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -324,7 +332,9 @@ fn abs_instrument() -> StructuredCredit {
         80.0,
         TrancheSeniority::Senior,
         Money::new(80_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.04 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(4, 2),
+        },
         Date::from_calendar_date(2030, Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -334,7 +344,9 @@ fn abs_instrument() -> StructuredCredit {
         100.0,
         TrancheSeniority::Subordinated,
         Money::new(20_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.08 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        },
         Date::from_calendar_date(2030, Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -385,7 +397,9 @@ fn test_abs_charge_off_and_credit_enhancement_handle_zero_balances() {
         100.0,
         TrancheSeniority::Senior,
         Money::from((1_000_000_i64, Currency::USD)),
-        RateSpec::Fixed { rate: 0.04 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(4, 2),
+        },
         Date::from_calendar_date(2030, Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -526,7 +540,9 @@ fn card_trust(spec: CardPortfolioSpec, revolving_end: Date) -> StructuredCredit 
             90.0,
             TrancheSeniority::Senior,
             usd(90_000_000.0),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             card_maturity(),
         )
         .expect("A"),
@@ -536,7 +552,9 @@ fn card_trust(spec: CardPortfolioSpec, revolving_end: Date) -> StructuredCredit 
             100.0,
             TrancheSeniority::Equity,
             usd(10_000_000.0),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             card_maturity(),
         )
         .expect("E"),
@@ -563,7 +581,7 @@ fn card_trust(spec: CardPortfolioSpec, revolving_end: Date) -> StructuredCredit 
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.0, 0).expect("valid model");
     deal.credit_model.card = Some(spec);
     deal
 }
@@ -625,7 +643,9 @@ fn pool_tranche_structure() -> TrancheStructure {
         100.0,
         TrancheSeniority::Senior,
         Money::new(8_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.04 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(4, 2),
+        },
         pool_maturity_date(),
     )
     .unwrap();
@@ -784,7 +804,7 @@ fn test_rmbs_cpr_and_cdr_use_current_deal_seasoning() {
     )
     .expect("valid structured-credit dates");
     instrument.credit_model.prepayment_spec = PrepaymentModelSpec::psa(1.0).expect("valid model");
-    instrument.credit_model.default_spec = DefaultModelSpec::sda(1.0).expect("valid model");
+    instrument.credit_model.default_spec = DefaultModelSpec::sda_age(1.0).expect("valid model");
 
     let mut context = MetricContext::new(
         Arc::new(instrument),

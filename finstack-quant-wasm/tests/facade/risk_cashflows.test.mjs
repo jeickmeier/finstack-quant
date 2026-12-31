@@ -11,13 +11,16 @@ await init({
 const base = '2025-01-06';
 const quarter = {
   coupon_type: 'cash',
-  frequency: { count: 3, unit: 'months' },
-  day_count: 'act_360',
-  business_day_convention: 'unadjusted',
-  calendar_id: 'weekends_only',
-  stub: 'short_back',
-  end_of_month: false,
-  payment_lag_days: 0,
+  schedule: {
+    frequency: { count: 3, unit: 'months' },
+    day_count: 'act_360',
+    business_day_convention: 'unadjusted',
+    calendar_id: 'weekends_only',
+    stub: 'short_back',
+    grid: 'natural',
+    payment_lag_days: 0,
+    adjust_accrual_dates: false,
+  },
 };
 const initial = { amount: '1000000', currency: 'USD' };
 
@@ -37,7 +40,8 @@ function flows(spec, market = null, asOf = undefined) {
 
 function overnight(start, end, market) {
   const spec = {
-    notional: { initial, amort: 'none' },
+    notional: { initial, amort: 'none', opening_date: start },
+    principal_exchange: 'initial_and_final',
     issue_date: start,
     maturity: end,
     coupon_program: [
@@ -49,7 +53,9 @@ function overnight(start, end, market) {
             index_id: 'TEST-ON',
             forward_curve_id: 'TEST-ON',
             spread_bp: '0',
-            reset_frequency: { count: 3, unit: 'months' },
+            gearing: '1',
+            gearing_includes_spread: true,
+            overnight_index_constraints: 'daily',
             reset_lag_days: 0,
             compounding: 'simple_average',
             overnight_basis: 'act_360',
@@ -113,8 +119,40 @@ for (const [factor, rate] of [
     });
     try {
       market.insert(curve);
-      close(overnight(base, '2025-01-07', market), rate, 3e-28);
+      // One ACT/360 deposit still projects. Both shortest quotes need
+      // 29 decimal places, outside CASHFLOWS-007 §8's admission domain.
+      close(curve.rateBetweenDates(base, '2025-01-07', 0.002777777777777778), rate, 3e-28);
+      assert.throws(
+        () => overnight(base, '2025-01-07', market),
+        /overnight input must be finite and representable as Decimal/
+      );
       assert.throws(() => overnight('2025-01-07', '2025-01-08', market), /exceeds maximum knot/);
+    } finally {
+      curve.free();
+      market.free();
+    }
+  });
+}
+
+// Decimal(120), exact binary64 factors and a one-day ACT/360 deposit.
+// Four ulps cover division and annualization at this rate magnitude.
+for (const [factor, rate] of [
+  [0.999999999999, 3.5999203618111624e-10],
+  [1.000000000001, -3.600320042092827e-10],
+]) {
+  test(`near-par overnight factor ${factor} reaches the coupon`, () => {
+    const market = new core.MarketContext();
+    const curve = new core.ForwardCurve({
+      id: 'TEST-ON',
+      baseDate: base,
+      dayCount: 'act_365f',
+      knots: [0, 1, 0.0027397260273972603, factor],
+      interp: 'linear',
+      extrapolation: 'error',
+    });
+    try {
+      market.insert(curve);
+      close(overnight(base, '2025-01-07', market), rate, 2.1e-25);
     } finally {
       curve.free();
       market.free();
@@ -124,7 +162,12 @@ for (const [factor, rate] of [
 
 function levelPayment(rate, periods) {
   return flows({
-    notional: { initial, amort: { level_payment: { amortization_periods: periods } } },
+    notional: {
+      initial,
+      amort: { level_payment: { amortization_periods: periods } },
+      opening_date: '2025-01-15',
+    },
+    principal_exchange: 'initial_and_final',
     issue_date: '2025-01-15',
     maturity: '2025-04-15',
     coupon_program: [{ kind: 'fixed', spec: { ...quarter, rate } }],
@@ -204,7 +247,7 @@ function loanMeasures(face, coupon, fee) {
 test('effective interest uses net funding and dated carrying amounts', () => {
   // Offline Decimal(120) bisection on USD 980k funded, coupons for 182 and
   // 184 ACT/365F days. USD tolerances propagate the 1e-12 log-root budget.
-  const m = loanMeasures('1000000', 0.04, '20000');
+  const m = loanMeasures('1000000', '0.04', '20000');
   close(m.oid_eir_rate, 0.061786388820620215, 1e-12);
   close(m.oid_eir_amortization, 20000, 1e-6);
   close(m['oid_eir_amortization::2024-07-01'], 9793.456312223128, 1e-6);
@@ -216,7 +259,7 @@ test('effective interest uses net funding and dated carrying amounts', () => {
 test('tiny discount keeps both interest income rows', () => {
   // A zero coupon isolates interest income. Net funding is one binary64
   // step below USD 2^20. Decimal(120) powers use the 182/366 and 184/366 spans.
-  const m = loanMeasures('1048576', 0, '0.00000000011641532182693481');
+  const m = loanMeasures('1048576', '0', '0.00000000011641532182693481');
   close(m.oid_eir_rate, 1.1071896283830114e-16, 4e-31);
   close(m.oid_eir_amortization, 1.1641532182693481e-10, 4e-25);
   close(m['oid_eir_amortization::2024-07-01'], 5.788958626366704e-11, 2e-25);
@@ -267,7 +310,7 @@ for (const [annual, monthly] of [
   test(`monthly default and prepayment probabilities at annual rate ${annual}`, () => {
     const defaults = cashflows.defaultModelSpecConstantCdr(annual);
     const prepayments = cashflows.prepaymentModelSpecConstantCpr(annual);
-    close(cashflows.defaultModelSpecMdr(defaults, 1), monthly, 2e-15 * monthly);
+    close(cashflows.defaultModelSpecMdr(defaults, 1, null), monthly, 2e-15 * monthly);
     close(cashflows.prepaymentModelSpecSmm(prepayments, 1), monthly, 2e-15 * monthly);
   });
 }

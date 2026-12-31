@@ -26,6 +26,7 @@ struct Entry {
 
 #[derive(Deserialize)]
 struct Index {
+    currency: finstack_quant_core::currency::Currency,
     tenor: Option<String>,
     day_count: DayCount,
     market_calendar_id: String,
@@ -42,9 +43,10 @@ struct Index {
 
 #[derive(Clone)]
 pub(crate) struct ResolvedIndex {
-    tenor: Option<Tenor>,
+    pub(crate) currency: finstack_quant_core::currency::Currency,
+    pub(crate) tenor: Option<Tenor>,
     day_count: DayCount,
-    market_business_day_convention: BusinessDayConvention,
+    pub(crate) market_business_day_convention: BusinessDayConvention,
     index_settlement_days: Option<i32>,
     index_calendar: &'static dyn HolidayCalendar,
     index_business_eom: bool,
@@ -91,6 +93,7 @@ pub(crate) fn index(id: &str) -> Result<Option<&'static ResolvedIndex>> {
                         calendar_by_id_strict(index_calendar_id)?
                     };
                     let resolved = ResolvedIndex {
+                        currency: record.currency,
                         tenor,
                         day_count: record.day_count,
                         market_business_day_convention: record.market_business_day_convention,
@@ -112,12 +115,6 @@ pub(crate) fn index(id: &str) -> Result<Option<&'static ResolvedIndex>> {
             },
         );
     Ok(DATA.load()?.get(id))
-}
-
-/// Whether `id` is a registered overnight index, which fixes daily and has no
-/// tenor. A custom index is not registered and returns `false`.
-pub(crate) fn is_overnight_index(id: &str) -> Result<bool> {
-    Ok(index(id)?.is_some_and(|record| record.tenor.is_none()))
 }
 
 /// Calendar on which an index's reset lag is counted and its overnight rate is
@@ -243,19 +240,14 @@ impl TermResetRule {
         reset_lag_days: i32,
         business_day_convention: Option<BusinessDayConvention>,
     ) -> Result<Date> {
-        let convention = business_day_convention
-            .or_else(|| {
-                self.benchmark
-                    .map(|entry| entry.market_business_day_convention)
-            })
-            .unwrap_or(BusinessDayConvention::Unadjusted);
-        let date =
-            super::compute_reset_date(accrual_start, reset_lag_days, convention, self.calendar)?;
-        // The calendar includes the publication calendar, so a lagged or adjusted reset is already on it.
-        if let Some(entry) = self.benchmark
-            && reset_lag_days == 0
-            && convention == BusinessDayConvention::Unadjusted
-        {
+        let reset = super::compute_reset_date(accrual_start, reset_lag_days, self.calendar)?;
+        let date = match business_day_convention {
+            Some(convention) => {
+                finstack_quant_core::dates::adjust(reset, convention, self.calendar)?
+            }
+            None => reset,
+        };
+        if let Some(entry) = self.benchmark {
             entry.validate_term_fixing_key(index_id, date)?;
         }
         Ok(date)
@@ -272,15 +264,15 @@ impl TermResetRule {
 /// * `accrual_start` - Unlagged date of the contractual reset component.
 /// * `reset_lag_days` - Nonnegative number of fixing business days before the start.
 /// * `business_day_convention` - Contractual adjustment after applying the lag.
-///   If omitted, registered benchmarks use their convention and custom series remain unadjusted.
+///   If omitted, a zero lag leaves the start unchanged, even on a holiday.
 /// * `fixing_calendar_id` - Contractual fixing calendar, combined with the registered
 ///   publication calendar. Defaults to the registered index's own fixing calendar,
 ///   or weekends only for a custom series.
 ///
 /// # Errors
 ///
-/// Returns an error for an invalid lag, unavailable calendar coverage, or an explicitly
-/// unadjusted registered reset that falls outside the benchmark's publication calendar.
+/// Returns an error for an invalid lag, unavailable calendar coverage, or a
+/// registered reset that falls outside the benchmark's publication calendar.
 pub fn term_reset_date(
     index_id: &str,
     accrual_start: Date,
@@ -313,6 +305,14 @@ impl RatePublication {
     /// Returns an error if the global index convention registry fails to load.
     pub fn resolve(index_id: &str) -> Result<Self> {
         Ok(Self(index(index_id)?))
+    }
+
+    /// Registered business-day roll for a term benchmark. Custom and daily
+    /// series have no registered term fixing adjustment.
+    pub fn get_term_market_convention(&self) -> Option<BusinessDayConvention> {
+        self.0
+            .filter(|entry| entry.tenor.is_some())
+            .map(|entry| entry.market_business_day_convention)
     }
 
     /// Earliest publication date for `value_date`.
@@ -440,9 +440,22 @@ pub fn term_index_interval(
             "index tenor {requested} conflicts with registered tenor {expected} for {index_id}"
         )));
     }
+    // A deposit has its own annualization interval. ACT/365L uses the
+    // calendar year of that interval's end, even for a nonmatching coupon.
+    let deposit_fraction = |basis: DayCount, start: Date, end: Date| {
+        basis.year_fraction(
+            start,
+            end,
+            DayCountContext {
+                calendar: Some(calendar),
+                coupon_period: (basis == DayCount::Act365L).then_some((start, end)),
+                ..Default::default()
+            },
+        )
+    };
     let Some(tenor) = index_tenor.or(registered_tenor) else {
         let alpha = if let Some(basis) = index_day_count {
-            basis.year_fraction(period.0, period.1, DayCountContext::default())?
+            deposit_fraction(basis, period.0, period.1)?
         } else {
             period.2
         };
@@ -481,14 +494,7 @@ pub fn term_index_interval(
     };
     let basis = index_day_count.or_else(|| registered.map(|r| r.day_count));
     let alpha = match basis {
-        Some(basis) => basis.year_fraction(
-            start,
-            end,
-            DayCountContext {
-                calendar: Some(calendar),
-                ..Default::default()
-            },
-        )?,
+        Some(basis) => deposit_fraction(basis, start, end)?,
         None if (start, end) == (period.0, period.1) => period.2,
         None => {
             return Err(Error::Validation(format!(

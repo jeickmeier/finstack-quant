@@ -139,6 +139,11 @@ pub struct TermLoan {
     /// frequent, with their interest settling together on the payment date.
     pub frequency: Tenor,
 
+    /// Separate earning cadence for term coupons settling on each payment date.
+    /// Omit for one observation per payment period.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reset_frequency: Option<Tenor>,
+
     /// Quote compounding of the discount margin, z-spread and OAS (pricing,
     /// quote inversion and CS01), stated independently of `frequency`.
     /// Required: there is no default.
@@ -190,7 +195,6 @@ pub struct TermLoan {
 
     /// Coupon split type (Cash/PIK/Split)
     #[builder(default = CouponType::Cash)]
-    #[serde(default)]
     pub coupon_type: CouponType,
 
     /// Upfront (arrangement or OID) fee paid on `issue_date`, as an amount or
@@ -285,29 +289,18 @@ impl TermLoan {
         if let Some(calendar_id) = self.calendar_id.as_deref() {
             calendar_by_id_strict(calendar_id)?;
         }
+        if self.reset_frequency.is_some()
+            && !matches!(&self.rate, RateSpec::Floating(spec) if !spec.compounding.is_overnight())
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "TermLoan reset_frequency applies only to term-index coupons".into(),
+            ));
+        }
         if let RateSpec::Floating(rate) = &self.rate {
             rate.validate()?;
-            if rate.forward_curve_id.as_str().trim().is_empty() {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "{context} floating-rate forward_curve_id cannot be empty"
-                )));
-            }
+            rate.validate_currency(self.notional_limit.currency())?;
         }
-        if let CouponType::Split {
-            cash_fraction,
-            pik_fraction,
-        } = self.coupon_type
-            && (cash_fraction < rust_decimal::Decimal::ZERO
-                || pik_fraction < rust_decimal::Decimal::ZERO
-                || cash_fraction > rust_decimal::Decimal::ONE
-                || pik_fraction > rust_decimal::Decimal::ONE
-                || (cash_fraction + pik_fraction - rust_decimal::Decimal::ONE).abs()
-                    > rust_decimal::Decimal::new(1, 9))
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "{context} coupon split fractions must be in [0, 1] and sum to one"
-            )));
-        }
+        self.coupon_type.validate()?;
         match &self.upfront_fee {
             Some(UpfrontFee::Amount(fee)) => self.validate_money(*fee, "upfront_fee", false)?,
             Some(UpfrontFee::FractionOfCommitment(fraction))
@@ -349,13 +342,14 @@ impl TermLoan {
                 frequency: self.frequency,
                 stub: self.stub,
                 business_day_convention: self.business_day_convention,
-                calendar_id,
-                end_of_month: false,
+                calendar_id: Some(calendar_id),
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 day_count: self.day_count,
                 payment_lag_days: 0,
+                end_is_termination_date: Some(true),
+                fixing_calendar_id: None,
                 reset_lag_days: None,
                 adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
             },
         )?;
         if periods.is_empty() {
@@ -778,7 +772,9 @@ impl TermLoan {
             .notional_limit(Money::from((10_000_000_i64, Currency::USD)))
             .issue_date(date!(2024 - 01 - 01))
             .maturity(date!(2029 - 01 - 01))
-            .rate(RateSpec::Fixed { rate: 0.06 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(6, 2),
+            })
             .frequency(Tenor::quarterly())
             .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
             .day_count(DayCount::Act360)
@@ -817,7 +813,7 @@ impl TermLoan {
 
         let floating_rate = FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-3M"),
+            forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
             spread_bp: Decimal::new(400, 0),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -825,12 +821,10 @@ impl TermLoan {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         };
@@ -930,7 +924,9 @@ impl TermLoan {
             .notional_limit(Money::from((30_000_000_i64, Currency::USD)))
             .issue_date(date!(2024 - 01 - 15))
             .maturity(date!(2031 - 01 - 15))
-            .rate(RateSpec::Fixed { rate: 0.045 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(45, 3),
+            })
             .frequency(Tenor::semi_annual())
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .day_count(DayCount::Thirty360)
@@ -968,14 +964,6 @@ impl TermLoan {
     /// the shifted date exceeds the calendar, or the calendar cannot be resolved.
     pub fn settlement_date(&self, as_of: Date) -> finstack_quant_core::Result<Date> {
         crate::loan_terms::settlement_date(as_of, self.settlement_days, self.calendar_id.as_deref())
-    }
-
-    /// Accrual configuration for settlement accrued-interest calculations.
-    ///
-    /// Loan settlement retains entitlement until payment. The cash coupon
-    /// supplies its own day-count context. PIK accrues to outstanding principal.
-    pub fn accrual_config(&self) -> finstack_quant_cashflows::accrual::AccrualConfig {
-        finstack_quant_cashflows::accrual::AccrualConfig::default()
     }
 }
 
@@ -1033,18 +1021,8 @@ impl finstack_quant_valuations_core::instruments::Instrument for TermLoan {
     fn includes_valuation_date_cashflows(&self) -> bool {
         false
     }
-    fn cashflow_export_terms(
-        &self,
-        market: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<
-        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms,
-    > {
-        use finstack_quant_cashflows::CashflowProvider;
-        let mut terms = finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms::from_schedule(
-            self.cashflow_schedule(market, as_of)?);
-        terms.discount_curve_id = Some(self.discount_curve_id.clone());
-        terms.with_schedule_balances()
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
     }
 
     impl_instrument_base!(
@@ -1081,7 +1059,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for TermLoan {
             }
         }
         if let RateSpec::Floating(spec) = &self.rate {
-            deps.add_forward_curve(spec.forward_curve_id.clone());
+            if let Some(id) = &spec.forward_curve_id {
+                deps.add_forward_curve(id.clone());
+            }
             deps.add_series_id(finstack_quant_core::market_data::fixings::fixing_series_id(
                 spec.index_id.as_str(),
             ));

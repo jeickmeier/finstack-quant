@@ -22,7 +22,11 @@ impl FactorCorrelatedDefault {
         factor_loading: f64,
         cdr_volatility: f64,
     ) -> finstack_quant_core::Result<Self> {
-        base_spec.validate()?;
+        if base_spec.is_target() {
+            return Err(finstack_quant_core::Error::Validation(
+                "factor-correlated defaults require conditional CDR inputs".into(),
+            ));
+        }
         Ok(Self {
             base_spec,
             factor_loading: factor_loading.clamp(-1.0, 1.0),
@@ -33,7 +37,7 @@ impl FactorCorrelatedDefault {
 
 impl StochasticDefault for FactorCorrelatedDefault {
     fn conditional_mdr(&self, seasoning: u32, factors: &[f64]) -> finstack_quant_core::Result<f64> {
-        let base_mdr = self.base_spec.mdr(seasoning)?;
+        let base_mdr = self.base_spec.mdr(seasoning, None)?;
         if base_mdr == 0.0 {
             return Ok(0.0);
         }
@@ -54,7 +58,7 @@ impl StochasticDefault for FactorCorrelatedDefault {
     }
 
     fn expected_mdr(&self, seasoning: u32) -> finstack_quant_core::Result<f64> {
-        let base_mdr = self.base_spec.mdr(seasoning)?;
+        let base_mdr = self.base_spec.mdr(seasoning, None)?;
         if base_mdr == 0.0 {
             return Ok(0.0);
         }
@@ -80,7 +84,7 @@ mod tests {
     fn zero_loading_preserves_small_positive_defaults() {
         let base = DefaultModelSpec::constant_cdr(1e-15).expect("valid model");
         let monthly = 8.333333333333339e-17;
-        assert_eq!(base.mdr(1).unwrap(), monthly);
+        assert_eq!(base.mdr(1, None).unwrap(), monthly);
         let model = FactorCorrelatedDefault::new(base, 0.0, 0.4).unwrap();
         assert_eq!(model.conditional_mdr(1, &[-3.0]).unwrap(), monthly);
         assert_eq!(model.expected_mdr(1).unwrap(), monthly);

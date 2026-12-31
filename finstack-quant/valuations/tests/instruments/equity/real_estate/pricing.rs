@@ -507,7 +507,9 @@ fn test_levered_real_estate_equity_value_is_asset_minus_debt() {
         .notional_limit(Money::new(600.0, Currency::USD).expect("valid money fixture"))
         .issue_date(as_of)
         .maturity(noi2)
-        .rate(RateSpec::Fixed { rate: 0.05 }) // 5%
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        }) // 5%
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -609,7 +611,9 @@ fn financed_property() -> (LeveredRealEstateEquity, MarketContext) {
         .notional_limit(Money::new(700.0, Currency::USD).expect("valid money fixture"))
         .issue_date(as_of)
         .maturity(noi2)
-        .rate(RateSpec::Fixed { rate: 0.06 }) // 6%
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        }) // 6%
         .frequency(Tenor::annual())
         .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
             std::num::NonZeroU32::MIN,
@@ -805,7 +809,9 @@ fn test_levered_real_estate_sensitivities_metrics_compute() {
         .notional_limit(Money::new(700.0, Currency::USD).expect("valid money fixture"))
         .issue_date(as_of)
         .maturity(noi2)
-        .rate(RateSpec::Fixed { rate: 0.06 }) // 6%
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        }) // 6%
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -1008,7 +1014,9 @@ fn test_dscr_min_excludes_balloon_principal_at_maturity() {
         .notional_limit(Money::new(700.0, Currency::USD).expect("valid money fixture"))
         .issue_date(as_of)
         .maturity(noi2)
-        .rate(RateSpec::Fixed { rate: 0.06 }) // 6% => ~42/yr interest
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        }) // 6% => ~42/yr interest
         .frequency(Tenor::annual())
         .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
             std::num::NonZeroU32::MIN,
@@ -1400,7 +1408,9 @@ fn levered_exit_date_revolver_draw_and_repayment_do_not_distort_exit_flow() {
             .drawn(Money::new(500.0, Currency::USD).expect("valid money fixture"))
             .issue_date(as_of)
             .maturity(exit)
-            .rate(RateSpec::Fixed { rate: 0.06 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(6, 2),
+            })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::annual())

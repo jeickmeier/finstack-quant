@@ -275,10 +275,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Ndf {
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
         self.validate()?;
         if crate::market_inputs::event_has_occurred(self.maturity, as_of) {
-            return crate::market_inputs::settled_schedule(Some(Money::from((
-                0_i64,
-                self.settlement_currency,
-            ))));
+            return crate::market_inputs::settled_schedule();
         }
         let settlement_amount = self.settlement_amount(market, as_of)?;
         let ccy = self.settlement_currency;
@@ -289,7 +286,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Ndf {
         } else {
             finstack_quant_cashflows::builder::CashflowRepresentation::Projected
         };
-        let schedule = finstack_quant_cashflows::schedule_from_classified_flows(
+        let schedule = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             vec![
                 finstack_quant_core::cashflow::CashFlowParams::new(
                     self.maturity,
@@ -301,14 +298,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Ndf {
                 )
                 .build()?,
             ],
-            finstack_quant_core::dates::DayCount::Act365F,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(Money::from((0_i64, ccy))),
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    untracked_principal: true,
-                    representation,
-                    ..Default::default()
-                },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta {
+                representation,
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )?;
         Ok(schedule)

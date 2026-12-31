@@ -638,7 +638,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommodityForward {
                 },
             ),
         };
-        let schedule = finstack_quant_cashflows::schedule_from_classified_flows(
+        let schedule = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             vec![(self.payment_date()?, settlement)]
                 .into_iter()
                 .map(
@@ -667,16 +667,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommodityForward {
                     },
                 )
                 .collect::<finstack_quant_core::Result<Vec<_>>>()?,
-            finstack_quant_core::dates::DayCount::Act365F,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(Money::new(
-                    settlement.amount().abs(),
-                    settlement.currency(),
-                )?),
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation,
-                    ..Default::default()
-                },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta {
+                representation,
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )?;
         Ok(schedule)

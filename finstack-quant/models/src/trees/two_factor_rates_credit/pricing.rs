@@ -130,7 +130,8 @@ impl RatesCreditTree {
 
         // Node-dependent increment amounts from the forward-derivation
         // operator (raw rates, no OAS, no survival).
-        let base_composed = calculate_floating_rate(coupon.base_index_rate, &coupon.params);
+        let base_composed =
+            calculate_floating_rate(coupon.base_index_rate, &coupon.params)?.as_f64();
         let increments: Vec<f64> = self
             .conditional_discount_factors(reset, coupon.payment_step)?
             .into_iter()
@@ -138,10 +139,14 @@ impl RatesCreditTree {
                 let node_forward = (1.0 / df - 1.0) / coupon.accrual;
                 let delta_f = node_forward - coupon.base_discount_forward;
                 let bumped =
-                    calculate_floating_rate(coupon.base_index_rate + delta_f, &coupon.params);
-                coupon.notional * coupon.accrual * coupon.timing_scale * (bumped - base_composed)
+                    calculate_floating_rate(coupon.base_index_rate + delta_f, &coupon.params)?
+                        .as_f64();
+                Ok(coupon.notional
+                    * coupon.accrual
+                    * coupon.timing_scale
+                    * (bumped - base_composed))
             })
-            .collect();
+            .collect::<Result<_>>()?;
 
         // Roll a unit claim back on the joint lattice. The reset slice scales
         // it by the node's increment and leaves that interval's survival to

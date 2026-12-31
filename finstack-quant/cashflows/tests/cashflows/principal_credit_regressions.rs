@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 
 fn spec(initial: &str) -> Value {
     json!({
-        "notional": {"initial": {"amount": initial, "currency": "USD"}, "amort": "none"},
+        "notional": {"initial": {"amount": initial, "currency": "USD"}, "amort": "none", "opening_date": "2024-01-10"},
+        "principal_exchange": "initial_and_final",
         "issue_date": "2024-01-10", "maturity": "2024-12-20"
     })
 }
@@ -67,7 +68,7 @@ fn explicit_amortization_uses_funding_on_its_effective_date() {
         value["notional"]["amort"] = amort;
         value["principal_events"] = json!([{
             "date": "2024-07-01", "payment_date": "2024-07-01", "kind": "notional",
-            "delta": {"amount": "100", "currency": "USD"}
+            "cash": {"amount": "-100", "currency": "USD"}, "delta": {"amount": "100", "currency": "USD"}
         }]);
         let schedule = build(value.clone()).expect("repayment funded by same-date draw");
         schedule.validate().expect("valid resolved principal path");
@@ -85,11 +86,15 @@ fn explicit_amortization_uses_funding_on_its_effective_date() {
 fn explicit_amortization_can_repay_capitalized_pik_above_initial_principal() {
     let mut value = spec("100");
     value["issue_date"] = json!("2024-01-01");
+    value["notional"]["opening_date"] = json!("2024-01-01");
     value["maturity"] = json!("2024-03-31");
     value["coupon_program"] = json!([{"kind": "fixed", "spec": {
-        "coupon_type": "pik", "rate": "0.12", "frequency": {"count": 3, "unit": "months"},
-        "day_count": "act_360", "business_day_convention": "unadjusted",
-        "calendar_id": "weekends_only", "stub": "short_back"
+        "coupon_type": "pik", "rate": "0.12", "schedule": {
+            "frequency": {"count": 3, "unit": "months"}, "day_count": "act_360",
+            "business_day_convention": "unadjusted", "calendar_id": "weekends_only",
+            "stub": "short_back", "grid": "natural", "payment_lag_days": 0,
+            "adjust_accrual_dates": false
+        }
     }}]);
     value["notional"]["amort"] = json!({"custom_principal": {"items": [
         ["2024-03-31", {"amount": "103", "currency": "USD"}]
@@ -119,11 +124,12 @@ fn explicit_amortization_can_repay_capitalized_pik_above_initial_principal() {
 fn periodic_fee_normalizes_basis_points_before_large_notional_multiplication() {
     let mut value = spec("100000000000000000000");
     value["issue_date"] = json!("2025-01-01");
+    value["notional"]["opening_date"] = json!("2025-01-01");
     value["maturity"] = json!("2025-04-01");
     value["fees"] = json!([{"periodic_bp": {
         "base": "drawn", "bp": "10000000000", "frequency": {"count": 3, "unit": "months"},
         "day_count": "act_360", "business_day_convention": "unadjusted",
-        "calendar_id": "weekends_only", "stub": "short_back"
+        "calendar_id": "weekends_only", "stub": "short_back", "accrual_basis":"opening"
     }}]);
     let schedule = build(value.clone()).expect("representable fee must not overflow intermediates");
     let fee = schedule
@@ -137,7 +143,7 @@ fn periodic_fee_normalizes_basis_points_before_large_notional_multiplication() {
         build(value)
             .expect_err("unrepresentable final fee must return an error")
             .to_string()
-            .contains("periodic fee amount exceeds Decimal range")
+            .contains("exact result exceeds Decimal range")
     );
 }
 
@@ -150,11 +156,12 @@ fn periodic_fee_preserves_tiny_quotes_on_large_notionals() {
     ] {
         let mut value = spec("10000000000000000000000000000");
         value["issue_date"] = json!("2025-01-01");
+        value["notional"]["opening_date"] = json!("2025-01-01");
         value["maturity"] = json!("2025-04-01");
         value["fees"] = json!([{"periodic_bp": {
             "base": "drawn", "bp": bp, "frequency": {"count": 3, "unit": "months"},
             "day_count": "act_360", "business_day_convention": "unadjusted",
-            "calendar_id": "weekends_only", "stub": "short_back"
+            "calendar_id": "weekends_only", "stub": "short_back", "accrual_basis":"opening"
         }}]);
         let schedule = build(value).expect("representable fee from a tiny quote");
         let fee = schedule
@@ -177,17 +184,16 @@ fn periodic_fee_preserves_tiny_quotes_on_large_notionals() {
 // moves on its principal date rather than the payment date.
 #[test]
 fn record_015_balance_roll_forward_uses_explicit_deltas_only() {
-    use finstack_quant_cashflows::builder::{CashFlowMeta, Notional};
     use finstack_quant_core::cashflow::CashFlowParams;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{Date, DayCount};
+    use finstack_quant_core::dates::Date;
     use finstack_quant_core::money::Money;
     use time::Month;
 
     let d = |m: Month, day: u8| Date::from_calendar_date(2025, m, day).unwrap();
     let usd = |units: i64| Money::from((units, Currency::USD));
     let row = |date, cash, kind| CashFlowParams::new(date, None, usd(cash), kind, 0.0, None);
-    let schedule = |opening: f64, funding_delta: i64| {
+    let schedule = |opening: i64, funding_delta: i64| {
         let flows = vec![
             row(d(Month::January, 2), -98, CFKind::Notional)
                 .with_principal(usd(funding_delta), d(Month::January, 2))
@@ -212,9 +218,14 @@ fn record_015_balance_roll_forward_uses_explicit_deltas_only() {
         ];
         CashFlowSchedule::from_flows(
             flows,
-            Notional::par(opening, Currency::USD).unwrap(),
-            DayCount::Act365F,
-            CashFlowMeta::default(),
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: d(Month::January, 2),
+                balance: usd(opening),
+                through_date: d(Month::December, 31),
+            }),
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
         )
         .unwrap()
         .outstanding_by_date()
@@ -228,6 +239,6 @@ fn record_015_balance_roll_forward_uses_explicit_deltas_only() {
     ];
     // Opening 0 with an inception delta, or opening 100 with a zero delta,
     // reach the same path; funding cash -98 never enters it.
-    assert_eq!(schedule(0.0, 100), expected);
-    assert_eq!(schedule(100.0, 0), expected);
+    assert_eq!(schedule(0, 100), expected);
+    assert_eq!(schedule(100, 0), expected);
 }

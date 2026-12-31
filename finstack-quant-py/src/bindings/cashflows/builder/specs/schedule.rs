@@ -2,40 +2,14 @@
 
 use crate::bindings::macros::{label_enum, py_getters, wire_methods};
 use crate::bindings::pydoc::pydoc;
-use finstack_quant_cashflows::builder::{PrincipalExchange, RollRule, ScheduleParams};
+use finstack_quant_cashflows::builder::{PrincipalExchange, ScheduleParams};
 use pyo3::prelude::*;
 
 use crate::bindings::core::dates::calendar::PyBusinessDayConvention;
 use crate::bindings::core::dates::daycount::PyDayCount;
-use crate::bindings::core::dates::schedule::PyStubKind;
+use crate::bindings::core::dates::schedule::{PyGridMode, PyStubKind};
 use crate::bindings::core::dates::tenor::PyTenor;
 use crate::errors::core_to_py;
-
-#[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "RollRule")]
-#[pyclass(
-    name = "RollRule",
-    module = "finstack_quant.cashflows.builder",
-    frozen,
-    eq,
-    hash
-)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct PyRollRule {
-    /// Inner roll-date rule.
-    pub(crate) inner: RollRule,
-}
-
-label_enum!(
-    PyRollRule,
-    RollRule,
-    "RollRule",
-    module = "finstack_quant.cashflows.builder._specs.schedule",
-    serde_label,
-    {
-        NONE => None,
-        IMM => Imm,
-    }
-);
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.schedule", "PrincipalExchange")]
 #[pyclass(
@@ -96,7 +70,7 @@ impl PyScheduleParams {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, frequency, day_count, calendar_id, business_day_convention, stub='short_front', end_of_month=False, payment_lag_days=0, adjust_accrual_dates=False, roll_rule='none')"
+        text_signature = "(*, frequency, day_count, business_day_convention, stub, grid, adjust_accrual_dates, calendar_id=None, payment_lag_days=0)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: ScheduleParams =
@@ -115,23 +89,19 @@ impl PyScheduleParams {
 crate::bindings::macros::serde_repr!(PyScheduleParams, "ScheduleParams");
 
 py_getters!(PyScheduleParams("ScheduleParams", module = "finstack_quant.cashflows.builder._specs.schedule") |s| {
-    frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
+    frequency -> PyTenor = PyTenor::from_inner(s.inner.get_frequency());
 
-    day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);
+    day_count -> PyDayCount = PyDayCount::from_inner(s.inner.get_day_count());
 
-    business_day_convention -> PyBusinessDayConvention = PyBusinessDayConvention::from_inner(s.inner.business_day_convention);
+    business_day_convention -> PyBusinessDayConvention = PyBusinessDayConvention::from_inner(s.inner.get_business_day_convention());
 
-    calendar_id -> String = s.inner.calendar_id.to_string();
+    calendar_id -> Option<String> = s.inner.get_calendar_id().map(ToString::to_string);
 
-    stub -> PyStubKind = PyStubKind::from_inner(s.inner.stub);
+    stub -> PyStubKind = PyStubKind::from_inner(s.inner.get_stub());
 
-    payment_lag_days -> i32 = s.inner.payment_lag_days;
+    payment_lag_days -> i32 = s.inner.get_payment_lag_days();
 
-    end_of_month -> bool = s.inner.end_of_month;
+    grid -> PyGridMode = PyGridMode { inner: s.inner.get_grid() };
 
-    adjust_accrual_dates -> bool = s.inner.adjust_accrual_dates;
-
-    roll_rule -> PyRollRule = PyRollRule {
-        inner: s.inner.roll_rule,
-    };
+    adjust_accrual_dates -> bool = s.inner.get_adjust_accrual_dates();
 });

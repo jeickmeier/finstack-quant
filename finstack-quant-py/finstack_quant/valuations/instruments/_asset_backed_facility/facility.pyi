@@ -978,7 +978,7 @@ class AssetBackedFacilityBuilder(_FactoryOnly):
         ----------
         value : float | Rate | Bps | dict[str, Any]
             A bare decimal, ``Rate`` or ``Bps`` builds a fixed all-in rate (``0.06`` = 6%); a ``dict`` in the ``RateSpec`` serde shape
-            (``{"fixed": {"rate": 0.06}}`` or ``{"floating": {...}}`` with a
+            (``{"fixed": {"rate": "0.06"}}`` or ``{"floating": {...}}`` with a
             ``FloatingRateSpec``) is used verbatim.
 
         Returns
@@ -1336,7 +1336,7 @@ class AssetBackedFacilityBuilder(_FactoryOnly):
             required (there are no generic defaults); the remaining six keys
             are optional, and an unknown key is refused. A key holds the typed
             spec or its serde form, e.g.
-            ``{"prepayment_spec": PrepaymentModelSpec.constant_cpr(0.12), "default_spec": DefaultModelSpec.constant_cdr(0.02), "recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12)}``.
+            ``{"prepayment_spec": PrepaymentModelSpec.constant_cpr(0.12), "default_spec": DefaultModelSpec.constant_cdr(0.02), "recovery_spec": RecoveryModelSpec.constant(rate=0.4, lag_months=12)}``.
             The per-field setters (:meth:`prepayment_spec` ...) then modify it.
 
         Returns

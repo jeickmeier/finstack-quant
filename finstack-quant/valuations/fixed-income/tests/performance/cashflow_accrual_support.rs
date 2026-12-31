@@ -6,7 +6,7 @@
 
 use super::fi::bond::{Bond, CallPut, CallPutSchedule};
 use super::fi::term_loan::{LoanCall, LoanCallSchedule, LoanCallType, TermLoan};
-use finstack_quant_cashflows::accrual::{AccrualConfig, AccrualIndex, accrued_interest_amount};
+use finstack_quant_cashflows::accrual::{AccrualIndex, accrued_interest};
 use finstack_quant_cashflows::builder::{AmortizationSpec, CashFlowSchedule, CouponType, RateSpec};
 use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash};
 use finstack_quant_core::currency::Currency;
@@ -73,10 +73,10 @@ pub(super) fn schedule(schedule: &CashFlowSchedule) -> Value {
         })
         .collect();
     let fixings: Vec<_> = schedule.get_meta().projected_fixings.iter().map(|fixing| {
-        json!({"series_id": fixing.series_id, "date": fixing.date.to_string(), "value": fixing.value.map(scalar)})
+        json!({"index_id": fixing.index_id(), "date": fixing.date().to_string(), "value": scalar(fixing.value())})
     }).collect();
     json!({
-        "wire": schedule, "rows": rows, "notional": schedule.get_notional(),
+        "wire": schedule, "rows": rows, "notional": schedule.get_opening(),
         "meta": schedule.get_meta(), "normalized_fixings_with_bits": fixings,
         "flow_count": schedule.get_flows().len(), "coupon_count": schedule.coupons().count(),
     })
@@ -143,7 +143,9 @@ pub(super) fn callable_loan() -> TermLoan {
         .notional_limit(Money::from((10_000_000_i64, Currency::USD)))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.06 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -201,7 +203,9 @@ pub(super) fn pik_loan(amortizing: bool) -> TermLoan {
     });
     loan.maturity = date!(2027 - 01 - 01);
     loan.notional_limit = Money::from((100_i64, Currency::USD));
-    loan.rate = RateSpec::Fixed { rate: 0.10 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(10, 2),
+    };
     loan.frequency = Tenor::annual();
     loan.day_count = DayCount::Thirty360;
     loan.business_day_convention = BusinessDayConvention::Unadjusted;
@@ -270,12 +274,13 @@ pub(super) fn references() -> References {
 
 pub(super) fn queries(
     schedule: &CashFlowSchedule,
-    cfg: &AccrualConfig,
+    cfg: &[Option<Date>],
     dates: &[Date],
     references: &[Query],
 ) -> Value {
     assert_eq!(dates.len(), references.len(), "query count");
-    let index = AccrualIndex::build(schedule, cfg).expect("consumer accrual index");
+    let index = AccrualIndex::build(schedule, finstack_quant_core::currency::Currency::USD, cfg)
+        .expect("consumer accrual index");
     let records: Vec<_> = dates
         .iter()
         .enumerate()
@@ -283,12 +288,17 @@ pub(super) fn queries(
             let reference = &references[ordinal];
             assert_eq!(date.to_string(), reference.date, "query {ordinal}");
             let value = index
-                .accrued_at(date)
+                .get_accrued(date)
                 .expect("consumer accrued query")
                 .amount();
-            let direct = accrued_interest_amount(schedule, date, cfg)
-                .expect("direct accrued query")
-                .amount();
+            let direct = accrued_interest(
+                schedule,
+                date,
+                finstack_quant_core::currency::Currency::USD,
+                cfg,
+            )
+            .expect("direct accrued query")
+            .amount();
             let expected = reference.cash_usd;
             close(value, expected, AI_BOUND_USD);
             assert_eq!(

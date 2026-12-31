@@ -80,7 +80,9 @@ fn create_tranches() -> TrancheStructure {
         70.0, // 70% senior
         TrancheSeniority::Senior,
         Money::new(7_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.035 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(35, 3),
+        },
         maturity_date(),
     )
     .unwrap();
@@ -91,7 +93,9 @@ fn create_tranches() -> TrancheStructure {
         90.0, // 20% mezzanine
         TrancheSeniority::Mezzanine,
         Money::new(2_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.06 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
         maturity_date(),
     )
     .unwrap();
@@ -102,7 +106,9 @@ fn create_tranches() -> TrancheStructure {
         100.0, // 10% equity
         TrancheSeniority::Equity,
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.12 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(12, 2),
+        },
         maturity_date(),
     )
     .unwrap();
@@ -233,10 +239,12 @@ fn bench_cashflow_generation(c: &mut Criterion) {
                 support::bench(
                     b,
                     || {
-                        CashflowProvider::dated_cashflows(
+                        CashflowProvider::get_settlements(
                             &deal,
                             black_box(&market),
                             black_box(as_of),
+                            black_box(as_of),
+                            true,
                         )
                         .expect("structured-credit waterfall cashflows")
                     },

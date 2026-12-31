@@ -934,13 +934,13 @@
       "description": "Controls how the outstanding balance is sampled during fee accrual.",
       "oneOf": [
         {
-          "const": "point_in_time",
+          "const": "opening",
           "description": "Use the outstanding balance at the period's accrual start, after\nall principal movements effective on that day.",
           "type": "string"
         },
         {
-          "const": "time_weighted_average",
-          "description": "Accrue separately on each constant-balance interval using the fee's\ncontractual day count; principal changes apply from their effective date.",
+          "const": "integrated",
+          "description": "Integrate constant economic balances against differences of the\noriginal fee period's cumulative contractual accrual.",
           "type": "string"
         }
       ]
@@ -1119,7 +1119,7 @@
     },
     {
       "additionalProperties": false,
-      "description": "Periodic fee quoted in basis points and accrued over generated periods.",
+      "description": "Annual basis points over the issue-to-maturity grid. Natural anchors,\nunadjusted accrual, no end-of-month rule and zero payment lag apply.",
       "properties": {
         "periodic_bp": {
           "additionalProperties": false,
@@ -1154,8 +1154,7 @@
             },
             "stub": {
               "$ref": "#/$defs/StubKind",
-              "default": "short_front",
-              "description": "Stub-handling rule for irregular first or last fee periods\n(`ShortFront` when omitted from the wire form)."
+              "description": "Required rule for irregular first or last fee periods."
             }
           },
           "required": [
@@ -1164,7 +1163,9 @@
             "frequency",
             "day_count",
             "business_day_convention",
-            "calendar_id"
+            "calendar_id",
+            "stub",
+            "accrual_basis"
           ],
           "type": "object"
         }

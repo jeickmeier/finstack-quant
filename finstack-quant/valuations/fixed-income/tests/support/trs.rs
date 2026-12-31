@@ -2,7 +2,7 @@
 //! by the umbrella crate's cross-family TRS tests).
 
 use super::trs_market::d;
-use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
+use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};
 use finstack_quant_core::{
     currency::Currency,
@@ -112,17 +112,17 @@ impl TestFIIndexTrsBuilder {
         let schedule = TrsScheduleSpec::from_params(
             self.start,
             self.end,
-            ScheduleParams {
+            ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::quarterly(),
                 day_count: DayCount::Act360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::ShortFront,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
         );
 
         let mut builder = FiIndexTotalReturnSwap::builder()

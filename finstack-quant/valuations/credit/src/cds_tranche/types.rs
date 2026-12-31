@@ -1,7 +1,6 @@
 //! CDS Tranche types, builder entrypoint, and pricing impl.
 
 use crate::CdsDateRegime;
-use finstack_quant_cashflows::builder::RollRule;
 use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DayCount, StubKind, Tenor, is_cds_date,
@@ -168,14 +167,14 @@ impl CdsTranche {
         let periods = pricing::CdsTranchePricer::new().generate_coupon_periods(self, as_of)?;
         let Some(period) = periods
             .iter()
-            .find(|p| p.accrual_start <= as_of && as_of < p.accrual_end)
+            .find(|p| p.get_accrual_start() <= as_of && as_of < p.get_accrual_end())
         else {
             return Ok(0.0);
         };
         let close = as_of.next_day().ok_or_else(|| {
             finstack_quant_core::Error::Validation("invalid tranche valuation close".into())
         })?;
-        self.historical_accrual(period.accrual_start, close)
+        self.historical_accrual(period.get_accrual_start(), close)
     }
 
     pub(crate) fn contractual_start_date(&self, as_of: Date) -> Option<Date> {
@@ -291,7 +290,7 @@ impl CdsTranche {
     /// - `attach_pct` must be less than `detach_pct`
     /// - Both must be in [0, 100] (percent, not fraction)
     /// - Notional must be positive
-    /// - `schedule_params.roll_rule` must be `none`
+    /// - `schedule_params.get_grid()` must be `none`
     /// - the standard regime needs a quarterly frequency
     pub fn new(
         id: impl Into<InstrumentId>,
@@ -302,10 +301,10 @@ impl CdsTranche {
         credit_index_id: impl Into<CurveId>,
         side: PayReceive,
     ) -> finstack_quant_core::Result<Self> {
-        if schedule_params.roll_rule != RollRule::None {
+        if schedule_params.get_grid() != finstack_quant_core::dates::GridMode::Natural {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "a CDS tranche takes its grid from its date regime, not a {:?} roll rule",
-                schedule_params.roll_rule
+                schedule_params.get_grid()
             )));
         }
         let tranche = Self {
@@ -318,10 +317,10 @@ impl CdsTranche {
             notional: tranche_params.notional,
             maturity: tranche_params.maturity,
             coupon_bp: tranche_params.coupon_bp,
-            frequency: schedule_params.frequency,
-            day_count: schedule_params.day_count,
-            business_day_convention: schedule_params.business_day_convention,
-            calendar_id: Some(schedule_params.calendar_id.clone()),
+            frequency: schedule_params.get_frequency(),
+            day_count: schedule_params.get_day_count(),
+            business_day_convention: schedule_params.get_business_day_convention(),
+            calendar_id: schedule_params.get_calendar_id().cloned(),
             discount_curve_id: discount_curve_id.into(),
             credit_index_id: credit_index_id.into(),
             side,
@@ -329,7 +328,7 @@ impl CdsTranche {
             credit_events: tranche_params.credit_events.clone(),
             copula: tranche_params.copula.clone(),
             date_regime,
-            stub: schedule_params.stub,
+            stub: schedule_params.get_stub(),
             upfront: None,
             instrument_pricing_overrides:
                 finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default(),
@@ -367,17 +366,16 @@ impl CdsTranche {
         credit_index_id: impl Into<CurveId>,
         side: PayReceive,
     ) -> finstack_quant_core::Result<Self> {
-        let sched = ScheduleParams {
+        let sched = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::quarterly(),
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::Following,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: StubKind::ShortFront,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        };
+        })?;
 
         let mut tranche = Self::new(
             id,

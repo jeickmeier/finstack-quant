@@ -28,16 +28,19 @@ pub struct PyCashFlowBuilder {
 #[pymethods]
 impl PyCashFlowBuilder {
     #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder.principal")]
-    #[pyo3(text_signature = "($self, initial, issue_date, maturity)")]
+    #[pyo3(text_signature = "($self, initial, opening_date, issue_date, maturity)")]
     fn principal<'py>(
         mut slf: PyRefMut<'py, Self>,
         initial: PyMoney,
+        opening_date: &Bound<'py, PyAny>,
         issue_date: &Bound<'py, PyAny>,
         maturity: &Bound<'py, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
         let issue = py_to_date(issue_date)?;
         let maturity = py_to_date(maturity)?;
-        let _ = slf.inner.principal(initial.inner, issue, maturity);
+        slf.inner
+            .principal(initial.inner, py_to_date(opening_date)?, issue, maturity)
+            .map_err(core_to_py)?;
         Ok(slf)
     }
 
@@ -46,9 +49,11 @@ impl PyCashFlowBuilder {
     fn principal_exchange<'py>(
         mut slf: PyRefMut<'py, Self>,
         exchange: PyRef<'py, PyPrincipalExchange>,
-    ) -> PyRefMut<'py, Self> {
-        let _ = slf.inner.principal_exchange(exchange.inner);
-        slf
+    ) -> PyResult<PyRefMut<'py, Self>> {
+        slf.inner
+            .principal_exchange(exchange.inner)
+            .map_err(core_to_py)?;
+        Ok(slf)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder.amortization")]
@@ -56,10 +61,10 @@ impl PyCashFlowBuilder {
     fn amortization<'py>(
         mut slf: PyRefMut<'py, Self>,
         spec: PyRef<'py, PyAmortizationSpec>,
-    ) -> PyRefMut<'py, Self> {
+    ) -> PyResult<PyRefMut<'py, Self>> {
         let inner_spec = spec.inner.clone();
-        let _ = slf.inner.amortization(inner_spec);
-        slf
+        slf.inner.amortization(inner_spec).map_err(core_to_py)?;
+        Ok(slf)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder.prepayment_application_order")]
@@ -70,7 +75,9 @@ impl PyCashFlowBuilder {
     ) -> PyResult<PyRefMut<'py, Self>> {
         let parsed: finstack_quant_cashflows::builder::PrepaymentApplicationOrder =
             crate::bindings::extract::parse_label(order, "order")?;
-        let _ = slf.inner.prepayment_application_order(parsed);
+        slf.inner
+            .prepayment_application_order(parsed)
+            .map_err(core_to_py)?;
         Ok(slf)
     }
 
@@ -80,7 +87,7 @@ impl PyCashFlowBuilder {
         spec: &Bound<'py, PyAny>,
     ) -> PyResult<PyRefMut<'py, Self>> {
         let spec = py_to_serde(spec.py(), spec, "PrincipalEventSpec")?;
-        let _ = slf.inner.add_principal_event(spec);
+        slf.inner.add_principal_event(spec).map_err(core_to_py)?;
         Ok(slf)
     }
 
@@ -89,10 +96,10 @@ impl PyCashFlowBuilder {
     fn fixed_cf<'py>(
         mut slf: PyRefMut<'py, Self>,
         spec: PyRef<'py, PyFixedCouponSpec>,
-    ) -> PyRefMut<'py, Self> {
+    ) -> PyResult<PyRefMut<'py, Self>> {
         let inner_spec = spec.inner.clone();
-        let _ = slf.inner.fixed_cf(inner_spec);
-        slf
+        slf.inner.fixed_cf(inner_spec).map_err(core_to_py)?;
+        Ok(slf)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder.floating_cf")]
@@ -100,10 +107,10 @@ impl PyCashFlowBuilder {
     fn floating_cf<'py>(
         mut slf: PyRefMut<'py, Self>,
         spec: PyRef<'py, PyFloatingCouponSpec>,
-    ) -> PyRefMut<'py, Self> {
+    ) -> PyResult<PyRefMut<'py, Self>> {
         let inner_spec = spec.inner.clone();
-        let _ = slf.inner.floating_cf(inner_spec);
-        slf
+        slf.inner.floating_cf(inner_spec).map_err(core_to_py)?;
+        Ok(slf)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder.step_up_cf")]
@@ -111,18 +118,21 @@ impl PyCashFlowBuilder {
     fn step_up_cf<'py>(
         mut slf: PyRefMut<'py, Self>,
         spec: PyRef<'py, PyStepUpCouponSpec>,
-    ) -> PyRefMut<'py, Self> {
+    ) -> PyResult<PyRefMut<'py, Self>> {
         let inner_spec = spec.inner.clone();
-        let _ = slf.inner.step_up_cf(inner_spec);
-        slf
+        slf.inner.step_up_cf(inner_spec).map_err(core_to_py)?;
+        Ok(slf)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder.fee")]
     #[pyo3(text_signature = "($self, spec)")]
-    fn fee<'py>(mut slf: PyRefMut<'py, Self>, spec: PyRef<'py, PyFeeSpec>) -> PyRefMut<'py, Self> {
+    fn fee<'py>(
+        mut slf: PyRefMut<'py, Self>,
+        spec: PyRef<'py, PyFeeSpec>,
+    ) -> PyResult<PyRefMut<'py, Self>> {
         let inner_spec = spec.inner.clone();
-        let _ = slf.inner.fee(inner_spec);
-        slf
+        slf.inner.fee(inner_spec).map_err(core_to_py)?;
+        Ok(slf)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder.add_fixed_window")]
@@ -135,7 +145,9 @@ impl PyCashFlowBuilder {
     ) -> PyResult<PyRefMut<'py, Self>> {
         let (start, end) = (py_to_date(start)?, py_to_date(end)?);
         let inner_spec = spec.inner.clone();
-        let _ = slf.inner.add_fixed_window(start, end, inner_spec);
+        slf.inner
+            .add_fixed_window(start, end, inner_spec)
+            .map_err(core_to_py)?;
         Ok(slf)
     }
 
@@ -149,7 +161,9 @@ impl PyCashFlowBuilder {
     ) -> PyResult<PyRefMut<'py, Self>> {
         let (start, end) = (py_to_date(start)?, py_to_date(end)?);
         let inner_spec = spec.inner.clone();
-        let _ = slf.inner.add_floating_window(start, end, inner_spec);
+        slf.inner
+            .add_floating_window(start, end, inner_spec)
+            .map_err(core_to_py)?;
         Ok(slf)
     }
 
@@ -163,13 +177,15 @@ impl PyCashFlowBuilder {
     ) -> PyResult<PyRefMut<'py, Self>> {
         let (start, end) = (py_to_date(start)?, py_to_date(end)?);
         let split = split.inner;
-        let _ = slf.inner.add_payment_window(start, end, split);
+        slf.inner
+            .add_payment_window(start, end, split)
+            .map_err(core_to_py)?;
         Ok(slf)
     }
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder.payment_split_program")]
+    #[doc = pydoc!("finstack_quant.cashflows.builder._orchestrator", "CashFlowBuilder.payment_splits_until")]
     #[pyo3(text_signature = "($self, steps)")]
-    fn payment_split_program<'py>(
+    fn payment_splits_until<'py>(
         mut slf: PyRefMut<'py, Self>,
         steps: Vec<(Bound<'py, PyAny>, PyRef<'py, PyCouponType>)>,
     ) -> PyResult<PyRefMut<'py, Self>> {
@@ -177,7 +193,7 @@ impl PyCashFlowBuilder {
             .iter()
             .map(|(d, ct)| Ok((py_to_date(d)?, ct.inner)))
             .collect::<PyResult<_>>()?;
-        let _ = slf.inner.payment_split_program(&steps);
+        slf.inner.payment_splits_until(&steps).map_err(core_to_py)?;
         Ok(slf)
     }
 
@@ -190,9 +206,9 @@ impl PyCashFlowBuilder {
         floating: PyRef<'py, PyFloatingCouponSpec>,
     ) -> PyResult<PyRefMut<'py, Self>> {
         let switch = py_to_date(switch)?;
-        let _ = slf
-            .inner
-            .fixed_to_float(switch, fixed.inner.clone(), floating.inner.clone());
+        slf.inner
+            .fixed_to_float(switch, fixed.inner.clone(), floating.inner.clone())
+            .map_err(core_to_py)?;
         Ok(slf)
     }
 
@@ -204,9 +220,9 @@ impl PyCashFlowBuilder {
         base_spec: PyRef<'py, PyFloatingCouponSpec>,
     ) -> PyResult<PyRefMut<'py, Self>> {
         let steps = date_decimal_pairs(steps)?;
-        let _ = slf
-            .inner
-            .float_margin_steps(&steps, base_spec.inner.clone());
+        slf.inner
+            .float_margin_steps(&steps, base_spec.inner.clone())
+            .map_err(core_to_py)?;
         Ok(slf)
     }
 

@@ -8,7 +8,7 @@ use finstack_quant_valuations_fixed_income as fi;
 #[path = "cashflow_accrual_support.rs"]
 mod support;
 
-use finstack_quant_cashflows::{CashflowScheduleSource, accrual::accrued_interest_amount};
+use finstack_quant_cashflows::{CashflowScheduleSource, accrual::accrued_interest};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -49,7 +49,7 @@ fn windowed_bond_record() -> Value {
     ];
     let queries = support::queries(
         &schedule,
-        &bond.accrual_config(),
+        &bond.first_ex_dates(&schedule).expect("entitlement"),
         &dates,
         &support::references().bond_diagnostics,
     );
@@ -113,12 +113,7 @@ fn callable_loan_record() -> Value {
         date!(2028 - 06 - 15),
         date!(2029 - 12 - 15),
     ];
-    let queries = support::queries(
-        &schedule,
-        &loan.accrual_config(),
-        &dates,
-        &references.loan_diagnostics,
-    );
+    let queries = support::queries(&schedule, &[], &dates, &references.loan_diagnostics);
     let mut pinned = loan.clone();
     pinned.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.0075);
     pinned
@@ -162,7 +157,7 @@ fn immediate_loan_record() -> Value {
     let schedule = loan
         .raw_cashflow_schedule(&market, as_of)
         .expect("full signed schedule");
-    let accrued = accrued_interest_amount(&schedule, as_of, &loan.accrual_config())
+    let accrued = accrued_interest(&schedule, as_of, loan.currency, &[])
         .expect("cash AI")
         .amount();
     // USD 10 million par, 6%, 45 days of ACT/360 interest.
@@ -199,13 +194,8 @@ fn pik_loan_record() -> Value {
             .raw_cashflow_schedule(&market, loan.issue_date)
             .expect("full PIK schedule");
         let dates: [Date; 2] = [date!(2025 - 07 - 01), date!(2026 - 01 - 01)];
-        let cash = support::queries(
-            &schedule,
-            &loan.accrual_config(),
-            &dates,
-            &references.pik_diagnostics,
-        );
-        let midyear_cash = accrued_interest_amount(&schedule, dates[0], &loan.accrual_config())
+        let cash = support::queries(&schedule, &[], &dates, &references.pik_diagnostics);
+        let midyear_cash = accrued_interest(&schedule, dates[0], loan.currency, &[])
             .expect("cash AI")
             .amount();
         support::close(midyear_cash, 0.0, 0.0);

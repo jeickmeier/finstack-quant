@@ -1347,7 +1347,14 @@ fn fixing_cutoff_change_invalidates_reused_positions() {
     frn.issue_date = as_of;
     frn.maturity = Date::from_ordinal_date(2030, 6).unwrap();
     if let CashflowSpec::Floating(spec) = &mut frn.cashflow_spec {
+        // Same-day Term SOFR resets require a published business-day
+        // accrual start, including the nominal April 6 Sunday boundary.
         spec.rate_spec.reset_lag_days = 0;
+        spec.rate_spec.fixing_calendar_id = Some("sofr".into());
+        let mut terms = spec.schedule.get_input();
+        terms.calendar_id = Some("sofr".into());
+        terms.adjust_accrual_dates = true;
+        spec.schedule = finstack_quant_cashflows::builder::ScheduleParams::new(terms).unwrap();
     }
     let book = Portfolio::builder("FRN")
         .base_currency(Currency::USD)

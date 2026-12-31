@@ -83,7 +83,9 @@ fn single_tranche_high_coupon(balance: f64) -> TrancheStructure {
         100.0,
         TrancheSeniority::Senior,
         Money::new(balance, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.20 }, // 20% -- binds against pool
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(20, 2),
+        }, // 20% -- binds against pool
         legal_maturity(),
     )
     .expect("valid tranche");
@@ -99,7 +101,9 @@ fn single_tranche(balance: f64) -> TrancheStructure {
         100.0,
         TrancheSeniority::Senior,
         Money::new(balance, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         legal_maturity(),
     )
     .expect("valid tranche");

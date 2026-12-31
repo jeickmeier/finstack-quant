@@ -165,7 +165,7 @@ fn production_structured_zero_vol_stochastic_matches_deterministic_with_constant
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.1).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.7, 9).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.7, 9).expect("valid model");
     let as_of = deal.closing_date;
     let market = market(as_of);
     let deterministic = deal.value(&market, as_of).expect("deterministic");
@@ -230,8 +230,10 @@ fn production_structured_credit_model_matches_dated_distributions() {
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.23).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12).expect("valid model");
-    deal.credit_model.recovery_spec.rate = 0.71;
-    deal.credit_model.recovery_spec.recovery_lag = 9;
+    deal.credit_model.recovery_spec =
+        finstack_quant_cashflows::builder::RecoveryModelSpec::constant(0.71, 9)
+            .expect("valid recovery");
+
     assert!(deal.credit_model.stochastic_prepay_spec.is_none());
     assert!(deal.credit_model.stochastic_default_spec.is_none());
     let as_of = deal.closing_date;

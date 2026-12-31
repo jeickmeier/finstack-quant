@@ -177,7 +177,7 @@
           "type": "number"
         },
         "accrual_notional": {
-          "description": "Outstanding principal at `accrual_start`, in row currency, after any\nprincipal effective on that date. This is the opening balance, not an\naverage: a draw or repayment later in the period does not change it, and\nthe coupon then differs from `accrual_notional * rate * accrual_factor`.\nAbsent when the flow has no accrual period or the schedule has no issue\ndate to replay balances from.",
+          "description": "Outstanding principal at `accrual_start`, in row currency, after any\nprincipal effective on that date. This is the opening balance, not an\naverage: a draw or repayment later in the period does not change it, and\nthe coupon then differs from `accrual_notional * rate * accrual_factor`.\nAbsent without an accrual period or a tracked close covering its start.",
           "format": "double",
           "type": [
             "number",
@@ -196,17 +196,28 @@
           "description": "Contractual accrual-period start behind `accrual_factor`. Absent for\nflows that carry no accrual metadata (principal, fees, exchanges)."
         },
         "amount": {
-          "description": "Signed cashflow amount in row currency.",
+          "description": "Floating-point display of the original signed cashflow in row currency.",
           "format": "double",
           "type": "number"
         },
         "beginning_balance": {
-          "description": "Outstanding principal before this row, in row currency, for bonds, term\nloans and revolving credit facilities: a coupon row keeps it, a principal\nrow (amortization, PIK, sweep, draw, repayment) moves it, and an issue\nfunding row starts from zero. For agency MBS it is the pool balance at the\nstart of the period, shared by every row of that period. Absent for other\ninstruments and for a schedule with no issue date.",
+          "description": "Producer-supplied pool balance at the start of an agency MBS period.",
           "format": "double",
           "type": [
             "number",
             "null"
           ]
+        },
+        "closing_outstanding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Tracked closing principal at `principal_date` or, without a principal\nmovement, at the payment date. Absent outside the stock coverage interval."
         },
         "currency": {
           "$ref": "#/$defs/Currency",
@@ -221,12 +232,12 @@
           "description": "Discount curve used for this row."
         },
         "discount_factor": {
-          "description": "`df(as_of, date)`.",
+          "description": "`df(as_of, date)`.\nOne for excluded rows and cash due on the valuation date.",
           "format": "double",
           "type": "number"
         },
         "ending_balance": {
-          "description": "Outstanding principal after this row, in row currency, on the same basis\nas `beginning_balance`. For agency MBS it is the pool balance at the end\nof the period.",
+          "description": "Producer-supplied pool balance at the end of an agency MBS period.",
           "format": "double",
           "type": [
             "number",
@@ -261,6 +272,10 @@
           "$ref": "#/$defs/CFKind",
           "description": "`CFKind` discriminator (serde rename: `fixed`, `notional`, …)."
         },
+        "native_amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Exact signed amount from the source row, before any model attribution."
+        },
         "native_pv": {
           "anyOf": [
             {
@@ -292,12 +307,15 @@
           "description": "Date on which this flow's principal change takes balance effect, which\nmay differ from the payment `date`. Absent for a row that moves no\nprincipal (record CORE-CONVENTIONS-015 #6, #11)."
         },
         "principal_delta": {
-          "description": "Change in outstanding principal carried by this flow, in row currency\n(positive increases the balance). Absent for a row that moves no\nprincipal.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Exact signed principal change in row currency. An explicit zero\ndiffers from the absence of a principal instruction."
         },
         "pv": {
           "description": "Per-flow present value in the envelope reporting currency, after FX\nconversion and any scenario price shock. Model recovery is attributed separately.",
@@ -335,7 +353,7 @@
           "description": "Contract and fixing authority behind a settled derivative payoff, if supplied."
         },
         "survival_probability": {
-          "description": "Cumulative survival probability (hazard mode only).",
+          "description": "Owner-supplied survival conditional on the effective valuation date.",
           "format": "double",
           "type": [
             "number",
@@ -343,13 +361,14 @@
           ]
         },
         "year_fraction": {
-          "description": "Year fraction from `as_of` to `date` under the discount curve's day count.",
+          "description": "Year fraction from `as_of` to `date` under the discount curve's day count.\nZero for excluded rows with no discount horizon.",
           "format": "double",
           "type": "number"
         }
       },
       "required": [
         "date",
+        "native_amount",
         "amount",
         "currency",
         "kind",
@@ -1279,6 +1298,30 @@
       ],
       "type": "object"
     },
+    "Opening": {
+      "additionalProperties": false,
+      "description": "Principal immediately before all modeled movements on the opening date.",
+      "properties": {
+        "balance": {
+          "$ref": "#/$defs/Money",
+          "description": "Exact nonnegative opening principal in the tracked currency."
+        },
+        "opening_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "First day of modeled activity, including movements on this date."
+        },
+        "through_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Last economic date covered by the supplied history, inclusive."
+        }
+      },
+      "required": [
+        "opening_date",
+        "balance",
+        "through_date"
+      ],
+      "type": "object"
+    },
     "RecoveryContribution": {
       "additionalProperties": false,
       "description": "A model recovery PV attributed to defaults in the interval ending on `date`.",
@@ -1375,6 +1418,10 @@
           "discount_curve_id": "USD-OIS",
           "discount_factor": 0.9789,
           "kind": "fixed",
+          "native_amount": {
+            "amount": "21250",
+            "currency": "USD"
+          },
           "native_pv": {
             "amount": "20801.625",
             "currency": "USD"
@@ -1436,6 +1483,17 @@
       "description": "Model key used (`\"discounting\"` or `\"hazard_rate\"`).",
       "type": "string"
     },
+    "opening": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Opening"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Owner-declared pre-event principal, opening date and inclusive\ncoverage for a tracked schedule. Absent for untracked native events."
+    },
     "reconciles_with_base_value": {
       "description": "`true` when `total_pv` agrees with the instrument's canonical\n`base_value` (`Instrument::value`) within rounding tolerance. The\nexporter returns an error instead of emitting a non-reconciling\nenvelope, so every successful response carries `true`.",
       "type": "boolean"
@@ -1448,7 +1506,7 @@
       "type": "array"
     },
     "recovery_rate": {
-      "description": "Recovery rate from the hazard curve (omitted for `discounting` model).",
+      "description": "Recovery fraction declared by the credit valuation owner, when applicable.",
       "format": "double",
       "type": [
         "number",

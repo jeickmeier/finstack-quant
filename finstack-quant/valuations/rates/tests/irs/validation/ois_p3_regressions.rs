@@ -148,21 +148,30 @@ fn check_price(
     let dates: Vec<Date> = reference(&oracle.dates);
     let rates: Vec<f64> = reference(&oracle.rates);
     let raw = &before.get_meta().projected_fixings;
-    assert_eq!(raw.len(), dates.len());
-    assert_eq!(raw.len(), rates.len());
-    for ((actual, date), rate) in raw.iter().zip(dates).zip(rates) {
-        assert_eq!(actual.series_id, "FIXING:USD-OIS");
-        assert_eq!(actual.date, date);
-        close(
-            "control raw fixing",
-            actual.value.unwrap(),
-            rate,
-            RAW_RATE_BOUND,
-        );
+    assert_eq!(dates.len(), rates.len());
+    let mut projected = raw.iter();
+    for (date, rate) in dates.into_iter().zip(rates) {
+        // These USD-OIS controls have start-of-day information.
+        if date < as_of {
+            let actual = market
+                .get_series("FIXING:USD-OIS")
+                .unwrap()
+                .get_value_exact(date)
+                .unwrap();
+            close("control exact fixing", actual, rate, RAW_RATE_BOUND);
+        } else {
+            let actual = projected.next().expect("missing raw fixing");
+            assert_eq!(actual.index_id(), "USD-OIS");
+            assert_eq!(actual.date(), date);
+            close("control raw fixing", actual.value(), rate, RAW_RATE_BOUND);
+        }
     }
+    assert!(projected.next().is_none());
     assert_eq!(
-        swap.dated_cashflows(market, as_of).unwrap(),
-        before.dated_flows().unwrap()
+        swap.get_settlements(market, as_of, as_of, true).unwrap(),
+        before
+            .get_settlements(finstack_quant_core::dates::Date::MIN, true)
+            .unwrap()
     );
     let record = json!({"value": value, "model": swap.default_model(), "reference": oracle, "cashflows": before});
     (before, record)
@@ -288,14 +297,6 @@ fn metrics_and_dv01(
 fn ois_control_lookback_shift_and_cutoff_match_dated_references() {
     let as_of = date!(2025 - 01 - 02);
     let shifted_dates = vec![
-        date!(2024 - 12 - 31),
-        date!(2025 - 01 - 01),
-        date!(2025 - 01 - 02),
-        date!(2025 - 01 - 03),
-        date!(2025 - 01 - 06),
-        date!(2025 - 01 - 07),
-    ];
-    let cutoff_dates = vec![
         date!(2025 - 01 - 02),
         date!(2025 - 01 - 03),
         date!(2025 - 01 - 06),
@@ -316,7 +317,7 @@ fn ois_control_lookback_shift_and_cutoff_match_dated_references() {
         (
             "cutoff_2bd",
             FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 },
-            &cutoff_dates,
+            &shifted_dates,
         ),
     ] {
         let mut swap = compact_swap();
@@ -354,7 +355,7 @@ fn ois_control_lookback_shift_and_cutoff_match_dated_references() {
                 .get_meta()
                 .projected_fixings
                 .iter()
-                .map(|fixing| fixing.date)
+                .map(|fixing| fixing.date())
                 .collect::<Vec<_>>(),
             *expected_dates
         );
@@ -818,7 +819,11 @@ fn ois_control_act365l_preserves_full_coupon_context() {
         });
         let market = history_market(&variant, &market, &oracle.dates, 175);
         let (schedule, record) = check_price(&variant, &market, as_of, &oracle);
-        assert_eq!(schedule.get_meta().projected_fixings.len(), 262);
+        // The dated reference includes 175 known observations through March 1.
+        // Only the 87 weekdays from March 4 through July 2 are projections.
+        let dates: Vec<Date> = reference(&oracle.dates);
+        assert_eq!(dates.len(), 262);
+        assert_eq!(schedule.get_meta().projected_fixings.len(), 87);
         let flow = schedule
             .get_flows()
             .iter()
@@ -982,12 +987,12 @@ fn ois_control_calendar_range_exhaustion_preserves_errors() {
         build_periods(swap.float_leg.schedule_params("weekends_only", None, false)).unwrap(),
     ] {
         assert_eq!(periods.len(), 1);
-        assert_eq!(periods[0].accrual_start, start);
-        assert_eq!(periods[0].accrual_end, end);
-        assert_eq!(periods[0].payment_date, end);
+        assert_eq!(periods[0].get_accrual_start(), start);
+        assert_eq!(periods[0].get_accrual_end(), end);
+        assert_eq!(periods[0].get_payment_date(), end);
         close(
             "date-range-edge accrual",
-            periods[0].accrual_year_fraction,
+            periods[0].get_accrual_year_fraction(),
             0.002_777_777_777_777_778,
             1e-15,
         );
@@ -1123,12 +1128,12 @@ fn ois_control_first_business_day_projects_overnight_fixing() {
         build_periods(swap.float_leg.schedule_params("weekends_only", None, false)).unwrap(),
     ] {
         assert_eq!(periods.len(), 1);
-        assert_eq!(periods[0].accrual_start, start);
-        assert_eq!(periods[0].accrual_end, end);
-        assert_eq!(periods[0].payment_date, end);
+        assert_eq!(periods[0].get_accrual_start(), start);
+        assert_eq!(periods[0].get_accrual_end(), end);
+        assert_eq!(periods[0].get_payment_date(), end);
         close(
             "minimum-date coupon accrual",
-            periods[0].accrual_year_fraction,
+            periods[0].get_accrual_year_fraction(),
             alpha,
             1e-15,
         );
@@ -1148,7 +1153,7 @@ fn ois_control_first_business_day_projects_overnight_fixing() {
     // The first full fixing interval has the independently computed discount-ratio price.
     let (schedule, record) = check_price(&swap, &market, start, &oracle);
     assert_eq!(schedule.get_meta().projected_fixings.len(), 1);
-    assert_eq!(schedule.get_meta().projected_fixings[0].date, start);
+    assert_eq!(schedule.get_meta().projected_fixings[0].date(), start);
     // A one-day lookback crosses the same history boundary on both public routes.
     let mut lookback = swap.clone();
     lookback.float_leg.compounding =

@@ -88,7 +88,7 @@ pub struct SingleNameCdsBinding<'a> {
 /// - **Cashflows & lifecycle:** `includes_valuation_date_cashflows`,
 ///   `includes_cashflows_on`, `validate_cashflow_export`,
 ///   `cashflow_discount_curve`, `cashflow_export_terms`, `discounted_cashflow`,
-///   `credit_cashflow_attribution`, `contractual_accrual_config`,
+///   `credit_cashflow_attribution`,
 ///   `earned_cash_interest`, `last_payment_date`, `expiry`, `notional_draw_date`,
 ///   `cash_entitlement_date`, `period_cash_override`, `period_cash_components`.
 /// - **Horizon & observations:** `theta_observed_state`,
@@ -103,7 +103,7 @@ pub struct SingleNameCdsBinding<'a> {
 /// ```rust
 /// use finstack_quant_cashflows::builder::CashFlowSchedule;
 /// use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
-/// use finstack_quant_cashflows::{schedule_from_classified_flows, CashflowScheduleSource, ScheduleBuildOpts};
+/// use finstack_quant_cashflows::{CashflowScheduleSource,builder::{CashFlowMeta,CashflowRepresentation}};
 /// use finstack_quant_core::dates::{Date, DayCount};
 /// use finstack_quant_core::market_data::context::MarketContext;
 /// use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -132,10 +132,9 @@ pub struct SingleNameCdsBinding<'a> {
 ///         let redemption = CashFlowParams::new(
 ///             self.maturity, None, self.notional, CFKind::Notional, 0.0, None,
 ///         ).with_principal(self.principal_change, self.maturity).build()?;
-///         schedule_from_classified_flows(
+///         CashFlowSchedule::from_flows(
 ///             vec![redemption],
-///             DayCount::Act365F,
-///             ScheduleBuildOpts { notional_hint: Some(self.notional), ..Default::default() },
+///             None, CashFlowMeta::new(CashflowRepresentation::Contractual),
 ///         )
 ///     }
 /// }
@@ -980,11 +979,38 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         false
     }
 
+    /// Whether this contract can only settle at its last payment, with no
+    /// intervening coupons or contractual rate resets. A payoff record can
+    /// still be required to determine the terminal amount.
+    fn has_only_terminal_payment(&self) -> bool {
+        matches!(
+            self.key(),
+            InstrumentType::AsianOption
+                | InstrumentType::BarrierOption
+                | InstrumentType::BermudanSwaption
+                | InstrumentType::CdsOption
+                | InstrumentType::CliquetOption
+                | InstrumentType::CommodityAsianOption
+                | InstrumentType::CommoditySpotOption
+                | InstrumentType::CommoditySpreadOption
+                | InstrumentType::CommoditySwaption
+                | InstrumentType::EquityOption
+                | InstrumentType::FxBarrierOption
+                | InstrumentType::FxDigitalOption
+                | InstrumentType::FxOption
+                | InstrumentType::FxTouchOption
+                | InstrumentType::LookbackOption
+                | InstrumentType::QuantoOption
+                | InstrumentType::Swaption
+        )
+    }
+
     /// Raw projected benchmark fixings needed to hold crossed resets across a
     /// forward valuation roll starting at `as_of`.
     ///
-    /// The default implementation collects the observations of every
-    /// [`Self::period_cash_components`] entry when present, otherwise it reads
+    /// Products with only terminal settlement or a separate path-observation
+    /// process have no contractual benchmark resets. Otherwise this collects
+    /// [`Self::period_cash_components`] observations when present, or reads
     /// `projected_fixings` from [`CashflowProvider::cashflow_schedule`](finstack_quant_cashflows::CashflowProvider::cashflow_schedule). Scheduleless instruments whose valuation
     /// depends on an underlying fixing schedule (or carries no fixings)
     /// override this method so theta, attribution and scenario rolls share one
@@ -993,6 +1019,8 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
     /// # Arguments
     /// * `market` - Opening market at `as_of` used to project coupon schedules.
     /// * `as_of` - Opening valuation date for schedule generation and resets.
+    /// * `horizon` - Closing valuation date. A source may return all its opening
+    ///   projections or only those needed by this date. The roll selects releases.
     ///
     /// # Errors
     ///
@@ -1001,12 +1029,28 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         &self,
         market: &MarketContext,
         as_of: Date,
+        horizon: Date,
     ) -> finstack_quant_core::Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
+        // These paths track spot, barrier, range and inflation observations
+        // through their own information state, independently of coupon resets.
+        if self.has_only_terminal_payment()
+            || matches!(
+                self.key(),
+                InstrumentType::Autocallable
+                    | InstrumentType::Tarn
+                    | InstrumentType::Snowball
+                    | InstrumentType::RangeAccrual
+                    | InstrumentType::CallableRangeAccrual
+                    | InstrumentType::InflationCapFloor
+            )
+        {
+            return Ok(Vec::new());
+        }
         let components = self.period_cash_components();
         if !components.is_empty() {
             let mut observations = Vec::new();
             for (leg, _) in components {
-                observations.extend(leg.projected_fixing_observations(market, as_of)?);
+                observations.extend(leg.projected_fixing_observations(market, as_of, horizon)?);
             }
             return Ok(observations);
         }
@@ -1331,14 +1375,6 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         )))
     }
 
-    /// Linear cash coupon basis for debt that adopts time-proportional accrual.
-    /// Bond and convertible coupons exclude settlement ex-dividend adjustments.
-    fn contractual_accrual_config(
-        &self,
-    ) -> Option<finstack_quant_cashflows::accrual::AccrualConfig> {
-        None
-    }
-
     /// Calculate unpaid cash interest earned through a financial reporting cutoff.
     ///
     /// # Arguments
@@ -1356,13 +1392,11 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
         date: Date,
     ) -> finstack_quant_core::Result<Money> {
-        let terms = self.contractual_accrual_config().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "instrument '{}' states no contractual accrual terms",
-                self.id()
-            ))
-        })?;
-        finstack_quant_cashflows::accrual::accrued_interest_amount(schedule, date, &terms)
+        let _ = (schedule, date);
+        Err(finstack_quant_core::Error::Validation(format!(
+            "instrument '{}' states no contractual accrual terms",
+            self.id()
+        )))
     }
 
     /// Rebuild the instrument for a rate scenario when its projected

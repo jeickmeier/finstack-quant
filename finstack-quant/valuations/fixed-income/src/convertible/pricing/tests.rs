@@ -38,24 +38,26 @@ fn create_test_bond() -> ConvertibleBond {
     let fixed_coupon = FixedCouponSpec {
         coupon_type: CouponType::Cash,
         rate: rust_decimal::Decimal::try_from(0.05).expect("valid"),
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::semi_annual(),
+        schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::semi_annual(),
 
-            day_count: DayCount::Act365F,
+                day_count: DayCount::Act365F,
 
-            business_day_convention: BusinessDayConvention::Following,
+                business_day_convention: BusinessDayConvention::Following,
 
-            calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
 
-            stub: StubKind::None,
+                stub: StubKind::None,
 
-            end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
 
-            payment_lag_days: 0,
+                payment_lag_days: 0,
 
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+                adjust_accrual_dates: false,
+            },
+        )
+        .expect("valid schedule conventions"),
     };
 
     ConvertibleBond {
@@ -149,7 +151,12 @@ fn coupon_on_valuation_date_is_not_added_to_tree_step_zero() {
 fn deep_itm_convertible_matches_parity_on_non_flat_curve() {
     let issue = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let mut bond = create_test_bond();
-    bond.cashflow_spec = crate::bond::CashflowSpec::default(); // zero-coupon: isolates the equity claim
+    bond.cashflow_spec = crate::bond::CashflowSpec::fixed(
+        0.0,
+        finstack_quant_core::dates::Tenor::semi_annual(),
+        finstack_quant_core::dates::DayCount::Thirty360,
+    )
+    .expect("valid zero coupon"); // zero-coupon: isolates the equity claim
     bond.conversion.policy = ConversionPolicy::Window {
         start: bond.maturity,
         end: bond.maturity,
@@ -215,7 +222,12 @@ fn deep_itm_convertible_matches_parity_on_non_flat_curve() {
 fn dividend_protection_restores_parity_independent_of_yield() {
     let issue = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let mut bond = create_test_bond();
-    bond.cashflow_spec = crate::bond::CashflowSpec::default(); // zero-coupon: isolates the equity claim
+    bond.cashflow_spec = crate::bond::CashflowSpec::fixed(
+        0.0,
+        finstack_quant_core::dates::Tenor::semi_annual(),
+        finstack_quant_core::dates::DayCount::Thirty360,
+    )
+    .expect("valid zero coupon"); // zero-coupon: isolates the equity claim
     bond.conversion.policy = ConversionPolicy::Window {
         start: bond.maturity,
         end: bond.maturity,
@@ -562,7 +574,10 @@ fn settlement_date_uses_coupon_holiday_calendar() {
     let crate::bond::CashflowSpec::Fixed(coupon) = &mut bond.cashflow_spec else {
         panic!("test bond has fixed coupon");
     };
-    coupon.schedule.calendar_id = "usny".into();
+    coupon
+        .schedule
+        .update(|input| input.calendar_id = Some("usny".into()))
+        .expect("valid schedule update");
 
     // Thursday July 3, 2025 + one USNY business day skips Independence Day
     // and the weekend, settling Monday July 7.
@@ -711,18 +726,20 @@ fn test_thirty_360_day_count_corporate_convention() {
     let fixed_coupon = FixedCouponSpec {
         coupon_type: CouponType::Cash,
         rate: rust_decimal::Decimal::try_from(0.05).expect("valid"),
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::semi_annual(),
-            day_count: DayCount::Thirty360,
-            // US corporate convention
-            business_day_convention: BusinessDayConvention::Following,
-            calendar_id: "weekends_only".into(),
-            stub: StubKind::None,
-            end_of_month: false,
-            payment_lag_days: 0,
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+        schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::semi_annual(),
+                day_count: DayCount::Thirty360,
+                // US corporate convention
+                business_day_convention: BusinessDayConvention::Following,
+                calendar_id: Some("weekends_only".into()),
+                stub: StubKind::None,
+                grid: finstack_quant_core::dates::GridMode::Natural,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )
+        .expect("valid schedule conventions"),
     };
 
     let bond = ConvertibleBond {
@@ -1151,8 +1168,14 @@ fn lifecycle_bond() -> ConvertibleBond {
     let mut bond = create_test_bond();
     bond.maturity = date!(2026 - 01 - 01);
     if let crate::bond::CashflowSpec::Fixed(coupon) = &mut bond.cashflow_spec {
-        coupon.schedule.day_count = DayCount::Thirty360;
-        coupon.schedule.business_day_convention = BusinessDayConvention::Unadjusted;
+        coupon
+            .schedule
+            .update(|input| input.day_count = DayCount::Thirty360)
+            .expect("valid schedule update");
+        coupon
+            .schedule
+            .update(|input| input.business_day_convention = BusinessDayConvention::Unadjusted)
+            .expect("valid schedule update");
     }
     bond
 }
@@ -1188,7 +1211,10 @@ fn lagged_coupon_bond() -> ConvertibleBond {
     let crate::bond::CashflowSpec::Fixed(coupon) = &mut bond.cashflow_spec else {
         panic!("fixed coupon");
     };
-    coupon.schedule.payment_lag_days = 2;
+    coupon
+        .schedule
+        .update(|input| input.payment_lag_days = 2)
+        .expect("valid schedule update");
     bond
 }
 
@@ -1265,7 +1291,7 @@ fn convertible_exercise_cuts_off_future_coupons_and_principal() {
         }
     }
     assert!(
-        bond.dated_cashflows(&market, before)
+        bond.get_settlements(&market, before, before, true)
             .expect("converted")
             .is_empty()
     );
@@ -1273,7 +1299,7 @@ fn convertible_exercise_cuts_off_future_coupons_and_principal() {
     bond.conversion.policy = ConversionPolicy::MandatoryOn(earned);
     for as_of in [earned, date!(2025 - 07 - 02)] {
         assert_eq!(
-            bond.dated_cashflows(&market, as_of)
+            bond.get_settlements(&market, as_of, as_of, true)
                 .expect("retained coupon"),
             [(payment, Money::from((25_i64, Currency::USD)))],
         );
@@ -1448,7 +1474,10 @@ fn amortizing_lifecycle_bond(date: Date, repaid: i64, lag_days: i32) -> Converti
 
     let mut bond = with_tree_steps(&lifecycle_bond(), 365);
     if let CashflowSpec::Fixed(coupon) = &mut bond.cashflow_spec {
-        coupon.schedule.payment_lag_days = lag_days;
+        coupon
+            .schedule
+            .update(|input| input.payment_lag_days = lag_days)
+            .expect("valid schedule update");
     }
     bond.cashflow_spec = CashflowSpec::amortizing(
         bond.cashflow_spec.clone(),
@@ -1464,7 +1493,8 @@ fn convertible_split_coupon_is_earned_only_at_its_contractual_period_end() {
     use finstack_quant_cashflows::CashflowProvider;
     use time::macros::date;
 
-    // The April repayment splits the January-July coupon into USD 12.5 and 5.
+    // Under CASHFLOWS-005 the April repayment contributes USD 12.50 and
+    // USD 5.00 across the two quarters to one July cash settlement.
     let mut bond = amortizing_lifecycle_bond(date!(2025 - 04 - 01), 600, 2);
     let mid_period = date!(2025 - 05 - 01);
     bond.conversion.policy = ConversionPolicy::MandatoryOn(mid_period);
@@ -1478,9 +1508,14 @@ fn convertible_split_coupon_is_earned_only_at_its_contractual_period_end() {
     .amount();
     assert!((value - 1_200.0).abs() < 1e-8, "{value}");
     assert!(
-        bond.dated_cashflows(&lifecycle_market(mid_period, 150.0), mid_period)
-            .expect("converted")
-            .is_empty()
+        bond.get_settlements(
+            &lifecycle_market(mid_period, 150.0),
+            mid_period,
+            mid_period,
+            true
+        )
+        .expect("converted")
+        .is_empty()
     );
     let next_day = date!(2025 - 05 - 02);
     assert_eq!(
@@ -1494,12 +1529,30 @@ fn convertible_split_coupon_is_earned_only_at_its_contractual_period_end() {
     let payment = date!(2025 - 07 - 03);
     bond.conversion.policy = ConversionPolicy::MandatoryOn(period_end);
     let retained: Vec<_> = bond
-        .dated_cashflows(&lifecycle_market(period_end, 150.0), period_end)
+        .get_settlements(
+            &lifecycle_market(period_end, 150.0),
+            period_end,
+            period_end,
+            true,
+        )
         .expect("earned coupon")
         .into_iter()
         .map(|(date, amount)| (date, amount.amount()))
         .collect();
-    assert_eq!(retained, [(payment, 5.0), (payment, 12.5)]);
+    let schedule = bond
+        .cashflow_schedule(&lifecycle_market(period_end, 150.), period_end)
+        .unwrap();
+    let parents = &schedule.get_meta().coupon_calculations;
+    assert_eq!(parents.len(), 1);
+    let parts = &parents[0].contributions;
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0].end, date!(2025 - 04 - 01));
+    assert_eq!(parts[0].balance, Money::from((1_000_i64, Currency::USD)));
+    assert_eq!(parts[1].end, period_end);
+    assert_eq!(parts[1].balance, Money::from((400_i64, Currency::USD)));
+    // 30/360 quarters at 5% earn USD 12.50 and USD 5.00. One parent
+    // pays their full USD 17.50 only after the second interval finishes.
+    assert_eq!(retained, [(payment, 17.5)]);
 }
 
 #[test]
@@ -1552,7 +1605,12 @@ fn convertible_call_just_before_maturity_is_not_lost_on_the_terminal_step() {
     let call = date!(2025 - 12 - 31);
     for steps in [50, 365] {
         let mut bond = with_tree_steps(&lifecycle_bond(), steps);
-        bond.cashflow_spec = crate::bond::CashflowSpec::default();
+        bond.cashflow_spec = crate::bond::CashflowSpec::fixed(
+            0.0,
+            finstack_quant_core::dates::Tenor::semi_annual(),
+            finstack_quant_core::dates::DayCount::Thirty360,
+        )
+        .expect("valid zero coupon");
         bond.call_put = Some(CallPutSchedule {
             calls: vec![CallPut {
                 start: call,
@@ -1674,7 +1732,7 @@ fn convertible_reports_cash_paid_or_due_on_the_mandatory_date() {
 
     let exercise = date!(2025 - 07 - 01);
     let reported = |bond: &ConvertibleBond, as_of: Date| -> Vec<(Date, f64)> {
-        bond.dated_cashflows(&lifecycle_market(as_of, 150.0), as_of)
+        bond.get_settlements(&lifecycle_market(as_of, 150.0), as_of, as_of, true)
             .expect("reported cash")
             .into_iter()
             .map(|(date, amount)| (date, amount.amount()))
@@ -1694,7 +1752,10 @@ fn convertible_reports_cash_paid_or_due_on_the_mandatory_date() {
     // and five shares at USD 150.
     let mut lagged = with_tree_steps(&lifecycle_bond(), 365);
     if let CashflowSpec::Fixed(coupon) = &mut lagged.cashflow_spec {
-        coupon.schedule.payment_lag_days = 2;
+        coupon
+            .schedule
+            .update(|input| input.payment_lag_days = 2)
+            .expect("valid schedule update");
     }
     lagged.cashflow_spec = CashflowSpec::amortizing(
         lagged.cashflow_spec.clone(),
@@ -1726,7 +1787,10 @@ fn convertible_reports_cash_paid_or_due_on_the_mandatory_date() {
     rolled.issue_date = date!(2024 - 12 - 01);
     rolled.maturity = date!(2025 - 12 - 01);
     if let CashflowSpec::Fixed(coupon) = &mut rolled.cashflow_spec {
-        coupon.schedule.business_day_convention = BusinessDayConvention::Preceding;
+        coupon
+            .schedule
+            .update(|input| input.business_day_convention = BusinessDayConvention::Preceding)
+            .expect("valid schedule update");
     }
     rolled.conversion.policy = ConversionPolicy::MandatoryOn(friday);
     assert_eq!(reported(&rolled, friday), [(friday, 25.0)]);
@@ -2091,7 +2155,12 @@ fn convertible_exact_maturity_matches_terminal_coupon_and_exercise_policy() {
             let mut bond = lifecycle_bond();
             bond.conversion.policy = policy.clone();
             if !pays_coupon {
-                bond.cashflow_spec = CashflowSpec::default();
+                bond.cashflow_spec = CashflowSpec::fixed(
+                    0.0,
+                    finstack_quant_core::dates::Tenor::semi_annual(),
+                    finstack_quant_core::dates::DayCount::Thirty360,
+                )
+                .expect("valid zero coupon");
             }
             bond.call_put = put_pct.map(|price_pct_of_par| CallPutSchedule {
                 calls: vec![],
@@ -2233,9 +2302,15 @@ fn convertible_amortization_and_pik_follow_the_live_debt_schedule() {
         let CashflowSpec::Fixed(mut spec) = create_test_bond().cashflow_spec else {
             unreachable!("fixed fixture")
         };
-        spec.schedule.frequency = Tenor::annual();
-        spec.schedule.business_day_convention = BusinessDayConvention::Unadjusted;
-        spec.schedule.day_count = DayCount::Act365F;
+        spec.schedule
+            .update(|input| input.frequency = Tenor::annual())
+            .expect("valid schedule update");
+        spec.schedule
+            .update(|input| input.business_day_convention = BusinessDayConvention::Unadjusted)
+            .expect("valid schedule update");
+        spec.schedule
+            .update(|input| input.day_count = DayCount::Act365F)
+            .expect("valid schedule update");
         spec.rate = if pik {
             rust_decimal::Decimal::new(1, 1)
         } else {
@@ -2328,7 +2403,9 @@ fn convertible_coupon_survives_maturity_until_its_payment() {
     let mut bond = lifecycle_bond();
     bond.maturity = date!(2026 - 01 - 01);
     if let crate::bond::CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec {
-        spec.schedule.payment_lag_days = 4;
+        spec.schedule
+            .update(|input| input.payment_lag_days = 4)
+            .expect("valid schedule update");
     }
     let as_of = date!(2026 - 01 - 02);
     let market = lifecycle_market(as_of, 70.0);
@@ -2562,7 +2639,12 @@ fn tf_feature_variants() -> Vec<(&'static str, ConvertibleBond)> {
     dividend_protected.conversion.dividend_adjustment = DividendAdjustment::AdjustRatio;
 
     let mut zero_coupon = base.clone();
-    zero_coupon.cashflow_spec = crate::bond::CashflowSpec::default();
+    zero_coupon.cashflow_spec = crate::bond::CashflowSpec::fixed(
+        0.0,
+        finstack_quant_core::dates::Tenor::semi_annual(),
+        finstack_quant_core::dates::DayCount::Thirty360,
+    )
+    .expect("valid zero coupon");
 
     vec![
         ("coupon", base),
@@ -2629,7 +2711,12 @@ fn tf_mandatory_zero_coupon_is_all_equity_and_ignores_the_spread() {
     // A zero-coupon bond that must convert at maturity delivers shares in
     // every state: no cash flow exists for the spread to discount.
     let mut bond = create_test_bond();
-    bond.cashflow_spec = crate::bond::CashflowSpec::default();
+    bond.cashflow_spec = crate::bond::CashflowSpec::fixed(
+        0.0,
+        finstack_quant_core::dates::Tenor::semi_annual(),
+        finstack_quant_core::dates::DayCount::Thirty360,
+    )
+    .expect("valid zero coupon");
     bond.conversion.policy = ConversionPolicy::MandatoryOn(bond.maturity);
     for spot in [60.0, 100.0, 160.0] {
         let credit_free = tf_price(&bond, spot, None);
@@ -2821,7 +2908,12 @@ fn convertible_valuator_rejects_non_positive_step_survival() {
 
     let issue = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let mut bond = with_tree_steps(&create_test_bond(), 4);
-    bond.cashflow_spec = crate::bond::CashflowSpec::default();
+    bond.cashflow_spec = crate::bond::CashflowSpec::fixed(
+        0.0,
+        finstack_quant_core::dates::Tenor::semi_annual(),
+        finstack_quant_core::dates::DayCount::Thirty360,
+    )
+    .expect("valid zero coupon");
     bond.credit_curve_id = Some("HUGE-HZD".into());
     bond.recovery_rate = Some(0.4);
     let hazard = HazardCurve::builder("HUGE-HZD")

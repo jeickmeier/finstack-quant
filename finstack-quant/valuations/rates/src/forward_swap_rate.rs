@@ -68,14 +68,19 @@ pub fn calculate_forward_swap_rate(inputs: ForwardSwapRateInputs<'_>) -> Result<
             frequency: inputs.fixed_frequency,
             stub: inputs.stub,
             business_day_convention: inputs.business_day_convention,
-            calendar_id: inputs.calendar_id,
-            end_of_month: inputs.end_of_month,
+            calendar_id: Some(inputs.calendar_id),
+            grid: if inputs.end_of_month {
+                finstack_quant_core::dates::GridMode::EndOfMonth
+            } else {
+                finstack_quant_core::dates::GridMode::Natural
+            },
             day_count: inputs.fixed_day_count,
             payment_lag_days: inputs.payment_lag_days,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: None,
             reset_lag_days: None,
             // Standard (ISDA) swaps accrue on the adjusted schedule dates.
             adjust_accrual_dates: true,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
         },
     )?;
 
@@ -115,31 +120,39 @@ pub fn calculate_forward_swap_rate(inputs: ForwardSwapRateInputs<'_>) -> Result<
             frequency: inputs.float_frequency,
             stub: inputs.stub,
             business_day_convention: inputs.business_day_convention,
-            calendar_id: inputs.calendar_id,
-            end_of_month: inputs.end_of_month,
+            calendar_id: Some(inputs.calendar_id),
+            grid: if inputs.end_of_month {
+                finstack_quant_core::dates::GridMode::EndOfMonth
+            } else {
+                finstack_quant_core::dates::GridMode::Natural
+            },
             day_count: inputs.float_day_count,
             payment_lag_days: inputs.payment_lag_days,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: None,
             reset_lag_days: None,
             // Standard (ISDA) swaps accrue on the adjusted schedule dates.
             adjust_accrual_dates: true,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
         },
     )?;
 
     let mut pv_float = 0.0;
     for period in &sched_float {
-        let accrual = period.accrual_year_fraction;
+        let accrual = period.get_accrual_year_fraction();
         let coupon = if let Some(curve) = &fwd_curve {
-            curve
-                .as_ref()
-                .rate_between_dates(period.accrual_start, period.accrual_end, accrual)?
-                * accrual
+            curve.as_ref().rate_between_dates(
+                period.get_accrual_start(),
+                period.get_accrual_end(),
+                accrual,
+            )? * accrual
         } else {
-            disc.df_on_date(period.accrual_start)? / disc.df_on_date(period.accrual_end)? - 1.0
+            disc.df_on_date(period.get_accrual_start())?
+                / disc.df_on_date(period.get_accrual_end())?
+                - 1.0
         };
         let df = disc
             .as_ref()
-            .df_between_dates(inputs.as_of, period.payment_date)?;
+            .df_between_dates(inputs.as_of, period.get_payment_date())?;
         pv_float += coupon * df;
     }
 

@@ -32,7 +32,9 @@ fn term_loan(upfront_fee: Option<Money>, callable: bool) -> TermLoan {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(as_of)
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.06 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .frequency(Tenor::semi_annual())
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .day_count(DayCount::Act360)
@@ -158,7 +160,7 @@ fn test_oid_eir_rate_is_requestable_and_equals_the_amortization_side_output() {
 
 #[test]
 fn oid_eir_rows_use_the_act360_clock_and_net_funding() -> finstack_quant_core::Result<()> {
-    use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+    use finstack_quant_cashflows::builder::CashFlowSchedule;
     use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
     use finstack_quant_valuations_core::metrics::returns::YieldBasis;
     use finstack_quant_valuations_fixed_income::loan_quotes::oid_eir_schedule_from_flows;
@@ -191,9 +193,14 @@ fn oid_eir_rows_use_the_act360_clock_and_net_funding() -> finstack_quant_core::R
             .with_principal(Money::new(-108.2, usd)?, maturity)
             .build()?,
         ],
-        Notional::par(108.2, usd)?,
-        DayCount::Act360,
-        CashFlowMeta::default(),
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: start,
+            balance: finstack_quant_core::money::Money::new(108.2, usd)?,
+            through_date: maturity,
+        }),
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+        ),
     )?;
     // Exact two-period ledger in dollars. Net lender funding 100, interest
     // 5 and 5.20, coupons 1 and 1, principal 108.20. A half-year yield of

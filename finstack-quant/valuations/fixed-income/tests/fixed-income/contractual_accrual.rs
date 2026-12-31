@@ -10,11 +10,26 @@ fn bonds_accrue_contractually_without_a_settlement_window() {
     let bond = Bond::example().expect("bond");
     let convertible = ConvertibleBond::example().expect("convertible");
 
-    let instruments: [&dyn Instrument; 2] = [&bond, &convertible];
-    for instrument in instruments {
-        let terms = instrument
-            .contractual_accrual_config()
-            .expect("a coupon-bearing debt instrument has earning terms");
-        assert!(terms.ex_coupon.is_none(), "{}", instrument.id());
+    let market = finstack_quant_core::market_data::context::MarketContext::new();
+    let issue = time::macros::date!(2024 - 01 - 15);
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    // The opening instant has no earned interest, independent of trade entitlement.
+    for (instrument, schedule) in [
+        (
+            &bond as &dyn Instrument,
+            bond.raw_cashflow_schedule(&market, issue).unwrap(),
+        ),
+        (
+            &convertible as &dyn Instrument,
+            convertible.raw_cashflow_schedule(&market, issue).unwrap(),
+        ),
+    ] {
+        let cash = instrument
+            .earned_cash_interest(&schedule, issue)
+            .expect("cash earning");
+        assert_eq!(
+            cash,
+            finstack_quant_core::money::Money::zero(finstack_quant_core::currency::Currency::USD)
+        );
     }
 }

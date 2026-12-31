@@ -401,6 +401,16 @@ fn time_roll_materializes_raw_index_fixings_before_curve_roll() {
         .expect("insert market curve")
         .insert(ForwardCurve::flat("USD-SOFR-3M", origin, 0.03, DayCount::Act360).expect("forward"))
         .expect("insert market curve");
+    market.insert_series_mut(
+        finstack_quant_core::market_data::scalars::ScalarTimeSeries::new(
+            "FIXING:USD-SOFR-3M",
+            vec![],
+            Some(Currency::USD),
+            finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+            finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+        )
+        .unwrap(),
+    );
     // Ninety days ACT/360, 3% continuous projection converted to a simple rate.
     let expected_index = 0.030112781778135755;
     let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(bond)];
@@ -422,6 +432,9 @@ fn time_roll_materializes_raw_index_fixings_before_curve_roll() {
         .get_series("FIXING:USD-SOFR-3M")
         .expect("crossed fixing");
     let fixing = series.get_value_exact(reset).expect("reset observation");
+    let model = series.model_fixing(reset).expect("hypothetical reset");
+    assert_eq!(model.as_of(), origin);
+    assert_eq!(model.source(), "USD-SOFR-3M");
     assert!(
         (fixing - expected_index).abs() < 1e-12,
         "raw index must exclude the 150bp coupon spread: {fixing} vs {expected_index}"

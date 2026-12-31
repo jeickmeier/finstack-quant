@@ -1,42 +1,84 @@
 {
-  "$id": "https://finstack_quant.dev/schemas/cashflow/1/recovery_model_spec.schema.json",
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": false,
-  "description": "Cashflow recovery-model specification.",
-  "examples": [
-    {
-      "rate": 0.4,
-      "recovery_lag": 3
-    }
-  ],
-  "properties": {
-    "rate": {
-      "description": "Recovery rate as fraction (0.0 to 1.0, e.g., 0.40 for 40%)",
-      "format": "double",
-      "type": "number"
-    },
-    "recovery_lag": {
-      "description": "Recovery lag in months",
-      "format": "uint32",
-      "minimum": 0,
-      "type": "integer"
-    },
-    "severity_vector": {
-      "description": "Loss severity (`1 − recovery`) by month of default as decimals in\n`[0, 1]`, month 1 first; the last value is held. When present it\nreplaces `rate` for defaults in that month.",
-      "items": {
-        "format": "double",
-        "type": "number"
-      },
-      "type": [
-        "array",
-        "null"
+  "$defs": {
+    "RecoveryCurve": {
+      "description": "Primary recovery input and its associated receipt lag.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Flat recovery fraction.",
+          "properties": {
+            "curve": {
+              "const": "constant",
+              "type": "string"
+            },
+            "lag_months": {
+              "description": "Unsigned calendar months after default.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rate": {
+              "description": "Primary recovery fraction in [0, 1].",
+              "format": "double",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "curve",
+            "rate",
+            "lag_months"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Severity by month of default.",
+          "properties": {
+            "curve": {
+              "const": "vector",
+              "type": "string"
+            },
+            "lag_months": {
+              "description": "Unsigned calendar months after default.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "severity_by_month": {
+              "description": "Loss fractions in [0, 1], starting with month one and holding the last value.",
+              "items": {
+                "format": "double",
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              "maxItems": 4294967295,
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "curve",
+            "severity_by_month",
+            "lag_months"
+          ],
+          "type": "object"
+        }
       ]
     }
   },
-  "required": [
-    "rate",
-    "recovery_lag"
+  "$id": "https://finstack_quant.dev/schemas/cashflow/1/recovery_model_spec.schema.json",
+  "$ref": "#/$defs/RecoveryCurve",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Cashflow recovery-model specification.",
+  "examples": [
+    {
+      "curve": "constant",
+      "lag_months": 3,
+      "rate": 0.4
+    }
   ],
-  "title": "RecoveryModelSpec",
-  "type": "object"
+  "title": "RecoveryModelSpec"
 }

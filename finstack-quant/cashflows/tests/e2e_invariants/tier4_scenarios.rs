@@ -1,23 +1,20 @@
 //! Tier 4 realistic end-to-end application workload scenarios (6 scenarios).
 
-use finstack_quant_cashflows::accrual::{AccrualConfig, AccrualIndex, accrued_interest_amount};
+use finstack_quant_cashflows::CashflowProvider;
+use finstack_quant_cashflows::accrual::{AccrualIndex, accrued_interest};
 use finstack_quant_cashflows::aggregation::{
     aggregate_by_period, calendar_year_ladder_table, cash_total, repayment_life,
 };
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowMeta, CashFlowSchedule, CouponType, DefaultModelSpec,
     FeeAccrualBasis, FeeBase, FeeSpec, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding,
-    FloatingRateSpec, LevelPaymentResetPolicy, Notional, OvernightIndexConstraintApplication,
-    PrepaymentModelSpec, RateSpec, RecoveryModelSpec, RollRule, ScheduleParams,
-    merge_cashflow_schedules,
+    FloatingRateSpec, LevelPaymentResetPolicy, OvernightIndexConstraintApplication,
+    PrepaymentModelSpec, RateSpec, RecoveryModelSpec, ScheduleParams, merge_cashflow_schedules,
 };
-use finstack_quant_cashflows::fixings::materialize_fixings;
+use finstack_quant_cashflows::fixings::roll_fixings;
 use finstack_quant_cashflows::sculpting::{
     CfadsAlignment, SculptingBindingConstraint, SculptingConstraints, SculptingRequest,
     TargetDscrSpec, sculpt_debt,
-};
-use finstack_quant_cashflows::{
-    CashflowProvider, ScheduleBuildOpts, schedule_from_classified_flows,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
@@ -48,7 +45,10 @@ fn tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize(
 
     let mut b = CashFlowSchedule::builder();
     let _ = b
-        .principal(principal, issue, mat)
+        .principal(principal, issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
         .amortization(AmortizationSpec::LevelPayment {
             start: None,
             end: None,
@@ -56,21 +56,23 @@ fn tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize(
             amortization_periods: None,
             reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
         })
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.065),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::monthly(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        });
+            })
+            .expect("valid schedule conventions"),
+        })
+        .expect("valid fixed cf");
     let mortgage = b.build(None, None).expect("30Y monthly mortgage");
     mortgage.validate().expect("valid mortgage");
 
@@ -136,8 +138,13 @@ fn tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize(
     );
 
     // Dense AccrualIndex bit-exactness across mid-month dates.
-    let cfg = AccrualConfig::default();
-    let index = AccrualIndex::build(&mortgage, &cfg).expect("mortgage AccrualIndex");
+    let cfg = [];
+    let index = AccrualIndex::build(
+        &mortgage,
+        finstack_quant_core::currency::Currency::USD,
+        &cfg,
+    )
+    .expect("mortgage AccrualIndex");
     // Annual 15 June queries, from the independent 30/360 annuity ledger.
     // Match its USD tolerance for accumulated allocation error.
     for (q, expected) in [
@@ -172,8 +179,14 @@ fn tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize(
         (d(2053, Month::June, 15), 287.7302997931543),
         (d(2054, Month::June, 15), 109.45655559796361),
     ] {
-        let direct = accrued_interest_amount(&mortgage, q, &cfg).expect("direct");
-        let indexed = index.accrued_at(q).expect("indexed");
+        let direct = accrued_interest(
+            &mortgage,
+            q,
+            finstack_quant_core::currency::Currency::USD,
+            &cfg,
+        )
+        .expect("direct");
+        let indexed = index.get_accrued(q).expect("indexed");
         assert!(
             (direct.amount() - expected).abs() < 1e-6,
             "mortgage accrual at {q}"
@@ -181,7 +194,7 @@ fn tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize(
         assert_eq!(direct.amount().to_bits(), indexed.amount().to_bits());
     }
 
-    // Mid-life season at Year 10 (2035-01-15) via CashflowProvider::cashflow_schedule (normalize_public).
+    // Mid-life season at Year 10 (2035-01-15) via CashflowProvider::cashflow_schedule (source schedule).
     let year10 = d(2035, Month::January, 15);
     let expected_rebased = 847761.2636301392;
     let prior = mortgage
@@ -192,24 +205,23 @@ fn tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize(
     let provider = TestScheduleSource { raw: mortgage };
     let seasoned = provider
         .cashflow_schedule(&MarketContext::new(), year10)
-        .expect("mid-life normalize_public");
-    assert_eq!(seasoned.get_notional().amort, AmortizationSpec::None);
-    assert!(
-        (seasoned.get_notional().initial.amount() - expected_rebased).abs() < 1e-6,
-        "rebased opening {} != prior closing {expected_rebased}",
-        seasoned.get_notional().initial.amount()
-    );
-
+        .expect("mid-life source schedule");
+    assert_eq!(seasoned.get_opening(), provider.raw.get_opening());
+    assert_eq!(seasoned.get_flows(), provider.raw.get_flows());
     let rem_repayments: Vec<(Date, Money)> = seasoned
         .get_flows()
         .iter()
-        .filter(|f| f.get_kind() == CFKind::Amortization)
+        .filter(|f| f.get_date() >= year10 && f.get_kind() == CFKind::Amortization)
         .map(|f| (f.get_date(), f.get_amount()))
         .collect();
     let rem_sum = cash_total(&rem_repayments, Currency::USD).expect("rem sum");
     assert_eq!(
         rem_sum.amount_decimal(),
-        seasoned.get_notional().initial.amount_decimal()
+        provider
+            .raw
+            .outstanding_at_dates(&[d(2035, Month::January, 14)])
+            .unwrap()[0]
+            .amount_decimal()
     );
     let wal_y10 = repayment_life(rem_repayments.iter().copied(), year10, Currency::USD, false)
         .expect("wal y10");
@@ -244,7 +256,17 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
         .insert(fwd)
         .expect("fwd")
         .insert(ois)
-        .expect("ois");
+        .expect("ois")
+        .insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:USD-SOFR-3M",
+                vec![(d(2024, Month::December, 30), 0.04)],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )
+            .expect("two business days before issue"),
+        );
 
     // 120 monthly CFADS with seasonal profile + Year 1 ramp-up + Year 7 merchant step-down.
     let cfads = vec![
@@ -369,17 +391,17 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
         (d(2034, Month::December, 1), usd(24.3)),
         (d(2035, Month::January, 1), usd(24.3)),
     ];
-    let schedule = ScheduleParams {
+    let schedule = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "usny".into(),
+        calendar_id: Some("usny".into()),
         stub: StubKind::None,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    };
+    })
+    .expect("valid schedule conventions");
 
     let base_req = SculptingRequest {
         issue_date: issue,
@@ -392,7 +414,7 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
         },
         rate: RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-3M"),
+            forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
             spread_bp: dec!(225),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -400,12 +422,10 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
             index_cap_bp: None,
             all_in_floor_bp: None,
             all_in_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: Some(Tenor::quarterly()),
-            reset_lag_days: 0,
+            overnight_index_constraints: None,
+            reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         }),
@@ -438,7 +458,7 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
         Decimal::ZERO
     );
 
-    // 2. LLCR-bound sizing with external USD-OIS discount curve + balloon (forces Brent!).
+    // 2. LLCR-bound sizing with external USD-OIS discount curve + balloon.
     let mut llcr_req = base_req;
     llcr_req.constraints.min_llcr = Some(1.65);
     let res = sculpt_debt(&llcr_req, Some(&market)).expect("LLCR-bound 10Y PF loan");
@@ -580,6 +600,11 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
             .expect("canonical period")
         })
         .collect();
+    let quarters = finstack_quant_core::dates::PeriodPlan::new(
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        quarters,
+    )
+    .expect("quarterly plan");
     // Calendar buckets are half-open, unlike the contractual CFADS windows.
     // Both use the original dates. The last January payment lies outside 2034.
     let agg_cfads = aggregate_by_period(&llcr_req.cfads, &quarters).expect("quarterly CFADS agg");
@@ -588,16 +613,21 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
         117.3, 98.6, 95.2, 107.1, 117.3, 98.6, 95.2, 107.1, 117.3, 98.6, 81.9, 85.05, 93.15, 78.3,
         75.6, 85.05, 93.15, 78.3, 75.6, 85.05, 93.15, 78.3, 75.6, 85.05, 93.15, 78.3,
     ];
-    assert_eq!(agg_cfads.len(), calendar_amounts.len());
+    assert_eq!(agg_cfads.iter().len(), calendar_amounts.len());
     assert_eq!(quarters.len(), calendar_amounts.len());
     for (q, expected) in quarters.iter().zip(calendar_amounts) {
         let amount = agg_cfads
             .get_amount(q.get_id(), Currency::USD)
+            .expect("in plan")
             .expect("CFADS");
         assert!((amount.amount() - expected).abs() < 1e-6);
     }
     let ladder = res.schedule.calendar_year_ladder().expect("PF ladder");
     assert_eq!(ladder.len(), 11);
+    // Independent 60-digit Decimal amortization with a Dec 30 first
+    // fixing at 4%, then one 3M ACT/360 deposit per reset on QuantLib's
+    // SOFR calendar. Solve the uniform service share for a $200 residual
+    // and group actual settlements by calendar year, including the draw.
     let costs = include!("fixtures/quarterly_service.in");
     assert_eq!(res.periods.len(), costs.len());
     for (period, (date, interest, fee, principal, closing)) in res.periods.iter().zip(costs) {
@@ -623,29 +653,29 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
             period.closing_balance
         );
     }
-    assert!((res.dscr_uplift_factor - 1.1702507793914994).abs() < 1e-6);
+    assert!((res.dscr_uplift_factor - 1.1702861499630361).abs() < 1e-6);
     let annual = [
-        (2025, -1804.7923369812725, 90.11303898335146),
-        (2026, 172.21793862893313, 113.66950181691959),
-        (2027, 175.1928628713921, 110.69457757446061),
-        (2028, 185.33182951856764, 100.55561092728507),
-        (2029, 199.31403166778995, 86.57340877806274),
-        (2030, 209.49456214700646, 76.39287829884626),
-        (2031, 154.14167631720485, 62.099625274340255),
-        (2032, 144.53167908383105, 51.182339476970746),
-        (2033, 156.19810411178682, 39.515914449014986),
-        (2034, 168.64183226407567, 27.072186296726116),
-        (2035, 239.72782037068478, 4.824964342343282),
+        (2025, -1804.7946551973687, 90.48656333919041),
+        (2026, 172.20997050757111, 113.66882931464943),
+        (2027, 175.22571721146417, 110.65308261075636),
+        (2028, 185.3223426197087, 100.55645720251182),
+        (2029, 199.30702339878871, 86.57177642343181),
+        (2030, 209.50723188874466, 76.37156793347589),
+        (2031, 154.13635225398437, 62.09841368948236),
+        (2032, 144.52797610144196, 51.1801272251289),
+        (2033, 156.1903394898323, 39.51776383673856),
+        (2034, 168.63590739538714, 27.07219593118371),
+        (2035, 239.73179433044567, 4.819643825196477),
     ];
     assert_eq!(ladder.len(), annual.len());
     for (row, (year, principal, cost)) in ladder.iter().zip(annual) {
-        assert_eq!(row.year, year);
+        assert_eq!(row.get_year(), year);
         assert!(
-            (row.other_cash.amount() - cost).abs() < 1e-5,
+            (row.get_other_cash().amount() - cost).abs() < 1e-5,
             "{year} income {row:?}"
         );
         assert!(
-            (row.principal_cash.amount() - principal).abs() < 1e-5,
+            (row.get_principal_cash().amount() - principal).abs() < 1e-5,
             "{year} principal {row:?}"
         );
     }
@@ -714,11 +744,16 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
 
     let mut b = CashFlowSchedule::builder();
     let _ = b
-        .principal(usd_i(50_000_000), issue, mat)
+        .principal(usd_i(50_000_000), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .floating_cf(FloatingCouponSpec {
             rate_spec: FloatingRateSpec {
                 index_id: "USD-SOFR".into(),
-                forward_curve_id: CurveId::new("USD-SOFR"),
+                forward_curve_id: Some(CurveId::new("USD-SOFR")),
                 spread_bp: dec!(150),
                 gearing: Decimal::ONE,
                 gearing_includes_spread: true,
@@ -726,28 +761,27 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
                 index_cap_bp: None,
                 all_in_floor_bp: None,
                 all_in_cap_bp: Some(dec!(800)),
-                overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-                reset_frequency: Tenor::quarterly(),
-                index_tenor: None,
+                overnight_index_constraints: Some(OvernightIndexConstraintApplication::Daily),
                 reset_lag_days: 0,
                 fixing_calendar_id: Some("sofr".into()),
-                compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 }),
+                compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 },
                 overnight_basis: Some(DayCount::Act360),
                 index_day_count: None,
             },
             coupon_type: CouponType::Cash,
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::quarterly(),
                 day_count: DayCount::Act360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: "usny".into(),
+                calendar_id: Some("usny".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 2,
                 adjust_accrual_dates: true,
-                roll_rule: RollRule::None,
-            },
-        });
+            })
+            .expect("valid schedule conventions"),
+        })
+        .expect("valid floating cf");
 
     let s0 = b.build(Some(&market0), Some(t0)).expect("20Y FRN at t0");
     assert_eq!(s0.coupons().count(), 80);
@@ -763,7 +797,7 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
         s0.get_meta()
             .projected_fixings
             .iter()
-            .all(|pf| pf.date != d(2025, Month::April, 18))
+            .all(|pf| pf.date() != d(2025, Month::April, 18))
     );
 
     // QuantLib 1.43 Federal Reserve payment dates and SOFR observations.
@@ -873,7 +907,7 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
     let mut cur_sched = s0.clone();
 
     for next_date in horizons {
-        cur_market = materialize_fixings(
+        cur_market = roll_fixings(
             &cur_market,
             &cur_sched.get_meta().projected_fixings,
             cur_date,
@@ -903,7 +937,7 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
 
     // 2. Also verify post-publication phase carry on a Monday publication date (2025-03-03 -> 2025-06-02).
     let mon_t0 = d(2025, Month::March, 3);
-    let post_market0 = materialize_fixings(
+    let post_market0 = roll_fixings(
         &market0,
         &s0.get_meta().projected_fixings,
         t0,
@@ -915,7 +949,7 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
     let post_s0 = b
         .build(Some(&post_market0), Some(mon_t0))
         .expect("post-pub build at mon_t0");
-    let post_rolled = materialize_fixings(
+    let post_rolled = roll_fixings(
         &post_market0,
         &post_s0.get_meta().projected_fixings,
         mon_t0,
@@ -932,9 +966,14 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
         "post-publication roll must materialize Friday 2025-05-30 published on Monday 2025-06-02"
     );
 
-    // At t4 (2026-03-02), AccrualIndex matches direct accrued_interest_amount bit-for-bit!
-    let cfg = AccrualConfig::default();
-    let idx = AccrualIndex::build(&cur_sched, &cfg).expect("20Y FRN AccrualIndex");
+    // At t4 (2026-03-02), AccrualIndex matches direct accrued_interest bit-for-bit!
+    let cfg = [];
+    let idx = AccrualIndex::build(
+        &cur_sched,
+        finstack_quant_core::currency::Currency::USD,
+        &cfg,
+    )
+    .expect("20Y FRN AccrualIndex");
     // Independent ACT/360 prorations of the same contractual ledger.
     for (q, expected) in [
         (d(2026, Month::February, 15), 248536.8862134582),
@@ -958,8 +997,14 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
         (d(2044, Month::August, 15), 248580.63109365548),
         (d(2044, Month::November, 15), 232521.98904227582),
     ] {
-        let direct = accrued_interest_amount(&cur_sched, q, &cfg).expect("direct");
-        let indexed = idx.accrued_at(q).expect("indexed");
+        let direct = accrued_interest(
+            &cur_sched,
+            q,
+            finstack_quant_core::currency::Currency::USD,
+            &cfg,
+        )
+        .expect("direct");
+        let indexed = idx.get_accrued(q).expect("indexed");
         assert!((direct.amount() - expected).abs() < 1e-5, "FRN accrual {q}");
         assert_eq!(direct.amount().to_bits(), indexed.amount().to_bits());
     }
@@ -973,91 +1018,111 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
     // 1. USD fixed semi-annual bond
     let mut b_usd = CashFlowSchedule::builder();
     let _ = b_usd
-        .principal(usd_i(1_000_000), issue, mat)
+        .principal(usd_i(1_000_000), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.055),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::ShortFront,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        });
+            })
+            .expect("valid schedule conventions"),
+        })
+        .expect("valid fixed cf");
     let s_usd = b_usd.build(None, None).expect("USD bond");
 
     // 2. EUR amortizing loan
     let mut b_eur = CashFlowSchedule::builder();
     let _ = b_eur
-        .principal(money_dec(dec!(800000), Currency::EUR), issue, mat)
+        .principal(money_dec(dec!(800000), Currency::EUR), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
         .amortization(AmortizationSpec::LinearTo {
             final_notional: money_dec(dec!(0), Currency::EUR),
         })
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.040),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::quarterly(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "target2".into(),
+                calendar_id: Some("target2".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        });
+            })
+            .expect("valid schedule conventions"),
+        })
+        .expect("valid fixed cf");
     let s_eur = b_eur.build(None, None).expect("EUR amort loan");
 
     // 3. GBP PIK-split note (30/360, so every half-year is exactly half the annual rate)
     let mut b_gbp = CashFlowSchedule::builder();
     let _ = b_gbp
-        .principal(money_dec(dec!(600000), Currency::GBP), issue, mat)
+        .principal(money_dec(dec!(600000), Currency::GBP), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
-            coupon_type: CouponType::Split {
-                cash_fraction: dec!(0.5),
-                pik_fraction: dec!(0.5),
-            },
+            coupon_type: CouponType::split(dec!(0.5)).expect("cash share"),
             rate: dec!(0.080),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "gblo".into(),
+                calendar_id: Some("gblo".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        });
+            })
+            .expect("valid schedule conventions"),
+        })
+        .expect("valid fixed cf");
     let s_gbp = b_gbp.build(None, None).expect("GBP split note");
 
     // 4. JPY fee-bearing facility
     let mut b_jpy = CashFlowSchedule::builder();
     let _ = b_jpy
-        .principal(money_dec(dec!(100000000), Currency::JPY), issue, mat)
+        .principal(money_dec(dec!(100000000), Currency::JPY), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.015),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "jpto".into(),
+                calendar_id: Some("jpto".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
         })
+        .expect("valid fixed cf")
         .fee(FeeSpec::PeriodicBp {
             base: FeeBase::Drawn,
             bp: dec!(20),
@@ -1066,43 +1131,30 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
             business_day_convention: BusinessDayConvention::Unadjusted,
             calendar_id: "jpto".into(),
             stub: StubKind::None,
-            accrual_basis: FeeAccrualBasis::PointInTime,
-        });
+            accrual_basis: FeeAccrualBasis::Opening,
+        })
+        .expect("valid fee");
     let s_jpy = b_jpy.build(None, None).expect("JPY facility");
 
     // A single tracked USD principal account cannot represent four currencies.
     let schedules = [&s_usd, &s_eur, &s_gbp, &s_jpy];
-    let tracked = merge_cashflow_schedules(
-        schedules.map(Clone::clone),
-        Notional::par(1_000_000.0, Currency::USD).expect("USD principal"),
-        DayCount::Act365F,
-    );
-    assert!(matches!(
-        tracked,
-        Err(finstack_quant_core::Error::CurrencyMismatch {
-            expected: Currency::USD,
-            actual: Currency::EUR
-        })
-    ));
-
+    let tracked = merge_cashflow_schedules(schedules.map(Clone::clone));
+    assert!(tracked.is_err());
     // Import each validated classified ledger through the public native-cash
     // constructor. Its default terms carry no shared principal account.
     let collections = schedules.map(|schedule| {
         schedule.validate().expect("tracked instrument");
-        schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             schedule.get_flows().to_vec(),
-            schedule.get_day_count(),
-            ScheduleBuildOpts::default(),
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
         )
         .expect("native cash collection")
     });
-    let merged = merge_cashflow_schedules(
-        collections,
-        Notional::par(0.0, Currency::USD).expect("display currency"),
-        DayCount::Act365F,
-    )
-    .expect("4-currency portfolio merge");
-    assert!(merged.get_meta().untracked_principal);
+    let merged = merge_cashflow_schedules(collections).expect("4-currency portfolio merge");
+    assert!(merged.get_opening().is_none());
     assert!(merged.outstanding_by_date().is_err());
 
     // 21 quarterly periods spanning 2025Q1..=2030Q1 (covers maturity 2030-01-01).
@@ -1117,8 +1169,15 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
             .expect("canonical period")
         })
         .collect();
+    let periods = finstack_quant_core::dates::PeriodPlan::new(
+        finstack_quant_core::dates::PeriodCalendar::Gregorian,
+        periods,
+    )
+    .expect("quarterly plan");
 
-    let dated = merged.dated_flows().expect("portfolio dated flows");
+    let dated = merged
+        .get_settlements(finstack_quant_core::dates::Date::MIN, true)
+        .expect("portfolio dated flows");
     let mut scrambled = dated.clone();
     scrambled.reverse();
 
@@ -1190,7 +1249,9 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
     assert_eq!(agg_tbl.get_row_count(), buckets.len());
     for (quarter, currency, amount) in buckets {
         assert_eq!(
-            agg_sorted.get_amount(quarter.parse().expect("period id"), currency),
+            agg_sorted
+                .get_amount(quarter.parse().expect("period id"), currency)
+                .expect("in plan"),
             Some(money_dec(amount, currency)),
             "{quarter} {currency}"
         );
@@ -1272,13 +1333,13 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
         assert_eq!(ladder_tbl.get_row_count(), expected.len());
         assert_eq!(ladder.len(), expected.len());
         for (row, (year, principal, income)) in ladder.iter().zip(expected) {
-            assert_eq!(row.year, year);
+            assert_eq!(row.get_year(), year);
             assert!(
-                (row.principal_cash.amount() - principal).abs() < 1e-6,
+                (row.get_principal_cash().amount() - principal).abs() < 1e-6,
                 "{ccy} {year} {row:?}"
             );
             assert!(
-                (row.other_cash.amount() - income).abs() < 1e-6,
+                (row.get_other_cash().amount() - income).abs() < 1e-6,
                 "{ccy} {year} {row:?}"
             );
         }
@@ -1290,13 +1351,11 @@ fn tier4_scenario6_360_month_mbs_abs_pool_credit_sweep_and_wal() {
     let as_of = d(2025, Month::January, 1);
 
     let prepay = PrepaymentModelSpec::psa(1.5).expect("valid model");
-    let default_sda = DefaultModelSpec::sda(1.0).expect("valid model");
+    let default_sda = DefaultModelSpec::sda_age(1.0).expect("valid model");
     let timing_ref =
         DefaultModelSpec::timing(0.05, vec![1.0, 2.0, 2.0, 1.5, 1.0, 0.5]).expect("valid model");
-    let recovery = RecoveryModelSpec::with_lag(0.40, 12)
-        .expect("valid model")
-        .with_severity_vector(vec![0.45, 0.50, 0.55, 0.60])
-        .expect("valid model");
+    let recovery =
+        RecoveryModelSpec::vector(vec![0.45, 0.50, 0.55, 0.60], 12).expect("valid model");
 
     prepay.validate().expect("psa");
     default_sda.validate().expect("sda");
@@ -1305,7 +1364,7 @@ fn tier4_scenario6_360_month_mbs_abs_pool_credit_sweep_and_wal() {
 
     // Cashflows owns the model curves and schedule analytics. The dated pool
     // postings are independent inputs, including the 12-month recovery tail.
-    assert_eq!(recovery.recovery_lag, 12);
+    assert_eq!(recovery.get_lag_months(), 12);
     let dates = include!("fixtures/pool_dates.in");
     let records = include_str!("fixtures/pool.csv").lines().skip(1);
     assert_eq!(dates.len(), 360);
@@ -1332,8 +1391,8 @@ fn tier4_scenario6_360_month_mbs_abs_pool_credit_sweep_and_wal() {
                 .expect("decimal rate")
         };
         assert!((prepay.smm(month).expect("SMM") - rate()).abs() < 1e-15);
-        assert!((default_sda.mdr(month).expect("MDR") - rate()).abs() < 1e-15);
-        assert!((recovery.recovery_rate(month).expect("recovery rate") - rate()).abs() < 1e-15);
+        assert!((default_sda.mdr(month, None).expect("MDR") - rate()).abs() < 1e-15);
+        assert!((recovery.get_rate(month).expect("recovery rate") - rate()).abs() < 1e-15);
         let mut amount = || {
             usd_dec(
                 fields
@@ -1401,11 +1460,16 @@ fn tier4_scenario6_360_month_mbs_abs_pool_credit_sweep_and_wal() {
     }
     let sched = CashFlowSchedule::from_flows(
         flows,
-        Notional::par(0.0, Currency::USD).expect("zero"),
-        DayCount::Act365F,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: as_of,
+            balance: finstack_quant_core::money::Money::new(0.0, Currency::USD).expect("zero"),
+            through_date: time::macros::date!(2055 - 01 - 01),
+        }),
         CashFlowMeta {
             issue_date: Some(as_of),
-            ..Default::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("360-month MBS schedule");
@@ -1467,92 +1531,27 @@ fn tier4_scenario6_360_month_mbs_abs_pool_credit_sweep_and_wal() {
     ];
     assert_eq!(ladder.len(), expected.len());
     for (row, (year, principal, income)) in ladder.iter().zip(expected) {
-        assert_eq!(row.year, year);
-        assert!((row.principal_cash.amount() - principal).abs() < 1e-8);
-        assert!((row.other_cash.amount() - income).abs() < 1e-8);
+        assert_eq!(row.get_year(), year);
+        assert!((row.get_principal_cash().amount() - principal).abs() < 1e-8);
+        assert!((row.get_other_cash().amount() - income).abs() < 1e-8);
     }
-    let hazards = [
-        0.0005208333333333333,
-        0.0005211047420531527,
-        0.0005213764337851929,
-        0.0005216484089723526,
-        0.0005219206680584552,
-        0.0005221932114882506,
-        0.0005224660397074191,
-        0.0005227391531625719,
-        0.0005230125523012553,
-        0.0005232862375719519,
-        0.0005235602094240838,
-        0.0005238344683080147,
-        0.0010482180293501049,
-        0.001049317943336831,
-        0.0010504201680672268,
-        0.0010515247108307045,
-        0.0010526315789473684,
-        0.0010537407797681772,
-        0.0010548523206751056,
-        0.0010559662090813095,
-        0.0010570824524312897,
-        0.0010582010582010583,
-        0.001059322033898305,
-        0.0010604453870625664,
-        0.0010615711252653928,
-        0.0010626992561105209,
-        0.0010638297872340426,
-        0.0010649627263045794,
-        0.0010660980810234541,
-        0.0010672358591248667,
-        0.0010683760683760685,
-        0.0010695187165775401,
-        0.0010706638115631692,
-        0.0010718113612004287,
-        0.001072961373390558,
-        0.0010741138560687433,
-        0.0008064516129032258,
-        0.0008071025020177563,
-        0.0008077544426494346,
-        0.0008084074373484237,
-        0.0008090614886731392,
-        0.0008097165991902835,
-        0.0008103727714748785,
-        0.0008110300081103001,
-        0.0008116883116883117,
-        0.0008123476848090984,
-        0.0008130081300813008,
-        0.0008136696501220505,
-        0.0005428881650380022,
-        0.0005431830526887562,
-        0.0005434782608695652,
-        0.0005437737901033171,
-        0.000544069640914037,
-        0.0005443658138268917,
-        0.0005446623093681918,
-        0.0005449591280653951,
-        0.0005452562704471102,
-        0.0005455537370430988,
-        0.0005458515283842796,
-        0.0005461496450027308,
-        0.000273224043715847,
-        0.0002732987154960372,
-        0.00027337342810278845,
-        0.00027344818156959256,
-        0.0002735229759299781,
-        0.00027359781121751026,
-        0.0002736726874657909,
-        0.00027374760470845884,
-        0.0002738225629791895,
-        0.00027389756231169547,
-        0.00027397260273972606,
-        0.0002740476842970677,
-    ];
-    assert_eq!(hazards.len(), 72);
-    for (month, hazard) in (1..=72).zip(hazards) {
-        assert_eq!(timing_ref.mdr(month).expect("timing hazard"), hazard);
+    // Fixed original-par capacity each month. Annual weights sum to eight.
+    for (months, hazard) in [
+        (1..=12, 0.0005208333333333333),
+        (13..=36, 0.0010416666666666667),
+        (37..=48, 0.00078125),
+        (49..=60, 0.0005208333333333333),
+        (61..=72, 0.00026041666666666666),
+    ] {
+        for month in months {
+            assert_eq!(
+                timing_ref.mdr(month, Some(1.0)).expect("timing hazard"),
+                hazard
+            );
+        }
     }
     assert_eq!(
-        timing_ref
-            .cumulative_default_fraction(72)
-            .expect("timing default"),
+        timing_ref.get_target(72).expect("timing default"),
         Some(0.05)
     );
 }

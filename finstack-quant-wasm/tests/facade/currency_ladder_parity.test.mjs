@@ -22,9 +22,29 @@ test('calendarYearLadderByCurrency matches the ladders pinned for both hosts', (
 });
 
 test('nativePvByPeriod groups the admitted native currency values', () => {
-  const amounts = facade.valuations.instruments.nativePvByPeriod(PINNED.envelope, [
-    { id: '2026', start: '2026-01-01', end: '2027-01-01', is_actual: false },
-  ]);
-  assert.equal(Number(amounts['2026'].EUR.amount), 9);
-  assert.equal(Number(amounts['2026'].USD.amount), 18);
+  const plan = facade.core.buildPeriods('2026..2026');
+  const amounts = facade.valuations.instruments.nativePvByPeriod(PINNED.envelope, plan);
+  assert.deepEqual(amounts.plan, plan);
+  assert.equal(
+    Number(facade.cashflows.periodAggregationGetAmount(amounts, '2026', 'EUR').amount),
+    9
+  );
+  assert.equal(
+    Number(facade.cashflows.periodAggregationGetAmount(amounts, '2026', 'USD').amount),
+    18
+  );
+});
+
+test('native totals preserve an extra cent above binary64 precision', () => {
+  // Opposite USD 2^53 payments plus a cent carried only by the exact receipt.
+  const envelope = PINNED.cent_cancellation;
+  const instruments = facade.valuations.instruments;
+  const cash = instruments.cashAmount(envelope, ['fixed'], '2026-01-01', '2026-12-31');
+  assert.equal(Number(cash.amount), 0.01);
+  assert.equal(instruments.calendarYearLadderByCurrency(envelope)[0].rows[0].pv, 0.01);
+  const amounts = instruments.nativePvByPeriod(envelope, facade.core.buildPeriods('2026..2026'));
+  assert.equal(
+    Number(facade.cashflows.periodAggregationGetAmount(amounts, '2026', 'USD').amount),
+    0.01
+  );
 });

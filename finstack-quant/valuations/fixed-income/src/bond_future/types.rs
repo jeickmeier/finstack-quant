@@ -488,6 +488,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for BondFuture {
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
+        horizon: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
         if self.terms.quoted_price.is_some() || self.terms.settlement_price.is_some() {
             return Ok(Vec::new());
@@ -497,7 +498,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for BondFuture {
             observations.extend(
                 deliverable
                     .bond
-                    .projected_fixing_observations(market, as_of)?,
+                    .projected_fixing_observations(market, as_of, horizon)?,
             );
         }
         Ok(observations)

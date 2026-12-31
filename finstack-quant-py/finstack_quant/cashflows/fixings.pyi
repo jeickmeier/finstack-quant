@@ -3,7 +3,7 @@
 Examples
 --------
 >>> from finstack_quant.cashflows.fixings import ProjectedFixing
->>> ProjectedFixing("FIXING:USD-SOFR", "2025-01-03", 0.03).value
+>>> ProjectedFixing("USD-SOFR", "2025-01-03", 0.03, "2025-01-02", "USD-OIS").value
 0.03
 """
 
@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import datetime
 
-from finstack_quant.cashflows.builder import CashFlowSchedule
 from finstack_quant.core.market_data import MarketContext
 
 __all__ = ["ProjectedFixing", "materialize_fixings"]
@@ -22,37 +21,41 @@ class ProjectedFixing:
     Examples
     --------
     >>> from finstack_quant.cashflows.fixings import ProjectedFixing
-    >>> observation = ProjectedFixing("FIXING:USD-SOFR", "2025-01-03", 0.03)
-    >>> observation.series_id, str(observation.date), observation.value
-    ('FIXING:USD-SOFR', '2025-01-03', 0.03)
+    >>> observation = ProjectedFixing("USD-SOFR", "2025-01-03", 0.03, "2025-01-02", "USD-OIS")
+    >>> observation.index_id, str(observation.date), observation.value
+    ('USD-SOFR', '2025-01-03', 0.03)
     """
 
-    def __init__(self, series_id: str, date: datetime.date | str, value: float | None = None) -> None:
+    def __init__(
+        self, index_id: str, date: datetime.date | str, value: float, as_of: datetime.date | str, source: str
+    ) -> None:
         """Construct an observation retained in schedule metadata.
 
         Parameters
         ----------
-        series_id : str
-            Canonical ``FIXING:`` identifier, including the tenor of a CMS index
+        index_id : str
+            Unprefixed contractual benchmark identifier, including the tenor of a CMS index
             or the quote orientation of an FX reset series.
         date : datetime.date or str
             Contractual observation date after fixing-calendar adjustments.
-        value : float, optional
+        value : float
             Raw annualized decimal index rate before spread, gearing, caps and
             floors, or quote currency per base currency for FX observations.
-            ``None`` records an unavailable projection dependency.
+        as_of : datetime.date or str
+            Opening valuation date of the pre-roll projection.
+        source : str
+            Exact nonempty projection source identifier.
 
         Raises
         ------
         ValueError
-            If the observation date cannot be parsed. Identifier/value validation
-            occurs when a roll crosses the observation and needs to use it.
+            If a date or identifier is invalid, the value is nonfinite, or an FX quote is not positive.
         """
         ...
 
     @property
-    def series_id(self) -> str:
-        """Return the canonical fixing-series identifier and quote orientation.
+    def index_id(self) -> str:
+        """Return the unprefixed observation index and quote orientation.
 
         Returns
         -------
@@ -81,14 +84,43 @@ class ProjectedFixing:
         ...
 
     @property
-    def value(self) -> float | None:
+    def as_of(self) -> datetime.date:
+        """Return the valuation date on which the projection was frozen.
+
+        Returns
+        -------
+        datetime.date
+            Opening information date of the pre-roll projection.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def source(self) -> str:
+        """Identify the selected model projection source.
+
+        Returns
+        -------
+        str
+            Owner-supplied source identifier for this hypothetical quote.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def value(self) -> float:
         """Return the raw rate or FX quote before coupon transformations.
 
         Returns
         -------
-        float, optional
-            Annualized decimal index rate or oriented FX quote; ``None`` denotes
-            an unavailable projection that must be supplied before crossing.
+        float
+            Annualized decimal index rate or oriented positive FX quote.
 
         Notes
         -----
@@ -102,9 +134,8 @@ class ProjectedFixing:
         Returns
         -------
         str
-            Compact JSON with the fixing-series identifier, contractual observation
-            date, and raw decimal rate or oriented FX quote. An unavailable
-            observation is represented by JSON null.
+            Compact JSON with the observation index, contractual observation
+            date, source, opening date and raw decimal rate or oriented FX quote.
 
         Raises
         ------
@@ -120,14 +151,13 @@ class ProjectedFixing:
         Parameters
         ----------
         json : str
-            Object with a string series identifier, observation date, and raw
-            rate or FX quote. JSON null represents an unavailable observation.
+            Object with the unprefixed index identifier, observation date, and raw
+            rate or FX quote, with the opening date and source identifier.
 
         Returns
         -------
         ProjectedFixing
-            The stored observation for later materialization. Fixing-series
-            identifiers are checked when a roll crosses the observation.
+            A checked raw projection for later materialization.
 
         Raises
         ------
@@ -138,7 +168,7 @@ class ProjectedFixing:
         Examples
         --------
         >>> from finstack_quant.cashflows.fixings import ProjectedFixing
-        >>> observation = ProjectedFixing("FIXING:USD-SOFR", "2025-01-03", 0.03)
+        >>> observation = ProjectedFixing("USD-SOFR", "2025-01-03", 0.03, "2025-01-02", "USD-OIS")
         >>> ProjectedFixing.from_json(observation.to_json()).value
         0.03
         """
@@ -161,47 +191,38 @@ class ProjectedFixing:
 
 def materialize_fixings(
     market: MarketContext,
-    schedules: list[CashFlowSchedule],
-    old_date: datetime.date | str,
-    new_date: datetime.date | str,
+    required: list[tuple[str, datetime.date | str]],
+    projections: list[ProjectedFixing],
 ) -> MarketContext:
-    """Return a market with the benchmark releases crossed by a forward time roll.
+    """Materialize selected hypothetical observations in an independent market.
 
     Parameters
     ----------
     market : MarketContext
-        Immutable pre-roll projection market. Existing exact-date observations
-        take precedence and retain their values, currencies and interpolation.
-    schedules : list[CashFlowSchedule]
-        Canonical schedules projected on the pre-roll market. Raw observations
-        come from their ``meta.projected_fixings``; coupon spreads are excluded.
-    old_date : datetime.date or str
-        Calendar date of the opening cutoff. Each benchmark's scheduled release
-        date and its publication marker establish what was known at that cutoff.
-    new_date : datetime.date or str
-        Calendar date of the closing cutoff, on or after the origin. The roll
-        carries each benchmark's opening pre-release or post-release phase to
-        this date. An equal date returns a clone. Curves retain their anchors.
+        Frozen pre-roll market with a configured fixing series for each index.
+    required : list of tuples
+        Unprefixed index identifiers paired with exact contractual observation dates.
+        The caller selects the keys eligible under its information policy.
+    projections : list of ProjectedFixing
+        Raw pre-roll quotes for required observations. Existing exact observations
+        can satisfy requirements without a projection.
 
     Returns
     -------
     MarketContext
-        Independent market with new exact-date fixings and unchanged source curves.
-        Repeating the same window preserves existing observations deterministically.
+        Independent market retaining hypothetical rows separately from published observations.
 
     Raises
     ------
     ValueError
-        If dates cannot be parsed, the horizon moves backward, a crossed series
-        identifier is malformed, or a required projection is missing, non-finite
-        or conflicts with another projection for the same index/date.
+        If identifiers or dates are invalid, series are unconfigured, required
+        observations are missing, or candidates are conflicting or unrequested.
 
     Examples
     --------
     >>> from finstack_quant.cashflows.fixings import materialize_fixings
     >>> from finstack_quant.core.market_data import MarketContext
-    >>> rolled = materialize_fixings(MarketContext(), [], "2025-01-02", "2025-01-03")
-    >>> isinstance(rolled, MarketContext)
+    >>> isinstance(materialize_fixings(MarketContext(), [], []), MarketContext)
     True
     """
     ...

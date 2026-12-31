@@ -327,7 +327,7 @@ def test_bond_fixed_accepts_floats_strings_and_with_convention_takes_a_stub() ->
         "BUND", Money(1_000_000.0, "EUR"), 0.025, "2024-01-15", "2034-01-15", "german_bund", "EUR-OIS"
     ).with_stub("long_back")
     assert bund.settlement_days == 2
-    assert bund.to_dict()["cashflow_spec"]["fixed"]["stub"] == "long_back"
+    assert bund.to_dict()["cashflow_spec"]["fixed"]["schedule"]["stub"] == "long_back"
     with pytest.raises(TypeError, match=r"notional"):
         Bond.fixed("X", 1.0, 0.05, "2024-01-15", "2034-01-15", "none", "USD-OIS")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match=r"unknown variant `martian`"):
@@ -601,7 +601,7 @@ def test_term_loan_builder_and_getters() -> None:
         .amortization({"percent_of_remaining_per_period": {"fraction": "0.025"}})
         .build()
     )
-    assert loan.rate == 0.06
+    assert loan.rate == Decimal("0.06")
     assert loan.currency == "USD"
     assert loan.notional_limit.amount == pytest.approx(10_000_000.0)
     assert loan.stub == StubKind.NONE
@@ -936,6 +936,8 @@ def test_quarterly_term_loan_resets_settle_on_the_semiannual_date() -> None:
     )
     case = json.loads(path.read_text())
     loan = TermLoan.from_json(json.dumps(case["instrument"]))
+    assert loan.reset_frequency == Tenor.quarterly()
+    assert loan.to_builder().reset_frequency("3M").build().to_json() == loan.to_json()
     market = MarketContext.from_json(json.dumps(case["market"]))
     result = instrument_cashflows(loan, market, case["as_of"], "discounting")
     coupons = [row for row in json.loads(result.to_json())["flows"] if row["kind"] == "floating"]

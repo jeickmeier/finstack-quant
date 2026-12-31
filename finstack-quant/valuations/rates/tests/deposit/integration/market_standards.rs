@@ -154,7 +154,9 @@ fn test_simple_interest_calculation() {
     let yf = compute_metric(&dep, &ctx, base, MetricId::Yf);
 
     // 181 ACT/360 days at 5% simple on USD 1m.
-    let flows = dep.dated_cashflows(&ctx, base).expect("scheduled interest");
+    let flows = dep
+        .get_settlements(&ctx, base, base, true)
+        .expect("scheduled interest");
     assert!((yf - 0.502_777_777_777_777_8).abs() < RATE_TOLERANCE);
     assert!((flows[1].1.amount() - 25_138.888_888_888_89).abs() < 1e-6);
 }

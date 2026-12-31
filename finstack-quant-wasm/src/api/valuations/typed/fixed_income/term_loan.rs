@@ -63,11 +63,14 @@ getters!(JsTermLoan, "TermLoan", |i| {
         /// @returns The contractual maturity date.
         maturity as maturity: "string" => date(i.maturity),
         /// Rate specification in serde form.
-        /// @returns `{"fixed": {"rate": 0.06}}` (decimal rate) or `{"floating": {...}}`.
+        /// @returns `{"fixed": {"rate": "0.06"}}` (decimal rate) or `{"floating": {...}}`.
         rate as rate: "generated.valuations.TermLoan['rate']" => json(i.rate),
         /// Coupon and fee payment frequency. Multiple simple term resets may settle on one payment date.
         /// @returns The payment tenor.
         frequency as frequency: "Tenor" => tenor(i.frequency),
+        /// Contractual term-index reset cadence of this loan.
+        /// @returns The tenor wire value or null for one reset per payment period.
+        reset_frequency as resetFrequency: "generated.valuations.TermLoan['reset_frequency'] | null" => json(i.reset_frequency),
         /// Quote compounding of the discount margin, z-spread and OAS (pricing, quote inversion and CS01), stated independently of the payment frequency.
         /// @returns The `Compounding` wire value.
         quote_compounding as quoteCompounding: "generated.valuations.TermLoan['quote_compounding']" => json(i.quote_compounding),
@@ -184,8 +187,13 @@ setters!(JsTermLoanBuilder, "TermLoanBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         maturity as maturity: "string" => js_date,
+        /// Set the term-index reset cadence independently of interest payments.
+        /// @param value - Tenor wire value such as {count: 3, unit: "months"}, or null for one reset per payment period.
+        /// @returns The builder for chaining.
+        /// @throws FinstackError for an invalid tenor or a consumed builder.
+        reset_frequency as resetFrequency: "generated.valuations.TermLoan['reset_frequency'] | null" => opt_wire via reset_frequency_opt,
         /// Set the interest rate specification.
-        /// @param value - `RateSpec` plain object or JSON string: `{"fixed": {"rate": 0.06}}` for a fixed all-in rate (`0.06` = 6%) or `{"floating": {...}}` with a `FloatingRateSpec`.
+        /// @param value - `RateSpec` plain object or JSON string: `{"fixed": {"rate": "0.06"}}` for a fixed all-in rate (`0.06` = 6%) or `{"floating": {...}}` with a `FloatingRateSpec`.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         rate as rate: "generated.valuations.TermLoan['rate']" => from_js_json,

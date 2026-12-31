@@ -254,7 +254,7 @@ class PortfolioCashflowsPlots(_ObjectPlots):
     >>> book = (
     ...     Portfolio.builder("B", "USD", day).entity("Fund").position(Position("A", bond, 1, entity_id="Fund")).build()
     ... )
-    >>> ladder = aggregate_full_cashflows(book, market)
+    >>> ladder = aggregate_full_cashflows(book, market, book.as_of, True)
     >>> ladder.plot("USD", ax=Figure().subplots()).get_ylabel()
     'Net cashflow (USD m)'
     """

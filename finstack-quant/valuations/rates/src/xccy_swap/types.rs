@@ -13,15 +13,13 @@
 //!   projector. Historical fixings are required once the fixing date is past.
 
 use crate::FloatLegSpec;
-use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, Notional, PrincipalEventSpec, merge_cashflow_schedules,
-};
+use finstack_quant_cashflows::builder::{CashFlowSchedule, PrincipalEventSpec};
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::fixings::fixing_series_id;
+
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::FxQuery;
@@ -176,7 +174,7 @@ finstack_quant_valuations_core::validate_on_deserialize!(XccySwap);
 pub(crate) struct XccyPeriodProjectionArgs<'a> {
     /// Whether the benchmark release scheduled for the valuation date is available.
     pub(crate) published_today: bool,
-    /// Whether `period.accrual_end` ends on the leg's termination date.
+    /// Whether `period.get_accrual_end()` ends on the leg's termination date.
     pub(crate) end_is_termination_date: bool,
     /// Optional collector for projected rate observations.
     pub(crate) projected_fixings:
@@ -557,18 +555,20 @@ impl XccySwap {
         )?;
         if !leg.leg.compounding.is_overnight() {
             for period in &mut periods {
-                period.reset_date =
-                    Some(leg.leg.term_reset_date(period.accrual_start, calendar_id)?);
+                let reset = leg
+                    .leg
+                    .term_reset_date(period.get_accrual_start(), calendar_id)?;
+                *period = period.with_events(period.get_payment_date(), Some(reset))?;
             }
         } else if leg.leg.reset_lag_days != 0 {
             let calendar = self.leg_fixing_calendar(leg)?;
             for period in &mut periods {
-                period.reset_date = Some(finstack_quant_cashflows::builder::compute_reset_date(
-                    period.accrual_start,
+                let reset = finstack_quant_cashflows::builder::compute_reset_date(
+                    period.get_accrual_start(),
                     leg.leg.reset_lag_days,
-                    leg.leg.business_day_convention,
                     calendar,
-                )?);
+                )?;
+                *period = period.with_events(period.get_payment_date(), Some(reset))?;
             }
         }
         Ok(periods)
@@ -593,7 +593,7 @@ impl XccySwap {
                     self.id
                 ))
             })?
-            .payment_date;
+            .get_payment_date();
         if matches!(
             self.notional_exchange,
             NotionalExchange::Final
@@ -659,7 +659,11 @@ impl XccySwap {
                 },
                 Some(projection) => {
                     if let Some(out) = projected_fixings {
-                        out.extend(projection.projected_fixings(leg.leg.index_id.as_str()));
+                        out.extend(projection.projected_fixings(
+                            leg.leg.index_id.as_str(),
+                            as_of,
+                            leg.leg.forward_curve_id.as_str(),
+                        )?);
                     }
                     ProjectedXccyPeriod {
                         rate: projection.rate,
@@ -670,15 +674,17 @@ impl XccySwap {
                 }
             }
         } else {
-            let fixing_date = period.reset_date.unwrap_or(period.accrual_start);
-            let forward_rate = if let Some(fixing) =
-                finstack_quant_cashflows::builder::observed_index_fixing(
-                    fixing_date,
-                    fixings,
-                    leg.leg.index_id.as_str(),
-                    as_of,
-                    published_today,
-                )? {
+            let fixing_date = period
+                .get_reset_date()
+                .unwrap_or(period.get_accrual_start());
+            let observed = finstack_quant_cashflows::builder::observed_index_fixing(
+                fixing_date,
+                fixings,
+                leg.leg.index_id.as_str(),
+                as_of,
+                published_today,
+            )?;
+            let forward_rate = if let Some(fixing) = observed {
                 fixing
             } else {
                 let calendar_id = self.resolve_leg_calendar_id(leg)?;
@@ -689,24 +695,29 @@ impl XccySwap {
                     leg.leg.fixing_calendar_id.as_deref().unwrap_or(calendar_id),
                 )?
             };
-            if let Some(out) = projected_fixings {
-                out.push(finstack_quant_cashflows::fixings::ProjectedFixing {
-                    series_id: fixing_series_id(leg.leg.index_id.as_str()),
-                    date: fixing_date,
-                    value: Some(forward_rate),
-                });
+            if observed.is_none()
+                && let Some(out) = projected_fixings
+            {
+                out.push(finstack_quant_cashflows::fixings::ProjectedFixing::new(
+                    leg.leg.index_id.as_str(),
+                    fixing_date,
+                    forward_rate,
+                    as_of,
+                    leg.leg.forward_curve_id.as_str(),
+                )?);
             }
             ProjectedXccyPeriod {
                 rate: forward_rate,
-                year_fraction: period.accrual_year_fraction,
+                year_fraction: period.get_accrual_year_fraction(),
                 fixing_date: Some(fixing_date),
-                compound_factor: 1.0 + forward_rate * period.accrual_year_fraction,
+                compound_factor: 1.0 + forward_rate * period.get_accrual_year_fraction(),
             }
         };
         if !projected.rate.is_finite() || !projected.compound_factor.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Non-finite forward rate for period {} to {}",
-                period.accrual_start, period.accrual_end
+                period.get_accrual_start(),
+                period.get_accrual_end()
             )));
         }
         Ok(projected)
@@ -736,9 +747,9 @@ impl XccySwap {
 
         let mut flows = Vec::with_capacity(periods.len());
         let mut projected_fixings = Vec::new();
-        let final_period_end = periods.last().map(|period| period.accrual_end);
+        let final_period_end = periods.last().map(|period| period.get_accrual_end());
         for period in &periods {
-            if period.payment_date <= as_of {
+            if period.get_payment_date() <= as_of {
                 continue;
             }
             let projected = self.projected_leg_period(
@@ -749,7 +760,7 @@ impl XccySwap {
                 as_of,
                 XccyPeriodProjectionArgs {
                     published_today: market.get_fixing_published(leg.leg.index_id.as_str(), as_of),
-                    end_is_termination_date: Some(period.accrual_end) == final_period_end,
+                    end_is_termination_date: Some(period.get_accrual_end()) == final_period_end,
                     projected_fixings: Some(&mut projected_fixings),
                 },
             )?;
@@ -757,8 +768,8 @@ impl XccySwap {
             let amount = leg.side.sign() * projected.unsigned_coupon(leg.notional.amount(), spread);
             flows.push(
                 finstack_quant_core::cashflow::CashFlowParams::new(
-                    period.payment_date,
-                    projected.fixing_date.or(period.reset_date),
+                    period.get_payment_date(),
+                    projected.fixing_date.or(period.get_reset_date()),
                     Money::from_model_value(amount, leg.notional.currency())?,
                     finstack_quant_core::cashflow::CFKind::Floating,
                     projected.year_fraction,
@@ -767,18 +778,16 @@ impl XccySwap {
                 .build()?,
             );
         }
-        finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            leg.leg.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(leg.notional),
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                    untracked_principal: true,
-                    projected_fixings,
-                    ..Default::default()
-                },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta {
+                representation:
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                projected_fixings,
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )
     }
@@ -789,7 +798,10 @@ impl XccySwap {
         let currency = leg.notional.currency();
         let zero = Money::zero(currency);
         let mut builder = CashFlowSchedule::builder();
-        let _ = builder.principal(zero, anchor, end_date);
+        let _ = builder
+            .principal(zero, anchor, anchor, end_date)?
+            .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::None)?
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)?;
         // Exchanges settle cash without changing the leg's accrual balance.
         // MtM swaps also exchange both ends, though their PV uses pv_mtm_reset.
         let final_cash = match leg.side {
@@ -800,10 +812,13 @@ impl XccySwap {
             self.notional_exchange,
             NotionalExchange::InitialAndFinal | NotionalExchange::MtmResetting { .. }
         ) {
-            let _ = builder.add_principal_event(PrincipalEventSpec {
-                settlement_cash: Some(final_cash.checked_neg()),
-                ..PrincipalEventSpec::new(start_date, start_date, zero, CFKind::Notional)
-            });
+            builder.add_principal_event(PrincipalEventSpec::new(
+                start_date,
+                start_date,
+                zero,
+                final_cash.checked_neg(),
+                CFKind::Notional,
+            )?)?;
         }
         if matches!(
             self.notional_exchange,
@@ -811,10 +826,13 @@ impl XccySwap {
                 | NotionalExchange::InitialAndFinal
                 | NotionalExchange::MtmResetting { .. }
         ) {
-            let _ = builder.add_principal_event(PrincipalEventSpec {
-                settlement_cash: Some(final_cash),
-                ..PrincipalEventSpec::new(end_date, end_date, zero, CFKind::Notional)
-            });
+            builder.add_principal_event(PrincipalEventSpec::new(
+                end_date,
+                end_date,
+                zero,
+                final_cash,
+                CFKind::Notional,
+            )?)?;
         }
         builder.build(None, None)
     }
@@ -851,7 +869,9 @@ impl XccySwap {
         let start_date = self.adjusted_leg_start(leg)?;
         let end_date = self.adjusted_leg_end(leg)?;
 
-        let unsettled_coupon = periods.iter().any(|period| period.payment_date > as_of);
+        let unsettled_coupon = periods
+            .iter()
+            .any(|period| period.get_payment_date() > as_of);
         let unsettled_initial = matches!(
             self.notional_exchange,
             NotionalExchange::InitialAndFinal | NotionalExchange::MtmResetting { .. }
@@ -929,9 +949,9 @@ impl XccySwap {
         }
 
         // Floating coupons
-        let final_period_end = periods.last().map(|period| period.accrual_end);
+        let final_period_end = periods.last().map(|period| period.get_accrual_end());
         for period in periods {
-            if period.payment_date <= as_of {
+            if period.get_payment_date() <= as_of {
                 continue;
             }
 
@@ -943,7 +963,7 @@ impl XccySwap {
                 as_of,
                 XccyPeriodProjectionArgs {
                     published_today: context.get_fixing_published(leg.leg.index_id.as_str(), as_of),
-                    end_is_termination_date: Some(period.accrual_end) == final_period_end,
+                    end_is_termination_date: Some(period.get_accrual_end()) == final_period_end,
                     projected_fixings: None,
                 },
             )?;
@@ -952,8 +972,8 @@ impl XccySwap {
             if projected.rate < EXTREME_NEGATIVE_RATE_THRESHOLD {
                 tracing::warn!(
                     instrument_id = %self.id.as_str(),
-                    period_start = %period.accrual_start,
-                    period_end = %period.accrual_end,
+                    period_start = %period.get_accrual_start(),
+                    period_end = %period.get_accrual_end(),
                     forward_rate = projected.rate,
                     threshold = EXTREME_NEGATIVE_RATE_THRESHOLD,
                     "Forward rate is highly negative; verify curve construction"
@@ -964,7 +984,9 @@ impl XccySwap {
             let coupon = leg.side.sign() * projected.unsigned_coupon(leg.notional.amount(), spread);
 
             // Use relative date-based discounting for numerical stability.
-            let df = disc.as_ref().df_between_dates(as_of, period.payment_date)?;
+            let df = disc
+                .as_ref()
+                .df_between_dates(as_of, period.get_payment_date())?;
             let cf_leg_currency = coupon * df;
 
             let cf_rep = convert_pv(cf_leg_currency)?;
@@ -1134,7 +1156,7 @@ impl XccySwap {
             }
             let start_date = self.adjusted_leg_start(leg)?;
             let end_date = self.adjusted_leg_end(leg)?;
-            let unsettled_coupon = periods.iter().any(|p| p.payment_date > as_of);
+            let unsettled_coupon = periods.iter().any(|p| p.get_payment_date() > as_of);
             let unsettled_initial = matches!(
                 self.notional_exchange,
                 NotionalExchange::InitialAndFinal | NotionalExchange::MtmResetting { .. }
@@ -1162,18 +1184,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for XccySwap {
         self.validate()?;
 
         if !self.has_unsettled_flows(as_of)? {
-            return finstack_quant_cashflows::schedule_from_classified_flows(
+            return finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
                 Vec::new(),
-                self.leg1.leg.day_count,
-                finstack_quant_cashflows::ScheduleBuildOpts {
-                    notional_hint: Some(Money::from((0_i64, self.reporting_currency))),
-                    meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                        representation:
-                            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                        untracked_principal: true,
-                        ..Default::default()
-                    },
-                },
+                None,
+                finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                ),
             );
         }
 
@@ -1201,10 +1217,11 @@ impl finstack_quant_cashflows::CashflowScheduleSource for XccySwap {
         let leg1_principal = self.leg_principal_schedule(&self.leg1, anchor)?;
         let leg2_principal = self.leg_principal_schedule(&self.leg2, anchor)?;
 
-        merge_cashflow_schedules(
-            [leg1_schedule, leg1_principal, leg2_schedule, leg2_principal],
-            Notional::par(0.0, self.reporting_currency)?,
-            self.leg1.leg.day_count,
-        )
+        crate::swap_legs::projected_swap_schedule([
+            leg1_schedule,
+            leg1_principal,
+            leg2_schedule,
+            leg2_principal,
+        ])
     }
 }

@@ -6,7 +6,7 @@
 //! the PAC.
 
 use crate::cmo::types::PacCollar;
-use finstack_quant_cashflows::builder::{annual_to_monthly, psa_cpr};
+use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 use finstack_quant_valuations_fixed_income::mbs_passthrough::pricer::pool_month_step;
 
 /// Dated contractual PAC principal target, in the tranche currency's major units.
@@ -187,6 +187,7 @@ fn project_principal_stream(
     seasoning_months: u32,
     speed_multiplier: f64,
 ) -> finstack_quant_core::Result<Vec<f64>> {
+    let psa = PrepaymentModelSpec::psa(speed_multiplier)?;
     let mut remaining = initial_balance;
     let mut principals = Vec::with_capacity(wam_months as usize);
 
@@ -196,23 +197,16 @@ fn project_principal_stream(
             continue;
         }
         // Prepayment on post-scheduled balance, at the pool's actual loan age.
-        let smm = psa_to_smm(speed_multiplier, seasoning_months.saturating_add(month))?;
+        let age = seasoning_months.checked_add(month).ok_or_else(|| {
+            finstack_quant_core::Error::Validation("PAC loan month exceeds u32".into())
+        })?;
+        let smm = psa.smm(age)?;
         let step = pool_month_step(remaining, wam_months - (month - 1), wac, smm, 0.0, 0.0);
         principals.push(step.scheduled_principal + step.prepayment);
         remaining = step.ending_balance;
     }
 
     Ok(principals)
-}
-
-/// Convert PSA speed to SMM for a given month.
-///
-/// Delegates to the registry-backed canonical PSA curve
-/// (`finstack_quant_cashflows::builder::psa_cpr`) and the canonical CPR→SMM conversion,
-/// keeping PAC/Support projection consistent with the rest of the workspace.
-#[inline]
-fn psa_to_smm(speed_multiplier: f64, month: u32) -> finstack_quant_core::Result<f64> {
-    annual_to_monthly(psa_cpr(speed_multiplier, month)?)
 }
 
 #[cfg(test)]
@@ -325,11 +319,42 @@ mod tests {
     }
 
     #[test]
+    fn pac_loan_month_overflow_is_rejected() {
+        assert!(
+            PacSchedule::generate(
+                100_000.0,
+                100_000.0,
+                &dates(1),
+                0.06,
+                u32::MAX,
+                PacCollar::standard(),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn test_psa_to_smm() {
         // Monthly mortality at the end of the PSA ramp from 6% and
         // 12% annual mortality. Allow only floating-point conversion noise.
-        assert!((psa_to_smm(1.0, 30).expect("100 PSA") - 0.005_143_012_831_823).abs() < 1e-12);
-        assert!((psa_to_smm(2.0, 30).expect("200 PSA") - 0.010_596_241_035_319).abs() < 1e-12);
+        assert!(
+            (PrepaymentModelSpec::psa(1.0)
+                .expect("valid speed")
+                .smm(30)
+                .expect("100 PSA")
+                - 0.005_143_012_831_823)
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (PrepaymentModelSpec::psa(2.0)
+                .expect("valid speed")
+                .smm(30)
+                .expect("200 PSA")
+                - 0.010_596_241_035_319)
+                .abs()
+                < 1e-12
+        );
     }
 
     #[test]
@@ -351,7 +376,10 @@ mod tests {
                 (60, terminal),
                 (360, terminal),
             ] {
-                let smm = psa_to_smm(speed, month).expect("valid PSA");
+                let smm = PrepaymentModelSpec::psa(speed)
+                    .expect("valid speed")
+                    .smm(month)
+                    .expect("valid PSA");
                 assert!(
                     (smm - expected).abs() < 1e-12,
                     "speed {speed}, month {month}: {smm}"

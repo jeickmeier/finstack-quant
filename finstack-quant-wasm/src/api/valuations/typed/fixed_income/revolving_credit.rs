@@ -96,7 +96,7 @@ getters!(JsRevolvingCredit, "RevolvingCredit", |i| {
         /// @returns The maturity date.
         maturity as maturity: "string" => date(i.maturity),
         /// Coupon specification as its `RateSpec` serde plain object.
-        /// @returns `{"fixed": {"rate": r}}` with a decimal rate, or `{"floating": {...}}`.
+        /// @returns `{"fixed": {"rate": "0.06"}}` with an exact annual decimal rate, or `{"floating": {...}}`.
         rate as rate: "generated.valuations.RevolvingCredit['rate']" => json(i.rate),
         /// Interest accrual day count.
         /// @returns The accrual convention.
@@ -107,6 +107,9 @@ getters!(JsRevolvingCredit, "RevolvingCredit", |i| {
         /// Payment frequency for interest and fees.
         /// @returns The payment tenor.
         frequency as frequency: "Tenor" => tenor(i.frequency),
+        /// Contractual term-index reset cadence of this facility.
+        /// @returns The tenor wire value or null for one reset per payment period.
+        reset_frequency as resetFrequency: "generated.valuations.RevolvingCredit['reset_frequency'] | null" => json(i.reset_frequency),
         /// Quote compounding of the discount margin and z-spread (pricing, quote inversion and CS01), stated independently of the payment frequency.
         /// @returns The `Compounding` wire value.
         quote_compounding as quoteCompounding: "generated.valuations.RevolvingCredit['quote_compounding']" => json(i.quote_compounding),
@@ -215,6 +218,11 @@ setters!(JsRevolvingCreditBuilder, "RevolvingCreditBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         quote_compounding as quoteCompounding: "generated.valuations.RevolvingCredit['quote_compounding']" => js_wire,
+        /// Set the term-index reset cadence independently of interest payments.
+        /// @param value - Tenor wire value such as {count: 3, unit: "months"}, or null for one reset per payment period.
+        /// @returns The builder for chaining.
+        /// @throws FinstackError for an invalid tenor or a consumed builder.
+        reset_frequency as resetFrequency: "generated.valuations.RevolvingCredit['reset_frequency'] | null" => opt_wire via reset_frequency_opt,
         /// Set the instrument identifier.
         /// @param value - Unique identifier for the facility.
         /// @returns The builder, for chaining.
@@ -231,7 +239,7 @@ setters!(JsRevolvingCreditBuilder, "RevolvingCreditBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         maturity as maturity: "string" => js_date,
         /// Set the facility coupon.
-        /// @param value - `RateSpec` plain object or JSON string: `{"fixed": {"rate": 0.06}}` for a fixed all-in rate (`0.06` = 6%) or `{"floating": {...}}` with a `FloatingRateSpec`.
+        /// @param value - `RateSpec` plain object or JSON string: `{"fixed": {"rate": "0.06"}}` for a fixed all-in rate (`0.06` = 6%) or `{"floating": {...}}` with a `FloatingRateSpec`.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         rate as rate: "generated.valuations.RevolvingCredit['rate']" => from_js_json,

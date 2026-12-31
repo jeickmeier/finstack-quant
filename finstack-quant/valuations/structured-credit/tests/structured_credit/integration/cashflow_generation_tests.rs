@@ -86,7 +86,9 @@ fn create_test_tranches() -> TrancheStructure {
         10.0,
         TrancheSeniority::Equity,
         Money::new(15_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.15 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(15, 2),
+        },
         maturity_date(),
     )
     .expect("Failed to create equity tranche");
@@ -99,7 +101,9 @@ fn create_test_tranches() -> TrancheStructure {
         Money::new(135_000_000.0, Currency::USD).expect("valid money fixture"),
         RateSpec::Floating(finstack_quant_cashflows::builder::FloatingRateSpec {
             index_id: "SOFR-3M".into(),
-            forward_curve_id: finstack_quant_core::types::CurveId::new("SOFR-3M".to_string()),
+            forward_curve_id: Some(finstack_quant_core::types::CurveId::new(
+                "SOFR-3M".to_string(),
+            )),
             spread_bp: rust_decimal::Decimal::try_from(200.0).expect("valid"),
             gearing: rust_decimal::Decimal::try_from(1.0).expect("valid"),
             gearing_includes_spread: true,
@@ -107,12 +111,10 @@ fn create_test_tranches() -> TrancheStructure {
             all_in_cap_bp: None,
             all_in_floor_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: finstack_quant_core::dates::Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         }),
@@ -226,7 +228,7 @@ fn test_clo_generates_cashflows() {
     let market = create_test_market();
 
     // Act
-    let result = clo.dated_cashflows(&market, test_date());
+    let result = clo.get_settlements(&market, test_date(), test_date(), true);
 
     // Assert
     assert!(
@@ -285,7 +287,7 @@ fn test_abs_generates_cashflows() {
     let market = create_test_market();
 
     // Act
-    let result = abs.dated_cashflows(&market, test_date());
+    let result = abs.get_settlements(&market, test_date(), test_date(), true);
 
     // Assert
     assert!(result.is_ok());
@@ -317,7 +319,7 @@ fn test_rmbs_generates_cashflows() {
     let market = create_test_market();
 
     // Act
-    let result = rmbs.dated_cashflows(&market, test_date());
+    let result = rmbs.get_settlements(&market, test_date(), test_date(), true);
 
     // Assert
     assert!(result.is_ok());
@@ -349,7 +351,7 @@ fn test_cmbs_generates_cashflows() {
     let market = create_test_market();
 
     // Act
-    let result = cmbs.dated_cashflows(&market, test_date());
+    let result = cmbs.get_settlements(&market, test_date(), test_date(), true);
 
     // Assert
     assert!(result.is_ok());

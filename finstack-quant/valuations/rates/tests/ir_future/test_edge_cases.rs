@@ -194,7 +194,7 @@ fn test_cashflow_expired() {
     );
     let market = build_standard_market(as_of, 0.05);
 
-    let cashflows = future.dated_cashflows(&market, as_of).unwrap();
+    let cashflows = future.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // Should return empty schedule for expired future
     assert!(
@@ -211,7 +211,7 @@ fn test_cashflow_active() {
     let future = create_standard_future(start, end);
     let market = build_standard_market(as_of, 0.05);
 
-    let cashflows = future.dated_cashflows(&market, as_of).unwrap();
+    let cashflows = future.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // Futures are daily settled, so standard discounting schedule is empty
     // The value is returned directly by npv() / value()

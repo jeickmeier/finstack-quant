@@ -10,7 +10,9 @@
 //! - PSA (Public Securities Association). "Standard Prepayment Model", 1985.
 //! - Moody's Investors Service. "WARF®: Measuring Portfolio Credit Risk in CLOs."
 
-use finstack_quant_cashflows::builder::{annual_to_monthly, monthly_to_annual, psa_cpr};
+use finstack_quant_cashflows::builder::{
+    PrepaymentModelSpec, annual_to_monthly, monthly_to_annual,
+};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
@@ -37,63 +39,31 @@ const WAL_TOLERANCE: f64 = 0.01;
 
 #[test]
 fn test_psa_100_percent() {
-    // 100% PSA standard curve reference values
-    // Source: PSA (Public Securities Association) standard, 1985
-
-    // PSA ramp: 0.2% CPR per month for first 30 months
-    // Terminal: 6% CPR from month 30 onwards
-
-    // Month 1: 0.2% CPR
-    assert!(
-        (psa_cpr(1.0, 1).unwrap() - 0.002).abs() < RATE_TOLERANCE,
-        "100% PSA month 1 should be exactly 0.2% CPR"
-    );
-
-    // Month 15: 3.0% CPR (halfway through ramp)
-    assert!(
-        (psa_cpr(1.0, 15).unwrap() - 0.03).abs() < RATE_TOLERANCE,
-        "100% PSA month 15 should be exactly 3.0% CPR"
-    );
-
-    // Month 30: 6.0% CPR (terminal rate)
-    assert!(
-        (psa_cpr(1.0, 30).unwrap() - 0.06).abs() < RATE_TOLERANCE,
-        "100% PSA month 30 should be exactly 6.0% CPR"
-    );
-
-    // Month 60: 6.0% CPR (flat after ramp)
-    assert!(
-        (psa_cpr(1.0, 60).unwrap() - 0.06).abs() < RATE_TOLERANCE,
-        "100% PSA month 60 should remain at 6.0% CPR"
-    );
-
-    // Month 120: 6.0% CPR (flat after ramp)
-    assert!(
-        (psa_cpr(1.0, 120).unwrap() - 0.06).abs() < RATE_TOLERANCE,
-        "100% PSA month 120 should remain at 6.0% CPR"
-    );
+    // Offline Decimal twelfth roots of the benchmark annual survivals.
+    let model = PrepaymentModelSpec::psa(1.0).unwrap();
+    for (month, expected) in [
+        (1, 0.00016681963994563066),
+        (15, 0.002535048613836719),
+        (30, 0.005143012831822946),
+        (60, 0.005143012831822946),
+        (120, 0.005143012831822946),
+    ] {
+        assert!((model.smm(month).unwrap() - expected).abs() < RATE_TOLERANCE);
+    }
 }
 
 #[test]
 fn test_psa_multiples() {
-    // PSA speed multiples scale linearly
-    // Reference: Industry convention
-
-    let month = 30;
-    for (speed, expected_cpr) in [
-        (0.5, 0.03),
-        (1.0, 0.06),
-        (1.5, 0.09),
-        (2.0, 0.12),
-        (2.5, 0.15),
-        (3.0, 0.18),
+    for (speed, expected) in [
+        (0.5, 0.002535048613836719),
+        (1.0, 0.005143012831822946),
+        (1.5, 0.007828420342483),
+        (2.0, 0.010596241035319),
+        (2.5, 0.013451947011868888),
+        (3.0, 0.016401583188388),
     ] {
-        let actual_cpr = psa_cpr(speed, month).unwrap();
-
-        assert!(
-            (actual_cpr - expected_cpr).abs() < RATE_TOLERANCE,
-            "PSA multiple {speed}, month {month}, expected CPR {expected_cpr}, got {actual_cpr}"
-        );
+        let actual = PrepaymentModelSpec::psa(speed).unwrap().smm(30).unwrap();
+        assert!((actual - expected).abs() < RATE_TOLERANCE);
     }
 }
 
@@ -473,7 +443,9 @@ fn test_recovery_rate_industry_standards() {
         100.0,
         TrancheSeniority::Senior,
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         Date::from_calendar_date(2030, Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -482,7 +454,8 @@ fn test_recovery_rate_industry_standards() {
         deal.expect("valid structured-credit dates")
             .credit_model
             .recovery_spec
-            .rate
+            .get_rate(1)
+            .expect("first default month")
     };
 
     // CLO (Senior Secured Loans): 60% recovery — the rating-agency and

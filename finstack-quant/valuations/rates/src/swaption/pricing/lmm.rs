@@ -158,7 +158,7 @@ impl BermudanSwaptionLmmPricer {
         }
         if periods
             .iter()
-            .any(|period| period.payment_date != period.accrual_end)
+            .any(|period| period.get_payment_date() != period.get_accrual_end())
         {
             return Err(unsupported(
                 "payment dates must equal accrual ends without business-day displacement",
@@ -168,7 +168,11 @@ impl BermudanSwaptionLmmPricer {
             .exercise_schedule
             .effective_dates()
             .iter()
-            .any(|date| !periods.iter().any(|period| period.accrual_start == *date))
+            .any(|date| {
+                !periods
+                    .iter()
+                    .any(|period| period.get_accrual_start() == *date)
+            })
         {
             return Err(unsupported(
                 "exercise dates must equal tenor accrual starts",
@@ -181,11 +185,12 @@ impl BermudanSwaptionLmmPricer {
             .find(|date| *date > as_of)
             .ok_or_else(|| unsupported("requires at least one future exercise date"))?;
         let original_num_forwards = periods.len();
-        let first_live = periods.partition_point(|period| period.accrual_start < next_exercise);
+        let first_live =
+            periods.partition_point(|period| period.get_accrual_start() < next_exercise);
         let periods = &periods[first_live..];
         let mut tenor_dates = Vec::with_capacity(periods.len() + 1);
         tenor_dates.push(next_exercise);
-        tenor_dates.extend(periods.iter().map(|period| period.accrual_end));
+        tenor_dates.extend(periods.iter().map(|period| period.get_accrual_end()));
 
         let tenors: Vec<f64> = tenor_dates
             .iter()
@@ -204,7 +209,7 @@ impl BermudanSwaptionLmmPricer {
         // therefore retain its day count, stubs, EOM rule, and calendar policy.
         let accrual_factors = periods
             .iter()
-            .map(|period| period.accrual_year_fraction)
+            .map(|period| period.get_accrual_year_fraction())
             .collect::<Vec<_>>();
 
         // Initialize each LMM tenor forward from its canonical market role.

@@ -49,7 +49,9 @@ fn deal(index_floor_bp: Option<f64>) -> StructuredCredit {
             90.0,
             TrancheSeniority::Senior,
             usd(9_000_000.0),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity,
         )
         .expect("A"),
@@ -59,7 +61,9 @@ fn deal(index_floor_bp: Option<f64>) -> StructuredCredit {
             100.0,
             TrancheSeniority::Equity,
             usd(1_000_000.0),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity,
         )
         .expect("E"),
@@ -82,7 +86,7 @@ fn deal(index_floor_bp: Option<f64>) -> StructuredCredit {
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.4, 0).expect("valid model");
     deal
 }
 

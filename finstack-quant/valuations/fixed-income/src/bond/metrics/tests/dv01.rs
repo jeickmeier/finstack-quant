@@ -7,7 +7,7 @@ use finstack_quant_cashflows::builder::{
     FloatingLegCompounding, FloatingRateSpec, OvernightIndexConstraintApplication,
 };
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{Date, DayCount, StubKind};
 use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
@@ -88,11 +88,10 @@ fn check_buckets(bond: &Bond, market: &MarketContext, work: (usize, usize)) {
     assert!((base - result.get_measures()["bucketed_dv01"]).abs() < 1e-8);
     let mut curves = vec!["USD-OIS"];
     if let Some(rate) = bond.cashflow_spec.floating_rate_spec()
-        && market
-            .get_overnight_projection_source(&rate.forward_curve_id)
-            .is_none()
+        && let Some(id) = &rate.forward_curve_id
+        && market.get_overnight_projection_source(id).is_none()
     {
-        curves.push(rate.forward_curve_id.as_str());
+        curves.push(id.as_str());
     }
     for curve in curves {
         let mut has_exposure = false;
@@ -215,7 +214,7 @@ fn schedule_reuse_compounds_in_arrears_at_each_forward_endpoint() {
     };
     spec.rate_spec = FloatingRateSpec {
         index_id: "USD-SOFR".into(),
-        forward_curve_id: "USD-SOFR".into(),
+        forward_curve_id: Some("USD-SOFR".into()),
         spread_bp: spec.rate_spec.spread_bp,
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -223,12 +222,10 @@ fn schedule_reuse_compounds_in_arrears_at_each_forward_endpoint() {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: Some(OvernightIndexConstraintApplication::Daily),
         reset_lag_days: 0,
         fixing_calendar_id: Some("sofr".into()),
-        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
         overnight_basis: Some(DayCount::Act360),
         index_day_count: None,
     };
@@ -238,7 +235,11 @@ fn schedule_reuse_compounds_in_arrears_at_each_forward_endpoint() {
             linked.get_discount("USD-OIS").unwrap(),
             Some(OvernightProjection {
                 index_id: spec.rate_spec.index_id.clone(),
-                projection_curve_id: spec.rate_spec.forward_curve_id.clone(),
+                projection_curve_id: spec
+                    .rate_spec
+                    .forward_curve_id
+                    .clone()
+                    .expect("projection source"),
             }),
         )
         .unwrap();

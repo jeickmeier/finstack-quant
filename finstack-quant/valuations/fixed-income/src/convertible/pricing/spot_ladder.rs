@@ -432,9 +432,7 @@ mod tests {
     use super::*;
     use crate::bond::CashflowSpec;
     use crate::{AntiDilutionPolicy, ConversionPolicy, ConversionSpec, DividendAdjustment};
-    use finstack_quant_cashflows::builder::{
-        CouponType, FixedCouponSpec, RollRule, ScheduleParams,
-    };
+    use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec, ScheduleParams};
     use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
     use finstack_quant_core::market_data::scalars::MarketScalar;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -471,17 +469,19 @@ mod tests {
             .cashflow_spec(CashflowSpec::Fixed(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: rust_decimal::Decimal::ZERO,
-                schedule: ScheduleParams {
-                    frequency: Tenor::semi_annual(),
-                    day_count: DayCount::Act365F,
-                    business_day_convention: BusinessDayConvention::Following,
-                    calendar_id: "weekends_only".into(),
-                    stub: StubKind::ShortFront,
-                    end_of_month: false,
-                    payment_lag_days: 0,
-                    adjust_accrual_dates: false,
-                    roll_rule: RollRule::None,
-                },
+                schedule: ScheduleParams::new(
+                    finstack_quant_cashflows::builder::ScheduleParamsInput {
+                        frequency: Tenor::semi_annual(),
+                        day_count: DayCount::Act365F,
+                        business_day_convention: BusinessDayConvention::Following,
+                        calendar_id: Some("weekends_only".into()),
+                        stub: StubKind::ShortFront,
+                        grid: finstack_quant_core::dates::GridMode::Natural,
+                        payment_lag_days: 0,
+                        adjust_accrual_dates: false,
+                    },
+                )
+                .expect("valid schedule conventions"),
             }))
             .attributes(Default::default())
             .build()

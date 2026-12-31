@@ -39,6 +39,7 @@ pub(super) fn instrument_cashflow() -> Result<Vec<Value>> {
         "discount_curve_id": "USD-OIS",
         "flows": [{
             "date": "2025-07-15",
+            "native_amount": {"amount": "21250", "currency": "USD"},
             "amount": 21_250.0,
             "currency": "USD",
             "kind": "fixed",
@@ -54,6 +55,7 @@ pub(super) fn instrument_cashflow() -> Result<Vec<Value>> {
             "native_pv": {"amount": "20801.625", "currency": "USD"},
             "pv": 20_801.625
         }],
+        "recovery": [],
         "total_pv": 20_801.625,
         "reconciles_with_base_value": true
     }))
@@ -860,7 +862,7 @@ pub(super) fn credit_model_config() -> Result<Vec<Value>> {
     example(&structured_credit::CreditModelConfig {
         prepayment_spec: PrepaymentModelSpec::constant_cpr(0.12)?,
         default_spec: DefaultModelSpec::constant_cdr(0.03)?,
-        recovery_spec: RecoveryModelSpec::with_lag(0.4, 12)?,
+        recovery_spec: RecoveryModelSpec::constant(0.4, 12)?,
         stochastic_prepay_spec: None,
         stochastic_default_spec: None,
         stochastic_recovery_spec: None,

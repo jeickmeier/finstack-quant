@@ -18,7 +18,7 @@ from finstack_quant.cashflows.builder._specs.default import DefaultModelSpec
 from finstack_quant.cashflows.builder._specs.fees import FeeAccrualBasis, FeeBase, FeeSpec
 from finstack_quant.cashflows.builder._specs.prepayment import PrepaymentModelSpec
 from finstack_quant.cashflows.builder._specs.recovery import RecoveryModelSpec
-from finstack_quant.cashflows.builder._specs.schedule import PrincipalExchange, RollRule, ScheduleParams
+from finstack_quant.cashflows.builder._specs.schedule import PrincipalExchange, ScheduleParams
 
 def abs_to_smm(speed: float, month: int) -> float:
     """
@@ -26,17 +26,17 @@ def abs_to_smm(speed: float, month: int) -> float:
 
     Mirrors Rust ``builder::abs_to_smm`` (the kernel behind
     ``PrepaymentModelSpec.abs``). The ABS convention prepays a
-    constant share of the *original* balance each month:
+    constant share of the original loan count each month:
     ``SMM_t = speed / (1 - speed * (t - 1))``, capped at ``1.0`` once the
-    original balance is exhausted; month 0 is treated as month 1.
+    benchmark loan count is depleted. This terminal rate continues thereafter.
 
     Parameters
     ----------
     speed : float
-        Monthly prepayment as a decimal fraction of the original balance
+        Monthly prepayment as a decimal fraction of the original loan count
         (``0.015`` = 1.5% ABS), in ``[0, 1]``.
     month : int
-        Seasoning month counted from origination (non-negative).
+        Applied loan month from origination, starting at one.
 
     Returns
     -------
@@ -46,9 +46,9 @@ def abs_to_smm(speed: float, month: int) -> float:
     Raises
     ------
     ValueError
-        If ``speed`` is non-finite or outside ``[0, 1]``.
+        If ``speed`` is non-finite or outside ``[0, 1]``, or ``month`` is zero.
     OverflowError
-        If ``month`` is negative.
+        If ``month`` is negative or exceeds 4,294,967,295.
 
     Examples
     --------

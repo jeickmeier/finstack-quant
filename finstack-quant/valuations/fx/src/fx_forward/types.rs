@@ -517,7 +517,12 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxForward {
             .insert(self.quote_currency, self.domestic_discount_curve_id.clone());
         terms.discount_curve_id = Some(self.domestic_discount_curve_id.clone());
         terms.reporting_currency = Some(self.quote_currency);
-        if !terms.schedule.get_flows().is_empty() {
+        if terms
+            .schedule
+            .get_flows()
+            .iter()
+            .any(|flow| flow.get_date() >= as_of && flow.get_kind().is_cash_settlement())
+        {
             terms
                 .reporting_fx_rates
                 .insert(self.base_currency, self.pricing_inputs(market, as_of)?.spot);
@@ -626,10 +631,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxForward {
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
         self.validate()?;
         if crate::market_inputs::event_has_occurred(self.maturity, as_of) {
-            return crate::market_inputs::settled_schedule(Some(Money::from((
-                0_i64,
-                self.base_currency,
-            ))));
+            return crate::market_inputs::settled_schedule();
         }
         let contract_rate = self.contractual_forward_rate(market, as_of)?;
         let base_amount = Money::new(self.notional.amount(), self.base_currency)?;
@@ -643,7 +645,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxForward {
         } else {
             finstack_quant_cashflows::builder::CashflowRepresentation::Projected
         };
-        let schedule = finstack_quant_cashflows::schedule_from_classified_flows(
+        let schedule = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             vec![base_flow, quote_schedule]
                 .into_iter()
                 .map(
@@ -666,14 +668,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxForward {
                     },
                 )
                 .collect::<finstack_quant_core::Result<Vec<_>>>()?,
-            finstack_quant_core::dates::DayCount::Act365F,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(Money::from((0_i64, self.base_currency))),
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    untracked_principal: true,
-                    representation,
-                    ..Default::default()
-                },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta {
+                representation,
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )?;
         Ok(schedule)
@@ -951,7 +951,7 @@ mod tests {
             .expect("should build");
 
         let flows = forward
-            .dated_cashflows(&market, as_of)
+            .get_settlements(&market, as_of, as_of, true)
             .expect("contractual schedule should build");
 
         assert_eq!(

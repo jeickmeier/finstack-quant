@@ -333,7 +333,7 @@ pub fn bond_workout_ladder(
         as_of,
         quote_date,
         clean_price_pct: quoted_clean
-            .unwrap_or((dirty - quote_ctx.accrued_at_quote_date) / notional * 100.0),
+            .unwrap_or((dirty - quote_ctx.accrued_at_quote_date()?) / notional * 100.0),
         dirty_price,
         rows,
     })

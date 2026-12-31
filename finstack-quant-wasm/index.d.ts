@@ -22,7 +22,7 @@ declare module './pkg/finstack_quant_wasm.js' {
      * @param market - Optional `MarketContext` handle holding the historical fixings and forward curves required by the floating legs.
      * @param asOf - ISO-8601 valuation date, required with a floating leg: earlier releases need exact historical fixings, and on this date the market snapshot identifies which indices have published.
      * @returns The built `CashFlowSchedule` handle; release it with free().
-     * @throws If a setter recorded an error, the principal is unset, a referenced curve or fixing is missing (kind `not_found`), or schedule generation fails (kind `validation`).
+     * @throws If principal, amortization or exchange is missing, a referenced curve or fixing is missing (kind `not_found`), or schedule generation fails (kind `validation`).
      */
     build(market?: MarketContext | null, asOf?: string | null): CashFlowSchedule;
     /**
@@ -60,7 +60,7 @@ declare module './pkg/finstack_quant_wasm.js' {
      *
      * @param start - ISO-8601 start of the window (inclusive).
      * @param end - ISO-8601 end of the window (exclusive).
-     * @param split - `CouponType` wire value: `"cash"`, `"pik"` or `{ split: { cash_fraction, pik_fraction } }`.
+     * @param split - `CouponType` wire value: `"cash"`, `"pik"` or `{ split: { cash_fraction } }`.
      * @returns The builder, for chaining.
      * @throws If an argument does not match its wire type (kind `invalid_type` or `validation`).
      */
@@ -69,22 +69,17 @@ declare module './pkg/finstack_quant_wasm.js' {
      * Add a dated principal event (draw, repayment or other balance change).
      *
      * Use a positive `delta` for draws and a negative one for repayments.
-     * Optional `settlement_cash` is positive for receipts and negative for
-     * outflows. It defaults to `-delta` for draws and repayments. A zero
-     * balance change permits a cash-only exchange. PIK and write-downs
-     * require zero cash and equal economic and payment dates.
-     * Set `cap_to_outstanding` (default false) to reduce a repayment above the
-     * outstanding balance, with its cash leg, to that balance. A repayment
-     * within the balance keeps its cash, including a premium. Uncapped
-     * changes on the same economic date precede capped repayments in input
-     * order.
+     * Supply signed `cash`, positive for receipts and negative for outflows.
+     * PIK and write-downs require zero cash and equal economic and payment
+     * dates. A zero change permits a cash-only exchange. Same-day changes
+     * are applied together while retaining each settlement.
      * For `"pre_payment"`, `application_order`
      * overrides the builder's order with `"inverse_order"`, `"pro_rata"` or
      * `"forward_order"`.
      *
-     * @param spec - `PrincipalEventSpec` with ISO economic `date`, ISO settlement `payment_date`, flow `kind` and signed `delta` in major currency units. Supply all amounts in the principal currency.
+     * @param spec - `PrincipalEventSpec` with ISO economic `date`, ISO settlement `payment_date`, flow `kind`, signed `delta` and signed `cash` in major currency units. Supply all amounts in the principal currency.
      * @returns The builder, for chaining.
-     * @throws If `spec` is malformed (kind `invalid_type` or `validation`). Building the schedule rejects non-principal kinds, invalid balance or cash directions, invalid noncash dates, currency mismatches and negative closing balances.
+     * @throws If `spec` is malformed, has a non-principal kind, inconsistent currencies or invalid noncash terms. Building rejects currency and horizon mismatches and negative closing balances.
      */
     addPrincipalEvent(spec: generated.cashflows.PrincipalEventSpec): this;
     /**
@@ -153,9 +148,9 @@ declare module './pkg/finstack_quant_wasm.js' {
      *
      * @param steps - `[isoDate, CouponType]` pairs in strictly increasing date order. Each split applies up to its exclusive end date. Periods after the last step inherit the base coupon's payment type.
      * @returns The builder, for chaining.
-     * @throws If `steps` is not an array of `[isoDate, CouponType]` pairs (kind `validation`).
+     * @throws If a date or split is invalid, or dates fail to increase strictly (kind `validation`).
      */
-    paymentSplitProgram(steps: readonly (readonly [string, generated.cashflows.CouponType])[]): this;
+    paymentSplitsUntil(steps: readonly (readonly [string, generated.cashflows.CouponType])[]): this;
     /**
      * Set how unscheduled prepayments reduce future scheduled amortization installments.
      *
@@ -168,16 +163,17 @@ declare module './pkg/finstack_quant_wasm.js' {
      * Set the initial principal and the issue and maturity dates.
      *
      * @param initial - `Money` wire object: initial outstanding balance; its currency is the schedule currency.
+     * @param openingDate - ISO economic opening date of the initial balance, on or before issue.
      * @param issueDate - ISO-8601 issue date; accrual starts here.
-     * @param maturity - ISO-8601 maturity date; the final principal is repaid here.
+     * @param maturity - Exclusive raw horizon end, strictly after issue. Payment conventions determine settlement.
      * @returns The builder, for chaining.
-     * @throws If an argument does not match its wire type (kind `invalid_type` or `validation`).
+     * @throws If the opening balance is negative, dates are invalid or out of order, or the input has the wrong type.
      */
-    principal(initial: MoneyValue, issueDate: string, maturity: string): this;
+    principal(initial: MoneyValue, openingDate: string, issueDate: string, maturity: string): this;
     /**
      * Choose whether the initial funding and final redemption are emitted as flows.
      *
-     * @param exchange - `"none"` or `"initial_and_final"` (the default when never called).
+     * @param exchange - `"none"` or `"initial_and_final"` (an explicit choice is required).
      * @returns The builder, for chaining.
      * @throws If `exchange` is not one of the listed strings (kind `validation`).
      */
@@ -1414,7 +1410,7 @@ export interface CoreNamespace {
    * Whether a cashflow kind settles in cash.
    *
    * Non-cash state rows (`pik`, `defaulted_notional`) are excluded from
-   * settlement sums such as `datedFlows`.
+   * settlement sums such as `getSettlements`.
    *
    * @param kind - `CFKind` wire string.
    * @returns `true` when flows of this kind are paid or received in cash.
@@ -2528,7 +2524,12 @@ export interface CashflowsSchemaNamespace {
  * import init, { cashflows } from "finstack-quant-wasm";
  * await init();
  * const schedule = cashflows.buildCashflowSchedule({
- *   notional: { initial: { amount: "1000000", currency: "USD" }, amort: "none" },
+ *   notional: {
+ *     initial: { amount: "1000000", currency: "USD" },
+ *     opening_date: "2026-01-02",
+ *     amort: "none"
+ *   },
+ *   principal_exchange: "initial_and_final",
  *   issue_date: "2026-01-02",
  *   maturity: "2027-01-02",
  *   coupon_program: [{
@@ -2536,17 +2537,20 @@ export interface CashflowsSchemaNamespace {
  *     spec: {
  *       coupon_type: "cash",
  *       rate: "0.05",
- *       frequency: { count: 12, unit: "months" },
- *       day_count: "30_360",
- *       business_day_convention: "following",
- *       calendar_id: "weekends_only",
- *       stub: "none",
- *       end_of_month: false,
- *       payment_lag_days: 0
+ *       schedule: {
+ *         frequency: { count: 12, unit: "months" },
+ *         day_count: "30_360",
+ *         business_day_convention: "following",
+ *         calendar_id: "weekends_only",
+ *         stub: "none",
+ *         grid: "natural",
+ *         adjust_accrual_dates: false,
+ *         payment_lag_days: 0
+ *       }
  *     }
  *   }]
  * });
- * console.log(schedule.datedFlows().length);
+ * console.log(schedule.getSettlements('2025-01-01', true).length);
  * schedule.free();
  * ```
  */
@@ -2558,33 +2562,34 @@ export interface CashflowsNamespace {
    * Convert an ABS speed to the single-month mortality for a seasoning month.
    *
    * Mirrors Rust `abs_to_smm`: the ABS convention (auto-loan and consumer
-   * ABS) prepays a constant share of the *original* balance each month, so
-   * `SMM_t = speed / (1 − speed · (t − 1))`. Month 0 is treated as month 1;
-   * once the original balance is exhausted the result is capped at 1.0.
+   * ABS) prepays a constant share of the original loan count each month, so
+   * `SMM_t = speed / (1 − speed · (t − 1))`. From the first month that
+   * depletes the benchmark loan count, SMM remains at one.
    *
-   * @param speed - Monthly prepayment as a decimal fraction of the original balance (`0.015` = 1.5% ABS), in `[0, 1]`.
-   * @param month - Seasoning month counted from origination (non-negative integer).
+   * @param speed - Monthly prepayment as a decimal fraction of the original loan count (`0.015` = 1.5% ABS), in `[0, 1]`.
+   * @param month - Applied loan month from origination (positive 32-bit unsigned integer).
    * @returns Single-month mortality as a decimal in `[0, 1]`.
-   * @throws If `speed` is non-finite or outside `[0, 1]` (kind `validation`), or `month` is not a non-negative integer (kind `invalid_type`).
+   * @throws If the month is zero or speed is non-finite or outside `[0, 1]` (kind `validation`), or `month` is not a non-negative integer (kind `invalid_type`).
    */
   readonly absToSmm: typeof wasm.absToSmm;
   /**
-   * Accrued interest of a schedule as of a date.
+   * Quote accrued interest on original cash coupons, excluding PIK, fees and principal.
    *
-   * @param schedule - `CashFlowSchedule` handle.
-   * @param asOf - ISO-8601 accrual snapshot date; interest accrues through accrual end and stays accrued until payment.
-   * @param config - Optional ex-coupon settlement rule (`ex_coupon`). Entitlement defaults to the payment date. Each coupon supplies its own frequency.
-   * @returns `Money` wire object in the indexed coupon currency (falling back to the schedule's notional currency when no matching coupon flows exist); negative inside an ex-coupon window.
-   * @throws If a cash coupon lacks contractual accrual metadata, the schedule fails validation or mixes coupon currencies, a net coupon cannot be represented as Money, `config` is not an `AccrualConfig`, a configured calendar id cannot be resolved, or a day-count calculation fails (kind `validation`).
+   * @param schedule - Complete original cashflow schedule.
+   * @param asOf - ISO-8601 settlement date. Each coupon resets on its payment date.
+   * @param currency - ISO-4217 code required for all cash coupons and the result.
+   * @param firstExDates - One inclusive ISO first-ex date or null per cash coupon in schedule order. Pass [] to retain every coupon until payment.
+   * @returns Signed quotation in the requested currency, including zero for no cash coupons.
+   * @throws If a date or currency is invalid, original coupons are incomplete, currencies disagree, entitlement dates do not match the cash coupons or the result is unrepresentable.
    */
-  readonly accruedInterestAmount: typeof wasm.accruedInterestAmount;
+  readonly accruedInterest: typeof wasm.accruedInterest;
   /**
    * Sum dated amounts into reporting periods, keeping currencies separate.
    *
    * @param flows - `{ date, amount }` entries: ISO-8601 date and `Money` amount of each flow. A flow falls in the period whose `[start, end)` contains its date; flows outside every period are dropped.
-   * @param periods - `Period` wire objects (`{ id, start, end, is_actual }`) with Gregorian ids whose `start`/`end` are the id's canonical bounds, sorted by date and non-overlapping.
-   * @returns `PeriodAggregation`: `{ periodId: { currency: Money } }`, with only periods that received a flow.
-   * @throws If an argument does not match its wire type, a period has a fiscal id or non-canonical bounds, the periods are unsorted, overlapping or repeat an id, or a period total is non-finite or out of range (kind `validation`).
+   * @param periods - Contiguous Gregorian or fiscal reporting plan containing 1 to 100,000 periods.
+   * @returns `PeriodAggregation`: the retained plan and sparse ordered totals, each with period, currency and Money amount.
+   * @throws If an argument does not match its wire type, the plan has a gap or invalid calendar bounds, or a period total is non-finite or out of range (kind `validation`).
    */
   readonly aggregateByPeriod: typeof wasm.aggregateByPeriod;
   /**
@@ -2644,16 +2649,16 @@ export interface CashflowsNamespace {
   /**
    * Return the quoted share of a coupon paid in cash.
    *
-   * @param coupon - Coupon settlement: `"cash"`, `"pik"`, or a split carrying both shares as exact decimal strings. Accepts the wire value or its JSON text.
+   * @param coupon - Coupon settlement: `"cash"`, `"pik"`, or a split carrying one exact decimal cash share. Accepts the wire value or its JSON text.
    * @returns Exact decimal share as a string: `"1"` for cash, `"0"` for PIK, or the stored cash fraction for a split. Split shares are reported as quoted.
    * @throws If `coupon` cannot be decoded as a coupon type (kind `invalid_type` or `validation`).
    */
   readonly couponTypeGetCashFraction: typeof wasm.couponTypeGetCashFraction;
   /**
-   * Return the quoted share of a coupon capitalized into principal.
+   * Return the derived share before capitalization rounding.
    *
-   * @param coupon - Coupon settlement: `"cash"`, `"pik"`, or a split carrying both shares as exact decimal strings. Accepts the wire value or its JSON text.
-   * @returns Exact decimal share as a string: `"0"` for cash, `"1"` for PIK, or the stored PIK fraction for a split. Split shares are reported as quoted.
+   * @param coupon - Coupon settlement: `"cash"`, `"pik"`, or a split carrying one exact decimal cash share. Accepts the wire value or its JSON text.
+   * @returns Exact decimal share as a string: `"0"` for cash, `"1"` for PIK, or the exact complement of the cash share for a split.
    * @throws If `coupon` cannot be decoded as a coupon type (kind `invalid_type` or `validation`).
    */
   readonly couponTypeGetPikFraction: typeof wasm.couponTypeGetPikFraction;
@@ -2661,9 +2666,8 @@ export interface CashflowsNamespace {
    * Construct a coupon paid partly in cash and partly capitalized into principal.
    *
    * @param cashFraction - Exact decimal string in `[0, 1]`: the share of each coupon paid in cash.
-   * @param pikFraction - Exact decimal string in `[0, 1]`: the share added to principal. The two shares must sum to exactly one.
-   * @returns A `split` coupon type with both shares encoded as canonical decimal strings.
-   * @throws If a share is not a string (kind `invalid_type`), is malformed, falls outside `[0, 1]`, or the shares do not sum to one (kind `validation`).
+   * @returns A `split` coupon type with the cash share encoded as a canonical decimal string.
+   * @throws If the cash share is not a string (kind `invalid_type`), is malformed, or falls outside `[0, 1]` (kind `validation`).
    */
   readonly couponTypeSplit: typeof wasm.couponTypeSplit;
   /**
@@ -2675,56 +2679,41 @@ export interface CashflowsNamespace {
    */
   readonly defaultModelSpecConstantCdr: typeof wasm.defaultModelSpecConstantCdr;
   /**
-   * Cumulative defaults through a seasoning month as a fraction of the original
-   * balance (Rust `DefaultModelSpec::cumulative_default_fraction`).
-   *
-   * @param spec - `DefaultModelSpec` wire object.
-   * @param seasoningMonths - Months since origination (non-negative integer); month 0 is before any default.
-   * @returns The fraction for cumulative-loss and timing curves (may exceed 1.0 with replenishment or par build); `undefined` for rate-based curves.
-   * @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, or a positive timing target is too small to represent (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
-   */
-  readonly defaultModelSpecCumulativeDefaultFraction: typeof wasm.defaultModelSpecCumulativeDefaultFraction;
-  /**
    * Derive defaults from cumulative net losses and a constant severity.
    *
    * @param cumulativeNetLossPct - Nondecreasing monthly losses in percent of original par, where 1.5 means 1.5%.
    * @param severity - Loss given default as a decimal in (0, 1].
    * @returns A validated default model that holds the last cumulative loss beyond the supplied months.
-   * @throws If the inputs have invalid types, losses are empty, negative, nonfinite or decreasing, severity is out of range, or implied defaults are nonfinite.
+   * @throws If the inputs have invalid types, losses are empty, negative, nonfinite or decreasing, severity is out of range, or the horizon exceeds unsigned 32-bit months.
    */
   readonly defaultModelSpecCumulativeLoss: typeof wasm.defaultModelSpecCumulativeLoss;
   /**
-   * Monthly default rate (MDR) of a default model at a seasoning month.
+   * Return cumulative gross defaults on the original reference through a model endpoint.
    *
-   * @param spec - `DefaultModelSpec` wire object.
-   * @param seasoningMonths - Months since origination or pool start (positive integer, 1-indexed).
-   * @returns Monthly default rate as a decimal; a constant CDR converts as `1 - (1 - CDR)^(1/12)`.
-   * @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, `seasoningMonths` is `0`, or a positive timing result is too small to represent (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
+   * @param spec - Default assumptions with a conditional curve or original-par target.
+   * @param month - Unsigned 32-bit endpoint including zero for the origin.
+   * @returns Original-par fraction for target curves or undefined for conditional rates.
+   * @throws If inputs are invalid or the target overflows or loses a nonzero value.
+   */
+  readonly defaultModelSpecGetTarget: typeof wasm.defaultModelSpecGetTarget;
+  /**
+   * Evaluate monthly defaults against the supplied eligible exposure.
+   *
+   * @param spec - Validated default assumptions or their plain wire representation.
+   * @param month - Positive applied model month, starting at one.
+   * @param availableFraction - Null for conditional curves, otherwise eligible default exposure divided by positive original par.
+   * @returns A monthly probability in [0, 1].
+   * @throws If any input is malformed, context is missing or inapplicable, demand exceeds capacity or a nonzero rate cannot be represented.
    */
   readonly defaultModelSpecMdr: typeof wasm.defaultModelSpecMdr;
   /**
-   * Survival-adjusted monthly default rate (Rust `DefaultModelSpec::mdr_with_survival`).
-   *
-   * Identical to `defaultModelSpecMdr` for constant, SDA and vector curves. For
-   * cumulative-loss and timing curves the month's default share of the original
-   * balance is divided by `survivingBalanceFraction`, so applying the rate to the
-   * current balance reproduces the curve's defaults.
-   *
-   * @param spec - `DefaultModelSpec` wire object.
-   * @param seasoningMonths - Months since origination or pool start (positive integer, 1-indexed).
-   * @param survivingBalanceFraction - Current pool balance divided by the balance the curve is expressed against, as a finite non-negative decimal (may exceed 1.0 after par build).
-   * @returns Monthly default rate as a decimal in `[0, 1]`. A timing curve returns zero in months with no scheduled defaults.
-   * @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, `seasoningMonths` is `0`, `survivingBalanceFraction` is negative or non-finite, default demand exceeds survival, or a positive timing result is too small to represent (kind `validation`); if `seasoningMonths` is not a non-negative integer or `survivingBalanceFraction` is not a number (kind `invalid_type`).
-   */
-  readonly defaultModelSpecMdrWithSurvival: typeof wasm.defaultModelSpecMdrWithSurvival;
-  /**
-   * Construct a Standard Default Assumption seasoning curve.
+   * Construct the SDA age profile without liquidation-window rules.
    *
    * @param speedMultiplier - Nonnegative multiple of the SDA curve, where 1 means 100% SDA.
    * @returns A validated SDA model that peaks at month 30.
    * @throws If the multiplier is nonnumeric, nonfinite, negative or implies a peak annual rate above 1.
    */
-  readonly defaultModelSpecSda: typeof wasm.defaultModelSpecSda;
+  readonly defaultModelSpecSdaAge: typeof wasm.defaultModelSpecSdaAge;
   /**
    * Construct a default model with normalized yearly timing weights.
    *
@@ -2744,41 +2733,30 @@ export interface CashflowsNamespace {
   /**
    * Construct a default curve from a sequence of annual default rates.
    *
-   * @param monthlyCdr - Annual rates in [0, 1], starting with seasoning month one.
+   * @param annualCdr - Annual rates in [0, 1], starting with seasoning month one.
    * @returns A validated default model that holds the final rate for later months.
    * @throws If the sequence is empty or contains a nonnumeric, nonfinite or out-of-range rate.
    */
   readonly defaultModelSpecVector: typeof wasm.defaultModelSpecVector;
   /**
-   * First settlement date on which the buyer forfeits the coupon.
-   *
-   * The ex-coupon window starts on the returned date and ends before payment.
-   *
-   * @param rule - `ExCouponRule` wire object: `days_before_coupon` and an optional `calendar_id` (business days when set, calendar days otherwise).
-   * @param paymentDate - ISO-8601 coupon payment date the window is counted back from.
-   * @returns ISO-8601 first ex-coupon settlement date.
-   * @throws If `rule` is not an `ExCouponRule`, `days_before_coupon` exceeds 366, the calendar id cannot be resolved (kind `validation`), or `paymentDate` is not an ISO-8601 string (kind `invalid_type` or `validation`).
+   * Construct the undrawn base for periodic fees.
+   * @param commitment - Static nonnegative commitment in the fee currency, as Money or its JSON text.
+   * @returns A validated undrawn fee base with the exact commitment.
+   * @throws FinstackError if the amount is negative or the Money wire value is invalid.
    */
-  readonly exCouponRuleExDate: typeof wasm.exCouponRuleExDate;
+  readonly feeBaseUndrawn: typeof wasm.feeBaseUndrawn;
   /**
-   * Whether a settlement date falls in the ex-coupon window of a coupon.
-   *
-   * Free-function twin of Python `ExCouponRule.is_ex_coupon` (Rust
-   * `ExCouponRule::is_ex_coupon`): a buyer settling in the window forfeits the
-   * imminent coupon.
-   *
-   * @param rule - `ExCouponRule` wire object: `days_before_coupon` and an optional `calendar_id` (business days when set, calendar days otherwise).
-   * @param paymentDate - ISO-8601 coupon payment date the ex-coupon date is counted back from.
-   * @param settlementDate - ISO-8601 ownership-transfer (settlement) date; convert a trade date to settlement first.
-   * @returns `true` on or after the ex-coupon date and strictly before `paymentDate`; settlement strictly before the ex-coupon date keeps the coupon and returns `false`.
-   * @throws If `rule` is not an `ExCouponRule`, `days_before_coupon` exceeds 366, the calendar id cannot be resolved, the ex-coupon date is out of range (kind `validation`), or a date is not an ISO-8601 string (kind `invalid_type` or `validation`).
+   * Admit a periodic fee with signed annual basis points and explicit schedule terms.
+   * @param spec - Tagged periodic_bp instruction or JSON text including stub and opening or integrated basis.
+   * @returns A validated periodic fee with a canonical decimal quote.
+   * @throws FinstackError for missing or invalid fields, a fixed instruction or an unknown payment calendar.
    */
-  readonly exCouponRuleIsExCoupon: typeof wasm.exCouponRuleIsExCoupon;
+  readonly feeSpecPeriodicBp: typeof wasm.feeSpecPeriodicBp;
   /**
    * Return the balance-sampling convention for a periodic fee.
    *
    * @param spec - Fee specification as a tagged wire object or JSON text.
-   * @returns `"point_in_time"` for starting-balance accrual (also the default), `"time_weighted_average"` for accrual over constant-balance intervals, or `null` for a one-time fixed fee.
+   * @returns `"opening"` for the starting balance, `"integrated"` for cumulative-accrual weighting, or `null` for a one-time fixed fee.
    * @throws If `spec` cannot be decoded as a fee specification (kind `invalid_type` or `validation`).
    */
   readonly feeSpecGetAccrualBasis: typeof wasm.feeSpecGetAccrualBasis;
@@ -2786,7 +2764,7 @@ export interface CashflowsNamespace {
    * Return the irregular-period convention for a periodic fee schedule.
    *
    * @param spec - Fee specification as a tagged wire object or JSON text.
-   * @returns The stub convention, `"short_front"` if omitted, or `null` for a one-time fixed fee.
+   * @returns The required periodic stub convention or `null` for a one-time fixed fee.
    * @throws If `spec` cannot be decoded as a fee specification (kind `invalid_type` or `validation`).
    */
   readonly feeSpecGetStub: typeof wasm.feeSpecGetStub;
@@ -2803,50 +2781,43 @@ export interface CashflowsNamespace {
    * List the overnight fixings behind one accrual period and how they compound.
    *
    * Uses the observation calendar, lookback, observation shift, lockout and daily
-   * index bounds that the cashflow builder applies.
+   * index bounds that the cashflow builder applies. The raw columns precede
+   * daily bounds. Materialized model fixings have `published=false` and
+   * `materialized=true`. The benchmark interval ends at `observation_end`
+   * even when the coupon clips its calendar weight.
    *
    * @param spec - `FloatingRateSpec` wire object with overnight compounding; an omitted `fixing_calendar_id` uses the registered index's own calendar, or weekends only for an unregistered index, which also needs `overnight_basis`.
    * @param accrualStart - ISO-8601 inclusive start of the coupon accrual period.
    * @param accrualEnd - ISO-8601 exclusive end of the coupon accrual period.
    * @param market - Supplies `FIXING:{index_id}` for published dates and the spec's forward curve for later ones.
    * @param asOf - ISO-8601 valuation date separating published from projected fixings.
-   * @returns `TableEnvelope` with columns `observation_date`, `weight_start`, `weight_end`, `weight_days`, `rate`, `published`, `growth_factor` and `accrued_return`, one row per fixing. The last `accrued_return` is the index part of the coupon return, before spread, gearing, all-in bounds and period-level index bounds. Under an observation shift the weight dates are the shifted days.
-   * @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) when the spec does not compound an overnight rate, the dates are reversed or a published fixing is missing, and (kind `not_found`) when a projected fixing has no forward curve.
+   * @returns `TableEnvelope` with columns `observation_date`, `observation_end`, `raw_rate`, `raw_growth`, `materialized`, `weight_start`, `weight_end`, `weight_days`, `rate`, `published`, `growth_factor` and `accrued_return`, one row per fixing. The last `accrued_return` is the index part of the coupon return, before spread, gearing, all-in bounds and period-level index bounds. Under an observation shift the weight dates are the shifted days.
+   * @throws `TypeError` for a mistyped argument. `FinstackError` has kind `validation` for invalid terms, empty or reversed windows or missing history, `not_found` for an absent forward curve and `computation` for an unresolved growth increment.
    */
   readonly floatingRateSpecOvernightFixings: typeof wasm.floatingRateSpecOvernightFixings;
   /**
    * Check a floating-rate specification's reset lag, caps and floors.
    *
    * @param spec - `FloatingRateSpec` wire object.
-   * @throws If `spec` is not a `FloatingRateSpec`, its reset lag is negative, its index floor exceeds its index cap, or its all-in floor exceeds its all-in cap (kind `validation`).
+   * @throws If required method, gearing, spread placement, or lag is absent, controls conflict, gearing is not positive, a calendar is unknown or a floor exceeds its cap (kind `validation`).
    */
   readonly floatingRateSpecValidate: typeof wasm.floatingRateSpecValidate;
   /**
-   * Materialize the reset observations crossed by a realized-forward market roll.
+   * Materialize selected hypothetical observations in a copy of the frozen market.
    *
-   * A projected observation enters the market when its scheduled benchmark
-   * publication crosses the selected cutoffs. Each index uses its own release
-   * lag and calendar. Existing exact-date observations take precedence.
-   *
-   * @param market - `MarketContext` handle of the pre-roll market; it is not modified.
-   * @param schedules - Schedules projected on `market` at `oldDate`: `CashFlowSchedule` handles, canonical JSON strings or plain objects.
-   * @param oldDate - ISO-8601 date of the opening cutoff. Its published-fixing markers identify the indices already released that day.
-   * @param newDate - ISO-8601 closing date on or after oldDate. The roll carries each benchmark's pre-release or post-release phase to this date.
-   * @returns A new `MarketContext` handle with the crossed fixings materialized; release it with free().
-   * @throws If the window runs backward, a fixing-series identifier is malformed, a crossed projection is unavailable or non-finite, or two schedules project the same index and date differently (kind `validation`).
+   * @param market - Opening market with explicitly configured fixing series and sampling policies.
+   * @param required - Exact unprefixed index identifiers paired with contractual ISO observation dates.
+   * @param projections - Raw finite pre-roll quotes for the selected keys, excluding coupon adjustments.
+   * @returns An independent market retaining hypothetical history separately from published observations. Release it with free().
+   * @throws If a series or required observation is missing, an index or date is invalid, or projections conflict or were not requested.
    */
   readonly materializeFixings: typeof wasm.materializeFixings;
   /**
-   * Merge several schedules into one under a new notional and day count.
+   * Combine compatible untracked contractual schedules or empty no-residual schedules.
    *
-   * Flows are concatenated and put into canonical order; calendar ids and
-   * projected fixings are merged.
-   *
-   * @param schedules - Schedules to merge: `CashFlowSchedule` handles, canonical JSON strings or plain objects.
-   * @param notional - `Notional` wire object of the merged schedule.
-   * @param dayCount - `DayCount` wire string of the merged schedule.
-   * @returns The merged `CashFlowSchedule` handle.
-   * @throws If `schedules` is not an array (kind `invalid_type`), an argument does not match its wire type, or merged tracked principal does not reconcile with `notional` on each economic date (kind `validation`).
+   * @param schedules - Nonempty array of schedule handles, canonical JSON strings or wire objects.
+   * @returns A new untracked schedule in canonical order.
+   * @throws If inputs are empty, tracked, projected or have incompatible representations or metadata.
    */
   readonly mergeCashflowSchedules: typeof wasm.mergeCashflowSchedules;
   /**
@@ -2863,20 +2834,12 @@ export interface CashflowsNamespace {
    * Construct a notional and check its terms independently of future funding.
    *
    * @param initial - Opening principal as nonnegative money in the leg currency.
-   * @param amort - Optional amortization rule in that currency, defaulting to a bullet. Schedule construction checks funding on each economic date.
+   * @param openingDate - ISO economic date of the opening balance, before same-day movements.
+   * @param amort - Explicit scheduled amortization rule in that currency. Use "none" for no scheduled reductions.
    * @returns Checked notional with exact decimal amounts, ready to use in a schedule specification.
    * @throws If the balance is negative or the rule contains invalid amounts, currencies, weights or dates (kind `invalid_type` or `validation`).
    */
   readonly notionalNew: typeof wasm.notionalNew;
-  /**
-   * Bullet notional of a given amount: no amortization.
-   *
-   * @param amount - Finite, nonnegative opening balance in major currency units.
-   * @param currency - ISO-4217 currency code such as `"USD"`.
-   * @returns `Notional` wire object `{ initial, amort: "none" }`.
-   * @throws If `amount` is negative, non-finite or outside the decimal range, or `currency` is not an ISO-4217 code (kind `invalid_type` or `validation`).
-   */
-  readonly notionalPar: typeof wasm.notionalPar;
   /**
    * Check a standalone notional assuming no extra funding for its balloon.
    *
@@ -2887,39 +2850,30 @@ export interface CashflowsNamespace {
   /**
    * Read one period's total in one currency.
    *
-   * @param aggregation - Period-to-currency map with currency-tagged Money values; currency keys must agree with their amounts.
+   * @param aggregation - Retained reporting plan and ordered native Money totals.
    * @param period - Period label, such as `"2025Q1"`.
    * @param currency - ISO-4217 currency code of the requested total; no FX conversion is performed.
    * @returns The Money value, or null when the period has no flow in the currency.
-   * @throws If aggregation or currency has an invalid wire shape, currency keys disagree with amounts, or period is not a period label (kind `validation`), or period is not a string (kind `invalid_type`).
+   * @throws If aggregation or currency has an invalid wire shape, currency keys disagree with amounts, or period is outside the plan or malformed (kind `validation`), or period is not a string (kind `invalid_type`).
    */
   readonly periodAggregationGetAmount: typeof wasm.periodAggregationGetAmount;
   /**
    * Read one period's currency totals.
    *
-   * @param aggregation - Period-to-currency map with currency-tagged Money values; currency keys must agree with their amounts.
+   * @param aggregation - Retained reporting plan and ordered native Money totals.
    * @param period - Period label, such as `"2025Q1"`.
-   * @returns An independent currency map, including an empty map for a stored empty bucket, or null for a period with no flow. No FX conversion is performed.
-   * @throws If aggregation has an invalid wire shape or mismatched currencies, or period is not a period label (kind `validation`), or period is not a string (kind `invalid_type`).
+   * @returns An independent currency map, or null for an in-plan period with no flow. No FX conversion is performed.
+   * @throws If aggregation has an invalid wire shape or mismatched currencies, or period is outside the plan or malformed (kind `validation`), or period is not a string (kind `invalid_type`).
    */
   readonly periodAggregationGetPeriod: typeof wasm.periodAggregationGetPeriod;
   /**
    * Construct an ABS model that prepays a fixed share of original par each month.
    *
-   * @param speed - Monthly prepayment as a decimal fraction of the original balance in [0, 1].
+   * @param speed - Monthly prepayment as a decimal fraction of the original loan count in [0, 1].
    * @returns A validated ABS model with monthly mortality capped at 100%.
    * @throws If the speed is nonnumeric, nonfinite or outside [0, 1].
    */
   readonly prepaymentModelSpecAbs: typeof wasm.prepaymentModelSpecAbs;
-  /**
-   * Apply zero prepayments during a CMBS lockout and a constant annual rate afterwards.
-   *
-   * @param lockoutMonths - Number of initial seasoning months without prepayments, a nonnegative integer.
-   * @param postLockoutCpr - Annual prepayment rate after the lockout as a decimal in [0, 1].
-   * @returns A validated prepayment model that applies the rate from the first month after lockout.
-   * @throws If the lockout is not an unsigned 32-bit integer or the rate is nonnumeric, nonfinite or outside [0, 1].
-   */
-  readonly prepaymentModelSpecCmbsWithLockout: typeof wasm.prepaymentModelSpecCmbsWithLockout;
   /**
    * Construct a constant annual prepayment rate model.
    *
@@ -2929,7 +2883,16 @@ export interface CashflowsNamespace {
    */
   readonly prepaymentModelSpecConstantCpr: typeof wasm.prepaymentModelSpecConstantCpr;
   /**
-   * Construct a PSA prepayment seasoning curve.
+   * Apply zero prepayments during a lockout and a constant annual rate afterwards.
+   *
+   * @param lockoutMonths - Number of initial seasoning months without prepayments, a nonnegative integer.
+   * @param postLockoutCpr - Annual prepayment rate after the lockout as a decimal in [0, 1].
+   * @returns A validated prepayment model that applies the rate from the first month after lockout.
+   * @throws If the lockout is not an unsigned 32-bit integer or the rate is nonnumeric, nonfinite or outside [0, 1].
+   */
+  readonly prepaymentModelSpecLockout: typeof wasm.prepaymentModelSpecLockout;
+  /**
+   * Construct a PSA prepayment seasoning curve, flat after month 30 and capped at one annual CPR.
    *
    * @param speedMultiplier - Nonnegative multiple of the PSA ramp, where 1 reaches 6% CPR in month 30.
    * @returns A validated PSA prepayment model with annual rates capped at 100%.
@@ -2940,9 +2903,10 @@ export interface CashflowsNamespace {
    * Single-month mortality (SMM) of a prepayment model at a seasoning month.
    *
    * @param spec - `PrepaymentModelSpec` wire object.
-   * @param seasoningMonths - Months since origination or pool start (positive integer, 1-indexed).
+   * @param month - One-based applied month from the chosen origin. ABS uses loan age.
    * @returns Monthly prepayment rate as a decimal; a constant CPR converts as `1 - (1 - CPR)^(1/12)`.
-   * @throws If `spec` is not a `PrepaymentModelSpec`, its curve parameters are invalid or `seasoningMonths` is `0` (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
+   * @throws If `spec` is not a `PrepaymentModelSpec`, its curve parameters are invalid or `month` is `0` (kind `validation`), or `month` is not a non-negative integer (kind `invalid_type`).
+   * A positive rate too small to represent causes a computation error.
    */
   readonly prepaymentModelSpecSmm: typeof wasm.prepaymentModelSpecSmm;
   /**
@@ -2955,45 +2919,62 @@ export interface CashflowsNamespace {
   /**
    * Construct a prepayment curve from a sequence of annual prepayment rates.
    *
-   * @param monthlyCpr - Annual rates in [0, 1], starting with seasoning month one.
+   * @param annualCpr - Annual rates in [0, 1], starting with seasoning month one.
    * @returns A validated prepayment model that holds the final rate for later months.
    * @throws If the sequence is empty or contains a nonnumeric, nonfinite or out-of-range rate.
    */
   readonly prepaymentModelSpecVector: typeof wasm.prepaymentModelSpecVector;
   /**
-   * Recovery rate of a recovery model for a default in a seasoning month.
+   * Construct a constant recovery assumption with a fixed payment lag.
    *
-   * @param spec - `RecoveryModelSpec` wire object.
-   * @param seasoningMonths - Months since origination of the defaulting balance (positive integer, 1-indexed).
-   * @returns Recovery as a decimal fraction of defaulted par: `1 − severity` for the month when a severity vector is set, otherwise the flat `rate`.
-   * @throws If `spec` is not a `RecoveryModelSpec`, its `rate` is outside `[0, 1]`, its severity vector is empty or out of range, or `seasoningMonths` is `0` (kind `validation`; the spec is validated before the query, as Python validates at construction), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
+   * @param rate - Decimal recovery fraction of defaulted par in [0, 1].
+   * @param lagMonths - Calendar months from economic default to receipt.
+   * @returns A validated flat recovery model.
+   * @throws If the lag is outside unsigned 32-bit integers or the rate is nonnumeric, nonfinite or outside [0, 1].
    */
-  readonly recoveryModelSpecRecoveryRate: typeof wasm.recoveryModelSpecRecoveryRate;
+  readonly recoveryModelSpecConstant: typeof wasm.recoveryModelSpecConstant;
   /**
-   * Check a recovery model's rate and severity vector.
+   * Read calendar months between default and recovery receipt.
+   *
+   * @param spec - Constant recovery or vector severity assumptions.
+   * @returns Nonnegative lag in calendar months.
+   * @throws If the model or recovery lag is invalid.
+   */
+  readonly recoveryModelSpecGetLagMonths: typeof wasm.recoveryModelSpecGetLagMonths;
+  /**
+   * Read the recovery fraction for a default vintage.
+   *
+   * @param spec - Constant recovery or vector severity assumptions.
+   * @param defaultMonth - Positive month of economic default, independent of receipt lag.
+   * @returns Decimal recovery fraction of defaulted par in [0, 1].
+   * @throws If the model is invalid or the month is outside positive unsigned 32-bit integers.
+   */
+  readonly recoveryModelSpecGetRate: typeof wasm.recoveryModelSpecGetRate;
+  /**
+   * Read the loss fraction for a default vintage.
+   *
+   * @param spec - Constant recovery or vector severity assumptions.
+   * @param defaultMonth - Positive month of economic default, independent of receipt lag.
+   * @returns Decimal loss fraction of defaulted par in [0, 1].
+   * @throws If the model is invalid or the month is outside positive unsigned 32-bit integers.
+   */
+  readonly recoveryModelSpecGetSeverity: typeof wasm.recoveryModelSpecGetSeverity;
+  /**
+   * Check a recovery model's primary rate or severity vector and lag.
    *
    * @param spec - `RecoveryModelSpec` wire object.
    * @throws If `spec` is not a `RecoveryModelSpec`, its rate is outside `[0, 1]`, or its severity vector is empty or holds a value outside `[0, 1]` (kind `validation`).
    */
   readonly recoveryModelSpecValidate: typeof wasm.recoveryModelSpecValidate;
   /**
-   * Construct a recovery model with a fixed payment lag.
+   * Construct a severity curve by month of economic default.
    *
-   * @param rate - Recovery as a decimal fraction of defaulted par in [0, 1].
-   * @param recoveryLag - Number of months between default and recovery payment, a nonnegative integer.
-   * @returns A validated recovery model with a constant recovery rate.
-   * @throws If the lag is not an unsigned 32-bit integer or the rate is nonnumeric, nonfinite or outside [0, 1].
+   * @param severityByMonth - Nonempty decimal loss fractions in [0, 1], month one first, last held.
+   * @param lagMonths - Calendar months from economic default to receipt.
+   * @returns A validated vector model retaining the supplied severities.
+   * @throws If the lag is outside unsigned 32-bit integers, the vector is empty or any severity is invalid.
    */
-  readonly recoveryModelSpecWithLag: typeof wasm.recoveryModelSpecWithLag;
-  /**
-   * Replace a recovery model's loss severity curve by seasoning month of default.
-   *
-   * @param spec - Recovery model providing the base rate and payment lag.
-   * @param severityVector - Monthly loss severities as decimal fractions of defaulted par in [0, 1], month one first.
-   * @returns A validated copy using one minus the severity for recoveries, holding the last severity for later months.
-   * @throws If the model cannot be decoded, the base rate is invalid, or the sequence is empty or contains a nonnumeric, nonfinite or out-of-range severity.
-   */
-  readonly recoveryModelSpecWithSeverityVector: typeof wasm.recoveryModelSpecWithSeverityVector;
+  readonly recoveryModelSpecVector: typeof wasm.recoveryModelSpecVector;
   /**
    * Check schedule conventions before building a schedule.
    *
@@ -11669,6 +11650,13 @@ export interface ValuationsInstrumentsNamespace {
    * Per-flow cashflow envelope for an instrument, as a plain object.
    *
    * Returns the Rust `InstrumentCashflowEnvelope` as a structured value.
+   * Tracked events include `opening` with pre-event Money and coverage dates.
+   * A principal instruction carries exact signed Money in `principal_delta`
+   * and its economic date in `principal_date`, including zero movements.
+   * Each source row preserves its signed Money in `native_amount` and its
+   * optional attributed Money in `native_pv`. When principal is tracked,
+   * `closing_outstanding` gives the full closing balance on the principal
+   * date or, for other rows, the covered payment date.
    * Hazard-rate export rejects bonds with call, put, or
    * return-floor rights because static rows cannot represent
    * exercise-contingent value.
@@ -11684,9 +11672,9 @@ export interface ValuationsInstrumentsNamespace {
    * Bucket model-priced native cash and default recovery by period and currency.
    *
    * @param envelope - Instrument cashflow envelope returned by the selected pricer, as an object or JSON.
-   * @param periods - Ordered, non-overlapping half-open `Period` wire objects with Gregorian ids and their canonical `start`/`end` bounds, containing the payment or recovery interval end date.
-   * @returns A sparse map from period ID to native-currency Money totals before FX conversion and scenario price shocks.
-   * @throws Error - Throws a validation error if the envelope or period grid is malformed, a period has a fiscal id or non-canonical bounds, or a total is out of range.
+   * @param periods - Contiguous Gregorian or fiscal reporting plan of 1 to 100,000 half-open periods. Payments use their cash date and recovery uses its interval end date.
+   * @returns The plan and sparse ordered native-currency Money totals before FX conversion and scenario price shocks.
+   * @throws Error - Throws a validation error if the envelope or period grid is malformed, the plan has a gap or invalid bounds, or a total is out of range.
    */
   readonly nativePvByPeriod: typeof wasm.nativePvByPeriod;
   /**
@@ -11705,7 +11693,7 @@ export interface ValuationsInstrumentsNamespace {
    *
    * Free-function twin of Python `InstrumentCashflowEnvelope.cash_amount` (Rust
    * `InstrumentCashflowEnvelope::cash_amount`). Amounts are the rows' signed, undiscounted
-   * `amount` from the holder's perspective, before FX and scenario price shocks; model recovery never counts.
+   * `native_amount` from the holder's perspective, before FX and scenario price shocks; model recovery never counts.
    * @param envelope - `InstrumentCashflowEnvelope` returned by `instrumentCashflows`, as an object or JSON.
    * @param kinds - Cashflow kind labels to add, at least one, e.g. `["commitment_fee", "facility_fee"]`.
    * @param start - ISO-8601 exclusive start of the payment window.
@@ -11958,7 +11946,7 @@ export interface ValuationsInstrumentsNamespace {
    *
    * The result is a plain JavaScript object with snake_case fields
    * (`tranche_id`, `cells`; each cell carries `cpr`, `cdr`, `severity`,
-   * `price`, `wal`, `writedown`) — the same shape Python exposes through its
+   * `price`, `wal` (null without repayments), `writedown`) — the same shape Python exposes through its
    * typed `ScenarioTable` wrapper. Pass it to `JSON.stringify` if a wire
    * string is needed.
    * @param deal - Borrowed typed StructuredCredit handle; load persisted envelopes once with StructuredCredit.fromJson before calling. The handle is not consumed.
@@ -11982,7 +11970,7 @@ export interface ValuationsInstrumentsNamespace {
    * this note and returned in `metrics`, so tranche sensitivities sum to the
    * deal's. Returns a typed `TrancheMetrics` object — a plain JavaScript object
    * with the same snake_case fields (`tranche_id`, `currency`, `pv`,
-   * `clean_price_pct`, `dirty_price_pct`, `accrued`, `factor`, `wal`, `ytm`,
+   * `clean_price_pct`, `dirty_price_pct`, `accrued`, `factor`, `wal` (null without repayments), `ytm`,
    * `z_spread_bp`, `cs01`, `spread_duration`, `spread_convexity`,
    * `effective_duration`, `effective_convexity`, `target_price_pct`, `dm_bp`
    * for floaters, `metrics`) Python exposes through its typed `TrancheMetrics`
@@ -16345,14 +16333,14 @@ export interface PortfolioNamespace {
    * Aggregate the full classified cashflow ladder using reusable portfolio and market handles.
    * @param portfolio - Built portfolio object whose positions and weights are used by the calculation.
    * @param market - Constructed `core.MarketContext` handle supplying curves, quotes, and FX data.
+   * @param cutoff - First payment date to consider, as an ISO YYYY-MM-DD date. The portfolio's as-of date still controls market observations.
+   * @param includeCutoff - Keep payments on the cutoff date when true. False selects only later payments.
    * @param allowPartial - Optional; when omitted or `undefined`, uses the Rust
    *   `CashflowAggregationOptions` default, `false` (fail closed if any
    *   position fails schedule construction). Pass `true` to keep a partial
    *   ladder with issues on the result.
    *
-   * # Errors
-   *
-   * Throws a JavaScript exception if any position
+   * @throws If the cutoff is invalid, inclusion is not a boolean, any position
    * fails schedule construction while `allowPartial` is not `true`, monetary
    * cash-flow aggregation overflows, or the aggregate cannot be converted to
    * a JavaScript value.

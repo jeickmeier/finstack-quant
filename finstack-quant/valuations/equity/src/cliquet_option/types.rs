@@ -332,10 +332,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CliquetOption {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    CliquetOption,
-    finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for CliquetOption {}
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]

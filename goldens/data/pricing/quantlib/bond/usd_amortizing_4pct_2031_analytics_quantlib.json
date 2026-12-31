@@ -21,17 +21,20 @@
           "amortizing": {
             "base": {
               "fixed": {
-                "adjust_accrual_dates": true,
-                "business_day_convention": "following",
-                "calendar_id": "weekends_only",
                 "coupon_type": "cash",
-                "day_count": "30_360",
-                "frequency": {
-                  "count": 6,
-                  "unit": "months"
-                },
                 "rate": "0.04",
-                "stub": "short_front"
+                "schedule": {
+                  "frequency": {
+                    "count": 6,
+                    "unit": "months"
+                  },
+                  "day_count": "30_360",
+                  "business_day_convention": "following",
+                  "calendar_id": "weekends_only",
+                  "stub": "short_front",
+                  "adjust_accrual_dates": true,
+                  "grid": "natural"
+                }
               }
             },
             "schedule": {

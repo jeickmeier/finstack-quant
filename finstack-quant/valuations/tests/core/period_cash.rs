@@ -1,5 +1,5 @@
 //! Verify entitlement and signed amounts on real bond schedules.
-use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows};
+
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -29,18 +29,32 @@ fn principal(day: Date, kind: CFKind, cash: i64, balance_change: i64) -> CashFlo
         .expect("principal row")
 }
 
-fn note(notional: Money, flows: Vec<CashFlow>) -> Bond {
-    let schedule = schedule_from_classified_flows(
+fn note(notional: Money, issue: Date, maturity: Date, flows: Vec<CashFlow>) -> Bond {
+    let schedule = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
         flows,
-        DayCount::Act365F,
-        ScheduleBuildOpts {
-            notional_hint: Some(notional),
-            ..Default::default()
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: issue,
+            through_date: maturity,
+            balance: notional,
+        }),
+        finstack_quant_cashflows::builder::CashFlowMeta {
+            issue_date: Some(issue),
+            maturity: Some(maturity),
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("classified schedule");
-    Bond::from_cashflows("NOTE", schedule, Compounding::SEMI_ANNUAL, "OIS", None)
-        .expect("bond with contractual flows")
+    Bond::from_cashflows(
+        "NOTE",
+        schedule,
+        DayCount::Act365F,
+        Compounding::SEMI_ANNUAL,
+        "OIS",
+        None,
+    )
+    .expect("bond with contractual flows")
 }
 
 #[test]
@@ -61,6 +75,8 @@ fn period_cash_converts_each_payment_at_its_date() {
     let market = MarketContext::new().insert_fx(fx);
     let bond = note(
         Money::from((1_000_i64, Currency::EUR)),
+        date!(2025 - 01 - 01),
+        third,
         vec![
             coupon(second, Money::from((100_i64, Currency::EUR))),
             coupon(third, Money::from((-50_i64, Currency::EUR))),
@@ -86,6 +102,8 @@ fn period_cash_converts_each_payment_at_its_date() {
 fn period_cash_skips_issue_draw_but_includes_later_signed_principal() {
     let bond = note(
         usd(1_000_000),
+        date!(2025 - 01 - 01),
+        date!(2025 - 01 - 10),
         vec![
             principal(date!(2025 - 01 - 01), CFKind::Notional, -1_000_000, 0),
             coupon(date!(2025 - 01 - 02), usd(25_000)),
@@ -169,6 +187,8 @@ fn schedule_pv_respects_the_as_of_cash_inclusion_flag() -> finstack_quant_core::
     let as_of = date!(2024 - 01 - 01);
     let bond = note(
         usd(100),
+        as_of,
+        date!(2024 - 01 - 31),
         vec![
             coupon(as_of, usd(10_000)),
             coupon(date!(2024 - 01 - 31), usd(100)),

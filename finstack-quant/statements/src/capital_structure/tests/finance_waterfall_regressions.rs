@@ -4,12 +4,12 @@
 use crate::capital_structure::waterfall::{
     WaterfallRuntimeMeta, execute_waterfall, march_claim, q1_2025, run_waterfall,
 };
-use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::{
     cashflow::CashFlowParams,
     currency::Currency,
-    dates::{DayCount, Period, build_periods},
+    dates::{Period, build_periods},
     money::Money,
 };
 use finstack_quant_statements::capital_structure::{
@@ -689,11 +689,17 @@ fn residual_rebuild_reserves_due_principal_ahead_of_future_installments() {
                     .expect("valid cashflow")
                 },
             ],
-            Notional::par(100.0, Currency::USD).expect("principal"),
-            DayCount::Act365F,
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: time::macros::date!(2025 - 01 - 01),
+                balance: finstack_quant_core::money::Money::new(100.0, Currency::USD)
+                    .expect("principal"),
+                through_date: time::macros::date!(2025 - 12 - 31),
+            }),
             CashFlowMeta {
                 issue_date: Some(date!(2025 - 01 - 01)),
-                ..Default::default()
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )
         .expect("valid schedule fixture");

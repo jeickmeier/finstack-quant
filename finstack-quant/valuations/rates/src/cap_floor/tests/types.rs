@@ -313,10 +313,10 @@ fn act365l_overnight_cap_uses_each_adjusted_full_coupon() {
         let periods = cap.pricing_periods().expect("adjusted overnight periods");
         assert_eq!(periods.len(), 1);
         let period = periods[0];
-        assert_eq!(period.accrual_start, adjusted_start);
-        assert_eq!(period.accrual_end, adjusted_end);
-        assert_eq!(period.payment_date, payment);
-        assert!((period.accrual_year_fraction - accrual).abs() < 1e-14);
+        assert_eq!(period.get_accrual_start(), adjusted_start);
+        assert_eq!(period.get_accrual_end(), adjusted_end);
+        assert_eq!(period.get_payment_date(), payment);
+        assert!((period.get_accrual_year_fraction() - accrual).abs() < 1e-14);
         let value = cap.value(&market, as_of).expect("ACT/365L cap price");
         assert!((value.amount() - expected).abs() < 1e-7, "{start} -> {end}");
     }
@@ -375,9 +375,12 @@ fn overnight_caplets_accrue_on_the_schedule_calendar_across_a_sofr_holiday() {
         let [period] = periods.as_slice() else {
             panic!("one period expected, got {}", periods.len());
         };
-        assert_eq!((period.accrual_start, period.accrual_end), (start, end));
-        assert!((period.accrual_year_fraction * 360.0 - days).abs() < 1e-9);
-        assert_eq!(period.payment_date, payment);
+        assert_eq!(
+            (period.get_accrual_start(), period.get_accrual_end()),
+            (start, end)
+        );
+        assert!((period.get_accrual_year_fraction() * 360.0 - days).abs() < 1e-9);
+        assert_eq!(period.get_payment_date(), payment);
         assert_eq!(
             caplet.final_fixing_date().expect("last fixing"),
             last_fixing

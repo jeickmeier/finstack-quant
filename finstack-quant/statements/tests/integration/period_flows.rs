@@ -1,4 +1,4 @@
-use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Period, PeriodId};
@@ -11,11 +11,17 @@ use time::Month;
 fn test_schedule(flows: Vec<CashFlow>, notional: f64, issue_date: Date) -> CashFlowSchedule {
     CashFlowSchedule::from_flows(
         flows,
-        Notional::par(notional, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act365F,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: issue_date,
+            balance: finstack_quant_core::money::Money::new(notional, Currency::USD)
+                .expect("valid notional fixture"),
+            through_date: time::macros::date!(2035 - 12 - 31),
+        }),
         CashFlowMeta {
             issue_date: Some(issue_date),
-            ..CashFlowMeta::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("valid schedule fixture")

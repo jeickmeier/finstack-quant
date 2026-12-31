@@ -18,6 +18,7 @@
           "count": 6,
           "unit": "months"
         },
+        "reset_frequency": {"count": 3, "unit": "months"},
         "id": "QUARTERLY-RESETS",
         "issue_date": "2025-01-02",
         "maturity": "2025-07-02",
@@ -34,11 +35,10 @@
             "index_id": "USD-SOFR-3M",
             "forward_curve_id": "USD-SOFR-3M",
             "spread_bp": "0",
-            "reset_frequency": {
-              "count": 3,
-              "unit": "months"
-            },
-            "reset_lag_days": 0
+            "reset_lag_days": 0,
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "compounding": "simple"
           }
         },
         "settlement_days": 0,

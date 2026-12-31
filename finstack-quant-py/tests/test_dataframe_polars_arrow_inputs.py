@@ -18,8 +18,7 @@ import pytest
 from finstack_quant import features
 from finstack_quant.analytics import Performance
 from finstack_quant.attribution import attribute_return_contribution
-from finstack_quant.cashflows.builder import CashFlowSchedule, Notional
-from finstack_quant.core.dates import DayCount
+from finstack_quant.cashflows.builder import CashFlowSchedule
 from finstack_quant.core.market_data import DiscountCurve, MarketContext, VolSurface
 from finstack_quant.core.math import linalg, stats, summation
 from finstack_quant.core.table import ArrowTable
@@ -993,23 +992,12 @@ def test_statements_attribution_and_cashflows_polars_and_arrow_inputs() -> None:
         "kind": ["fixed"],
         "accrual_factor": [0.0],
     })
-    assert (
-        str(CashFlowSchedule.from_flows(cf_pl, Notional.par(1_000.0, "USD"), DayCount.ACT_360).get_flows()[0].kind)
-        == "fixed"
-    )
-    assert (
-        str(
-            CashFlowSchedule
-            .from_flows(cf_pl.to_arrow(), Notional.par(1_000.0, "USD"), DayCount.ACT_360)
-            .get_flows()[0]
-            .kind
-        )
-        == "fixed"
-    )
-    cashflows = CashFlowSchedule.from_flows(
-        cf_pl.to_arrow().to_reader(), Notional.par(1_000.0, "USD"), DayCount.ACT_360
-    )
-    assert cashflows.get_flows()[0].amount.amount == 100.0
+    from finstack_quant.cashflows.builder import CashFlowMeta
+
+    meta = CashFlowMeta(representation="contractual")
+    for table in (cf_pl, cf_pl.to_arrow(), cf_pl.to_arrow().to_reader()):
+        with pytest.raises(TypeError):
+            CashFlowSchedule.from_flows(table, None, meta)
 
 
 def test_curve_fit_reads_named_columns_from_pandas_polars_and_arrow() -> None:

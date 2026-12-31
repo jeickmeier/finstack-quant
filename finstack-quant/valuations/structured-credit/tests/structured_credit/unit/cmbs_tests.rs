@@ -69,7 +69,9 @@ fn cmbs(loans: Vec<PoolAsset>, [senior, mezz, equity]: [f64; 3]) -> StructuredCr
             70.0,
             TrancheSeniority::Senior,
             usd(senior),
-            RateSpec::Fixed { rate: 0.06 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(6, 2),
+            },
             maturity(),
         )
         .expect("A"),
@@ -79,7 +81,9 @@ fn cmbs(loans: Vec<PoolAsset>, [senior, mezz, equity]: [f64; 3]) -> StructuredCr
             90.0,
             TrancheSeniority::Mezzanine,
             usd(mezz),
-            RateSpec::Fixed { rate: 0.09 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(9, 2),
+            },
             maturity(),
         )
         .expect("B"),
@@ -89,7 +93,9 @@ fn cmbs(loans: Vec<PoolAsset>, [senior, mezz, equity]: [f64; 3]) -> StructuredCr
             100.0,
             TrancheSeniority::Equity,
             usd(equity),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity(),
         )
         .expect("E"),
@@ -169,7 +175,7 @@ fn default_in_month(deal: &mut StructuredCredit, month: usize) {
     cdr[month - 1] = 0.12;
     cdr.push(0.0);
     deal.credit_model.default_spec = DefaultModelSpec::vector(cdr).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.5, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.5, 0).expect("valid model");
 }
 
 /// A 30% / 24-month balloon on a loan maturing at the start of 2026: 70% of

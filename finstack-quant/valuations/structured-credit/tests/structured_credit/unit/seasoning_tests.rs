@@ -58,7 +58,9 @@ fn abs(rows: impl FnOnce(&mut PoolAsset, &mut PoolAsset)) -> StructuredCredit {
             100.0,
             TrancheSeniority::Senior,
             usd(2_000_000.0),
-            RateSpec::Fixed { rate: 0.04 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(4, 2),
+            },
             maturity(),
         )
         .expect("N"),
@@ -81,7 +83,7 @@ fn abs(rows: impl FnOnce(&mut PoolAsset, &mut PoolAsset)) -> StructuredCredit {
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.0, 0).expect("valid model");
     deal
 }
 
@@ -162,7 +164,7 @@ fn dated_rows_read_the_sda_curve_at_their_own_age() {
         a.origination_date = Some(close());
         b.origination_date = Some(d(2021, 7, 1));
     });
-    deal.credit_model.default_spec = DefaultModelSpec::sda(1.0).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::sda_age(1.0).expect("valid model");
     // Monthly equivalents of annual 0.02% and 0.6% on USD 1m per row.
     let expected = 518.048_489;
     let defaults = first_period_defaults(&deal);
@@ -171,6 +173,6 @@ fn dated_rows_read_the_sda_curve_at_their_own_age() {
         "per-asset SDA rates: {defaults} vs {expected}"
     );
     let spec = &deal.credit_model.default_spec;
-    assert!((spec.mdr(1).expect("mdr") - 0.000_016_668_194_640).abs() < 1e-12);
-    assert!((spec.mdr(31).expect("mdr") - 0.000_501_380_294_002).abs() < 1e-12);
+    assert!((spec.mdr(1, None).expect("mdr") - 0.000_016_668_194_640).abs() < 1e-12);
+    assert!((spec.mdr(31, None).expect("mdr") - 0.000_501_380_294_002).abs() < 1e-12);
 }

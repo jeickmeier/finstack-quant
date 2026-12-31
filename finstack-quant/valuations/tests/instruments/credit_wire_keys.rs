@@ -6,7 +6,6 @@
 //! `attach_pct`/`detach_pct`. Each retired spelling is rejected by
 //! `deny_unknown_fields`, and the new selectors behave as documented.
 
-use finstack_quant_cashflows::builder::RollRule;
 use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
@@ -128,18 +127,19 @@ fn cds_tranche_new_carries_schedule_stub_and_date_regime() {
         100.0,
     )
     .expect("valid tranche parameters");
-    let mut schedule = ScheduleParams {
-        frequency: Tenor::quarterly(),
-        day_count: DayCount::Act360,
-        business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
-        stub: StubKind::ShortFront,
-        end_of_month: false,
-        payment_lag_days: 0,
-        adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    };
-    schedule.stub = StubKind::LongFront;
+    let mut schedule =
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: Some("weekends_only".into()),
+            stub: StubKind::ShortFront,
+            grid: finstack_quant_core::dates::GridMode::Natural,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+        })
+        .expect("valid schedule conventions");
+    schedule.set_stub(StubKind::LongFront);
     let tranche = CdsTranche::new(
         "TR-STUB",
         &params,
@@ -163,7 +163,9 @@ fn cds_tranche_new_carries_schedule_stub_and_date_regime() {
     );
 
     // The tranche grid comes from its date regime, never a cashflows roll rule.
-    schedule.roll_rule = RollRule::Imm;
+    schedule
+        .update(|input| input.grid = finstack_quant_core::dates::GridMode::QuarterlyImm)
+        .expect("valid schedule update");
     assert!(
         CdsTranche::new(
             "TR-IMM",

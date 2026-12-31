@@ -1,11 +1,11 @@
 //! Tests for linear cash-coupon quotation and bond settlement entitlement.
 //!
-//! Note: These tests exercise the core `accrued_interest_amount()` function
+//! Note: These tests exercise the core `accrued_interest()` function
 //! directly. For metrics-interface tests (via `MetricId::Accrued`), see
 //! `metrics/accrued.rs` which validates the integration with the metrics framework.
 
 use finstack_quant_cashflows::CashflowProvider;
-use finstack_quant_cashflows::accrual::accrued_interest_amount;
+use finstack_quant_cashflows::accrual::accrued_interest;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -41,9 +41,14 @@ fn test_accrued_interest_linear_default() {
     let schedule = bond
         .cashflow_schedule(&MarketContext::new(), as_of)
         .unwrap();
-    let accrued = accrued_interest_amount(&schedule, as_of, &bond.accrual_config())
-        .unwrap()
-        .amount();
+    let accrued = accrued_interest(
+        &schedule,
+        as_of,
+        bond.notional.currency(),
+        &bond.first_ex_dates(&schedule).expect("entitlement"),
+    )
+    .unwrap()
+    .amount();
 
     // Expected: 3% coupon * (90/180) = 1.5% of notional = $1.50
     let expected = 1.50;
@@ -84,9 +89,14 @@ fn test_accrued_interest_ex_coupon_period() {
     let schedule = bond
         .cashflow_schedule(&MarketContext::new(), as_of)
         .unwrap();
-    let accrued = accrued_interest_amount(&schedule, as_of, &bond.accrual_config())
-        .unwrap()
-        .amount();
+    let accrued = accrued_interest(
+        &schedule,
+        as_of,
+        bond.notional.currency(),
+        &bond.first_ex_dates(&schedule).expect("entitlement"),
+    )
+    .unwrap()
+    .amount();
 
     assert!(
         accrued < 0.0,
@@ -129,9 +139,14 @@ fn test_accrued_interest_just_before_ex_coupon_window_positive() {
     let schedule = bond
         .cashflow_schedule(&MarketContext::new(), as_of)
         .unwrap();
-    let accrued = accrued_interest_amount(&schedule, as_of, &bond.accrual_config())
-        .unwrap()
-        .amount();
+    let accrued = accrued_interest(
+        &schedule,
+        as_of,
+        bond.notional.currency(),
+        &bond.first_ex_dates(&schedule).expect("entitlement"),
+    )
+    .unwrap()
+    .amount();
 
     assert!(
         accrued > 2.0,
@@ -157,9 +172,14 @@ fn test_accrued_interest_at_coupon_boundaries() {
     let schedule = bond
         .cashflow_schedule(&MarketContext::new(), midway)
         .unwrap();
-    let accrued_midway = accrued_interest_amount(&schedule, midway, &bond.accrual_config())
-        .unwrap()
-        .amount();
+    let accrued_midway = accrued_interest(
+        &schedule,
+        midway,
+        bond.notional.currency(),
+        &bond.first_ex_dates(&schedule).expect("entitlement"),
+    )
+    .unwrap()
+    .amount();
 
     // Should be positive: 2% × (90/180) = 1% of notional = $1.00
     assert!(
@@ -248,9 +268,14 @@ fn test_accrued_interest_amortizing_schedule_driven() {
     // structure. This mirrors the production path which uses
     // `Bond::full_cashflow_schedule` internally.
     let schedule = bond.cashflow_schedule(&curves, issue).unwrap();
-    let accrued = accrued_interest_amount(&schedule, as_of, &bond.accrual_config())
-        .unwrap()
-        .amount();
+    let accrued = accrued_interest(
+        &schedule,
+        as_of,
+        bond.notional.currency(),
+        &bond.first_ex_dates(&schedule).expect("entitlement"),
+    )
+    .unwrap()
+    .amount();
 
     assert_eq!(schedule.coupons().count(), 3);
     // ACT/365F through July 1 gives 181 days at 5% on one third of USD 1m.

@@ -5,9 +5,8 @@ use finstack_quant_cashflows::fixings::ProjectedFixing;
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 
-use super::builder::schedule::PyCashFlowSchedule;
 use crate::bindings::core::market_data::context::PyMarketContext;
-use crate::bindings::dataframe_utils::optional_real;
+use crate::bindings::dataframe_utils::real;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::macros::{py_getters, wire_methods};
 use crate::errors::core_to_py;
@@ -37,29 +36,35 @@ crate::bindings::macros::serde_repr!(PyProjectedFixing, "ProjectedFixing");
 impl PyProjectedFixing {
     #[doc = pydoc!("finstack_quant.cashflows.fixings", "ProjectedFixing.__init__")]
     #[new]
-    #[pyo3(signature = (series_id, date, value=None))]
     fn new(
-        series_id: String,
+        index_id: &str,
         date: &Bound<'_, PyAny>,
-        #[pyo3(from_py_with = optional_real)] value: Option<f64>,
+        #[pyo3(from_py_with = real)] value: f64,
+        as_of: &Bound<'_, PyAny>,
+        source: &str,
     ) -> PyResult<Self> {
         Ok(Self {
-            inner: ProjectedFixing {
-                series_id,
-                date: py_to_date(date)?,
+            inner: ProjectedFixing::new(
+                index_id,
+                py_to_date(date)?,
                 value,
-            },
+                py_to_date(as_of)?,
+                source,
+            )
+            .map_err(core_to_py)?,
         })
     }
 }
 
 crate::bindings::macros::py_py_getters!(PyProjectedFixing("ProjectedFixing", module = "finstack_quant.cashflows.fixings") |s, py, 'py| {
-    date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.date);
+    date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.date());
+    as_of -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.as_of());
 });
 
 py_getters!(PyProjectedFixing("ProjectedFixing", module = "finstack_quant.cashflows.fixings") |s| {
-    series_id -> &str = &s.inner.series_id;
-    value -> Option<f64> = s.inner.value;
+    index_id -> &str = s.inner.index_id();
+    source -> &str = s.inner.source();
+    value -> f64 = s.inner.value();
 });
 
 #[doc = pydoc!("finstack_quant.cashflows.fixings", "materialize_fixings")]
@@ -67,24 +72,20 @@ py_getters!(PyProjectedFixing("ProjectedFixing", module = "finstack_quant.cashfl
 fn materialize_fixings(
     py: Python<'_>,
     market: &PyMarketContext,
-    schedules: Vec<PyRef<'_, PyCashFlowSchedule>>,
-    old_date: &Bound<'_, PyAny>,
-    new_date: &Bound<'_, PyAny>,
+    required: Vec<(String, Bound<'_, PyAny>)>,
+    projections: Vec<PyRef<'_, PyProjectedFixing>>,
 ) -> PyResult<PyMarketContext> {
-    let old_date = py_to_date(old_date)?;
-    let new_date = py_to_date(new_date)?;
-    let market = &market.inner;
-    let schedules: Vec<_> = schedules.iter().map(|schedule| &schedule.inner).collect();
-    let observations = schedules
+    let required = required
         .into_iter()
-        .flat_map(|schedule| &schedule.get_meta().projected_fixings);
+        .map(|(id, date)| Ok((id, py_to_date(&date)?)))
+        .collect::<PyResult<Vec<_>>>()?;
+    let projections = projections
+        .iter()
+        .map(|row| row.inner.clone())
+        .collect::<Vec<_>>();
+    let market = &market.inner;
     py.detach(|| {
-        finstack_quant_cashflows::fixings::materialize_fixings(
-            market,
-            observations,
-            old_date,
-            new_date,
-        )
+        finstack_quant_cashflows::fixings::materialize_fixings(market, &required, &projections)
     })
     .map(PyMarketContext::from_inner)
     .map_err(core_to_py)

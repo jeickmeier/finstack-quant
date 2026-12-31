@@ -91,7 +91,9 @@ fn test_ecf_sweep_basic() {
                     )
                     .issue_date(issue)
                     .maturity(maturity)
-                    .rate(RateSpec::Fixed { rate: 0.05 })
+                    .rate(RateSpec::Fixed {
+                        rate: rust_decimal::Decimal::new(5, 2),
+                    })
                     .frequency(Tenor::quarterly())
                     .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
                     .day_count(DayCount::Act360)
@@ -211,7 +213,7 @@ mod period_flow_waterfall_integration {
     use crate::builder::ModelBuilder;
     use crate::evaluator::{Evaluator, ObservationCutoff};
     use crate::types::{AmountOrScalar, FinancialStatementInstrument};
-    use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+    use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
     use finstack_quant_core::cashflow::CFKind;
     use finstack_quant_core::cashflow::{CashFlow, CashFlowParams};
     use finstack_quant_core::currency::Currency;
@@ -224,11 +226,17 @@ mod period_flow_waterfall_integration {
     fn schedule(flows: Vec<CashFlow>, notional: f64, issue_date: Date) -> CashFlowSchedule {
         CashFlowSchedule::from_flows(
             flows,
-            Notional::par(notional, Currency::USD).expect("valid notional fixture"),
-            DayCount::Act365F,
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: issue_date,
+                balance: finstack_quant_core::money::Money::new(notional, Currency::USD)
+                    .expect("valid notional fixture"),
+                through_date: time::macros::date!(2035 - 12 - 31),
+            }),
             CashFlowMeta {
                 issue_date: Some(issue_date),
-                ..CashFlowMeta::default()
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )
         .expect("valid schedule fixture")
@@ -294,6 +302,7 @@ mod period_flow_waterfall_integration {
             finstack_quant_valuations::instruments::fixed_income::bond::Bond::from_cashflows(
                 "TL-1",
                 instrument,
+                finstack_quant_core::dates::DayCount::Act365F,
                 finstack_quant_core::math::Compounding::SEMI_ANNUAL,
                 "USD-OIS",
                 None,

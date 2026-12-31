@@ -8,7 +8,7 @@ use crate::revolving_credit::cashflow_engine::{CashflowEngine, PathAwareCashflow
 use crate::revolving_credit::schedule_projection::resolve_fixings;
 use crate::revolving_credit::types::{DrawRepaySpec, RevolvingCredit, RevolvingCreditMcRun};
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
-use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows};
+
 use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -124,7 +124,14 @@ fn add_closing_balances(
             totals.insert(date, prior);
         }
     }
-    *opening_sum = opening_sum.checked_add(schedule.get_notional().initial)?;
+    *opening_sum = opening_sum.checked_add(
+        schedule
+            .get_opening()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("tracked principal required".into())
+            })?
+            .balance,
+    )?;
     let dates: Vec<_> = totals.keys().copied().collect();
     for (total, stock) in totals
         .values_mut()
@@ -261,7 +268,7 @@ impl RevolvingCreditPricer {
         );
         let mut order: Vec<Key> = Vec::new();
         let mut buckets: FxHashMap<Key, ExpectedFlow> = FxHashMap::default();
-        Self::visit_monte_carlo_paths(
+        let engine = Self::visit_monte_carlo_paths(
             facility,
             market,
             as_of,
@@ -270,7 +277,16 @@ impl RevolvingCreditPricer {
             |path| Ok(path.schedule),
             |schedule, _, _| {
                 count += 1;
-                opening.get_or_insert(schedule.get_notional().initial);
+                opening.get_or_insert(
+                    schedule
+                        .get_opening()
+                        .ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(
+                                "tracked principal required".into(),
+                            )
+                        })?
+                        .balance,
+                );
                 add_closing_balances(&mut totals, &mut opening_sum, &schedule)?;
                 for cf in schedule.get_flows() {
                     let key = (
@@ -345,21 +361,23 @@ impl RevolvingCreditPricer {
             .map(CashFlowParams::build)
             .collect::<Result<_>>()?;
 
-        schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            facility.day_count,
-            ScheduleBuildOpts {
-                notional_hint: Some(opening),
-                meta: CashFlowMeta {
-                    overnight_coupons: Vec::new(),
-                    untracked_principal: false,
-                    projected_fixings: Vec::new(),
-                    representation: CashflowRepresentation::Projected,
-                    calendar_ids: Vec::new(),
-                    commitment: Some(facility.commitment),
-                    issue_date: Some(facility.issue_date),
-                    maturity: None,
-                },
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: as_of,
+                balance: opening,
+                through_date: facility.maturity.max(as_of),
+            }),
+            CashFlowMeta {
+                coupon_calculations: Vec::new(),
+                retained_fixings: None,
+                overnight_coupons: Vec::new(),
+                projected_fixings: engine.projected_term_fixings()?,
+                representation: CashflowRepresentation::Projected,
+                calendar_ids: Vec::new(),
+                commitment: Some(facility.commitment),
+                issue_date: Some(facility.issue_date),
+                maturity: None,
             },
         )
     }
@@ -396,15 +414,15 @@ impl RevolvingCreditPricer {
     /// * `visit` - Ordered reduction of each mapped result.
     /// * `map_schedule` - Converts each generated schedule into its retained
     ///   output, without changing the simulation's draw or collection order.
-    fn visit_monte_carlo_paths<T: Send>(
-        facility: &RevolvingCredit,
-        market: &MarketContext,
+    fn visit_monte_carlo_paths<'a, T: Send>(
+        facility: &'a RevolvingCredit,
+        market: &'a MarketContext,
         as_of: Date,
         run: &RevolvingCreditMcRun,
         recorder: Option<&mut PathRecorder>,
         map_schedule: impl Fn(PathAwareCashflowSchedule) -> Result<T> + Send + Sync,
         mut visit: impl FnMut(T, Option<Box<CapturedPath>>, Option<&mut PathRecorder>) -> Result<()>,
-    ) -> Result<()> {
+    ) -> Result<CashflowEngine<'a>> {
         let stoch_spec = match &facility.draw_repay_spec {
             DrawRepaySpec::Stochastic(spec) => spec.as_ref(),
             DrawRepaySpec::Deterministic(_) => {
@@ -504,7 +522,8 @@ impl RevolvingCreditPricer {
                 }
                 Ok(())
             },
-        )
+        )?;
+        Ok(engine)
     }
 
     /// Monte Carlo pricing with explicit sampling settings.

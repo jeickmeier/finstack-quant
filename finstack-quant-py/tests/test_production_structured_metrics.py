@@ -33,11 +33,11 @@ def test_cox_pool_prices_annual_intensities_above_one() -> None:
         frequency={"unit": "months", "count": 1},
         first_payment_date=maturity,
         maturity=maturity,
-        recovery_spec={"rate": 0, "recovery_lag": 0},
+        recovery_spec={"curve": "constant", "rate": 0, "lag_months": 0},
     )
     spec["pool"]["assets"][0].update(maturity=maturity, rate=0)
     note = spec["tranches"]["tranches"][0]
-    note.update(maturity=maturity, coupon={"fixed": {"rate": 0}})
+    note.update(maturity=maturity, coupon={"fixed": {"rate": "0"}})
     # Offline exponential survival at 1/12 year on USD 100m face.
     # USD 0.0001 is one trillionth of face, the original fractional tolerance.
     for hazard, expected_loss in [

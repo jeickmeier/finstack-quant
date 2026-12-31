@@ -477,17 +477,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for DollarRoll {
                 );
             }
         }
-        let schedule = finstack_quant_cashflows::schedule_from_classified_flows(
+        let schedule = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            finstack_quant_core::dates::DayCount::Act365F,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(self.notional),
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                    ..Default::default()
-                },
-            },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+            ),
         )?;
         Ok(schedule)
     }
@@ -616,7 +611,7 @@ mod tests {
             .expect("market");
 
         let flows = roll
-            .dated_cashflows(&market, as_of)
+            .get_settlements(&market, as_of, as_of, true)
             .expect("settlement schedule should build");
 
         let front = roll.effective_front_settlement_date().expect("front");

@@ -30,10 +30,10 @@ test('Cox pool pricing distinguishes annual intensities above one', () => {
     frequency: { unit: 'months', count: 1 },
     first_payment_date: maturity,
     maturity,
-    recovery_spec: { rate: 0, recovery_lag: 0 },
+    recovery_spec: { curve: 'constant', rate: 0, lag_months: 0 },
   });
   Object.assign(spec.pool.assets[0], { maturity, rate: 0 });
-  Object.assign(spec.tranches.tranches[0], { maturity, coupon: { fixed: { rate: 0 } } });
+  Object.assign(spec.tranches.tranches[0], { maturity, coupon: { fixed: { rate: '0' } } });
   // Exponential survival at 1/12 year on USD 100m face, calculated offline.
   // USD 0.0001 is one trillionth of face.
   for (const [baseHazard, expected] of [

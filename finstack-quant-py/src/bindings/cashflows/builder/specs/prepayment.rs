@@ -50,14 +50,14 @@ impl PyPrepaymentModelSpec {
         Self::checked(PrepaymentModelSpec::psa(speed_multiplier))
     }
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.prepayment", "PrepaymentModelSpec.cmbs_with_lockout")]
+    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.prepayment", "PrepaymentModelSpec.lockout")]
     #[staticmethod]
     #[pyo3(text_signature = "(lockout_months, post_lockout_cpr)")]
-    fn cmbs_with_lockout(
+    fn lockout(
         #[pyo3(from_py_with = integer)] lockout_months: u32,
         #[pyo3(from_py_with = real)] post_lockout_cpr: f64,
     ) -> PyResult<Self> {
-        Self::checked(PrepaymentModelSpec::cmbs_with_lockout(
+        Self::checked(PrepaymentModelSpec::lockout(
             lockout_months,
             post_lockout_cpr,
         ))
@@ -72,9 +72,9 @@ impl PyPrepaymentModelSpec {
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.prepayment", "PrepaymentModelSpec.vector")]
     #[staticmethod]
-    #[pyo3(text_signature = "(monthly_cpr)")]
-    fn vector(#[pyo3(from_py_with = reals)] monthly_cpr: Vec<f64>) -> PyResult<Self> {
-        Self::checked(PrepaymentModelSpec::vector(monthly_cpr))
+    #[pyo3(text_signature = "(annual_cpr)")]
+    fn vector(#[pyo3(from_py_with = reals)] annual_cpr: Vec<f64>) -> PyResult<Self> {
+        Self::checked(PrepaymentModelSpec::vector(annual_cpr))
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.prepayment", "PrepaymentModelSpec.validate")]
@@ -84,9 +84,9 @@ impl PyPrepaymentModelSpec {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.prepayment", "PrepaymentModelSpec.smm")]
-    #[pyo3(text_signature = "($self, seasoning_months)")]
-    fn smm(&self, #[pyo3(from_py_with = integer)] seasoning_months: u32) -> PyResult<f64> {
-        self.inner.smm(seasoning_months).map_err(core_to_py)
+    #[pyo3(text_signature = "($self, month)")]
+    fn smm(&self, #[pyo3(from_py_with = integer)] month: u32) -> PyResult<f64> {
+        self.inner.smm(month).map_err(core_to_py)
     }
 }
 

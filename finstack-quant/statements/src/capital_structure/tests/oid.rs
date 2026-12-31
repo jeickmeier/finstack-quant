@@ -45,7 +45,9 @@ fn loan() -> TermLoan {
     loan.notional_limit = usd(10_000_000);
     loan.issue_date = ISSUE;
     loan.maturity = date!(2028 - 01 - 01);
-    loan.rate = RateSpec::Fixed { rate: 0.08 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(8, 2),
+    };
     loan.frequency = Tenor::annual();
     loan.day_count = DayCount::Thirty360;
     loan.yield_basis = YieldBasis::Act365F;
@@ -229,7 +231,9 @@ fn a_revolver_spreads_its_fee_evenly_and_a_repayment_writes_nothing_off() {
     revolver.drawn = usd(4_000_000);
     revolver.issue_date = ISSUE;
     revolver.maturity = date!(2027 - 01 - 01);
-    revolver.rate = RateSpec::Fixed { rate: 0.05 };
+    revolver.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(5, 2),
+    };
     revolver.draw_repay_spec = DrawRepaySpec::Deterministic(Vec::new());
     revolver.fees = RevolvingCreditFees {
         upfront_fee: Some(UpfrontFee::Amount(usd(100_000))),

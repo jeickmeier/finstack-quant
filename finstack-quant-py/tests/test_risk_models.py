@@ -129,7 +129,7 @@ def test_mortality_conversions(rate: float, monthly: float, annual: float) -> No
 def test_mortality_boundaries() -> None:
     assert annual_to_monthly(3.5e-323) == 5e-324
     assert monthly_to_annual(5e-324) == 6e-323
-    with pytest.raises(RuntimeError, match="too small"):
+    with pytest.raises(RuntimeError, match="positive mortality cannot be resolved"):
         annual_to_monthly(5e-324)
     for convert in (annual_to_monthly, monthly_to_annual):
         assert struct.pack(">d", convert(-0.0)) == bytes(8)
@@ -149,7 +149,7 @@ def _pool(hazard: float, loading: float) -> tuple[StructuredCredit, MarketContex
         maturity=maturity,
         prepayment_spec={"curve": "constant", "cpr": 0.2},
         default_spec={"curve": "constant", "cdr": 0},
-        recovery_spec={"rate": 0, "recovery_lag": 0},
+        recovery_spec={"curve": "constant", "rate": 0, "lag_months": 0},
         stochastic_prepay_spec={
             "model": "factor_correlated",
             "base_spec": {"curve": "constant", "cpr": 0.2},
@@ -166,7 +166,7 @@ def _pool(hazard: float, loading: float) -> tuple[StructuredCredit, MarketContex
         },
     )
     spec["pool"]["assets"][0].update(maturity=maturity, rate=0)
-    spec["tranches"]["tranches"][0].update(maturity=maturity, coupon={"fixed": {"rate": 0}})
+    spec["tranches"]["tranches"][0].update(maturity=maturity, coupon={"fixed": {"rate": "0"}})
     deal = StructuredCredit.from_json(json.dumps(fixture["instrument"]))
     return deal, MarketContext.from_json(json.dumps(fixture["market"]))
 

@@ -82,7 +82,7 @@ fn test_bond_fixed_factory() {
     assert!(matches!(
         &bond.cashflow_spec,
         CashflowSpec::Fixed(spec)
-            if spec.schedule.stub == finstack_quant_core::dates::StubKind::ShortFront
+            if spec.schedule.get_stub() == finstack_quant_core::dates::StubKind::ShortFront
     ));
 }
 
@@ -112,7 +112,7 @@ fn fixed_constructor_preserves_every_stub_policy() {
         .expect("fixed bond");
         assert!(matches!(
             &bond.cashflow_spec,
-            CashflowSpec::Fixed(spec) if spec.schedule.stub == stub
+            CashflowSpec::Fixed(spec) if spec.schedule.get_stub() == stub
         ));
     }
 }
@@ -150,7 +150,7 @@ fn test_bond_with_convention_us_treasury() {
     assert!(matches!(
         &bond.cashflow_spec,
         CashflowSpec::Fixed(spec)
-            if spec.schedule.stub == finstack_quant_core::dates::StubKind::ShortFront
+            if spec.schedule.get_stub() == finstack_quant_core::dates::StubKind::ShortFront
     ));
 }
 
@@ -246,7 +246,7 @@ fn test_bond_with_convention_sets_end_of_month() {
 
     if let CashflowSpec::Fixed(spec) = &bond.cashflow_spec {
         assert!(
-            spec.schedule.end_of_month,
+            spec.schedule.get_grid() == finstack_quant_core::dates::GridMode::EndOfMonth,
             "EOM bonds should enable EOM roll"
         );
     } else {
@@ -420,24 +420,26 @@ fn test_bond_with_calendar() {
     let spec = FixedCouponSpec {
         coupon_type: CouponType::Cash,
         rate: Decimal::try_from(0.05).expect("valid"),
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::semi_annual(),
+        schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::semi_annual(),
 
-            day_count: DayCount::Act365F,
+                day_count: DayCount::Act365F,
 
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                business_day_convention: BusinessDayConvention::ModifiedFollowing,
 
-            calendar_id: "USGS".into(),
+                calendar_id: Some("ficc_gsd".into()),
 
-            stub: StubKind::None,
+                stub: StubKind::None,
 
-            end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
 
-            payment_lag_days: 0,
+                payment_lag_days: 0,
 
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+                adjust_accrual_dates: false,
+            },
+        )
+        .expect("valid schedule conventions"),
     };
 
     let bond = Bond::builder()
@@ -454,9 +456,12 @@ fn test_bond_with_calendar() {
         .expect("should succeed");
 
     if let CashflowSpec::Fixed(s) = &bond.cashflow_spec {
-        assert_eq!(s.schedule.calendar_id, "USGS".to_string());
         assert_eq!(
-            s.schedule.business_day_convention,
+            s.schedule.get_calendar_id().map(|id| id.as_str()),
+            Some("ficc_gsd")
+        );
+        assert_eq!(
+            s.schedule.get_business_day_convention(),
             BusinessDayConvention::ModifiedFollowing
         );
     } else {
@@ -472,24 +477,26 @@ fn test_bond_stub_conventions() {
     let spec_short = FixedCouponSpec {
         coupon_type: CouponType::Cash,
         rate: Decimal::try_from(0.05).expect("valid"),
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::semi_annual(),
+        schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::semi_annual(),
 
-            day_count: DayCount::Act365F,
+                day_count: DayCount::Act365F,
 
-            business_day_convention: BusinessDayConvention::Following,
+                business_day_convention: BusinessDayConvention::Following,
 
-            calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
 
-            stub: StubKind::ShortFront,
+                stub: StubKind::ShortFront,
 
-            end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
 
-            payment_lag_days: 0,
+                payment_lag_days: 0,
 
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+                adjust_accrual_dates: false,
+            },
+        )
+        .expect("valid schedule conventions"),
     };
 
     let bond_short_front = Bond::builder()
@@ -506,31 +513,33 @@ fn test_bond_stub_conventions() {
         .expect("should succeed");
 
     if let CashflowSpec::Fixed(s) = &bond_short_front.cashflow_spec {
-        assert_eq!(s.schedule.stub, StubKind::ShortFront);
+        assert_eq!(s.schedule.get_stub(), StubKind::ShortFront);
     }
 
     // Long back stub
     let spec_long = FixedCouponSpec {
         coupon_type: CouponType::Cash,
         rate: Decimal::try_from(0.05).expect("valid"),
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::semi_annual(),
+        schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::semi_annual(),
 
-            day_count: DayCount::Act365F,
+                day_count: DayCount::Act365F,
 
-            business_day_convention: BusinessDayConvention::Following,
+                business_day_convention: BusinessDayConvention::Following,
 
-            calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
 
-            stub: StubKind::LongBack,
+                stub: StubKind::LongBack,
 
-            end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
 
-            payment_lag_days: 0,
+                payment_lag_days: 0,
 
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+                adjust_accrual_dates: false,
+            },
+        )
+        .expect("valid schedule conventions"),
     };
 
     let bond_long_back = Bond::builder()
@@ -547,7 +556,7 @@ fn test_bond_stub_conventions() {
         .expect("should succeed");
 
     if let CashflowSpec::Fixed(s) = &bond_long_back.cashflow_spec {
-        assert_eq!(s.schedule.stub, StubKind::LongBack);
+        assert_eq!(s.schedule.get_stub(), StubKind::LongBack);
     }
 }
 

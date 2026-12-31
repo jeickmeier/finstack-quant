@@ -27,40 +27,51 @@ class CashFlowBuilder(_FactoryOnly):
     Created only via :meth:`CashFlowSchedule.builder`; there is no direct
     constructor. Every chaining method mutates the builder in place and
     returns that same instance, matching the Rust ``&mut self`` fluent API.
-    Configuration errors on individual calls (e.g. an invalid principal
-    event sign) are deferred and surfaced from :meth:`build`.
+    A rejected configuration leaves the builder unchanged. Every build
+    needs principal, an explicit principal exchange and an amortization rule.
 
     Window boundaries: coupon windows (:meth:`add_fixed_window`,
     :meth:`add_floating_window`, :meth:`fixed_to_float`,
     :meth:`float_margin_steps`) and payment windows
-    (:meth:`add_payment_window`, :meth:`payment_split_program`) all cut the
+    (:meth:`add_payment_window`, :meth:`payment_splits_until`) all cut the
     principal horizon, and coupon dates are generated independently between
-    adjacent cut points. With the default front stub, the coupon dates before
-    an off-cycle boundary roll back from it rather than from issue; with
-    ``StubKind.NONE`` such a boundary is rejected. :meth:`step_up_cf` keeps
-    one full-horizon grid instead. Snap off-cycle dates onto the accrual grid
-    first when coupon dates must not move.
+    adjacent cut points. A front stub rolls each window from its end.
+    An off-cycle cut can move earlier coupons and fails when stubs are
+    prohibited. :meth:`step_up_cf` samples the rate on each raw period
+    start, including new starts introduced by payment windows.
     Adjoining windows must resolve their shared boundary to the same actual
     accrual date. A gap or overlap raises ``ValueError`` at build.
 
     Examples
     --------
+    >>> import finstack_quant.cashflows.builder as cfb
     >>> import datetime
     >>> from decimal import Decimal
     >>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
     >>> from finstack_quant.core.money import Money
     >>> from finstack_quant.core.dates import Tenor
     >>> params = ScheduleParams(
+    ...     stub="short_front",
+    ...     grid="natural",
+    ...     adjust_accrual_dates=False,
     ...     frequency=Tenor.parse("3M"),
     ...     day_count="act_360",
     ...     calendar_id="weekends_only",
     ...     business_day_convention="modified_following",
     ... )
+    >>> from finstack_quant.cashflows.builder import CouponType
     >>> schedule = (
     ...     CashFlowSchedule
     ...     .builder()
-    ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
-    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
+    ...     .principal(
+    ...         Money(1_000_000.0, "USD"),
+    ...         datetime.date(2025, 1, 15),
+    ...         datetime.date(2025, 1, 15),
+    ...         datetime.date(2026, 1, 15),
+    ...     )
+    ...     .principal_exchange(cfb.PrincipalExchange.INITIAL_AND_FINAL)
+    ...     .amortization(cfb.AmortizationSpec.NONE)
+    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params, coupon_type=CouponType.CASH))
     ...     .build()
     ... )
     >>> len(schedule.get_flows())
@@ -70,6 +81,7 @@ class CashFlowBuilder(_FactoryOnly):
     def principal(
         self,
         initial: Money,
+        opening_date: datetime.date,
         issue_date: datetime.date,
         maturity: datetime.date,
     ) -> CashFlowBuilder:
@@ -79,7 +91,9 @@ class CashFlowBuilder(_FactoryOnly):
         Parameters
         ----------
         initial : Money
-            Initial notional amount outstanding at issue.
+            Nonnegative opening balance and principal currency.
+        opening_date : datetime.date
+            Economic date of the opening balance, on or before the issue date.
         issue_date : datetime.date
             Issue date; also the date of the initial funding cashflow.
         maturity : datetime.date
@@ -93,9 +107,8 @@ class CashFlowBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If a date cannot be converted from the supplied value (raised
-            immediately), or *issue_date* is not strictly before *maturity*
-            (deferred and raised from :meth:`build`).
+            If a date is invalid, the opening balance is negative, the opening date
+            follows issue, or maturity is on or before issue.
         """
         ...
 
@@ -105,8 +118,7 @@ class CashFlowBuilder(_FactoryOnly):
 
         Outstanding still starts at the :meth:`principal` initial amount for
         coupon math. Scheduled amortization and explicit principal events
-        still emit. The default is
-        :attr:`PrincipalExchange.INITIAL_AND_FINAL`.
+        still emit. Every build requires an explicit selection.
 
         Parameters
         ----------
@@ -126,6 +138,7 @@ class CashFlowBuilder(_FactoryOnly):
 
         Examples
         --------
+        >>> import finstack_quant.cashflows.builder as cfb
         >>> import datetime
         >>> from decimal import Decimal
         >>> from finstack_quant.cashflows.builder import (
@@ -138,17 +151,27 @@ class CashFlowBuilder(_FactoryOnly):
         >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.core.dates import Tenor
         >>> params = ScheduleParams(
+        ...     stub="short_front",
+        ...     grid="natural",
+        ...     adjust_accrual_dates=False,
         ...     frequency=Tenor.parse("6M"),
         ...     day_count="30_360",
         ...     calendar_id="weekends_only",
         ...     business_day_convention="modified_following",
         ... )
+        >>> from finstack_quant.cashflows.builder import CouponType
         >>> schedule = (
         ...     CashFlowSchedule
         ...     .builder()
-        ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
+        ...     .principal(
+        ...         Money(1_000_000.0, "USD"),
+        ...         datetime.date(2025, 1, 15),
+        ...         datetime.date(2025, 1, 15),
+        ...         datetime.date(2026, 1, 15),
+        ...     )
+        ...     .amortization(cfb.AmortizationSpec.NONE)
         ...     .principal_exchange(PrincipalExchange.NONE)
-        ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
+        ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params, coupon_type=CouponType.CASH))
         ...     .build()
         ... )
         >>> all(cf.kind != CFKind.NOTIONAL for cf in schedule.get_flows())
@@ -173,9 +196,8 @@ class CashFlowBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the amortization schedule is inconsistent with the
-            principal set via :meth:`principal`. The error is deferred and
-            raised from :meth:`build`.
+            If the amortization terms are invalid. The build also checks
+            currency, horizon and coupon boundary constraints.
         """
         ...
 
@@ -214,16 +236,10 @@ class CashFlowBuilder(_FactoryOnly):
             flow ``kind`` and signed balance change ``delta``. Dates accept
             ``datetime.date`` or ISO strings. Use ``Money`` or its wire dict
             in the principal currency, positive for draws and negative for
-            repayments. Optional ``settlement_cash`` is positive for receipts
-            and negative for outflows. It defaults to ``-delta`` for draws
-            and repayments. PIK and write-downs require zero cash and equal
-            dates. A zero balance change permits a cash-only exchange.
-
-            Set ``cap_to_outstanding`` (default ``False``) to reduce a repayment
-            above the outstanding balance, with its cash leg, to that balance.
-            A repayment within the balance keeps its cash, including a
-            premium. Uncapped changes on the same economic date precede capped
-            repayments in input order.
+            repayments. Supply signed settlement ``cash`` in the same currency,
+            positive for receipts and negative for outflows. A zero change
+            permits a cash-only exchange. PIK and write-downs require zero
+            cash and equal dates. Same-day changes are applied together.
             For ``"pre_payment"``,
             ``application_order`` overrides the builder's order with
             ``"inverse_order"``, ``"pro_rata"`` or ``"forward_order"``.
@@ -236,10 +252,9 @@ class CashFlowBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the event is malformed or contains unknown fields. At
-            :meth:`build`, the builder rejects non-principal kinds, invalid
-            balance or settlement directions, invalid noncash dates, currency
-            mismatches and negative closing balances.
+            If fields are missing or unknown, the kind cannot carry principal,
+            amounts use different currencies or noncash terms are invalid.
+            Building rejects currency and horizon mismatches and negative balances.
         TypeError
             If a field cannot be converted to its wire representation.
         """
@@ -262,9 +277,7 @@ class CashFlowBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the coupon schedule cannot be generated between the
-            principal's issue and maturity dates. The error is deferred
-            and raised from :meth:`build`.
+            If the coupon terms, dates, split or calendar are invalid.
         """
         ...
 
@@ -285,9 +298,7 @@ class CashFlowBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the coupon schedule cannot be generated between the
-            principal's issue and maturity dates. The error is deferred
-            and raised from :meth:`build`.
+            If the coupon terms, dates, split or calendar are invalid.
         """
         ...
 
@@ -308,9 +319,7 @@ class CashFlowBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the coupon schedule cannot be generated between the
-            principal's issue and maturity dates. The error is deferred
-            and raised from :meth:`build`.
+            If the coupon terms, dates, split or calendar are invalid.
         """
         ...
 
@@ -331,8 +340,7 @@ class CashFlowBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If a periodic fee's schedule cannot be generated. The error is
-            deferred and raised from :meth:`build`.
+            If a periodic fee's schedule cannot be generated.
         """
         ...
 
@@ -367,8 +375,7 @@ class CashFlowBuilder(_FactoryOnly):
         ------
         ValueError
             If *start* is not strictly before *end*, or the coupon
-            schedule cannot be generated over the window. The error is
-            deferred and raised from :meth:`build`.
+            schedule cannot be generated over the window.
         """
         ...
 
@@ -403,8 +410,7 @@ class CashFlowBuilder(_FactoryOnly):
         ------
         ValueError
             If *start* is not strictly before *end*, or the coupon
-            schedule cannot be generated over the window. The error is
-            deferred and raised from :meth:`build`.
+            schedule cannot be generated over the window.
         """
         ...
 
@@ -438,12 +444,11 @@ class CashFlowBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If *start* is not strictly before *end*. The error is deferred
-            and raised from :meth:`build`.
+            If *start* is not strictly before *end*.
         """
         ...
 
-    def payment_split_program(
+    def payment_splits_until(
         self,
         steps: list[tuple[datetime.date, CouponType]],
     ) -> CashFlowBuilder:
@@ -467,8 +472,7 @@ class CashFlowBuilder(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the step dates are not strictly increasing. The error is
-            deferred and raised from :meth:`build`.
+            If the step dates are not strictly increasing.
         """
         ...
 
@@ -503,8 +507,7 @@ class CashFlowBuilder(_FactoryOnly):
         ------
         ValueError
             If ``switch`` is outside the principal horizon or a coupon
-            schedule cannot be generated. The error is deferred and
-            raised from :meth:`build`.
+            schedule cannot be generated.
         """
         ...
 
@@ -539,7 +542,7 @@ class CashFlowBuilder(_FactoryOnly):
         ValueError
             If step dates are not strictly increasing, a step lies outside
             the principal horizon, or a coupon schedule cannot be generated.
-            The error is deferred and raised from :meth:`build`.
+
         """
         ...
 
@@ -574,8 +577,7 @@ class CashFlowBuilder(_FactoryOnly):
             If required inputs are missing, such as an unset principal or a
             forward curve needed for projection.
         ValueError
-            If a spec or date validation fails, including any deferred
-            error recorded by an earlier fluent call or a negative reset lag.
+            If the program is incomplete, contains overlapping coupons, or fails date validation.
             Invalid accrual grids include end-of-month rolling with either
             IMM rule, ACT/ACT ICMA with third-Wednesday IMM, and a plain
             ACT/ACT ICMA end-of-month grid whose regular anchor is not month-end.

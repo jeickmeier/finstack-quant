@@ -3,7 +3,6 @@
 use crate::build::CreditBuildCtx;
 use crate::build::spot_date::resolve_spot_date;
 use crate::quotes::CdsTrancheQuote;
-use finstack_quant_cashflows::builder::RollRule;
 use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::dates::is_cds_date;
 use finstack_quant_core::money::Money;
@@ -102,17 +101,17 @@ pub(crate) fn build_cds_tranche_instrument(
 
     tranche_params.index_version = quote.index_version;
 
-    let schedule_params = ScheduleParams {
-        frequency: conv.frequency,
-        day_count: conv.day_count,
-        business_day_convention: conv.business_day_convention,
-        calendar_id: conv.calendar_id.clone().into(),
-        stub: conv.stub,
-        end_of_month: false,
-        payment_lag_days: 0,
-        adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    };
+    let schedule_params =
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+            frequency: conv.frequency,
+            day_count: conv.day_count,
+            business_day_convention: conv.business_day_convention,
+            calendar_id: Some(conv.calendar_id.clone().into()),
+            stub: conv.stub,
+            grid: finstack_quant_core::dates::GridMode::Natural,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+        })?;
 
     // Quote-built tranches are constructed as buy-protection (pay premium),
     // the standard orientation for calibration instruments.

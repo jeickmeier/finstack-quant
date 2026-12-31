@@ -275,12 +275,20 @@ mod tests {
             {
                 match &mut cashflow_spec {
                     CashflowSpec::Fixed(spec) => {
-                        spec.schedule.business_day_convention = convention;
-                        spec.schedule.payment_lag_days = lag;
+                        spec.schedule
+                            .update(|input| input.business_day_convention = convention)
+                            .expect("valid schedule update");
+                        spec.schedule
+                            .update(|input| input.payment_lag_days = lag)
+                            .expect("valid schedule update");
                     }
                     CashflowSpec::Floating(spec) => {
-                        spec.schedule.business_day_convention = convention;
-                        spec.schedule.payment_lag_days = lag;
+                        spec.schedule
+                            .update(|input| input.business_day_convention = convention)
+                            .expect("valid schedule update");
+                        spec.schedule
+                            .update(|input| input.payment_lag_days = lag)
+                            .expect("valid schedule update");
                     }
                     _ => unreachable!("fixture contains only fixed/floating coupons"),
                 }

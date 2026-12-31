@@ -47,8 +47,9 @@ which generate the whole `impl Instrument`; that is why
 ## 4. Cashflows
 
 Implement `finstack_quant_cashflows::CashflowScheduleSource`; `CashflowProvider`
-is blanket-implemented from it. A product whose waterfall is intentionally
-empty uses `impl_empty_cashflow_provider!(Foo, representation)`.
+is blanket-implemented from it. The default schedule implementation returns an
+unsupported error for an unmodeled payoff. A product with an explicitly empty
+event scope can use `impl_empty_cashflow_provider!(Foo, CashflowRepresentation::NoResidual)`.
 
 ## 5. Pricer and metrics registration
 

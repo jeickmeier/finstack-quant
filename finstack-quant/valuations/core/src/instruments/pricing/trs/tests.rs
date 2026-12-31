@@ -101,17 +101,17 @@ fn act365l_financing_coupons_preserve_actual_periods_and_the_pv_spread_identity(
         let schedule = TrsScheduleSpec::from_params(
             start,
             end,
-            ScheduleParams {
+            ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency,
                 day_count: DayCount::Act365L,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
         );
         let disc = DiscountCurve::builder("DISC")
             .base_date(as_of)
@@ -227,17 +227,17 @@ fn trs_total_return_leg_preserves_small_residual_after_large_cancelling_periods(
     let schedule = TrsScheduleSpec::from_params(
         as_of,
         end,
-        ScheduleParams {
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::monthly(),
             day_count: DayCount::Act365F,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: StubKind::None,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+        })
+        .expect("valid schedule conventions"),
     );
 
     let disc = DiscountCurve::builder(CurveId::new("DISC"))
@@ -275,17 +275,17 @@ fn trs_total_return_leg_uses_curve_df_between_dates() {
     let schedule = TrsScheduleSpec::from_params(
         start,
         end,
-        ScheduleParams {
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::quarterly(),
             day_count: DayCount::Act365F,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: StubKind::None,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+        })
+        .expect("valid schedule conventions"),
     );
 
     let disc = DiscountCurve::builder(CurveId::new("DISC"))
@@ -322,17 +322,17 @@ fn trs_financing_leg_uses_curve_clock_and_contractual_accrual() {
     let schedule = TrsScheduleSpec::from_params(
         start,
         end,
-        ScheduleParams {
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::quarterly(),
             day_count: DayCount::Act365F,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: StubKind::None,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+        })
+        .expect("valid schedule conventions"),
     );
 
     let disc = DiscountCurve::builder(CurveId::new("DISC"))
@@ -448,17 +448,17 @@ fn trs_financing_leg_ois_in_progress_splices_realized_and_projected() {
     let schedule = TrsScheduleSpec::from_params(
         period_start,
         period_end,
-        ScheduleParams {
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::monthly(),
             day_count: DayCount::Act365F,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: StubKind::ShortBack,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+        })
+        .expect("valid schedule conventions"),
     );
 
     let financing = FinancingLegSpec {
@@ -650,7 +650,7 @@ fn trs_term_rate_period_resetting_on_valuation_date_uses_published_fixing_or_pro
     let expected = 0.050_317_307_618_303_16;
     assert!((projected.rate - expected).abs() < 1e-14);
     assert_eq!(projected.fixings.len(), 1);
-    assert_eq!(projected.fixings[0].date, as_of);
+    assert_eq!(projected.fixings[0].date(), as_of);
 }
 
 #[test]
@@ -689,7 +689,7 @@ fn trs_registered_term_financing_fixes_its_reset_lag_early_and_projects_from_per
     let projected = financing_period_projection(&leg, period_start, period_end, year_fraction)
         .expect("projection");
     assert_eq!(projected.fixings.len(), 1);
-    assert_eq!(projected.fixings[0].date, date(2026, 7, 28));
+    assert_eq!(projected.fixings[0].date(), date(2026, 7, 28));
     // 92 ACT/360 days beginning July 30, 4.3% continuous projection.
     let expected = 0.043_237_128_909_534_71;
     assert!((projected.rate - expected).abs() < 1e-14);
@@ -703,17 +703,17 @@ fn trs_unshifted_overnight_matches_term_and_exceeds_lookback_on_upward_curve() {
     let schedule = TrsScheduleSpec::from_params(
         start,
         end,
-        ScheduleParams {
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::quarterly(),
             day_count: DayCount::Act365F,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: StubKind::None,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+        })
+        .expect("valid schedule conventions"),
     );
 
     let disc = DiscountCurve::builder(CurveId::new("DISC"))
@@ -837,17 +837,17 @@ fn par_spread_bp_rejects_currency_mismatch() {
     let schedule = TrsScheduleSpec::from_params(
         as_of,
         end,
-        ScheduleParams {
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::quarterly(),
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "usny".into(),
+            calendar_id: Some("usny".into()),
             stub: StubKind::None,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+        })
+        .expect("valid schedule conventions"),
     );
     let financing = FinancingLegSpec {
         discount_curve_id: CurveId::new("USD-OIS"),

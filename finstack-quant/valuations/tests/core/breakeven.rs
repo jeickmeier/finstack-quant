@@ -1,6 +1,4 @@
 //! Breakeven spread widening over built-in instruments.
-
-use finstack_quant_cashflows::builder::RollRule;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
@@ -263,17 +261,17 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
             500.0,
         )
         .expect("params");
-        let sched = ScheduleParams {
+        let sched = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             stub: StubKind::ShortBack,
             frequency: Tenor::quarterly(),
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only".into(),
-            end_of_month: false,
+            calendar_id: Some("weekends_only".into()),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        };
+        })
+        .expect("valid schedule conventions");
         let mut tranche = CdsTranche::new(
             "CDX_IG42_3_7_5Y",
             &params,

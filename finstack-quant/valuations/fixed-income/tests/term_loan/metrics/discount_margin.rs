@@ -41,7 +41,7 @@ fn build_floating_loan(
         .maturity(maturity)
         .rate(RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR".into(),
-            forward_curve_id: CurveId::from("USD-SOFR"),
+            forward_curve_id: Some(CurveId::from("USD-SOFR")),
             spread_bp: Decimal::from(250),
             gearing: Decimal::from(1),
             gearing_includes_spread: true,
@@ -49,16 +49,15 @@ fn build_floating_loan(
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: Some(
+                finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
+            ),
             reset_lag_days: 0,
             fixing_calendar_id: Some("weekends_only".into()),
-            compounding: Some(
+            compounding:
                 finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
                     lookback_days: 0,
                 },
-            ),
             overnight_basis: None,
             index_day_count: None,
         }))
@@ -235,7 +234,7 @@ fn quoted_loan(
         .maturity(maturity)
         .rate(RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR".into(),
-            forward_curve_id: CurveId::from("USD-SOFR"),
+            forward_curve_id: Some(CurveId::from("USD-SOFR")),
             spread_bp: Decimal::from(250),
             gearing: Decimal::from(1),
             gearing_includes_spread: true,
@@ -243,16 +242,15 @@ fn quoted_loan(
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: Some(
+                finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
+            ),
             reset_lag_days: 0,
             fixing_calendar_id: Some("weekends_only".into()),
-            compounding: Some(
+            compounding:
                 finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
                     lookback_days: 0,
                 },
-            ),
             overnight_basis: None,
             index_day_count: None,
         }))
@@ -400,7 +398,9 @@ fn an_assumed_life_past_maturity_is_unavailable() {
 fn a_fixed_rate_loan_has_no_assumed_life_margin() {
     let as_of = date!(2025 - 01 - 01);
     let mut loan = quoted_loan(date!(2031 - 01 - 01), 98.0, AmortizationSpec::None, 2);
-    loan.rate = RateSpec::Fixed { rate: 0.07 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(7, 2),
+    };
     for metric in [MetricId::DiscountMargin, MetricId::Dm3y, MetricId::Dm4y] {
         let error = loan
             .price_with_metrics(

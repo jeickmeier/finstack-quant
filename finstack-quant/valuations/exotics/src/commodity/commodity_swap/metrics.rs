@@ -67,17 +67,17 @@ impl MetricCalculator for DeltaCalculator {
         for period in swap
             .periods()?
             .into_iter()
-            .filter(|p| p.payment_date >= context.as_of)
+            .filter(|p| p.get_payment_date() >= context.as_of)
         {
             let (obs_start, obs_end) = swap.shifted_observation_window(&period)?;
             let (projected, total) = crate::commodity::averaging::business_day_observation_weights(
                 &is_business_day,
                 obs_start,
                 obs_end,
-                period.accrual_end == swap.maturity,
+                period.get_accrual_end() == swap.maturity,
                 context.as_of,
             )?;
-            let df_pay = disc.df_between_dates(context.as_of, period.payment_date)?;
+            let df_pay = disc.df_between_dates(context.as_of, period.get_payment_date())?;
             delta += float_sign * swap.quantity * df_pay * (projected as f64 / total as f64);
         }
         Ok(delta)

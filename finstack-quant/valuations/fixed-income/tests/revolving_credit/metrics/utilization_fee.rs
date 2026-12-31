@@ -23,7 +23,9 @@ fn test_utilization_fee_above_threshold() {
         .drawn(Money::new(8_000_000.0, Currency::USD).expect("valid money fixture")) // 80% > threshold
         .issue_date(as_of)
         .maturity(date!(2026 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())

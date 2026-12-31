@@ -26,7 +26,7 @@ use time::macros::date;
 fn sofr_rate(spread_bp: Decimal) -> FloatingRateSpec {
     FloatingRateSpec {
         index_id: "USD-SOFR".into(),
-        forward_curve_id: "USD-SOFR".into(),
+        forward_curve_id: Some("USD-SOFR".into()),
         spread_bp,
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -34,12 +34,10 @@ fn sofr_rate(spread_bp: Decimal) -> FloatingRateSpec {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: Some(OvernightIndexConstraintApplication::Daily),
         reset_lag_days: 0,
         fixing_calendar_id: Some("sofr".into()),
-        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
         overnight_basis: Some(DayCount::Act360),
         index_day_count: None,
     }
@@ -95,7 +93,9 @@ fn semiannual_loan(coupon_type: CouponType) -> TermLoan {
     loan.notional_limit = usd(100.0);
     loan.issue_date = date!(2025 - 01 - 01);
     loan.maturity = date!(2026 - 01 - 01);
-    loan.rate = RateSpec::Fixed { rate: 0.10 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(10, 2),
+    };
     loan.frequency = Tenor::semi_annual();
     loan.day_count = DayCount::Thirty360;
     loan.business_day_convention = BusinessDayConvention::Unadjusted;
@@ -164,10 +164,7 @@ fn a_term_loan_coupon_accrues_on_the_dated_principal() {
 /// coupon: 3 of cash and 1 capitalized, which the next coupon earns on.
 #[test]
 fn the_cash_pik_split_applies_once_to_the_rebuilt_coupon() {
-    let loan = semiannual_loan(CouponType::Split {
-        cash_fraction: dec!(0.75),
-        pik_fraction: dec!(0.25),
-    });
+    let loan = semiannual_loan(CouponType::split(dec!(0.75)).expect("cash share"));
     let rebuilt = loan
         .cashflow_schedule_with_adjustments(
             &MarketContext::new(),
@@ -389,10 +386,8 @@ fn a_term_loan_rejects_postings_it_cannot_apply() {
 /// sized on what remains and the loan redeems to zero.
 #[test]
 fn a_capitalizing_loan_amortizes_what_remains_after_a_posting() {
-    let mut loan = semiannual_loan(CouponType::Split {
-        cash_fraction: rust_decimal::Decimal::new(5, 1),
-        pik_fraction: rust_decimal::Decimal::new(5, 1),
-    });
+    let mut loan =
+        semiannual_loan(CouponType::split(rust_decimal::Decimal::new(5, 1)).expect("cash share"));
     loan.frequency = Tenor::quarterly();
     loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
         fraction: rust_decimal::Decimal::new(3, 1),
@@ -460,7 +455,9 @@ fn revolver(events: Vec<DrawRepayEvent>) -> RevolvingCredit {
     facility.drawn = usd(100.0);
     facility.issue_date = date!(2025 - 01 - 01);
     facility.maturity = date!(2026 - 01 - 01);
-    facility.rate = RateSpec::Fixed { rate: 0.08 };
+    facility.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(8, 2),
+    };
     facility.day_count = DayCount::Act360;
     facility.frequency = Tenor::quarterly();
     facility.fees = RevolvingCreditFees::flat(50.0, 25.0, 0.0).expect("fees");
@@ -563,32 +560,31 @@ fn a_swept_revolver_rebuilds_interest_and_balance_fees() {
     assert_close(commitment_fee, 0.15);
     assert_close(usage_fee, 0.05);
 
-    // Interest earned before the posting is a row of its own with its own
-    // accrual dates, so accrued interest at a later date keeps it whole.
-    let mut slices: Vec<_> = rebuilt
-        .get_flows()
-        .iter()
-        .filter(|flow| flow.get_kind() == CFKind::Fixed && flow.get_date() == first)
-        .map(|flow| {
-            let accrual = flow.get_accrual().as_ref().expect("accrual dates");
-            (
-                accrual.get_start(),
-                accrual.get_end(),
-                flow.get_amount().amount(),
-            )
-        })
-        .collect();
-    slices.sort_by_key(|slice| slice.0);
-    assert_eq!(slices.len(), 2, "{slices:?}");
-    assert_eq!((slices[0].0, slices[0].1), (as_of, date!(2025 - 02 - 15)));
-    assert_close(slices[0].2, 1.0);
-    assert_eq!(slices[1].0, date!(2025 - 02 - 15));
-    assert_close(slices[1].2, 0.6);
+    // The payment is a single original cash coupon. The payoff owner
+    // separately retains the 45 days earned before the principal change.
+    let mut coupons = rebuilt.coupons().filter(|flow| flow.get_date() == first);
+    let coupon = coupons.next().expect("quarterly coupon");
+    assert!(coupons.next().is_none());
+    let period = coupon.get_accrual().as_ref().expect("original period");
+    assert_eq!(
+        (period.get_start(), period.get_end()),
+        (as_of, date!(2025 - 04 - 01))
+    );
+    assert_close(coupon.get_amount().amount(), 1.6);
+    let earned_at_posting =
+        finstack_quant_valuations_core::instruments::Instrument::earned_cash_interest(
+            &facility,
+            &rebuilt,
+            date!(2025 - 02 - 15),
+        )
+        .expect("earned cash before the sweep");
+    assert_close(earned_at_posting.amount(), 1.0);
     let cutoff = date!(2025 - 03 - 02);
-    let quoted = finstack_quant_cashflows::accrual::accrued_interest_amount(
+    let quoted = finstack_quant_cashflows::accrual::accrued_interest(
         &rebuilt,
         cutoff,
-        &Default::default(),
+        finstack_quant_core::currency::Currency::USD,
+        &[],
     )
     .expect("cash quote");
     // The quote prorates the coupon over 60 of 90 days. Earned cash
@@ -725,16 +721,15 @@ fn a_revolver_rejects_postings_it_cannot_apply() {
 fn a_dated_coupon_election_splits_the_coupons_it_covers() {
     use finstack_quant_valuations_fixed_income::loan_terms::CouponElection;
     let mut loan = semiannual_loan(CouponType::Cash);
-    loan.rate = RateSpec::Fixed { rate: 0.20 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(20, 2),
+    };
     let market = MarketContext::new();
     assert_eq!(
         loan.coupon_period_starts().expect("coupon grid"),
         vec![date!(2025 - 01 - 01), date!(2025 - 07 - 01)]
     );
-    let split = CouponType::Split {
-        cash_fraction: dec!(0.6),
-        pik_fraction: dec!(0.4),
-    };
+    let split = CouponType::split(dec!(0.6)).expect("cash share");
     let rebuilt = loan
         .cashflow_schedule_with_adjustments(
             &market,
@@ -790,8 +785,8 @@ fn a_scheduled_sofr_revolver_earns_only_observations_through_the_reporting_date(
     facility.drawn = facility.commitment;
     facility.calendar_id = Some("weekends_only".into());
     facility.business_day_convention = BusinessDayConvention::Unadjusted;
-    let mut spec = sofr_rate(0.into());
-    spec.reset_frequency = Tenor::monthly();
+    let spec = sofr_rate(0.into());
+
     facility.frequency = Tenor::monthly();
     facility.rate = RateSpec::Floating(spec);
     let cutoff = date!(2025 - 03 - 17);
@@ -846,9 +841,9 @@ fn a_shifted_sofr_revolver_earns_each_fixing_with_its_first_day() {
     facility.business_day_convention = BusinessDayConvention::Unadjusted;
     facility.frequency = Tenor::monthly();
     let mut spec = sofr_rate(0.into());
-    spec.reset_frequency = Tenor::monthly();
-    spec.compounding =
-        Some(FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 });
+
+    spec.compounding = FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 };
+    spec.overnight_index_constraints = Some(OvernightIndexConstraintApplication::Daily);
     facility.rate = RateSpec::Floating(spec);
     // SOFR is 2%, except 3% on March 12.
     let first = date!(2025 - 02 - 27);
@@ -915,8 +910,8 @@ fn a_sofr_revolver_drawn_over_a_closure_earns_the_index_on_every_day() {
     facility.commitment = usd(50_000_000.0);
     facility.drawn = usd(10_000_000.0);
     facility.frequency = Tenor::monthly();
-    let mut spec = sofr_rate(0.into());
-    spec.reset_frequency = Tenor::monthly();
+    let spec = sofr_rate(0.into());
+
     facility.rate = RateSpec::Floating(spec);
     let as_of = facility.issue_date;
     let market = MarketContext::new()
@@ -1059,13 +1054,12 @@ fn a_term_revolver_uses_the_benchmark_publication_calendar_at_reset_and_reportin
     facility.business_day_convention = BusinessDayConvention::ModifiedFollowing;
     facility.rate = RateSpec::Floating(FloatingRateSpec {
         index_id: "USD-SOFR-3M".into(),
-        forward_curve_id: "USD-SOFR-3M".into(),
+        forward_curve_id: Some("USD-SOFR-3M".into()),
         reset_lag_days: 0,
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: Some(Tenor::quarterly()),
         fixing_calendar_id: Some("weekends_only".into()),
-        compounding: Some(FloatingLegCompounding::Simple),
+        compounding: FloatingLegCompounding::Simple,
         overnight_basis: None,
+        overnight_index_constraints: None,
         ..sofr_rate(0.into())
     });
     let observed = date!(2025 - 11 - 28);
@@ -1133,7 +1127,9 @@ fn loan_schedule_adjustments_apply_margin_step_cure_pik_premium_draw_stop_and_ac
     let mut loan = semiannual_loan(CouponType::Cash);
     loan.maturity = date!(2027 - 01 - 01);
     loan.frequency = Tenor::semi_annual();
-    loan.rate = RateSpec::Fixed { rate: 0.10 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(10, 2),
+    };
     let market = MarketContext::new();
 
     // 1. +200 bp penalty on 2025-07-01, cured (-200 bp) on 2026-01-01,
@@ -1271,16 +1267,16 @@ fn converted_revolver_keeps_monthly_term_fixings_in_quarterly_coupons() {
     let conversion = date!(2025 - 04 - 02);
     let mut facility = revolver(vec![]);
     facility.issue_date = issue;
+    facility.reset_frequency = Some(Tenor::monthly());
     facility.maturity = date!(2025 - 07 - 02);
     facility.business_day_convention = BusinessDayConvention::ModifiedFollowing;
     facility.rate = RateSpec::Floating(FloatingRateSpec {
         index_id: "USD-SOFR-1M".into(),
-        forward_curve_id: "USD-SOFR-1M".into(),
+        forward_curve_id: Some("USD-SOFR-1M".into()),
         reset_lag_days: 0,
-        reset_frequency: Tenor::monthly(),
-        index_tenor: Some(Tenor::monthly()),
-        compounding: Some(FloatingLegCompounding::Simple),
+        compounding: FloatingLegCompounding::Simple,
         overnight_basis: None,
+        overnight_index_constraints: None,
         ..sofr_rate(dec!(0))
     });
     facility.term_out = Some(RevolverTermOutSpec {
@@ -1296,8 +1292,8 @@ fn converted_revolver_keeps_monthly_term_fixings_in_quarterly_coupons() {
         .get_meta()
         .projected_fixings
         .iter()
-        .filter(|fixing| fixing.series_id == "FIXING:USD-SOFR-1M" && fixing.date >= conversion)
-        .map(|fixing| fixing.date)
+        .filter(|fixing| fixing.index_id() == "USD-SOFR-1M" && fixing.date() >= conversion)
+        .map(|fixing| fixing.date())
         .collect();
     assert_eq!(
         resets,
@@ -1334,12 +1330,11 @@ fn converted_revolver_margin_step_moves_no_coupon_date() {
     let market = MarketContext::new().insert(curve).unwrap();
     let floating = RateSpec::Floating(FloatingRateSpec {
         index_id: "USD-SOFR-3M".into(),
-        forward_curve_id: "USD-SOFR-3M".into(),
+        forward_curve_id: Some("USD-SOFR-3M".into()),
         reset_lag_days: 0,
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
-        compounding: Some(FloatingLegCompounding::Simple),
+        compounding: FloatingLegCompounding::Simple,
         overnight_basis: None,
+        overnight_index_constraints: None,
         ..sofr_rate(dec!(0))
     });
     let coupons = |facility: &RevolvingCredit| -> Vec<(Date, f64)> {
@@ -1355,7 +1350,12 @@ fn converted_revolver_margin_step_moves_no_coupon_date() {
             .map(|flow| (flow.get_date(), flow.get_rate().unwrap()))
             .collect()
     };
-    for rate in [floating, RateSpec::Fixed { rate: 0.04 }] {
+    for rate in [
+        floating,
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(4, 2),
+        },
+    ] {
         facility.rate = rate;
         facility.margin_steps.clear();
         let level = coupons(&facility);
@@ -1681,17 +1681,21 @@ fn an_early_end_keeps_the_rate_fixed_for_the_whole_period() {
     let market = MarketContext::new().insert(curve).expect("market");
     let rate = RateSpec::Floating(FloatingRateSpec {
         index_id: "CUSTOM-FIXED".into(),
-        forward_curve_id: "CUSTOM-FIXED".into(),
-        reset_frequency: Tenor::semi_annual(),
+        forward_curve_id: Some("CUSTOM-FIXED".into()),
         fixing_calendar_id: Some("weekends_only".into()),
-        compounding: Some(FloatingLegCompounding::Simple),
+        compounding: FloatingLegCompounding::Simple,
         overnight_basis: None,
+        overnight_index_constraints: None,
+        index_day_count: Some(DayCount::Thirty360),
         ..sofr_rate(dec!(100))
     });
     let mut loan = semiannual_loan(CouponType::Cash);
     loan.rate = rate.clone();
     let mut facility = revolver(Vec::new());
     facility.rate = rate;
+    if let RateSpec::Floating(spec) = &mut facility.rate {
+        spec.index_day_count = Some(DayCount::Act360);
+    }
     facility.frequency = Tenor::semi_annual();
     let end = date!(2025 - 10 - 01);
     let last_rate = |on_loan: bool, accelerated_maturity| -> f64 {

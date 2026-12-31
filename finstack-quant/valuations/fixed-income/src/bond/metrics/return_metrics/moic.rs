@@ -131,7 +131,8 @@ fn exit_paths(ctx: &MetricContext) -> finstack_quant_core::Result<ExitPaths> {
     let schedule = eff.full_cashflow_schedule(&ctx.curves, ctx.as_of)?;
     let basis = crate::bond::pricing::quote_conversions::RedemptionBasis::new(
         &schedule,
-        &eff.accrual_config(),
+        eff.notional.currency(),
+        &eff.first_ex_dates(&schedule)?,
     )?;
     let exits =
         crate::bond::pricing::quote_conversions::enumerate_exit_paths(&eff, &flows, ctx.as_of)

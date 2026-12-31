@@ -1,6 +1,6 @@
 //! Shared test fixtures and utilities for CDS tranche tests.
 
-use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
+use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -23,17 +23,17 @@ pub fn base_date() -> Date {
 
 /// Standard 5-year maturity date
 fn tranche_schedule() -> ScheduleParams {
-    ScheduleParams {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         stub: finstack_quant_core::dates::StubKind::ShortBack,
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
-        end_of_month: false,
+        calendar_id: Some("weekends_only".into()),
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    })
+    .expect("valid schedule conventions")
 }
 
 /// Create a standard discount curve for testing (USD-OIS)

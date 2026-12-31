@@ -74,13 +74,15 @@ pub(crate) fn bond_coupon_dates(bond: &Bond) -> Result<Vec<(Date, Date, Date)>> 
         bond.issue_date,
         bond.maturity,
         None,
+        None,
+        Some(true),
     ))?
     .into_iter()
     .map(|period| {
         (
-            period.payment_date,
-            period.accrual_start,
-            period.accrual_end,
+            period.get_payment_date(),
+            period.get_accrual_start(),
+            period.get_accrual_end(),
         )
     })
     .collect())
@@ -170,15 +172,16 @@ pub(crate) struct BondModelSchedule {
 /// a model driven by this grid produces a dirty value.
 pub(crate) fn bond_model_schedule(bond: &Bond, as_of: Date) -> Result<BondModelSchedule> {
     let schedule = bond.full_cashflow_schedule(&MarketContext::new(), as_of)?;
-    let ex_coupon = bond.accrual_config().ex_coupon;
+    let ex_coupon = bond.ex_terms();
     let default_rate = bond.cashflow_spec.fixed_coupon_rate().unwrap_or(0.0);
     let mut coupon_flows: Vec<(Date, f64, f64)> = Vec::new();
     for cf in schedule.get_flows() {
         if cf.get_date() <= as_of || !(cf.get_kind().is_coupon() || cf.get_kind() == CFKind::Pik) {
             continue;
         }
-        if let Some(rule) = &ex_coupon
-            && rule.is_ex_coupon(cf.get_date(), as_of)?
+        if cf.get_kind().is_coupon()
+            && let Some(rule) = ex_coupon
+            && rule.is_detached(cf.get_date(), as_of)?
         {
             continue;
         }
@@ -207,10 +210,11 @@ pub(crate) fn bond_model_schedule(bond: &Bond, as_of: Date) -> Result<BondModelS
         coupons.push((model_time(as_of, date), accrual, date));
         coupon_rates.push(rate);
     }
-    let accrued = finstack_quant_cashflows::accrual::accrued_interest_amount(
+    let accrued = crate::bond::pricing::settlement::settlement_accrual(
         &schedule,
         as_of,
-        &bond.accrual_config(),
+        bond.notional.currency(),
+        &bond.first_ex_dates(&schedule)?,
     )?
     .amount();
     Ok(BondModelSchedule {
@@ -372,7 +376,7 @@ mod tests {
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
         edit: impl Fn(&mut finstack_quant_core::cashflow::CashFlowParams),
     ) -> finstack_quant_cashflows::builder::CashFlowSchedule {
-        let (flows, notional, day_count, meta) = schedule.clone().into_parts();
+        let (flows, notional, meta) = schedule.clone().into_parts();
         let flows = flows
             .iter()
             .map(|flow| {
@@ -381,10 +385,8 @@ mod tests {
                 row.build().expect("valid row")
             })
             .collect();
-        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-            flows, notional, day_count, meta,
-        )
-        .expect("valid schedule")
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(flows, notional, meta)
+            .expect("valid schedule")
     }
 
     #[test]
@@ -396,8 +398,12 @@ mod tests {
         )
         .expect("spec");
         if let crate::bond::CashflowSpec::Fixed(spec) = &mut spec {
-            spec.schedule.business_day_convention =
-                finstack_quant_core::dates::BusinessDayConvention::Unadjusted;
+            spec.schedule
+                .update(|input| {
+                    input.business_day_convention =
+                        finstack_quant_core::dates::BusinessDayConvention::Unadjusted
+                })
+                .expect("valid adjustment");
         }
         let bond = Bond::builder()
             .id("ACT365L-MODEL".into())
@@ -460,9 +466,15 @@ mod tests {
         let mut delayed = bond.clone();
         delayed.maturity = date!(2025 - 06 - 01);
         if let crate::bond::CashflowSpec::Fixed(spec) = &mut delayed.cashflow_spec {
-            spec.schedule.business_day_convention =
-                finstack_quant_core::dates::BusinessDayConvention::Following;
-            spec.schedule.payment_lag_days = 3;
+            spec.schedule
+                .update(|input| {
+                    input.business_day_convention =
+                        finstack_quant_core::dates::BusinessDayConvention::Following
+                })
+                .expect("valid adjustment");
+            spec.schedule
+                .update(|input| input.payment_lag_days = 3)
+                .expect("valid schedule update");
         }
         let delayed_model = bond_model_schedule(&delayed, as_of).expect("delayed model schedule");
         assert_eq!(delayed_model.horizon, date!(2025 - 06 - 05));

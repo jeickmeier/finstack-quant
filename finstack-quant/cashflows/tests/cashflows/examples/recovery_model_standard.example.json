@@ -1,7 +1,8 @@
 {
   "schema": "finstack_quant.cashflow/1",
   "recovery_model_spec": {
+    "curve": "constant",
     "rate": 0.40,
-    "recovery_lag": 0
+    "lag_months": 0
   }
 }

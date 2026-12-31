@@ -46,7 +46,9 @@ fn term_loan_capital_structure_evaluates_with_market() {
         .notional_limit(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(maturity)
-        .rate(RateSpec::Fixed { rate: 0.08 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)

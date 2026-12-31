@@ -104,7 +104,9 @@ fn facility(drawn: f64, commitment: f64) -> AssetBackedFacility {
         .borrowing_base_rules(rules())
         .commitment(usd(commitment))
         .drawn(usd(drawn))
-        .rate(RateSpec::Fixed { rate: 0.06 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .commitment_fee_bp(rust_decimal::Decimal::from(50))
         .closing_date(close())
         .revolving_end(d(2026, 1, 1))
@@ -116,7 +118,7 @@ fn facility(drawn: f64, commitment: f64) -> AssetBackedFacility {
         .discount_curve_id(CurveId::new("USD-OIS".to_string()))
         .prepayment_spec(PrepaymentModelSpec::constant_cpr(0.0).expect("valid model"))
         .default_spec(DefaultModelSpec::constant_cdr(0.0).expect("valid model"))
-        .recovery_spec(RecoveryModelSpec::with_lag(0.5, 6).expect("valid model"))
+        .recovery_spec(RecoveryModelSpec::constant(0.5, 6).expect("valid model"))
         .build()
         .expect("facility")
 }
@@ -709,7 +711,7 @@ fn floating_facility_interest_is_tagged_floating() {
     let mut floating = fixed.clone();
     floating.rate = RateSpec::Floating(finstack_quant_cashflows::builder::FloatingRateSpec {
         index_id: "USD-SOFR-3M".into(),
-        forward_curve_id: CurveId::new("USD-SOFR-3M".to_string()),
+        forward_curve_id: Some(CurveId::new("USD-SOFR-3M".to_string())),
         spread_bp: rust_decimal::Decimal::from(250),
         gearing: rust_decimal::Decimal::ONE,
         gearing_includes_spread: true,
@@ -717,12 +719,10 @@ fn floating_facility_interest_is_tagged_floating() {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 0,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     });

@@ -8,6 +8,7 @@ path retention via ``price_instrument`` and the draw option cost metric.
 from __future__ import annotations
 
 import datetime
+from decimal import Decimal
 import json
 import pickle
 
@@ -178,7 +179,7 @@ def test_builder_sets_every_field_and_getters_read_them_back() -> None:
 def test_builder_accepts_a_bare_fixed_rate_and_is_consumed_by_build() -> None:
     b = builder().rate(0.06)
     facility = b.build()
-    assert facility.rate == 0.06
+    assert facility.rate == Decimal("0.06")
     with pytest.raises(ValueError, match="consumed"):
         b.build()
 
@@ -268,7 +269,7 @@ def test_capture_returns_every_path_and_the_option_cost() -> None:
     assert first[columns].to_numpy().ravel().tolist() == path["simulation_states"]
     assert path["dates"][0] == AS_OF.isoformat()
     assert len(path["dates"]) == len(path["times"]) == states.shape[1]
-    assert set(path["schedule"]) == {"flows", "notional", "day_count", "meta"}
+    assert set(path["schedule"]) == {"flows", "opening", "meta"}
     assert paths.cashflows_table().num_rows > 0
     assert paths.points_table().num_rows == 16 * states.shape[1]
     table = paths.outcomes_table()

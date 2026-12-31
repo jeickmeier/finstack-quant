@@ -453,9 +453,8 @@ def test_floating_horizons_preserve_opening_and_crossed_fixings(
     market.insert(projection_curve("USD-SOFR-3M", origin, [(2.0, 0.03)]))
     if after_release:
         market = market.with_published_fixings(origin, ["USD-SOFR-3M"])
-        market.insert_fixing(
-            "USD-SOFR-3M", ScalarTimeSeries("FIXING:USD-SOFR-3M", [(origin, 0.075)], "step", "error", "USD")
-        )
+    history = [(origin, 0.075)] if after_release else []
+    market.insert_fixing("USD-SOFR-3M", ScalarTimeSeries("FIXING:USD-SOFR-3M", history, "step", "error", "USD"))
     # This contract resets on the accrual start. Supply its terms directly
     # to the validating instrument loader because the standard USD preset
     # would fix two business days earlier, outside the roll window.
@@ -476,20 +475,23 @@ def test_floating_horizons_preserve_opening_and_crossed_fixings(
                     "cashflow_spec": {
                         "floating": {
                             "coupon_type": "cash",
-                            "frequency": {"count": 3, "unit": "months"},
-                            "day_count": "act_360",
-                            "calendar_id": "usny",
-                            "stub": "short_front",
-                            "business_day_convention": "modified_following",
-                            "end_of_month": False,
-                            "payment_lag_days": 0,
+                            "schedule": {
+                                "frequency": {"count": 3, "unit": "months"},
+                                "day_count": "act_360",
+                                "calendar_id": "usny",
+                                "stub": "short_front",
+                                "business_day_convention": "modified_following",
+                                "grid": "natural",
+                                "payment_lag_days": 0,
+                                "adjust_accrual_dates": False,
+                            },
                             "rate_spec": {
                                 "index_id": "USD-SOFR-3M",
                                 "forward_curve_id": "USD-SOFR-3M",
                                 "spread_bp": "150",
                                 "gearing": "1",
                                 "gearing_includes_spread": True,
-                                "reset_frequency": {"count": 3, "unit": "months"},
+                                "compounding": "simple",
                                 "reset_lag_days": 0,
                             },
                         }
@@ -504,12 +506,17 @@ def test_floating_horizons_preserve_opening_and_crossed_fixings(
     opening = price_instrument(instrument, market, origin).value
     rolled = apply_scenario(scenario, market, origin, instruments=[instrument])
     assert rolled.instruments is not None
-    observations = {
-        day: value
-        for series in json.loads(rolled.market.to_json())["series"]
-        if series["id"] == "FIXING:USD-SOFR-3M"
-        for day, value in series["observations"]
-    }
+    series = next(
+        series for series in json.loads(rolled.market.to_json())["series"] if series["id"] == "FIXING:USD-SOFR-3M"
+    )
+    assert dict(series["observations"]) == dict(history)
+    observations = dict(series["observations"])
+    for row in series.get("model_fixings", []):
+        assert row["index_id"] == "USD-SOFR-3M"
+        assert row["source"] == "USD-SOFR-3M"
+        assert row["as_of"] == origin
+        assert row["date"] not in observations
+        observations[row["date"]] = row["value"]
     # Independent SOFR calendar and ACT/360 reset projections. The Jan 2
     # fixing spans 91 days and the Jan 3 and Jan 6 fixings span 90 days.
     # Total returns include the one-day Jan 3 short first coupon on the

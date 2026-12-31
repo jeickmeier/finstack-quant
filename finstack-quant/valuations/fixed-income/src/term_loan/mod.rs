@@ -40,7 +40,7 @@
 //!     .notional_limit(Money::new(10_000_000.0, Currency::USD)?)
 //!     .issue_date(date!(2025 - 01 - 15))
 //!     .maturity(date!(2030 - 01 - 15))
-//!     .rate(RateSpec::Fixed { rate: 0.06 })
+//!     .rate(RateSpec::Fixed { rate: rust_decimal::Decimal::new(6, 2) })
 //!     .frequency(Tenor::quarterly())
 //!     .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
 //!     .day_count(DayCount::Act360).yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)

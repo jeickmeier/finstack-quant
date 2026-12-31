@@ -161,24 +161,26 @@ fn test_time_mapping_with_quarterly_coupons() {
     let fixed_coupon = FixedCouponSpec {
         coupon_type: CouponType::Cash,
         rate: rust_decimal::Decimal::try_from(0.06).expect("valid"),
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::quarterly(),
+        schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::quarterly(),
 
-            day_count: DayCount::Act365F,
+                day_count: DayCount::Act365F,
 
-            business_day_convention: BusinessDayConvention::Following,
+                business_day_convention: BusinessDayConvention::Following,
 
-            calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
 
-            stub: StubKind::None,
+                stub: StubKind::None,
 
-            end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
 
-            payment_lag_days: 0,
+                payment_lag_days: 0,
 
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+                adjust_accrual_dates: false,
+            },
+        )
+        .expect("valid schedule conventions"),
     };
 
     let bond = finstack_quant_valuations_fixed_income::convertible::ConvertibleBond {

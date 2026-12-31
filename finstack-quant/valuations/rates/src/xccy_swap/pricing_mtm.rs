@@ -49,19 +49,22 @@ pub(super) fn mtm_fx_fixing_series_id(
     ))
 }
 
-/// Published `resetting_currency -> constant_currency` MtM reset on `reset_date`, if any.
+/// Exact retained MtM reset in the direction `resetting_currency -> constant_currency`.
 fn observed_fx_reset(
     context: &finstack_quant_core::market_data::context::MarketContext,
     resetting_currency: finstack_quant_core::currency::Currency,
     constant_currency: finstack_quant_core::currency::Currency,
     reset_date: Date,
-) -> Option<f64> {
-    let series_id = mtm_fx_fixing_series_id(resetting_currency, constant_currency);
-    context
-        .get_series(&series_id)
-        .ok()?
-        .get_value_exact(reset_date)
-        .ok()
+) -> Result<Option<f64>> {
+    let index_id = format!("FX-{resetting_currency}-{constant_currency}");
+    let Some(series) = crate::swap_legs::optional_fixing_series(context, &index_id)? else {
+        return Ok(None);
+    };
+    match series.get_value_exact(reset_date) {
+        Ok(rate) => Ok(Some(rate)),
+        Err(error) if error.kind() == finstack_quant_core::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Error for a past MtM reset that a still-unsettled flow depends on.
@@ -213,12 +216,30 @@ fn project_mtm_cashflows<'a>(
     let resetting_currency = resetting_leg.notional.currency();
     let constant_currency = constant_leg.notional.currency();
 
+    let fx_index = format!("FX-{resetting_currency}-{constant_currency}");
+    let fx_source = format!("CIP/{}/{}", disc_r.id(), disc_c.id());
+    let projected_reset = |date: Date, projected_fixings: &mut Vec<_>| -> Result<f64> {
+        let (notional, quote) = compute_resetting_notional(
+            n_c,
+            spot_x_at_as_of,
+            as_of,
+            date,
+            disc_c.as_ref(),
+            disc_r.as_ref(),
+            &swap.id,
+        )?;
+        projected_fixings.push(finstack_quant_cashflows::fixings::ProjectedFixing::new(
+            &fx_index, date, quote, as_of, &fx_source,
+        )?);
+        Ok(notional)
+    };
+
     let resetting_cal = finstack_quant_core::dates::calendar_by_id_strict(
         swap.resolve_leg_calendar_id(resetting_leg)?,
     )?;
     let adjusted_period_start = |period: &finstack_quant_cashflows::builder::SchedulePeriod| {
         finstack_quant_core::dates::adjust(
-            period.accrual_start,
+            period.get_accrual_start(),
             resetting_leg.leg.business_day_convention,
             resetting_cal,
         )
@@ -230,7 +251,7 @@ fn project_mtm_cashflows<'a>(
     let period_needs_notional = |j: usize| -> Result<bool> {
         let coupon_live = resetting_periods
             .get(j)
-            .is_some_and(|p| p.payment_date > as_of);
+            .is_some_and(|p| p.get_payment_date() > as_of);
         let next_rebal_live = match resetting_periods.get(j + 1) {
             Some(next) => adjusted_period_start(next)? > as_of,
             None => false,
@@ -239,12 +260,12 @@ fn project_mtm_cashflows<'a>(
         Ok(coupon_live || next_rebal_live || final_live)
     };
 
-    // Per-period notional at T_start — also drives the initial principal cashflow.
-    // A reset on or before `as_of` uses its published fixing. An unpublished
-    // reset on `as_of`, or a past one nothing depends on, keeps the contractual
-    // resetting notional.
-    let n_r_initial = if start_r <= as_of {
-        match observed_fx_reset(context, resetting_currency, constant_currency, start_r) {
+    // Initial and subsequent resets use the same quote direction and information phase.
+    let released = |date: Date| {
+        date < as_of || (date == as_of && context.get_fixing_published(&fx_index, as_of))
+    };
+    let n_r_initial = if released(start_r) {
+        match observed_fx_reset(context, resetting_currency, constant_currency, start_r)? {
             Some(historical_fx) => {
                 require_positive_finite(
                     historical_fx,
@@ -253,7 +274,7 @@ fn project_mtm_cashflows<'a>(
                 )?;
                 n_c / historical_fx
             }
-            None if start_r < as_of && period_needs_notional(0)? => {
+            None if period_needs_notional(0)? => {
                 return Err(missing_fx_reset(
                     resetting_currency,
                     constant_currency,
@@ -264,15 +285,7 @@ fn project_mtm_cashflows<'a>(
             None => resetting_leg.notional.amount(),
         }
     } else {
-        compute_resetting_notional(
-            n_c,
-            spot_x_at_as_of,
-            as_of,
-            start_c,
-            disc_c.as_ref(),
-            disc_r.as_ref(),
-            &swap.id,
-        )?
+        projected_reset(start_r, &mut projected_fixings)?
     };
 
     // Initial principal exchanges.
@@ -300,9 +313,11 @@ fn project_mtm_cashflows<'a>(
     });
 
     let spread_c = constant_leg.leg.spread_bp.as_f64() * ONE_BASIS_POINT;
-    let constant_final_end = constant_periods.last().map(|period| period.accrual_end);
+    let constant_final_end = constant_periods
+        .last()
+        .map(|period| period.get_accrual_end());
     for period in &constant_periods {
-        if period.payment_date <= as_of {
+        if period.get_payment_date() <= as_of {
             continue;
         }
         let projected = swap.projected_leg_period(
@@ -314,15 +329,15 @@ fn project_mtm_cashflows<'a>(
             crate::xccy_swap::types::XccyPeriodProjectionArgs {
                 published_today: context
                     .get_fixing_published(constant_leg.leg.index_id.as_str(), as_of),
-                end_is_termination_date: Some(period.accrual_end) == constant_final_end,
+                end_is_termination_date: Some(period.get_accrual_end()) == constant_final_end,
                 projected_fixings: Some(&mut projected_fixings),
             },
         )?;
         let all_in = projected.all_in_rate(spread_c);
         flows.push(
             CashFlowParams::new(
-                period.payment_date,
-                projected.fixing_date.or(period.reset_date),
+                period.get_payment_date(),
+                projected.fixing_date.or(period.get_reset_date()),
                 Money::from_model_value(
                     constant_leg.side.sign() * projected.unsigned_coupon(n_c, spread_c),
                     constant_leg.notional.currency(),
@@ -338,14 +353,15 @@ fn project_mtm_cashflows<'a>(
     let spread_decimal = resetting_leg.leg.spread_bp.as_f64() * ONE_BASIS_POINT;
 
     let mut n_r_prev = n_r_initial;
-    let resetting_final_end = resetting_periods.last().map(|period| period.accrual_end);
+    let resetting_final_end = resetting_periods
+        .last()
+        .map(|period| period.get_accrual_end());
     for (j, period) in resetting_periods.iter().enumerate() {
-        let mut has_notional_fixing = true;
         let reset_date_j = adjusted_period_start(period)?;
         let n_r_j = if j == 0 {
             n_r_initial
-        } else if reset_date_j < as_of {
-            match observed_fx_reset(context, resetting_currency, constant_currency, reset_date_j) {
+        } else if released(reset_date_j) {
+            match observed_fx_reset(context, resetting_currency, constant_currency, reset_date_j)? {
                 Some(historical_fx) => {
                     require_positive_finite(
                         historical_fx,
@@ -362,35 +378,14 @@ fn project_mtm_cashflows<'a>(
                         as_of,
                     ));
                 }
-                None => {
-                    has_notional_fixing = false;
-                    resetting_leg.notional.amount()
-                }
+                None => resetting_leg.notional.amount(),
             }
         } else {
-            compute_resetting_notional(
-                n_c,
-                spot_x_at_as_of,
-                as_of,
-                reset_date_j,
-                disc_c.as_ref(),
-                disc_r.as_ref(),
-                &swap.id,
-            )?
+            projected_reset(reset_date_j, &mut projected_fixings)?
         };
 
-        if j > 0 && has_notional_fixing {
-            projected_fixings.push(finstack_quant_cashflows::fixings::ProjectedFixing {
-                series_id: mtm_fx_fixing_series_id(
-                    resetting_leg.notional.currency(),
-                    constant_leg.notional.currency(),
-                ),
-                date: reset_date_j,
-                value: Some(n_c / n_r_j),
-            });
-        }
         // Coupon at payment date on the period-start notional N_j^R.
-        if period.payment_date > as_of {
+        if period.get_payment_date() > as_of {
             let projected_r = swap.projected_leg_period(
                 resetting_leg,
                 &fwd_r,
@@ -400,7 +395,7 @@ fn project_mtm_cashflows<'a>(
                 crate::xccy_swap::types::XccyPeriodProjectionArgs {
                     published_today: context
                         .get_fixing_published(resetting_leg.leg.index_id.as_str(), as_of),
-                    end_is_termination_date: Some(period.accrual_end) == resetting_final_end,
+                    end_is_termination_date: Some(period.get_accrual_end()) == resetting_final_end,
                     projected_fixings: Some(&mut projected_fixings),
                 },
             )?;
@@ -408,8 +403,8 @@ fn project_mtm_cashflows<'a>(
                 resetting_leg.side.sign() * projected_r.unsigned_coupon(n_r_j, spread_decimal);
             flows.push(
                 CashFlowParams::new(
-                    period.payment_date,
-                    projected_r.fixing_date.or(period.reset_date),
+                    period.get_payment_date(),
+                    projected_r.fixing_date.or(period.get_reset_date()),
                     Money::from_model_value(coupon_amount, resetting_leg.notional.currency())?,
                     CFKind::Floating,
                     projected_r.year_fraction,
@@ -463,8 +458,9 @@ fn project_mtm_cashflows<'a>(
         finstack_quant_cashflows::builder::CashFlowMeta {
             representation: finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
             projected_fixings,
-            untracked_principal: true,
-            ..Default::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
         fx,
     ))
@@ -477,15 +473,7 @@ pub(crate) fn mtm_cashflow_schedule(
     as_of: Date,
 ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
     let (flows, meta, _) = project_mtm_cashflows(swap, resetting_side, context, as_of)?;
-    let (_, resetting_leg) = swap.partition_legs(resetting_side)?;
-    finstack_quant_cashflows::schedule_from_classified_flows(
-        flows,
-        resetting_leg.leg.day_count,
-        finstack_quant_cashflows::ScheduleBuildOpts {
-            notional_hint: Some(Money::zero(swap.reporting_currency)),
-            meta,
-        },
-    )
+    finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(flows, None, meta)
 }
 
 /// Per-period resetting-leg notional under CIP no-FX-vol: `N_C / X_t^FRA`.
@@ -506,7 +494,7 @@ fn compute_resetting_notional(
     disc_c: &dyn Discounting,
     disc_r: &dyn Discounting,
     swap_id: &finstack_quant_core::types::InstrumentId,
-) -> Result<f64> {
+) -> Result<(f64, f64)> {
     let p_c = disc_c.df_between_dates(as_of, date)?;
     let p_c = require_positive_df(p_c, swap_id, "constant-leg", date)?;
     let p_r = disc_r.df_between_dates(as_of, date)?;
@@ -517,7 +505,7 @@ fn compute_resetting_notional(
             "XccySwap '{swap_id}': non-positive forward FX at date {date}"
         )));
     }
-    Ok(n_constant / x_t)
+    Ok((n_constant / x_t, x_t))
 }
 
 /// Guard that a discount factor is finite and strictly positive; returns the value on success.
@@ -558,11 +546,12 @@ mod tests {
         let market = MarketContext::new().insert_series(series);
 
         assert_eq!(
-            observed_fx_reset(&market, Currency::EUR, Currency::USD, reset_date),
+            observed_fx_reset(&market, Currency::EUR, Currency::USD, reset_date).unwrap(),
             Some(1.08)
         );
         assert_eq!(
-            observed_fx_reset(&market, Currency::EUR, Currency::USD, date!(2025 - 01 - 01)),
+            observed_fx_reset(&market, Currency::EUR, Currency::USD, date!(2025 - 01 - 01))
+                .unwrap(),
             None
         );
         assert_eq!(
@@ -571,7 +560,8 @@ mod tests {
                 Currency::EUR,
                 Currency::USD,
                 reset_date
-            ),
+            )
+            .unwrap(),
             None
         );
     }
@@ -611,8 +601,9 @@ mod tests {
         // and converted USD 10 million at the resulting CIP forward.
         let expected = 8_875_129.783498239;
 
-        let actual = compute_resetting_notional(n_c, spot, base, date, &disc_c, &disc_r, &swap_id)
-            .expect("formula ok");
+        let (actual, _) =
+            compute_resetting_notional(n_c, spot, base, date, &disc_c, &disc_r, &swap_id)
+                .expect("formula ok");
         assert!(
             (actual - expected).abs() < 1e-6,
             "got {actual}, expected {expected}"
@@ -670,8 +661,16 @@ mod tests {
 
         let expected = 9_000_453.034083346;
 
-        let actual = compute_resetting_notional(n_c, spot, base, date, &disc_c, &disc_r, &swap_id)
-            .expect("formula ok");
+        // The raw one-year CIP quote above remains defined at zero notional.
+        let (zero, zero_quote) =
+            compute_resetting_notional(0.0, spot, base, date, &disc_c, &disc_r, &swap_id).unwrap();
+        assert_eq!(zero, 0.0);
+        assert!((zero_quote - 1.111055183792585).abs() < 1e-14);
+
+        let (actual, quote) =
+            compute_resetting_notional(n_c, spot, base, date, &disc_c, &disc_r, &swap_id)
+                .expect("formula ok");
+        assert_eq!(quote, zero_quote);
         assert!(
             actual < 9_090_909.09090909,
             "EUR notional must fall at a forward premium"

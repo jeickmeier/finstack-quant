@@ -27,7 +27,7 @@ fn term_projection_converts_curve_basis_and_preserves_fixings_and_path_shocks() 
     let spec: FloatingRateSpec = serde_json::from_value(serde_json::json!({
         "index_id":"TERM",
         "forward_curve_id":"TERM", "spread_bp":"0",
-        "reset_frequency":{"count":3,"unit":"months"}, "reset_lag_days":0
+        "gearing": "1", "gearing_includes_spread": true, "compounding": "simple", "reset_lag_days":0
     }))
     .expect("term specification");
     let facility = RevolvingCredit::builder()
@@ -104,9 +104,13 @@ fn term_projection_converts_curve_basis_and_preserves_fixings_and_path_shocks() 
             .find(|flow| flow.get_kind() == CFKind::Floating)
             .expect("floating coupon");
         assert!((coupon.get_amount().amount() - expected).abs() < 1e-7);
-        assert!(schedule.get_meta().projected_fixings.iter().all(|fixing| {
-            (fixing.value.expect("recorded index") - contractual_index).abs() < 1e-14
-        }));
+        assert!(
+            schedule
+                .get_meta()
+                .projected_fixings
+                .iter()
+                .all(|fixing| { (fixing.value() - contractual_index).abs() < 1e-14 })
+        );
 
         for stochastic_rates in [false, true] {
             let mut path_facility = facility.clone();
@@ -133,7 +137,14 @@ fn term_projection_converts_curve_basis_and_preserves_fixings_and_path_shocks() 
                     bank_discounts: stochastic_rates.then(|| vec![(as_of, 1.0)]),
                 };
                 let schedule = engine.generate_stochastic_path(path).expect("path coupon");
-                assert_eq!(schedule.schedule.get_notional().initial, facility.drawn);
+                assert_eq!(
+                    schedule
+                        .schedule
+                        .get_opening()
+                        .expect("tracked principal")
+                        .balance,
+                    facility.drawn
+                );
                 assert_eq!(
                     schedule
                         .schedule
@@ -265,12 +276,14 @@ fn act365l_slices_preserve_actual_coupon_denominators_in_both_engines() {
                     serde_json::from_value::<FloatingRateSpec>(serde_json::json!({
                         "index_id":"TERM",
                         "forward_curve_id":"TERM", "spread_bp":"0",
-                        "reset_frequency":{"count":1,"unit":"months"}, "reset_lag_days":0
+                        "gearing": "1", "gearing_includes_spread": true, "compounding": "simple", "reset_lag_days":0
                     }))
                     .expect("term rate specification"),
                 )
             } else {
-                RateSpec::Fixed { rate: 0.05 }
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                }
             };
             let facility = RevolvingCredit::builder()
                 .id("RC-ACT365L-SLICES".into())
@@ -286,6 +299,7 @@ fn act365l_slices_preserve_actual_coupon_denominators_in_both_engines() {
                 .day_count(DayCount::Act365L)
                 .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
                 .frequency(frequency)
+                .reset_frequency_opt(floating.then_some(Tenor::monthly()))
                 .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
                 .stub(stub)
                 .business_day_convention(BusinessDayConvention::Unadjusted)
@@ -360,7 +374,9 @@ fn terminal_principal_uses_adjusted_payment_date_without_extra_accrual() {
         .drawn(Money::from((1_000_000_i64, Currency::USD)))
         .issue_date(start)
         .maturity(maturity)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act365F)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
         .frequency(Tenor::annual())

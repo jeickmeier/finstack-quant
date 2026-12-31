@@ -444,7 +444,7 @@ impl Repo {
         }
 
         let disc_curve = market.get_discount(self.discount_curve_id.as_str())?;
-        let flows = self.dated_cashflows(market, as_of)?;
+        let flows = self.get_settlements(market, as_of, as_of, true)?;
         if flows.is_empty() {
             return Ok(None);
         }
@@ -641,7 +641,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Repo {
     ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         let (adj_start, adj_maturity) = self.adjusted_dates()?;
 
-        let cash_outflow = Money::new(-self.cash_amount.amount(), self.cash_amount.currency())?;
+        let cash_outflow = self.cash_amount.checked_neg();
         let total_repayment = self.total_repayment()?;
         let interest = total_repayment.checked_sub(self.cash_amount)?;
         let flows = vec![
@@ -688,15 +688,18 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Repo {
             .build()?,
         ];
 
-        finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            self.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: self.notional()?,
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    issue_date: Some(adj_start),
-                    ..Default::default()
-                },
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: adj_start,
+                balance: self.cash_amount,
+                through_date: adj_maturity,
+            }),
+            finstack_quant_cashflows::builder::CashFlowMeta {
+                issue_date: Some(adj_start),
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )
     }
@@ -852,7 +855,7 @@ mod tests {
         // Verify cashflows use adjusted dates
         let ctx = MarketContext::new();
         let flows = repo
-            .dated_cashflows(&ctx, date(2025, 1, 1))
+            .get_settlements(&ctx, date(2025, 1, 1), date(2025, 1, 1), true)
             .expect("Schedule should build");
 
         assert_eq!(flows.len(), 3, "Repo separates principal and interest");

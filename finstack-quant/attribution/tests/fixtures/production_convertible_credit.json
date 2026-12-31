@@ -20,18 +20,21 @@
         "discount_curve_id": "USD-OIS",
         "cashflow_spec": {
           "fixed": {
-            "business_day_convention": "following",
-            "calendar_id": "weekends_only",
             "coupon_type": "cash",
-            "day_count": "act_365f",
-            "end_of_month": false,
-            "frequency": {
-              "count": 6,
-              "unit": "months"
-            },
-            "payment_lag_days": 0,
             "rate": "0.05",
-            "stub": "none"
+            "schedule": {
+              "frequency": {
+                "count": 6,
+                "unit": "months"
+              },
+              "day_count": "act_365f",
+              "business_day_convention": "following",
+              "calendar_id": "weekends_only",
+              "stub": "none",
+              "payment_lag_days": 0,
+              "grid": "natural",
+              "adjust_accrual_dates": false
+            }
           }
         },
         "id": "CONV-CREDIT-ATTR",

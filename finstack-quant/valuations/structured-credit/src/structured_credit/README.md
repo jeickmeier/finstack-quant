@@ -52,7 +52,7 @@ There is **no `prelude` module** — import the names you need directly.
 | `tranche_metrics`, `TrancheMetrics`, `tranche_scenario_table`, `ScenarioTable`/`ScenarioGrid`/`ScenarioCell` | The one per-tranche API (clean/dirty price, accrued, WAL, yield, z-spread, CS01, spread duration and convexity, effective duration and convexity from ±1 bp re-projection, discount margin for floaters, plus requested registry metrics valued on the note) and scenario grids (one projection per cell, clean settlement price per current face). |
 | `tranche_discount_margin`, `tranche_oas` (+ `OasConfig`, `OasResult`), `tranche_breakeven_cdr` | Individual tranche analytics, bound under the same names in Python and (camelCase) in WASM. Every spread has the deal's `quote_compounding`: quarterly in the standard CLO profile and semiannual in the ABS, RMBS and CMBS ones, for US securities. Set annual (`{"periodic": 1}`) on most European deals. `model_config.oas_quote_compounding` changes the OAS alone. |
 | `calculate_tranche_wal`, `_duration`, `_convexity`, `_spread_convexity`, `_z_spread`, `_cs01` | Individual tranche analytics used by `tranche_metrics` (Rust-only). |
-| Cashflow rate helpers | Import `annual_to_monthly`, `monthly_to_annual`, and `psa_cpr` from `finstack_quant_cashflows::builder`. |
+| Cashflow rate helpers | Import `annual_to_monthly`, `monthly_to_annual`, and `PrepaymentModelSpec` from `finstack_quant_cashflows::builder`. |
 | `validate_tiers` | Waterfall validation (returns diagnostic messages). |
 | Constants | Solver tolerances stay crate-internal (basis-point conversion is `finstack_quant_core::math::units`). The pool-balance cleanup threshold is read from the embedded assumptions registry. |
 
@@ -481,13 +481,13 @@ Deterministic (single path, `PrepaymentModelSpec` / `DefaultModelSpec` /
 | CMBS lockout | Prepayment | Zero for `lockout_months`, then constant CPR |
 | ABS speed (`PrepaymentModelSpec::abs`) | Prepayment | Auto/consumer ABS: `SMM_t = ABS / (1 − ABS·(t − 1))` (Fabozzi); the ABS standard profile uses the registry's 1.5% ABS |
 | Vector (`PrepaymentModelSpec::vector`) | Prepayment | Explicit annual CPR per seasoning month, last value held |
-| SDA | Default | RMBS standard ramp |
+| SDA age profile (`DefaultModelSpec::sda_age`) | Default | Age ramp, plateau and decline without mortgage liquidation-window rules |
 | Constant CDR | Default | Flat annual rate |
 | Vector (`DefaultModelSpec::vector`) | Default | Explicit annual CDR per seasoning month, last value held |
-| Cumulative loss (`DefaultModelSpec::cumulative_loss`) | Default | Rating-agency net-loss curve (percent of the pool balance at simulation start) plus severity; the engine sizes each month's defaults against the surviving balance (`mdr_with_survival`) so the curve is reproduced on amortizing pools |
-| Timing (`DefaultModelSpec::timing`) | Default | Lifetime cumulative default rate spread by annual timing percentages (e.g. 15/30/30/15/10), linear within each year |
+| Cumulative loss (`DefaultModelSpec::cumulative_loss`) | Default | Monthly net-loss targets in percent of explicit original par. Reference severity converts each increment to gross demand. The rate uses available eligible capacity and rejects shortfalls. |
+| Timing (`DefaultModelSpec::timing`) | Default | Lifetime cumulative default rate spread by relative annual weights (e.g. 15/30/30/15/10), linear within each year |
 | Constant recovery | Recovery | Fixed rate with resolution lag |
-| Severity vector (`RecoveryModelSpec::with_severity_vector`) | Recovery | Loss severity by month of default, last value held |
+| Severity vector (`RecoveryModelSpec::vector`) | Recovery | Loss severity by month of default, last value held |
 
 Cumulative-loss and timing curves and severity vectors are deterministic-only:
 stochastic pricing rejects them at validation because the path engines size
@@ -667,7 +667,7 @@ unset). It pays nothing until the first payment date at or after
 closing). There the share `1 − reperformance_prob` liquidates — booked as a
 default whose recovery is `(proceeds_pct − carry_cost_pct)%` of the
 liquidated balance, released on the resolution date itself rather than after
-the deal's `recovery_lag` (the workout is the timeline) — and the share
+the deal's `lag_months` (the workout is the timeline) — and the share
 `reperformance_prob` re-performs at `modified_rate` (the loan's coupon when
 `None`) on its original amortization terms from the next period on, with the
 level payment recast on the re-performing balance. Coverage tests carry the
@@ -691,10 +691,14 @@ and the modified coupon.
   write-down); the projection ends there and equity takes the residual.
   `CallScope::Tranche(id)` leaves the deal's cashflows unchanged and prices
   only that class to its refinancing.
-- `TrancheMetrics` always reports `wal`, `z_spread_bp` and the other figures
+- `TrancheMetrics` reports `wal`, `z_spread_bp` and the other figures
   to maturity (projected without the call) and adds `wal_to_call`,
   `z_spread_to_call_bp` and, for floaters, `dm_to_call_bp` when a call covers
-  the tranche.
+  the tranche. WAL measures ACT/365F years to payment weighted by retired
+  par. An eligible same-day repayment has zero time. Without eligible
+  repayments WAL is absent. Stochastic results report the mean life over
+  paths with future repayments, their count (`paths_with_principal`) and
+  their share of all physical paths (`principal_path_fraction`).
 - `liquidation_price_pct` (percent of par, `None` = par) is the price the
   collateral realizes in a deal call or clean-up call. Proceeds are the
   liquidated pool plus pending recoveries and every cash account (funding,
@@ -807,14 +811,14 @@ needs a loss distribution.
 ### Rate conversions
 
 ```rust
-use finstack_quant_cashflows::builder::{annual_to_monthly, psa_cpr};
+use finstack_quant_cashflows::builder::{annual_to_monthly, PrepaymentModelSpec};
 
 let smm = annual_to_monthly(0.06)?; // 6% annual CPR -> monthly SMM
 let mdr = annual_to_monthly(0.02)?; // 2% annual CDR -> monthly MDR
-let cpr = psa_cpr(1.5, 30)?;        // 150% PSA at month 30 (capped at 1.0)
+let smm = PrepaymentModelSpec::psa(1.5)?.smm(30)?;        // 150% PSA at month 30 (capped at 1.0)
 ```
 
-Use `annual_to_monthly` and `monthly_to_annual` when invalid rates should produce an error; `psa_cpr` returns an error for non-finite/negative multipliers or month 0, and caps high PSA speeds at `1.0`.
+Use `annual_to_monthly` and `monthly_to_annual` when invalid rates should produce an error; `PrepaymentModelSpec::psa` validates the speed multiplier and caps annual CPR at one. Query monthly mortality with `smm(month)` for positive loan months.
 
 ## Metrics
 

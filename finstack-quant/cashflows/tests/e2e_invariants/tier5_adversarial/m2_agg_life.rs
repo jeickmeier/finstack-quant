@@ -7,15 +7,15 @@ use finstack_quant_cashflows::aggregation::{
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, FiscalConfig, Period, PeriodCalendar, PeriodId};
+use finstack_quant_core::dates::{
+    Date, FiscalConfig, Period, PeriodCalendar, PeriodId, PeriodPlan,
+};
 use finstack_quant_core::table::TableColumnData;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use time::{Duration, Month};
 
-use super::super::support::{
-    assert_currency_mismatch, assert_validation_err_contains, d, money_dec, usd_dec, usd_i,
-};
+use super::super::support::{assert_currency_mismatch, d, money_dec, usd_dec, usd_i};
 
 // ---------------------------------------------------------------------------
 // GAP-01: repayment_life BigInt zero-days, mixed-scale overflow, 2^53 seam
@@ -125,6 +125,8 @@ fn tier5_gap02_aggregate_bucket_many_currencies_overflow_and_trailing_zero_colla
         false,
     )
     .expect("canonical period")];
+    let periods =
+        PeriodPlan::new(PeriodCalendar::Gregorian, periods.into()).expect("quarterly plan");
     let dt = d(2025, Month::February, 10);
 
     // 1. 8 distinct currencies in non-alphabetical encounter order (> STACK_CCY_SLOTS = 4)
@@ -162,19 +164,26 @@ fn tier5_gap02_aggregate_bucket_many_currencies_overflow_and_trailing_zero_colla
     let rows_8 = agg_8.rows();
     assert_eq!(rows_8.len(), 8);
     let got_order: Vec<Currency> = rows_8.iter().map(|(_, ccy, _)| *ccy).collect();
-    assert_eq!(
-        got_order, encounter_order,
-        "many-currency IndexMap must preserve exact first-encounter currency order"
-    );
+    let code_order = [
+        Currency::AUD,
+        Currency::CAD,
+        Currency::CHF,
+        Currency::EUR,
+        Currency::GBP,
+        Currency::JPY,
+        Currency::SEK,
+        Currency::USD,
+    ];
+    assert_eq!(got_order, code_order);
     for (&(_, ccy, total), expected) in rows_8.iter().zip([
-        dec!(100.0125),
-        dec!(200.025),
-        dec!(300.0375),
-        dec!(400.05),
         dec!(500.0625),
+        dec!(400.05),
+        dec!(300.0375),
         dec!(600.075),
-        dec!(700.0875),
+        dec!(200.025),
+        dec!(100.0125),
         dec!(800.1),
+        dec!(700.0875),
     ]) {
         assert_eq!(total.currency(), ccy);
         assert_eq!(total.amount_decimal(), expected);
@@ -184,22 +193,22 @@ fn tier5_gap02_aggregate_bucket_many_currencies_overflow_and_trailing_zero_colla
     let TableColumnData::String(ref tbl_ccys) = table_8.get_columns()[1].data else {
         panic!("expected String currency column");
     };
-    let expected_codes: Vec<&str> = encounter_order.iter().map(|c| c.code()).collect();
+    let expected_codes: Vec<&str> = code_order.iter().map(|c| c.code()).collect();
     let actual_codes: Vec<&str> = tbl_ccys.iter().map(String::as_str).collect();
     assert_eq!(
         actual_codes, expected_codes,
-        "to_table() must preserve exact many-currency encounter order"
+        "to_table() must preserve canonical currency code order"
     );
 
     // 2. 6-currency bucket where the 6th currency triggers true `i128` overflow
     //    cancellation (`periods.rs:359`) -> exact fallback yields `1e-28`.
     let tiny = dec!(0.0000000000000000000000000001);
     let order_6_ovf = [
-        Currency::JPY,
-        Currency::GBP,
-        Currency::CHF,
-        Currency::CAD,
         Currency::AUD,
+        Currency::CAD,
+        Currency::CHF,
+        Currency::GBP,
+        Currency::JPY,
         Currency::USD,
     ];
     let flows_6_ovf = [
@@ -226,12 +235,12 @@ fn tier5_gap02_aggregate_bucket_many_currencies_overflow_and_trailing_zero_colla
     let five_e27 = Decimal::from_str_exact("5000000000000000000000000000").expect("5e27");
     let five_e27_plus_1 = Decimal::from_str_exact("5000000000000000000000000001").expect("5e27+1");
     let order_6_collapse = [
-        Currency::JPY,
-        Currency::GBP,
-        Currency::CHF,
-        Currency::CAD,
         Currency::AUD,
+        Currency::CAD,
+        Currency::CHF,
         Currency::EUR,
+        Currency::GBP,
+        Currency::JPY,
     ];
     let flows_6_collapse = [
         (dt, money_dec(dec!(1), Currency::JPY)),
@@ -250,7 +259,7 @@ fn tier5_gap02_aggregate_bucket_many_currencies_overflow_and_trailing_zero_colla
         rows_col.iter().map(|(_, c, _)| *c).collect::<Vec<_>>(),
         order_6_collapse
     );
-    assert_eq!(rows_col[5].2, money_dec(five_e27_plus_1, Currency::EUR));
+    assert_eq!(rows_col[3].2, money_dec(five_e27_plus_1, Currency::EUR));
 }
 
 // ---------------------------------------------------------------------------
@@ -266,6 +275,8 @@ fn tier5_gap03_aggregate_true_i128_overflow_currency_precedence_and_trailing_zer
         false,
     )
     .expect("canonical period")];
+    let periods =
+        PeriodPlan::new(PeriodCalendar::Gregorian, periods.into()).expect("quarterly plan");
     let dt = d(2025, Month::February, 15);
 
     let one_e28 = Decimal::from_str_exact("10000000000000000000000000000").expect("1e28");
@@ -287,6 +298,7 @@ fn tier5_gap03_aggregate_true_i128_overflow_currency_precedence_and_trailing_zer
     assert_eq!(
         agg_cancel
             .get_period("2025Q1".parse().expect("period id"))
+            .expect("in plan")
             .expect("Q1")[&Currency::USD],
         usd_dec(one_e_neg28)
     );
@@ -328,6 +340,7 @@ fn tier5_gap03_aggregate_true_i128_overflow_currency_precedence_and_trailing_zer
         assert_eq!(
             got_period
                 .get_period("2025Q1".parse().expect("period id"))
+                .expect("in plan")
                 .expect("Q1")[&Currency::USD],
             usd_dec(expected_dec)
         );
@@ -353,29 +366,16 @@ fn tier5_gap04_validate_periods_non_monotonic_ids_non_adjacent_dups_and_get_peri
     let q1_id: PeriodId = "FY2025Q1".parse().expect("FY2025Q1");
     let q2_id: PeriodId = "FY2025Q2".parse().expect("FY2025Q2");
 
-    // 1. Valid non-overlapping periods with DESCENDING PeriodIds:
-    //    hits `periods.windows(2).all(|w| w[0].id < w[1].id) == false` -> FxHashSet -> Ok(()).
-    //    FY2025Q2 opening February 1 is [2024-05-01, 2024-08-01); FY2025Q1
-    //    opening January 1 is [2025-01-01, 2025-04-01).
-    let descending_periods = [fiscal(2, q2_id), fiscal(1, q1_id)];
-    let flows = [
-        (d(2024, Month::June, 1), usd_i(111)),
-        (d(2025, Month::February, 1), usd_i(222)),
-    ];
-    let agg = aggregate_by_period(&flows, &descending_periods)
-        .expect("descending non-overlapping PeriodIds must succeed");
-    let rows = agg.rows();
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0].0, q2_id);
-    assert_eq!(rows[0].2, usd_i(111));
-    assert_eq!(rows[1].0, q1_id);
-    assert_eq!(rows[1].2, usd_i(222));
-
-    // 2. Non-adjacent duplicate PeriodId `[FY2025Q1, FY2025Q2, FY2025Q1]` caught by
-    //    FxHashSet: under an April 1 opening they are [2024-04-01, 2024-07-01) and
-    //    [2024-07-01, 2024-10-01), and under January 1 FY2025Q1 is [2025-01-01, 2025-04-01).
-    let non_adj_dup = [fiscal(4, q1_id), fiscal(4, q2_id), fiscal(1, q1_id)];
-    assert_validation_err_contains(aggregate_by_period(&flows, &non_adj_dup), "duplicate");
+    // Disjoint dates cannot justify mixing fiscal configurations.
+    let fiscal_calendar = PeriodCalendar::Fiscal(FiscalConfig::new(4, 1).expect("calendar"));
+    assert!(PeriodPlan::new(fiscal_calendar, vec![fiscal(2, q2_id), fiscal(1, q1_id)]).is_err());
+    assert!(
+        PeriodPlan::new(
+            fiscal_calendar,
+            vec![fiscal(4, q1_id), fiscal(4, q2_id), fiscal(1, q1_id)]
+        )
+        .is_err()
+    );
 
     // 3. `PeriodAggregation::get_period` on negative/boundary years (`-9999Q1`, `0Q2`, `9998Q4`).
     let neg_q1 = PeriodId::quarter(-9999, 1).expect("-9999Q1");
@@ -406,20 +406,18 @@ fn tier5_gap04_validate_periods_non_monotonic_ids_non_adjacent_dups_and_get_peri
         (d(0, Month::May, 1), usd_i(20)),
         (d(9998, Month::November, 1), usd_i(30)),
     ];
-    let agg_bounds = aggregate_by_period(&boundary_flows, &boundary_periods)
-        .expect("boundary year aggregation succeeds");
-    assert_eq!(
-        agg_bounds.get_period(neg_q1).expect("-9999Q1 lookup")[&Currency::USD],
-        usd_i(10)
-    );
-    assert_eq!(
-        agg_bounds.get_period(zero_q2).expect("0Q2 lookup")[&Currency::USD],
-        usd_i(20)
-    );
-    assert_eq!(
-        agg_bounds.get_period(max_q4).expect("9998Q4 lookup")[&Currency::USD],
-        usd_i(30)
-    );
+    for (period, expected) in boundary_periods
+        .into_iter()
+        .zip([usd_i(10), usd_i(20), usd_i(30)])
+    {
+        let id = period.get_id();
+        let plan = PeriodPlan::new(PeriodCalendar::Gregorian, vec![period]).expect("one period");
+        let agg = aggregate_by_period(&boundary_flows, &plan).expect("boundary year");
+        assert_eq!(
+            agg.get_amount(id, Currency::USD).expect("in plan"),
+            Some(expected)
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -462,14 +460,19 @@ fn tier5_gap05_calendar_year_ladder_out_of_order_years_cancel_exactly() {
 
     let ladder = calendar_year_ladder(&rows).expect("71-year ladder");
     assert_eq!(ladder.len(), 71);
-    assert_eq!(ladder[0].year, 1995);
-    assert_eq!(ladder[0].principal_cash, usd_i(500));
-    assert_eq!(ladder[0].other_cash, usd_i(0));
+    assert_eq!(ladder[0].get_year(), 1995);
+    assert_eq!(ladder[0].get_principal_cash(), usd_i(500));
+    assert_eq!(ladder[0].get_other_cash(), usd_i(0));
     for (i, row) in ladder[1..].iter().enumerate() {
-        assert_eq!(row.year, 2000 + i as i32);
+        assert_eq!(row.get_year(), 2000 + i as i32);
         // The last three kinds in the cycle are principal.
         let (principal, other) = if i % kinds.len() >= 4 { (1, 0) } else { (0, 1) };
-        assert_eq!(row.principal_cash, usd_i(principal), "{}", row.year);
-        assert_eq!(row.other_cash, usd_i(other), "{}", row.year);
+        assert_eq!(
+            row.get_principal_cash(),
+            usd_i(principal),
+            "{}",
+            row.get_year()
+        );
+        assert_eq!(row.get_other_cash(), usd_i(other), "{}", row.get_year());
     }
 }

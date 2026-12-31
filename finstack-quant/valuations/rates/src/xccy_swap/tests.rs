@@ -38,8 +38,11 @@ fn good_friday_term_xccy_swap_uses_both_fixing_calendars() {
         .expect("named term fixing calendar");
     let periods = swap.leg_build_periods(&swap.leg1, "usny").expect("periods");
     // Good Friday is closed for publication; Easter Monday is closed in London.
-    assert_eq!(periods[0].accrual_start, date(2024, Month::March, 29));
-    assert_eq!(periods[0].reset_date, Some(date(2024, Month::April, 2)));
+    assert_eq!(periods[0].get_accrual_start(), date(2024, Month::March, 29));
+    assert_eq!(
+        periods[0].get_reset_date(),
+        Some(date(2024, Month::April, 2))
+    );
     let as_of = date(2024, Month::March, 27);
     let curve = ForwardCurve::flat("USD-SOFR-3M", as_of, 0.03, DayCount::Act365F)
         .expect("projection curve");
@@ -162,7 +165,7 @@ fn xccy_swap_cashflow_provider_emits_multi_currency_flows() {
     );
 
     let flows = swap
-        .dated_cashflows(&market, as_of)
+        .get_settlements(&market, as_of, as_of, true)
         .expect("xccy contractual schedule should build");
 
     assert!(
@@ -696,7 +699,7 @@ fn overnight_estr_leg_uses_the_adjusted_accrual_window() {
     let swap = no_fallback_swap();
     let periods = swap.leg_build_periods(&leg, "target2").expect("schedule");
     assert_eq!(periods.len(), 1);
-    assert_eq!(periods[0].accrual_year_fraction, 0.25);
+    assert_eq!(periods[0].get_accrual_year_fraction(), 0.25);
     let projected = swap
         .projected_leg_period(
             &leg,
@@ -733,15 +736,24 @@ fn overnight_unresolvable_calendar_without_fallback_errors() {
         finstack_quant_core::dates::DayCount::Act365F,
     )
     .expect("estr forward");
-    let period = finstack_quant_cashflows::builder::SchedulePeriod {
-        accrual_start: start,
-        accrual_end: end,
-        payment_date: end,
-        reset_date: Some(start),
-        accrual_year_fraction: 0.25,
-        unadjusted_start: start,
-        unadjusted_end: end,
-    };
+    let period = finstack_quant_cashflows::builder::build_single_period(
+        finstack_quant_cashflows::builder::BuildPeriodsParams {
+            start,
+            end,
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            stub: StubKind::None,
+            grid: finstack_quant_core::dates::GridMode::Natural,
+            calendar_id: None,
+            fixing_calendar_id: None,
+            business_day_convention: BusinessDayConvention::Unadjusted,
+            adjust_accrual_dates: false,
+            payment_lag_days: 0,
+            reset_lag_days: Some(0),
+            end_is_termination_date: Some(false),
+        },
+    )
+    .expect("single quarterly period");
     let mut leg = XccySwapLeg {
         notional: Money::from((1_000_000_i64, Currency::EUR)),
         side: PayReceive::Pay,

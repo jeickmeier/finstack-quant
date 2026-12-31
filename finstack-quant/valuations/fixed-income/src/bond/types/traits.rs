@@ -53,10 +53,12 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         crate::FIXED_INCOME
     );
 
-    fn contractual_accrual_config(
+    fn earned_cash_interest(
         &self,
-    ) -> Option<finstack_quant_cashflows::accrual::AccrualConfig> {
-        Some(finstack_quant_cashflows::accrual::AccrualConfig::default())
+        schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+        date: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        crate::earned_interest::EarnedCoupons::cash(schedule, date, self.notional.currency())
     }
 
     fn notional_draw_date(&self) -> Option<finstack_quant_core::dates::Date> {
@@ -69,24 +71,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         &self,
         flow: &finstack_quant_core::cashflow::CashFlow,
     ) -> finstack_quant_core::Result<Date> {
-        match self.accrual_config().ex_coupon {
-            Some(rule) if flow.get_kind().is_coupon() => rule.ex_date(flow.get_date()),
+        match self.ex_terms() {
+            Some(rule) if flow.get_kind().is_coupon() => rule.first_ex_date(flow.get_date()),
             _ => Ok(flow.get_date()),
         }
-    }
-
-    fn cashflow_export_terms(
-        &self,
-        market: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<
-        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms,
-    > {
-        use finstack_quant_cashflows::CashflowProvider;
-        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms::from_schedule(
-                self.cashflow_schedule(market, as_of)?,
-            )
-            .with_schedule_balances()
     }
 
     fn discounted_cashflow(
@@ -95,9 +83,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         discount: &dyn finstack_quant_core::market_data::traits::Discounting,
         as_of: Date,
     ) -> finstack_quant_core::Result<Option<Money>> {
-        if flow.get_date() <= as_of
-            || !Self::entitled_cashflow(flow, self.accrual_config().ex_coupon.as_ref(), as_of)?
-        {
+        if flow.get_date() <= as_of || !Self::entitled_cashflow(flow, self.ex_terms(), as_of)? {
             return Ok(None);
         }
         let oas = self
@@ -139,7 +125,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         let mut cash = Vec::with_capacity(schedule.get_flows().len());
         let mut recovery = Vec::new();
         let mut source = schedule.get_flows().iter().peekable();
-        let ex_coupon = self.accrual_config().ex_coupon;
+        let ex_coupon = self.ex_terms();
         let currency = self.notional.currency();
         hazard::price_with_components(
             self,
@@ -149,13 +135,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
             |date, factor, survival, default_pv| {
                 while let Some(flow) = source.next_if(|row| row.get_date() <= date) {
                     let value = if flow.get_date() > as_of
-                        && Self::entitled_cashflow(flow, ex_coupon.as_ref(), as_of)?
+                        && Self::entitled_cashflow(flow, ex_coupon, as_of)?
                     {
+                        if flow.get_date() != date {
+                            return Err(finstack_quant_core::Error::Validation(
+                                "bond payment missing from the hazard attribution grid".into(),
+                            ));
+                        }
                         Some(flow.get_amount().checked_mul_f64(factor)?)
                     } else {
                         None
                     };
-                    cash.push((value, survival));
+                    cash.push(value.map(|amount| (amount, survival)));
                 }
                 if default_pv != 0.0 {
                     recovery.push((date, Money::from_model_value(default_pv, currency)?));
@@ -163,7 +154,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
                 Ok(())
             },
         )?;
-        cash.extend(source.map(|_| (None, 1.0)));
+        for flow in source {
+            if flow.get_date() > as_of && Self::entitled_cashflow(flow, ex_coupon, as_of)? {
+                return Err(finstack_quant_core::Error::Validation(
+                    "bond payment extends beyond the hazard attribution grid".into(),
+                ));
+            }
+            cash.push(None);
+        }
         Ok(Some(CreditAttribution {
             curve_id: hazard.id().clone(),
             recovery_rate: hazard.recovery_rate(),
@@ -330,7 +328,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
             deps.add_credit_curve(credit_curve_id.clone());
         }
         if let Some(rate_spec) = self.cashflow_spec.floating_rate_spec() {
-            deps.add_forward_curve(rate_spec.forward_curve_id.clone());
+            if let Some(id) = &rate_spec.forward_curve_id {
+                deps.add_forward_curve(id.clone());
+            }
             deps.add_series_id(finstack_quant_core::market_data::fixings::fixing_series_id(
                 rate_spec.index_id.as_str(),
             ));
@@ -467,7 +467,7 @@ impl Bond {
     /// this method overrides it based on the bond's `CouponType`:
     /// - `CouponType::Cash` → `Uniform(Cash)`
     /// - `CouponType::Pik` → `Uniform(Pik)`
-    /// - `CouponType::Split{c, p}` → `Uniform(Split{c, p})`
+    /// - `CouponType::split(c)` → `Uniform(Split{c, 1-c})`
     ///
     /// If the config already has a non-default `pik_schedule`, it is used
     /// as-is (the config schedule takes precedence).
@@ -541,7 +541,6 @@ impl Bond {
         use crate::bond::pricing::merton_mc::{MertonBondTerms, MertonMcEngine};
         use crate::{MertonMcConfig, PikMode, PikSchedule};
         use finstack_quant_cashflows::builder::CouponType;
-        use rust_decimal::prelude::ToPrimitive;
 
         self.validate_merton_mc_embedded_rights()?;
 
@@ -589,12 +588,13 @@ impl Bond {
             let bond_mode = match coupon_type {
                 CouponType::Cash => PikMode::Cash,
                 CouponType::Pik => PikMode::Pik,
-                CouponType::Split {
-                    cash_fraction,
-                    pik_fraction,
-                } => PikMode::Split {
-                    cash_fraction: cash_fraction.to_f64().unwrap_or(1.0),
-                    pik_fraction: pik_fraction.to_f64().unwrap_or(0.0),
+                CouponType::Split { .. } => PikMode::Split {
+                    cash_fraction: finstack_quant_core::decimal::decimal_to_f64_nearest(
+                        coupon_type.get_cash_fraction(),
+                    ),
+                    pik_fraction: finstack_quant_core::decimal::decimal_to_f64_nearest(
+                        coupon_type.get_pik_fraction(),
+                    ),
                 },
             };
             if !matches!(bond_mode, PikMode::Cash) {
@@ -636,11 +636,10 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Bond {
             CashflowRepresentation::Contractual
         };
 
-        let (flows, notional, day_count, meta) = schedule.into_parts();
+        let (flows, notional, meta) = schedule.into_parts();
         CashFlowSchedule::from_flows(
             flows,
             notional,
-            day_count,
             CashFlowMeta {
                 representation,
                 ..meta

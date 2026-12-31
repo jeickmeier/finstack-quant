@@ -135,7 +135,10 @@ fn production_convertible_coupon_date_call_does_not_duplicate_coupon() {
         else {
             panic!("fixed coupon");
         };
-        coupon.schedule.day_count = day_count;
+        coupon
+            .schedule
+            .update(|input| input.day_count = day_count)
+            .expect("valid schedule update");
         let actual = price_convertible_bond(
             &with_tree_steps(&bond, 365),
             &market(as_of, 0.0, 1.0, 0.2),
@@ -416,7 +419,12 @@ fn production_convertible_seasoned_floater_uses_fixings_and_current_accrual() {
 fn production_convertible_bond_floor_uses_fractional_recovery_of_principal() {
     let as_of = date!(2025 - 01 - 01);
     let mut bond = create_standard_convertible();
-    bond.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::default();
+    bond.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::fixed(
+        0.0,
+        finstack_quant_core::dates::Tenor::semi_annual(),
+        finstack_quant_core::dates::DayCount::Thirty360,
+    )
+    .expect("valid zero coupon");
     bond.maturity = as_of + time::Duration::days(198);
     bond.credit_curve_id = Some("CREDIT".into());
     bond.recovery_rate = Some(0.4);
@@ -502,7 +510,12 @@ fn production_convertible_implied_vol_uses_a_valid_lattice_bracket() {
     // days, 200 steps and Euler-Maclaurin terminal kink correction.
     for (volatility, clean) in [(0.1, 92.903_277_492_194_92), (0.8, 136.872_336_592_820_74)] {
         let mut bond = create_standard_convertible();
-        bond.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::default();
+        bond.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::fixed(
+            0.0,
+            finstack_quant_core::dates::Tenor::semi_annual(),
+            finstack_quant_core::dates::DayCount::Thirty360,
+        )
+        .expect("valid zero coupon");
         let ctx = market(as_of, 0.05, 90.0, volatility);
         bond.instrument_pricing_overrides
             .market_quotes
@@ -525,7 +538,12 @@ fn production_convertible_implied_vol_preserves_selected_engine() {
 
     let as_of = date!(2025 - 01 - 01);
     let mut bond = with_tree_steps(&create_standard_convertible(), 17);
-    bond.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::default();
+    bond.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::fixed(
+        0.0,
+        finstack_quant_core::dates::Tenor::semi_annual(),
+        finstack_quant_core::dates::DayCount::Thirty360,
+    )
+    .expect("valid zero coupon");
     let ctx = market(as_of, 0.0, 90.0, 0.4)
         .insert(
             HazardCurve::flat("CREDIT", as_of, 0.04, 0.4, DayCount::Act365F)
@@ -572,7 +590,12 @@ fn production_convertible_implied_vol_is_independent_of_trade_scale() {
         (1_000_000_000.0, 10_000_000.0),
     ] {
         let mut bond = create_standard_convertible();
-        bond.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::default();
+        bond.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::fixed(
+            0.0,
+            finstack_quant_core::dates::Tenor::semi_annual(),
+            finstack_quant_core::dates::DayCount::Thirty360,
+        )
+        .expect("valid zero coupon");
         bond.notional = finstack_quant_core::money::Money::new(notional, bond.notional.currency())
             .expect("notional");
         bond.conversion.ratio = Some(ratio);

@@ -64,7 +64,9 @@ fn create_test_tranches(currency: Currency) -> TrancheStructure {
         100.0,
         TrancheSeniority::Senior,
         Money::new(175_000_000.0, currency).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         Date::from_calendar_date(2031, time::Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -75,7 +77,9 @@ fn create_test_tranches(currency: Currency) -> TrancheStructure {
         30.0,
         TrancheSeniority::Mezzanine,
         Money::new(37_500_000.0, currency).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.065 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(65, 3),
+        },
         Date::from_calendar_date(2031, time::Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -86,7 +90,9 @@ fn create_test_tranches(currency: Currency) -> TrancheStructure {
         15.0,
         TrancheSeniority::Subordinated,
         Money::new(25_000_000.0, currency).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.08 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        },
         Date::from_calendar_date(2031, time::Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -97,7 +103,9 @@ fn create_test_tranches(currency: Currency) -> TrancheStructure {
         5.0,
         TrancheSeniority::Equity,
         Money::new(12_500_000.0, currency).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.0 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(0, 1),
+        },
         Date::from_calendar_date(2031, time::Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -397,7 +405,9 @@ fn test_cmbs_sequential_pay() {
         100.0,
         TrancheSeniority::Senior,
         Money::new(350_000_000.0, currency).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.04 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(4, 2),
+        },
         Date::from_calendar_date(2034, time::Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -408,7 +418,9 @@ fn test_cmbs_sequential_pay() {
         30.0,
         TrancheSeniority::Mezzanine,
         Money::new(75_000_000.0, currency).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.045 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(45, 3),
+        },
         Date::from_calendar_date(2034, time::Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -419,7 +431,9 @@ fn test_cmbs_sequential_pay() {
         15.0,
         TrancheSeniority::Subordinated,
         Money::new(75_000_000.0, currency).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         Date::from_calendar_date(2034, time::Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -508,7 +522,9 @@ fn test_cre_pro_rata_distribution() {
         95.0,
         TrancheSeniority::Equity,
         Money::new(47_500_000.0, currency).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.08 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        },
         Date::from_calendar_date(2030, time::Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -519,7 +535,9 @@ fn test_cre_pro_rata_distribution() {
         100.0,
         TrancheSeniority::Equity,
         Money::new(2_500_000.0, currency).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.08 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        },
         Date::from_calendar_date(2030, time::Month::January, 1).unwrap(),
     )
     .unwrap();

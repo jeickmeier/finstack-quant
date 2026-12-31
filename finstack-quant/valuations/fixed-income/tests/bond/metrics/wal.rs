@@ -99,3 +99,52 @@ fn test_wal_decreases_as_valuation_date_advances() {
         "WAL at 2028 should be ~2.0 years to maturity, got {wal_later}"
     );
 }
+
+#[test]
+fn supplied_schedule_weights_par_on_the_actual_payment_date() {
+    use finstack_quant_cashflows::builder::{
+        CashFlowMeta, CashFlowSchedule, CashflowRepresentation, Opening,
+    };
+    use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+    let issue = date!(2025 - 02 - 12);
+    let first = date!(2026 - 02 - 12);
+    let maturity = date!(2027 - 02 - 12);
+    let usd = |amount: i64| Money::from((amount, Currency::USD));
+    let schedule = CashFlowSchedule::from_flows(
+        vec![
+            CashFlowParams::new(first, None, usd(40), CFKind::Amortization, 0.0, None)
+                .with_principal(usd(-40), date!(2026 - 02 - 11))
+                .build()
+                .expect("lagged amortization"),
+            CashFlowParams::new(maturity, None, usd(66), CFKind::Notional, 0.0, None)
+                .with_principal(usd(-60), maturity)
+                .build()
+                .expect("premium redemption"),
+        ],
+        Some(Opening {
+            opening_date: issue,
+            balance: usd(100),
+            through_date: maturity,
+        }),
+        CashFlowMeta {
+            issue_date: Some(issue),
+            maturity: Some(maturity),
+            ..CashFlowMeta::new(CashflowRepresentation::Contractual)
+        },
+    )
+    .expect("supplied two-payment schedule");
+    let bond = Bond::fixed(
+        "WAL-PREMIUM",
+        usd(100),
+        finstack_quant_core::types::Rate::from_decimal(0.0).expect("zero coupon"),
+        issue,
+        maturity,
+        finstack_quant_core::dates::StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .expect("bond")
+    .with_custom_cashflows(schedule);
+    // 40% of par pays on day 365 and 60% on day 730. Neither the
+    // one-day balance lag nor the six-unit redemption premium affects WAL.
+    assert_eq!(wal(&bond, &flat_curve(issue), issue), 1.6);
+}

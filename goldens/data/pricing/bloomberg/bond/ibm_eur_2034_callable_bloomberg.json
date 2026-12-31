@@ -570,14 +570,20 @@
         "maturity": "2034-02-03",
         "cashflow_spec": {
           "fixed": {
+            "coupon_type": "cash",
             "rate": "0.0345",
-            "frequency": {
-              "count": 12,
-              "unit": "months"
-            },
-            "day_count": "act_act",
-            "calendar_id": "target2",
-            "business_day_convention": "modified_following"
+            "schedule": {
+              "frequency": {
+                "count": 12,
+                "unit": "months"
+              },
+              "day_count": "act_act",
+              "calendar_id": "target2",
+              "business_day_convention": "modified_following",
+              "stub": "short_front",
+              "adjust_accrual_dates": false,
+              "grid": "natural"
+            }
           }
         },
         "quote_compounding": {

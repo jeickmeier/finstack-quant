@@ -83,11 +83,18 @@ function bondInstrumentJson(returnFloor = null) {
     maturity: '2029-01-01',
     cashflow_spec: {
       fixed: {
+        coupon_type: 'cash',
         rate: '0.10',
-        frequency: { count: 12, unit: 'months' },
-        day_count: '30_360',
-        business_day_convention: 'following',
-        calendar_id: 'weekends_only',
+        schedule: {
+          frequency: { count: 12, unit: 'months' },
+          day_count: '30_360',
+          business_day_convention: 'following',
+          calendar_id: 'weekends_only',
+          grid: 'natural',
+          stub: 'short_front',
+          payment_lag_days: 0,
+          adjust_accrual_dates: false,
+        },
       },
     },
     quote_compounding: { periodic: 1 },

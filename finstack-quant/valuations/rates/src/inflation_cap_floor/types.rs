@@ -358,16 +358,18 @@ impl InflationCapFloor {
                 frequency: self.frequency,
                 stub: self.stub,
                 business_day_convention: self.business_day_convention,
-                calendar_id: self
-                    .calendar_id
-                    .as_deref()
-                    .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID),
-                end_of_month: false,
+                calendar_id: Some(
+                    self.calendar_id
+                        .as_deref()
+                        .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID),
+                ),
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 day_count: self.day_count,
                 payment_lag_days: 0,
+                end_is_termination_date: Some(true),
+                fixing_calendar_id: None,
                 reset_lag_days: None,
                 adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
             },
         )?;
 
@@ -381,9 +383,9 @@ impl InflationCapFloor {
             .into_iter()
             .map(|period| {
                 (
-                    period.accrual_start,
-                    period.accrual_end,
-                    period.payment_date,
+                    period.get_accrual_start(),
+                    period.get_accrual_end(),
+                    period.get_payment_date(),
                 )
             })
             .collect())
@@ -690,7 +692,4 @@ impl finstack_quant_valuations_core::instruments::Instrument for InflationCapFlo
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    InflationCapFloor,
-    finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for InflationCapFloor {}

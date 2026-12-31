@@ -9,7 +9,6 @@
   ],
   "AblReserve": ["amount", "name"],
   "AccountType": [],
-  "AccrualConfig": ["ex_coupon"],
   "AccuracyFit": ["evaluation", "groups", "season"],
   "AccuracyGroup": ["metrics", "nested", "scale", "training_cutoff", "training_pairs"],
   "AccuracyMetrics": ["mape", "mase", "model", "proportions", "smape", "theil_u1", "theil_u2"],
@@ -1652,14 +1651,15 @@
   "CashFlowMeta": [
     "calendar_ids",
     "commitment",
+    "coupon_calculations",
     "issue_date",
     "maturity",
     "overnight_coupons",
     "projected_fixings",
     "representation",
-    "untracked_principal"
+    "retained_fixings"
   ],
-  "CashFlowSchedule": ["day_count", "flows", "meta", "notional"],
+  "CashFlowSchedule": ["flows", "meta", "opening"],
   "CashReconciliation": [
     "adjustment_nodes",
     "cash_balance_node",
@@ -1719,6 +1719,7 @@
     "accrual_start",
     "amount",
     "beginning_balance",
+    "closing_outstanding",
     "currency",
     "date",
     "discount_curve_id",
@@ -1728,6 +1729,7 @@
     "index_rate",
     "inflation_index_ratio",
     "kind",
+    "native_amount",
     "native_pv",
     "prepayment_smm",
     "principal_date",
@@ -2961,6 +2963,28 @@
     "vintage",
     "wold"
   ],
+  "CouponCalculation": [
+    "accrual",
+    "anchor",
+    "cash",
+    "contributions",
+    "coupon_type",
+    "deferral",
+    "fixing_convention",
+    "floating",
+    "is_stub",
+    "original_end",
+    "payer",
+    "payment_date",
+    "pik",
+    "rate",
+    "term",
+    "total",
+    "unadjusted_end",
+    "unadjusted_start"
+  ],
+  "CouponContribution": ["balance", "end", "prefix", "unit_growth"],
+  "CouponDeferral": ["opening", "posted"],
   "CouponLegSpec": ["kind"],
   "CouponType": ["split"],
   "Covariance": [],
@@ -3758,6 +3782,7 @@
   ],
   "DecompositionMethod": [],
   "DecompositionSpec": ["base", "breakdown", "current", "factors", "method"],
+  "DefaultCurve": ["curve"],
   "DefaultEvent": [
     "consumption",
     "debt_to_output",
@@ -4700,7 +4725,6 @@
     "market",
     "sessions"
   ],
-  "ExCouponRule": ["calendar_id", "days_before_coupon"],
   "ExcessCollateral": ["collateral_value", "excess", "required_value"],
   "ExcessReturnPosition": ["duration", "id", "total_return", "weight"],
   "ExcessReturnResult": [
@@ -5264,19 +5288,7 @@
   "FittedExpiryExtrapolation": [],
   "FittedSlice": ["expiry", "iterations", "max_relative_quote_error", "parameters"],
   "FittedSliceParameters": [],
-  "FixedCouponSpec": [
-    "adjust_accrual_dates",
-    "business_day_convention",
-    "calendar_id",
-    "coupon_type",
-    "day_count",
-    "end_of_month",
-    "frequency",
-    "payment_lag_days",
-    "rate",
-    "roll_rule",
-    "stub"
-  ],
+  "FixedCouponSpec": ["coupon_type", "rate", "schedule"],
   "FixedLegSpec": [
     "business_day_convention",
     "calendar_id",
@@ -5320,19 +5332,7 @@
     "quote_compounding",
     "spread_bp"
   ],
-  "FloatingCouponSpec": [
-    "adjust_accrual_dates",
-    "business_day_convention",
-    "calendar_id",
-    "coupon_type",
-    "day_count",
-    "end_of_month",
-    "frequency",
-    "payment_lag_days",
-    "rate_spec",
-    "roll_rule",
-    "stub"
-  ],
+  "FloatingCouponSpec": ["coupon_type", "rate_spec", "schedule"],
   "FloatingLegCompounding": [],
   "FloatingRateSpec": [
     "all_in_cap_bp",
@@ -5346,10 +5346,8 @@
     "index_day_count",
     "index_floor_bp",
     "index_id",
-    "index_tenor",
     "overnight_basis",
     "overnight_index_constraints",
-    "reset_frequency",
     "reset_lag_days",
     "spread_bp"
   ],
@@ -6893,6 +6891,7 @@
     "flows",
     "instrument_id",
     "model",
+    "opening",
     "reconciles_with_base_value",
     "recovery",
     "recovery_rate",
@@ -7745,7 +7744,7 @@
   "MarginFundingSpread": ["kind"],
   "MarginSchema": [],
   "MarginStep": ["date", "delta_bp"],
-  "MarginStepSpec": ["date", "spread_bp"],
+  "MarginStepSpec": ["from_date", "spread_bp"],
   "MarginTenor": [],
   "MarginUtilization": ["posted", "required"],
   "MarketConditions": ["refi_rate"],
@@ -8611,7 +8610,7 @@
   ],
   "NotchAdjustment": ["date", "name", "notches", "rationale"],
   "NotchRule": ["max_down", "max_up", "name"],
-  "Notional": ["amort", "initial"],
+  "Notional": ["amort", "initial", "opening_date"],
   "NotionalExchange": [],
   "NowcastAttempt": ["cutoff", "outcome_ids", "period", "reason", "status"],
   "NowcastFactors": ["factors", "max_iterations", "series", "tolerance"],
@@ -8687,6 +8686,7 @@
     "residual_std_error",
     "residuals"
   ],
+  "Opening": ["balance", "opening_date", "through_date"],
   "OperationSpec": ["kind"],
   "OptimizationStatus": [],
   "OptionCalculation": ["model", "solve"],
@@ -8730,13 +8730,27 @@
   "OutputDecomposition": [],
   "OutputFactor": [],
   "OveradvancePolicy": [],
-  "OvernightCoupon": ["accrual", "currency", "payment_date", "spec"],
+  "OvernightCoupon": ["accrual", "currency", "observations", "payment_date", "spec"],
   "OvernightCouponConvention": [
     "compounding",
     "fixing_calendar_id",
     "payment_calendar_id",
     "payment_lag_days",
     "spread_compounding"
+  ],
+  "OvernightFixing": [
+    "accrued_return",
+    "growth_factor",
+    "model",
+    "observation_date",
+    "observation_end",
+    "published",
+    "rate",
+    "raw_growth",
+    "raw_rate",
+    "weight_days",
+    "weight_end",
+    "weight_start"
   ],
   "OvernightIndexConstraintApplication": [],
   "OvernightProjection": ["index_id", "projection_curve_id"],
@@ -9114,7 +9128,7 @@
     "shortfall",
     "tier_id"
   ],
-  "PaymentStepSpec": ["date", "split"],
+  "PaymentStepSpec": ["split", "until"],
   "PaymentType": [],
   "PayoutTiming": [],
   "PcaFit": [
@@ -9202,7 +9216,7 @@
   ],
   "PerformancePanel": ["benchmark_ticker", "dates", "frequency", "kind", "series", "ticker_names"],
   "Period": ["end", "id", "is_actual", "start"],
-  "PeriodAggregation": [],
+  "PeriodAggregation": ["plan", "totals"],
   "PeriodBasis": [],
   "PeriodCalendar": [],
   "PeriodDateConvention": [],
@@ -9260,6 +9274,7 @@
     "wins",
     "worst"
   ],
+  "PeriodTotal": ["amount", "currency", "period"],
   "PeriodicReturn": ["date", "value"],
   "PeriodogramTestFit": [
     "bartlett_d",
@@ -9804,6 +9819,7 @@
     "unit"
   ],
   "PrepaymentApplicationOrder": [],
+  "PrepaymentCurve": ["curve"],
   "PrepaymentModelSpec": ["curve"],
   "PrepaymentOutcome": [
     "carried",
@@ -9861,15 +9877,7 @@
     "quantity",
     "value"
   ],
-  "PrincipalEventSpec": [
-    "application_order",
-    "cap_to_outstanding",
-    "date",
-    "delta",
-    "kind",
-    "payment_date",
-    "settlement_cash"
-  ],
+  "PrincipalEventSpec": ["application_order", "cash", "date", "delta", "kind", "payment_date"],
   "PrincipalExchange": [],
   "PriorMarketObject": ["kind"],
   "PrivateMarketsFund": [
@@ -9902,7 +9910,7 @@
     "lockup_terms",
     "metric_id"
   ],
-  "ProjectedFixing": ["date", "series_id", "value"],
+  "ProjectedFixing": ["as_of", "date", "index_id", "source", "value"],
   "ProjectionBand": ["lower", "upper"],
   "ProjectionEstimate": [
     "ar_accepted",
@@ -10335,6 +10343,7 @@
     "tranches"
   ],
   "RecoveryContribution": ["date", "native_pv", "pv"],
+  "RecoveryCurve": ["curve", "lag_months"],
   "RecoveryEntity": ["administrative_cost", "assets", "id", "owner"],
   "RecoveryEvidence": ["amount", "date", "source_id"],
   "RecoveryFit": [
@@ -10357,7 +10366,7 @@
   ],
   "RecoveryGroup": ["cash_entity", "claims", "entities", "intercompany", "pools"],
   "RecoveryModelClass": ["prototype"],
-  "RecoveryModelSpec": ["rate", "recovery_lag", "severity_vector"],
+  "RecoveryModelSpec": ["curve", "lag_months"],
   "RecoverySource": ["amount", "id", "kind"],
   "RecoverySourceKind": [],
   "RecoverySpec": ["type"],
@@ -10862,6 +10871,7 @@
     "quote_compounding",
     "rate",
     "recovery_rate",
+    "reset_frequency",
     "scenario_pricing_overrides",
     "scheduled_fees",
     "settlement_days",
@@ -10980,7 +10990,6 @@
     "old_date",
     "total_carry"
   ],
-  "RollRule": [],
   "RollingFit": ["coefficients", "end_periods", "level", "lower", "names", "std_errors", "upper"],
   "RollingGreeks": ["alphas", "betas", "dates"],
   "RollingMetric": [],
@@ -11243,6 +11252,7 @@
     "extrapolation",
     "id",
     "interpolation",
+    "model_fixings",
     "observations"
   ],
   "Scenario": ["name", "restrictions"],
@@ -11288,16 +11298,14 @@
   ],
   "Schedule": ["dates", "fixing_dates", "payment_dates"],
   "ScheduleAssetClass": [],
-  "ScheduleBuildOpts": ["meta", "notional_hint"],
   "ScheduleParams": [
     "adjust_accrual_dates",
     "business_day_convention",
     "calendar_id",
     "day_count",
-    "end_of_month",
     "frequency",
+    "grid",
     "payment_lag_days",
-    "roll_rule",
     "stub"
   ],
   "ScheduleSpec": [
@@ -12092,20 +12100,7 @@
   "StepDownSpec": ["step_down_date", "triggers"],
   "StepDownTrigger": [],
   "StepParams": ["base_date", "kind"],
-  "StepUpCouponSpec": [
-    "adjust_accrual_dates",
-    "business_day_convention",
-    "calendar_id",
-    "coupon_type",
-    "day_count",
-    "end_of_month",
-    "frequency",
-    "initial_rate",
-    "payment_lag_days",
-    "roll_rule",
-    "step_schedule",
-    "stub"
-  ],
+  "StepUpCouponSpec": ["coupon_type", "initial_rate", "schedule", "step_schedule"],
   "StochasticDefaultSpec": ["model"],
   "StochasticPrepaySpec": ["cpr_volatility", "factor_loading", "model"],
   "StochasticPricingResult": [
@@ -12654,6 +12649,7 @@
     "prepayment_application_order",
     "quote_compounding",
     "rate",
+    "reset_frequency",
     "scenario_pricing_overrides",
     "settlement_days",
     "stub",
@@ -12667,6 +12663,20 @@
     "pik_toggles",
     "proceeds_events",
     "proceeds_rules"
+  ],
+  "TermObservation": [
+    "alpha",
+    "as_of",
+    "currency",
+    "end",
+    "fixing_date",
+    "index_id",
+    "model",
+    "published",
+    "rate",
+    "raw_rate",
+    "source",
+    "start"
   ],
   "TermOutSpec": ["months"],
   "TerminalFcffBasis": ["kind"],
@@ -12872,6 +12882,7 @@
     "npv",
     "paths_with_principal",
     "price_pct",
+    "principal_path_fraction",
     "seniority",
     "tranche_id",
     "unexpected_loss",

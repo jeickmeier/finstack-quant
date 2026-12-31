@@ -2,6 +2,7 @@
 
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
+use crate::bindings::core::dates::daycount::extract_day_count;
 use crate::bindings::core::dates::schedule::extract_stub_kind_or;
 use crate::bindings::core::math::compounding::{PyCompounding, extract_compounding};
 use crate::bindings::extract::parse_label;
@@ -37,18 +38,21 @@ py_typed_instrument!(
 impl PyBond {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.from_cashflows")]
     #[staticmethod]
-    #[pyo3(signature = (id, schedule, quote_compounding, discount_curve_id, quoted_clean_price_pct=None))]
+    #[pyo3(signature = (id, schedule, quote_day_count, quote_compounding, discount_curve_id, quoted_clean_price_pct=None))]
     fn from_cashflows(
         id: &str,
         schedule: &crate::bindings::cashflows::builder::schedule::PyCashFlowSchedule,
+        quote_day_count: &Bound<'_, PyAny>,
         quote_compounding: &Bound<'_, PyAny>,
         discount_curve_id: &str,
         quoted_clean_price_pct: Option<f64>,
     ) -> PyResult<Self> {
+        let quote_day_count = extract_day_count(quote_day_count)?;
         let quote_compounding = extract_compounding(quote_compounding)?;
         finstack_quant_valuations::instruments::fixed_income::bond::Bond::from_cashflows(
             id,
             schedule.inner.clone(),
+            quote_day_count,
             quote_compounding,
             discount_curve_id,
             quoted_clean_price_pct,

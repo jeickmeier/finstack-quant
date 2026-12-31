@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from finstack_quant._factory_only import _FactoryOnly
 import datetime
 from typing import Any, Literal
@@ -39,7 +41,7 @@ class TermLoan(_FactoryOnly):
     >>> from finstack_quant.valuations.instruments import TermLoan
     >>> loan = TermLoan.example()
     >>> (loan.id, loan.rate)
-    ('TERM-LOAN-USD-5Y', 0.06)
+    ('TERM-LOAN-USD-5Y', Decimal('0.06'))
     """
 
     @staticmethod
@@ -306,13 +308,13 @@ class TermLoan(_FactoryOnly):
         """
         ...
     @property
-    def rate(self) -> float | FloatingRateSpec:
+    def rate(self) -> Decimal | FloatingRateSpec:
         """
         Coupon: the decimal of a fixed rate, or the floating-rate terms.
 
         Returns
         -------
-        float | FloatingRateSpec
+        Decimal | FloatingRateSpec
             The annual decimal rate of a fixed loan (``0.06`` is 6%), or the
             typed index, spread, floor, cap and reset terms of a floating one.
             Either value can be passed back to :meth:`TermLoanBuilder.rate`.
@@ -336,6 +338,21 @@ class TermLoan(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
+    def reset_frequency(self) -> Tenor | None:
+        """
+        Contractual term-index reset cadence of this loan.
+
+        Returns
+        -------
+        Tenor | None
+            Independent reset tenor or None for one reset per payment period.
+
+        Notes
+        -----
+        This accessor does not raise. It returns the stored reset cadence.
         """
         ...
     @property
@@ -749,7 +766,7 @@ class TermLoanBuilder(_FactoryOnly):
     ...     .build()
     ... )
     >>> loan.rate
-    0.06
+    Decimal('0.06')
     """
 
     def id(self, value: str) -> TermLoanBuilder:
@@ -854,18 +871,18 @@ class TermLoanBuilder(_FactoryOnly):
             If the builder was already consumed by ``build()`` or the date cannot be interpreted.
         """
         ...
-    def rate(self, value: float | Rate | FloatingRateSpec | dict[str, object]) -> TermLoanBuilder:
+    def rate(self, value: Decimal | float | Rate | FloatingRateSpec | dict[str, object]) -> TermLoanBuilder:
         """
         Set the interest rate specification.
 
         Parameters
         ----------
-        value : float | Rate | FloatingRateSpec | dict[str, object]
-            A bare decimal (``0.06`` = 6%) or ``Rate`` sets a fixed rate (mirrors
-            Rust ``RateSpec::fixed_rate``). A ``FloatingRateSpec`` sets a
-            floating rate. A
-            ``dict`` is the Rust ``RateSpec`` in serde form, e.g.
-            ``{"floating": {"forward_curve_id": "USD-SOFR-3M", "spread_bp": 400, ...}}``.
+        value : Decimal | float | Rate | FloatingRateSpec | dict[str, object]
+            A decimal (``0.06`` = 6%) or ``Rate`` sets a fixed rate (mirrors
+            Rust ``RateSpec::Fixed``). A ``FloatingRateSpec`` sets a
+            floating rate. A ``dict`` is the Rust ``RateSpec`` in serde form
+            with exact decimal strings, such as ``{"fixed": {"rate": "0.06"}}``.
+            The optional reset cadence belongs to ``TermLoanBuilder.reset_frequency``.
 
         Returns
         -------
@@ -922,6 +939,28 @@ class TermLoanBuilder(_FactoryOnly):
         ------
         ValueError
             If the builder was already consumed by ``build()``, or a string ``value`` is not a recognized tenor string.
+        """
+        ...
+    def reset_frequency(self, value: Tenor | str | None) -> TermLoanBuilder:
+        """
+        Set the loan's term-index reset cadence independently of interest payments.
+
+        Parameters
+        ----------
+        value : Tenor | str | None
+            Reset tenor such as "3M", or None for one reset per payment period.
+
+        Returns
+        -------
+        TermLoanBuilder
+            This builder with the reset schedule updated.
+
+        Raises
+        ------
+        ValueError
+            If the tenor is invalid or the builder was already consumed.
+        TypeError
+            If a supplied tenor is neither a Tenor nor a string.
         """
         ...
     def day_count(self, value: DayCount | str) -> TermLoanBuilder:

@@ -99,8 +99,9 @@
           "periodic": 4
         },
         "recovery_spec": {
-          "rate": 0.6,
-          "recovery_lag": 12
+          "curve": "constant",
+          "lag_months": 12,
+          "rate": 0.6
         },
         "tranches": {
           "tranches": [
@@ -109,7 +110,7 @@
               "attributes": {},
               "coupon": {
                 "fixed": {
-                  "rate": 0.06
+                  "rate": "0.06"
                 }
               },
               "current_balance": {

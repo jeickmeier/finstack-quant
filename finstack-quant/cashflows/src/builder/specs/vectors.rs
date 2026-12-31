@@ -11,9 +11,9 @@ pub(super) fn vector_at(values: &[f64], seasoning_months: u32) -> f64 {
 ///
 /// Returns `Error::Validation` naming `name[index]` for the first offending entry.
 pub(super) fn check_unit_vector(values: &[f64], name: &str) -> finstack_quant_core::Result<()> {
-    if values.is_empty() {
+    if values.is_empty() || u32::try_from(values.len()).is_err() {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "{name} must hold at least one value"
+            "{name} must hold 1..=u32::MAX values"
         )));
     }
     for (index, value) in values.iter().enumerate() {

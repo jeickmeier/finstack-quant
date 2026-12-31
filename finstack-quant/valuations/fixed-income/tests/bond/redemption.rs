@@ -68,6 +68,15 @@ fn a_called_bond_pays_earned_interest_and_par_on_the_date() {
         .expect("callable");
     // The cheaper of the two windows in force.
     assert!((redemption.price - 1.02).abs() < 1e-12);
+    let parents = &redemption.schedule.get_meta().coupon_calculations;
+    assert_eq!(parents.len(), 2);
+    assert_eq!(parents[1].accrual.get_start(), date!(2025 - 07 - 01));
+    assert_eq!(parents[1].accrual.get_end(), date!(2025 - 10 - 01));
+    assert_eq!(parents[1].cash, Money::from((150_000_i64, Currency::USD)));
+    redemption
+        .schedule
+        .get_coupon_parent_indices()
+        .expect("every retained parent reconciles");
 
     let after_first_coupon: Vec<_> = redemption
         .schedule

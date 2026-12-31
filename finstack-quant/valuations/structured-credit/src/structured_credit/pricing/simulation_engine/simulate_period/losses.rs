@@ -150,11 +150,11 @@ pub(super) fn defaulted_collateral_value(
             .unwrap_or_default()
         {
             crate::structured_credit::types::DefaultedValuation::Recovery => {
-                state.recovery_queue.pending_amount(state.currency)
+                state.recovery_queue.pending_amount(state.currency)?
             }
             crate::structured_credit::types::DefaultedValuation::MarketValue { pct } => {
                 Money::from_model_value(
-                    state.recovery_queue.pending_par(state.currency).amount() * pct / 100.0,
+                    state.recovery_queue.pending_par(state.currency)?.amount() * pct / 100.0,
                     state.currency,
                 )?
             }

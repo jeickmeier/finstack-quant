@@ -1,41 +1,17 @@
-//! Principal-exchange policy and explicit principal events for
-//! [`CashFlowBuilder`](crate::builder::CashFlowBuilder).
+//! Principal exchanges and explicit movements of outstanding principal.
 
-use finstack_quant_core::cashflow::CFKind;
+use super::PrepaymentApplicationOrder;
+use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
-use rust_decimal::Decimal;
 
-/// Whether the builder emits issue-funding and maturity-redemption notionals.
-///
-/// Outstanding still starts at the configured initial principal for coupon
-/// math. Scheduled [`AmortizationSpec`](super::AmortizationSpec) payments and
-/// explicit principal events still emit. This is not the cross-currency
-/// `NotionalExchange` policy (no final-only or MTM-resetting variants).
-///
-/// # Variants
-///
-/// - **`None`**: track outstanding only; no `CFKind::Notional` issue or
-///   redemption flows. Vanilla IRS and basis swaps use this.
-/// - **`InitialAndFinal`** (default): emit issue funding and the maturity
-///   balloon on the lagged redemption date.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_cashflows::builder::PrincipalExchange;
-///
-/// assert_eq!(
-///     PrincipalExchange::default(),
-///     PrincipalExchange::InitialAndFinal
-/// );
-/// ```
+/// Automatic par exchanges. Both choices track the same opening stock and
+/// retain all explicit events, scheduled installments and capitalized interest.
 #[derive(
     Debug,
     Clone,
     Copy,
-    Default,
     PartialEq,
     Eq,
     Hash,
@@ -43,159 +19,134 @@ use rust_decimal::Decimal;
     serde::Deserialize,
     schemars::JsonSchema,
 )]
-#[serde(deny_unknown_fields)]
-#[serde(rename_all = "snake_case")]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
 pub enum PrincipalExchange {
-    /// Do not emit issue or redemption `CFKind::Notional` flows.
+    /// Suppress automatic exchanges, allowing a residual balance.
     None,
-    /// Emit issue funding and maturity redemption (default).
-    #[default]
+    /// Pay the opening stock at issue and receive the residual at redemption.
     InitialAndFinal,
 }
 
-impl PrincipalExchange {
-    /// Returns `true` for the default [`Self::InitialAndFinal`] variant.
-    #[must_use]
-    pub(crate) fn is_initial_and_final(&self) -> bool {
-        matches!(self, Self::InitialAndFinal)
-    }
-}
-
-/// JSON representation of an explicit principal event.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+/// An explicit economic movement and its independently dated signed cash.
+/// Both amounts are literal, including zero. The classification never
+/// determines their signs or changes the cash to match the balance.
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrincipalEventSpec {
-    /// Event date.
+    /// Date the signed principal change takes effect.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
-    pub date: Date,
-    /// Cash settlement date, independently adjusted from the economic event date.
+    pub(crate) date: Date,
+    /// Actual cash settlement date. Noncash changes use the economic date.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
-    pub payment_date: Date,
-    /// Outstanding balance delta. Positive increases outstanding, negative repays.
-    pub delta: Money,
-    /// Signed cash in the principal currency, positive for receipts and
-    /// negative for outflows. Defaults to `-delta` for cash settlements and
-    /// zero for PIK and write-downs. A zero delta permits cash-only exchanges.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub settlement_cash: Option<Money>,
-    /// Cashflow classification to emit.
-    pub kind: CFKind,
-    /// When `true` and a repayment exceeds the live outstanding balance, reduce
-    /// the repayment and its cash leg to that balance. A repayment within the
-    /// balance keeps its `settlement_cash`, so a call premium is paid in full.
-    /// Uncapped events on the same economic date settle first, followed by
-    /// capped repayments in input order. A smaller cash receipt is preserved,
-    /// including zero.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub cap_to_outstanding: bool,
-    /// Optional per-event override for how a `CFKind::PrePayment` reduction
-    /// adjusts subsequent scheduled amortization (`InverseOrder`, `ProRata`, or
-    /// `ForwardOrder`). `None` inherits the builder's `prepayment_application_order`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub application_order: Option<super::PrepaymentApplicationOrder>,
+    pub(crate) payment_date: Date,
+    /// Signed principal change in the opening currency.
+    pub(crate) delta: Money,
+    /// Cash received (positive) or paid (negative) in the opening currency.
+    pub(crate) cash: Money,
+    /// Principal classification, including zero-cash PIK and write-downs.
+    pub(crate) kind: CFKind,
+    /// Override for a prepayment's effect on future installments.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) application_order: Option<PrepaymentApplicationOrder>,
+}
+
+impl<'de> serde::Deserialize<'de> for PrincipalEventSpec {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
+            date: Date,
+            #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
+            payment_date: Date,
+            delta: Money,
+            cash: Money,
+            kind: CFKind,
+            application_order: Option<PrepaymentApplicationOrder>,
+        }
+        let row = Wire::deserialize(deserializer)?;
+        Self::new(row.date, row.payment_date, row.delta, row.cash, row.kind)
+            .and_then(|event| event.with_application_order(row.application_order))
+            .map_err(serde::de::Error::custom)
+    }
 }
 
 impl PrincipalEventSpec {
-    /// Create an uncapped event with the standard settlement amount and the
-    /// builder's prepayment order. Set `settlement_cash`, `cap_to_outstanding`, or
-    /// `application_order` on the result to override those defaults.
+    /// Validate an explicit movement before it enters the builder.
     ///
     /// # Arguments
     ///
-    /// * `date` - Economic date when the change affects interest accrual.
-    /// * `payment_date` - Cash settlement date, which may differ from `date`.
-    /// * `delta` - Signed balance change in the loan currency. Draws increase
-    ///   principal and repayments decrease it.
-    /// * `kind` - Principal classification. Draws and PIK increase the balance,
-    ///   repayments and write-downs reduce it. PIK and write-downs have no cash
-    ///   leg and require the same economic and payment date.
-    #[must_use]
-    pub fn new(date: Date, payment_date: Date, delta: Money, kind: CFKind) -> Self {
-        Self {
+    /// * `date` - Economic date on which the change starts affecting accrual.
+    /// * `payment_date` - Actual settlement date, independent of the economic
+    ///   date except for noncash events, which must use the same date.
+    /// * `delta` - Signed change in outstanding principal, positive for an
+    ///   increase and negative for a reduction.
+    /// * `cash` - Signed settlement in the currency of `delta`, positive for
+    ///   receipts and negative for payments. Noncash events require zero.
+    /// * `kind` - Notional, amortization, prepayment, revolving draw or
+    ///   repayment, PIK, or defaulted notional. Corrections may reverse signs.
+    pub fn new(
+        date: Date,
+        payment_date: Date,
+        delta: Money,
+        cash: Money,
+        kind: CFKind,
+    ) -> Result<Self> {
+        let event = Self {
             date,
             payment_date,
             delta,
+            cash,
             kind,
-            settlement_cash: None,
-            cap_to_outstanding: false,
             application_order: None,
-        }
+        };
+        event.validate()?;
+        Ok(event)
     }
 
-    /// Check directions on builder instructions only. A finished schedule
-    /// can also contain a negative Notional delta for its terminal redemption.
+    /// Select how a prepayment reduces subsequent installments.
+    ///
+    /// # Arguments
+    ///
+    /// * `order` - Explicit allocation for a reducing prepayment. `None`
+    ///   retains the allocation specified by the builder.
+    pub fn with_application_order(
+        mut self,
+        order: Option<PrepaymentApplicationOrder>,
+    ) -> Result<Self> {
+        if order.is_some()
+            && (self.kind != CFKind::PrePayment
+                || self.delta.amount_decimal() >= rust_decimal::Decimal::ZERO)
+        {
+            return Err(Error::Validation(
+                "application_order requires a reducing prepayment".into(),
+            ));
+        }
+        self.application_order = order;
+        Ok(self)
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
-        let delta = self.delta.amount_decimal();
-        let increasing = match self.kind {
-            CFKind::Notional | CFKind::RevolvingDraw | CFKind::Pik => true,
-            CFKind::Amortization
-            | CFKind::PrePayment
-            | CFKind::RevolvingRepayment
-            | CFKind::DefaultedNotional => false,
-            _ => {
-                return Err(Error::Validation(format!(
-                    "add_principal_event: {} is not a principal kind",
-                    self.kind
-                )));
-            }
-        };
-        if (increasing && delta < Decimal::ZERO) || (!increasing && delta > Decimal::ZERO) {
-            let sign = if increasing { ">=" } else { "<=" };
+        self.flow().map(|_| ())
+    }
+
+    pub(crate) fn flow(&self) -> Result<CashFlow> {
+        if !self.kind.is_principal_like() {
             return Err(Error::Validation(format!(
-                "add_principal_event: {} requires delta {sign} 0, got {delta} on {}",
-                self.kind, self.date
-            )));
-        }
-        if let Some(cash) = self.settlement_cash {
-            if cash.currency() != self.delta.currency() {
-                return Err(Error::CurrencyMismatch {
-                    expected: self.delta.currency(),
-                    actual: cash.currency(),
-                });
-            }
-            if !cash.amount_decimal().is_zero()
-                && (!self.kind.is_cash_settlement()
-                    || (!delta.is_zero()
-                        && delta.is_sign_negative() == cash.amount_decimal().is_sign_negative()))
-            {
-                return Err(Error::Validation(format!(
-                    "add_principal_event: invalid settlement_cash for {} with delta {delta} on {}",
-                    self.kind, self.date
-                )));
-            }
-        }
-        if !self.kind.is_cash_settlement() && self.payment_date != self.date {
-            return Err(Error::Validation(format!(
-                "add_principal_event: {} requires payment_date equal to date",
+                "add_principal_event: {} is not a principal kind",
                 self.kind
             )));
         }
-        Ok(())
-    }
-
-    pub(crate) fn is_capped_repayment(&self) -> bool {
-        self.cap_to_outstanding && self.delta.amount_decimal() < Decimal::ZERO
-    }
-
-    /// Resolve a validated instruction once against the live economic balance.
-    pub(crate) fn settlement(&self, outstanding: Decimal) -> (Decimal, Money) {
-        let delta = self.delta.amount_decimal();
-        let currency = self.delta.currency();
-        let cash = self.settlement_cash.unwrap_or_else(|| {
-            if self.kind.is_cash_settlement() {
-                self.delta.checked_neg()
-            } else {
-                Money::zero(currency)
-            }
-        });
-        let available = outstanding.max(Decimal::ZERO);
-        if self.is_capped_repayment() && -delta > available {
-            (
-                -available,
-                Money::from_decimal(cash.amount_decimal().min(available), currency),
-            )
-        } else {
-            (delta, cash)
+        if self.cash.currency() != self.delta.currency() {
+            return Err(Error::CurrencyMismatch {
+                expected: self.delta.currency(),
+                actual: self.cash.currency(),
+            });
         }
+        CashFlowParams::new(self.payment_date, None, self.cash, self.kind, 0.0, None)
+            .with_principal(self.delta, self.date)
+            .build()
     }
 }

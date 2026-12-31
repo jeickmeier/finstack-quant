@@ -19,212 +19,171 @@
 //! - [`project_index_rate`] / [`project_overnight_rate`]: the raw term or overnight index rate
 //! - [`observed_index_fixing`]: the realized term or overnight fixing at a valuation cutoff
 //! - [`calculate_floating_rate`]: gearing, spread, floors and caps applied to an index rate
-//! - [`apply_bp_bounds`]: basis-point floor and cap on a decimal rate
-//!
-//! ## Formulas
-//!
-//! ### Gearing Includes Spread (Default)
-//! `rate = cap( max( all_in_floor, gearing * ( max(index, floor) + spread ) ) )`
-//!
-//! ### Gearing Excludes Spread (Affine Model)
-//! `rate = cap( max( all_in_floor, (gearing * max(index, floor)) + spread ) )`
 
-use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, HolidayCalendar};
-use finstack_quant_core::market_data::fixings::{FIXING_PREFIX, require_fixing_value_exact};
+use super::coupon_amount::{exact, restore};
+use finstack_quant_core::dates::Date;
+use finstack_quant_core::decimal::f64_to_decimal;
+use finstack_quant_core::market_data::fixings::require_fixing_value_exact;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
+use finstack_quant_core::{Error, Result};
+use num_rational::BigRational;
+use rust_decimal::Decimal;
 
-/// Parameters for floating rate projection.
-#[derive(Debug, Clone)]
-pub struct FloatingRateParams {
-    /// Spread over index in basis points.
-    pub spread_bp: f64,
-
-    /// Gearing multiplier (default: 1.0).
-    pub gearing: f64,
-
-    /// Whether gearing includes the spread (default: true).
-    /// - `true`: `(Index + Spread) * Gearing`
-    /// - `false`: `(Index * Gearing) + Spread`
+/// Contractual controls applied to one annual decimal benchmark quote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RateControls {
+    /// Signed spread in basis points.
+    pub spread_bp: Decimal,
+    /// Positive dimensionless multiplier on the bounded index.
+    pub gearing: Decimal,
+    /// If true multiply the spread by gearing too.
     pub gearing_includes_spread: bool,
-
-    /// Floor on index rate in basis points (applied to index component).
-    pub index_floor_bp: Option<f64>,
-
-    /// Cap on index rate in basis points (applied to index component).
-    pub index_cap_bp: Option<f64>,
-
-    /// Floor on all-in rate in basis points (Min Coupon).
-    pub all_in_floor_bp: Option<f64>,
-
-    /// Cap on all-in rate in basis points (Max Coupon).
-    pub all_in_cap_bp: Option<f64>,
+    /// Lower bound on the index in basis points, before gearing.
+    pub index_floor_bp: Option<Decimal>,
+    /// Upper bound on the index in basis points, before gearing.
+    pub index_cap_bp: Option<Decimal>,
+    /// Lower bound on the annual rate in basis points, after gearing.
+    pub all_in_floor_bp: Option<Decimal>,
+    /// Upper bound on the annual rate in basis points, after gearing.
+    pub all_in_cap_bp: Option<Decimal>,
 }
 
-impl Default for FloatingRateParams {
-    fn default() -> Self {
-        Self {
-            spread_bp: 0.0,
-            gearing: 1.0,
-            gearing_includes_spread: true,
-            index_floor_bp: None,
-            index_cap_bp: None,
-            all_in_floor_bp: None,
-            all_in_cap_bp: None,
-        }
-    }
-}
-
-impl FloatingRateParams {
-    /// Validate the floating rate parameters.
-    ///
-    /// Checks that:
-    /// - Spread and gearing are finite numbers
-    /// - Gearing is positive (non-zero)
-    /// - Floor/cap pairs are not contradictory (floor <= cap)
+impl RateControls {
+    /// Reprice a constant-balance, cash-only term coupon under a projected index shock.
+    /// Applies the same quote admission, positive index growth check, exact
+    /// contractual controls and monetary restoration as schedule emission.
     ///
     /// # Arguments
     ///
-    /// * `self` - Floating-rate quote and floor/cap configuration to validate.
-    ///
-    /// # Returns
-    ///
-    /// `Ok(())` if all parameters are valid, otherwise returns an error
-    /// describing the validation failure.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::Validation` when any numeric input is non-finite,
-    /// gearing is non-positive, or a floor exceeds its paired cap.
+    /// * `notional` - Nonnegative principal held over the whole coupon.
+    /// * `index_rate` - Shocked annual decimal index rate before contractual controls.
+    /// * `index_accrual` - Positive year fraction of the underlying index deposit.
+    /// * `coupon_accrual` - Nonnegative year fraction from the original coupon's
+    ///   validated contractual schedule, independent of the index interval.
+    pub fn term_interest(
+        &self,
+        notional: finstack_quant_core::money::Money,
+        index_rate: f64,
+        index_accrual: f64,
+        coupon_accrual: f64,
+    ) -> Result<finstack_quant_core::money::Money> {
+        let rate = term_rate(index_rate, index_accrual, self)?;
+        let amount =
+            super::coupon_amount::interest(notional.amount_decimal(), rate, coupon_accrual)?;
+        Ok(finstack_quant_core::money::Money::from_decimal(
+            amount,
+            notional.currency(),
+        ))
+    }
+
+    /// Reject nonpositive gearing and crossed bounds before applying any control.
     pub fn validate(&self) -> Result<()> {
-        if !self.spread_bp.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "floating rate spread_bp must be finite".to_string(),
+        if self.gearing <= Decimal::ZERO {
+            return Err(Error::Validation(
+                "floating rate gearing must be positive".into(),
             ));
         }
-
-        if !self.gearing.is_finite() || self.gearing <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "floating rate gearing must be finite and positive".to_string(),
-            ));
-        }
-
-        for v in [
-            self.index_floor_bp,
-            self.index_cap_bp,
-            self.all_in_floor_bp,
-            self.all_in_cap_bp,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if !v.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "floating rate caps and floors must be finite".to_string(),
-                ));
+        for (name, floor, cap) in [
+            ("index", self.index_floor_bp, self.index_cap_bp),
+            ("all_in", self.all_in_floor_bp, self.all_in_cap_bp),
+        ] {
+            if let (Some(lo), Some(hi)) = (floor, cap)
+                && lo > hi
+            {
+                return Err(Error::Validation(format!(
+                    "{name}_floor_bp ({lo}) must not exceed {name}_cap_bp ({hi})"
+                )));
             }
         }
-
-        if let (Some(floor), Some(cap)) = (self.index_floor_bp, self.index_cap_bp)
-            && floor > cap
-        {
-            return Err(finstack_quant_core::Error::Validation(
-                "index floor must not exceed index cap".to_string(),
-            ));
-        }
-
-        if let (Some(floor), Some(cap)) = (self.all_in_floor_bp, self.all_in_cap_bp)
-            && floor > cap
-        {
-            return Err(finstack_quant_core::Error::Validation(
-                "all-in floor must not exceed all-in cap".to_string(),
-            ));
-        }
-
         Ok(())
     }
-}
 
-impl TryFrom<&crate::builder::specs::FloatingRateSpec> for FloatingRateParams {
-    type Error = finstack_quant_core::Error;
-
-    /// Canonical conversion from the serde-level `FloatingRateSpec` (Decimal) to
-    /// the projection-level `FloatingRateParams` (f64).
-    ///
-    /// All numeric fields — including optional floor/cap constraints — error
-    /// on `Decimal → f64` conversion failure; a silently dropped constraint
-    /// would change coupon economics without notice.
-    fn try_from(spec: &crate::builder::specs::FloatingRateSpec) -> Result<Self> {
-        spec.validate()?;
-        let spread_bp = spec.spread_bp.as_f64();
-        let gearing = spec.gearing.as_f64();
-
-        let params = FloatingRateParams {
-            spread_bp,
-            gearing,
+    pub(crate) fn from_spec(spec: &super::FloatingRateSpec) -> Self {
+        Self {
+            spread_bp: spec.spread_bp,
+            gearing: spec.gearing,
             gearing_includes_spread: spec.gearing_includes_spread,
-            index_floor_bp: spec.index_floor_bp.map(|d| d.as_f64()),
-            index_cap_bp: spec.index_cap_bp.map(|d| d.as_f64()),
-            all_in_floor_bp: spec.all_in_floor_bp.map(|d| d.as_f64()),
-            all_in_cap_bp: spec.all_in_cap_bp.map(|d| d.as_f64()),
-        };
-        params.validate()?;
-        Ok(params)
+            index_floor_bp: spec.index_floor_bp,
+            index_cap_bp: spec.index_cap_bp,
+            all_in_floor_bp: spec.all_in_floor_bp,
+            all_in_cap_bp: spec.all_in_cap_bp,
+        }
     }
 }
 
-/// All-in floating rate after index/all-in floors and caps, gearing, and spread.
-///
-/// Applies identically to a recorded fixing and a projected rate.
-///
-/// # Arguments
-///
-/// * `index_rate` - The underlying index rate (decimal, e.g., 0.03 for 3%)
-/// * `params` - Floating rate parameters (spread, gearing, floors, caps)
-///
-/// # Returns
-///
-/// The all-in rate as a decimal (e.g., 0.05 for 5%).
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_cashflows::builder::{calculate_floating_rate, FloatingRateParams};
-///
-/// let params = FloatingRateParams {
-///     spread_bp: 200.0, // 200 bp spread
-///     ..Default::default()
-/// };
-/// let rate = calculate_floating_rate(0.03, &params); // 3% index + 2% spread = 5%
-/// assert!((rate - 0.05).abs() < 0.0001);
-/// ```
-#[inline]
-pub fn calculate_floating_rate(index_rate: f64, params: &FloatingRateParams) -> f64 {
-    let eff_index = apply_bp_bounds(index_rate, params.index_floor_bp, params.index_cap_bp);
-    let rate = if params.gearing_includes_spread {
-        (eff_index + params.spread_bp * 1e-4) * params.gearing
-    } else {
-        (eff_index * params.gearing) + params.spread_bp * 1e-4
-    };
-    apply_bp_bounds(rate, params.all_in_floor_bp, params.all_in_cap_bp)
+impl TryFrom<&super::FloatingRateSpec> for RateControls {
+    type Error = Error;
+    fn try_from(spec: &super::FloatingRateSpec) -> Result<Self> {
+        spec.validate()?;
+        Ok(Self::from_spec(spec))
+    }
 }
 
-/// Clamp a decimal rate to optional floor and cap quoted in basis points.
-///
-/// The floor applies first, then the cap, so a cap below the floor wins
-/// (validated specs reject that combination).
+fn bp(value: Decimal) -> BigRational {
+    exact(value) / num_bigint::BigInt::from(10_000)
+}
+
+fn bounded(mut rate: BigRational, floor: Option<Decimal>, cap: Option<Decimal>) -> BigRational {
+    if let Some(lo) = floor {
+        rate = rate.max(bp(lo));
+    }
+    if let Some(hi) = cap {
+        rate = rate.min(bp(hi));
+    }
+    rate
+}
+
+/// Apply exact contractual controls and round once, after both pairs of bounds.
 ///
 /// # Arguments
 ///
-/// * `rate` - Decimal rate (`0.05` = 5%).
-/// * `floor_bp` - Optional lower bound in basis points.
-/// * `cap_bp` - Optional upper bound in basis points.
-#[must_use]
-#[inline]
-pub fn apply_bp_bounds(rate: f64, floor_bp: Option<f64>, cap_bp: Option<f64>) -> f64 {
-    let floored = floor_bp.map_or(rate, |floor| rate.max(floor * 1e-4));
-    cap_bp.map_or(floored, |cap| floored.min(cap * 1e-4))
+/// * `index_rate` - Finite annual decimal quote admitted by its shortest round-trip text.
+/// * `params` - Signed basis-point spread and bounds, positive gearing and spread placement.
+///
+/// # Errors
+///
+/// Invalid controls, unrepresentable index quotes, final overflow or a nonzero
+/// contractual rate lost to zero are errors.
+pub fn calculate_floating_rate(index_rate: f64, params: &RateControls) -> Result<Decimal> {
+    params.validate()?;
+    controlled_rate(f64_to_decimal(index_rate)?, params)
+}
+
+pub(crate) fn term_rate(index_rate: f64, alpha: f64, params: &RateControls) -> Result<Decimal> {
+    params.validate()?;
+    if !alpha.is_finite() || alpha <= 0.0 || !index_rate.is_finite() {
+        return Err(Error::Validation(
+            "term index requires a finite quote and positive finite accrual".into(),
+        ));
+    }
+    let admitted = f64_to_decimal(index_rate)?;
+    if index_rate < 0.0 {
+        let weight = BigRational::from_float(alpha)
+            .ok_or_else(|| Error::Validation("invalid index accrual".into()))?;
+        let raw = BigRational::from_float(index_rate)
+            .ok_or_else(|| Error::Validation("invalid index quote".into()))?;
+        let lower = BigRational::from_integer((-1).into());
+        if raw * &weight <= lower || exact(admitted) * weight <= lower {
+            return Err(Error::Validation(
+                "term index must have positive simple gross before and after Decimal admission"
+                    .into(),
+            ));
+        }
+    }
+    controlled_rate(admitted, params)
+}
+
+fn controlled_rate(index: Decimal, p: &RateControls) -> Result<Decimal> {
+    let index = bounded(exact(index), p.index_floor_bp, p.index_cap_bp);
+    let spread = bp(p.spread_bp);
+    let gearing = exact(p.gearing);
+    let rate = if p.gearing_includes_spread {
+        (index + spread) * gearing
+    } else {
+        index * gearing + spread
+    };
+    restore(&bounded(rate, p.all_in_floor_bp, p.all_in_cap_bp))
 }
 
 /// Recorded term or overnight index fixing at a valuation cutoff.
@@ -289,15 +248,6 @@ pub fn observed_published_fixing(
     published_today: bool,
 ) -> Result<Option<f64>> {
     if publication_date < as_of || (publication_date == as_of && published_today) {
-        if let Some(series) = fixings
-            && !index_id.is_empty()
-            && index_id.trim() == index_id
-            && !index_id.starts_with(FIXING_PREFIX)
-            && series.id().as_str().strip_prefix(FIXING_PREFIX) == Some(index_id)
-            && let Ok(value) = series.get_value_exact(value_date)
-        {
-            return Ok(Some(value));
-        }
         return require_fixing_value_exact(fixings, index_id, value_date)
             .map(Some)
             .map_err(|err| {
@@ -360,26 +310,26 @@ pub fn project_index_rate(
     fwd.rate_between_dates(accrual_start, accrual_end, accrual_year_fraction)
 }
 
-/// Project the term index a floating coupon resets on, over the index's own dates and basis.
-///
-/// `period` is the contractual component start, end and year fraction. Only a
-/// custom index without its own tenor or day count reads them.
-pub(crate) fn project_term_rate(
-    spec: &super::FloatingRateSpec,
-    reset_date: Date,
-    period: (Date, Date, f64),
-    curve: &ForwardCurve,
-    fixing_calendar: &dyn HolidayCalendar,
-) -> Result<f64> {
-    let index_id = spec.index_id.as_str();
-    super::validate_projection_tenor(index_id, spec.index_tenor, curve)?;
-    let (start, end, alpha) = super::term_index_interval(
-        index_id,
-        spec.index_tenor,
-        spec.index_day_count,
-        reset_date,
-        period,
-        fixing_calendar,
-    )?;
-    project_index_rate(curve, start, end, alpha)
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal_macros::dec;
+
+    #[test]
+    fn gross_is_rechecked_after_decimal_admission_and_before_bounds() {
+        // Binary64 inputs admit positive gross, but the shortest decimal
+        // -0.7 times the binary64 approximation of 10/7 is strictly below -1.
+        let p = RateControls {
+            spread_bp: dec!(0),
+            gearing: dec!(1),
+            gearing_includes_spread: false,
+            index_floor_bp: Some(dec!(0)),
+            index_cap_bp: None,
+            all_in_floor_bp: None,
+            all_in_cap_bp: None,
+        };
+        assert!(term_rate(-0.7, 1.4285714285714286, &p).is_err());
+        assert!(term_rate(-4.0, 0.25, &p).is_err());
+        assert_eq!(term_rate(-0.7, 0.25, &p).unwrap(), dec!(0));
+    }
 }

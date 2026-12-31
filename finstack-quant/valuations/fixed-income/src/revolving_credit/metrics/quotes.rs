@@ -49,14 +49,14 @@ pub(crate) fn accrued_interest(
     let periods = crate::revolving_credit::schedule_projection::build_payment_periods(facility)?;
     let Some(period) = periods
         .iter()
-        .find(|p| p.accrual_start <= settlement && settlement < p.accrual_end)
+        .find(|p| p.get_accrual_start() <= settlement && settlement < p.get_accrual_end())
     else {
         return Ok(0.0);
     };
     let interest: f64 = schedule
         .get_flows()
         .iter()
-        .filter(|cf| cf.get_date() == period.payment_date && cf.get_kind().is_coupon())
+        .filter(|cf| cf.get_date() == period.get_payment_date() && cf.get_kind().is_coupon())
         .map(|cf| cf.get_amount().amount())
         .sum();
     if interest == 0.0 {
@@ -65,7 +65,7 @@ pub(crate) fn accrued_interest(
     let ctx = if facility.day_count == finstack_quant_core::dates::DayCount::Act365L {
         DayCountContext {
             frequency: Some(facility.frequency),
-            coupon_period: Some((period.accrual_start, period.accrual_end)),
+            coupon_period: Some((period.get_accrual_start(), period.get_accrual_end())),
             ..Default::default()
         }
     } else {
@@ -73,10 +73,12 @@ pub(crate) fn accrued_interest(
     };
     let elapsed = facility
         .day_count
-        .year_fraction(period.accrual_start, settlement, ctx)?;
-    let full = facility
-        .day_count
-        .year_fraction(period.accrual_start, period.accrual_end, ctx)?;
+        .year_fraction(period.get_accrual_start(), settlement, ctx)?;
+    let full = facility.day_count.year_fraction(
+        period.get_accrual_start(),
+        period.get_accrual_end(),
+        ctx,
+    )?;
     if full <= 0.0 {
         return Ok(0.0);
     }
@@ -268,16 +270,16 @@ impl MetricCalculator for AllInRateCalculator {
                 .with_principal(cash.checked_neg(), facility.issue_date)
                 .build()?
             });
-            with_opening = finstack_quant_cashflows::schedule_from_classified_flows(
+            with_opening = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
                 flows,
-                facility.day_count,
-                finstack_quant_cashflows::ScheduleBuildOpts {
-                    notional_hint: Some(finstack_quant_core::money::Money::from((
-                        0_i64,
+                Some(finstack_quant_cashflows::builder::Opening {
+                    opening_date: facility.issue_date,
+                    balance: finstack_quant_core::money::Money::zero(
                         facility.commitment.currency(),
-                    ))),
-                    meta: with_opening.get_meta().clone(),
-                },
+                    ),
+                    through_date: facility.maturity,
+                }),
+                with_opening.get_meta().clone(),
             )?;
         }
         all_in_rate_from_schedule(

@@ -102,7 +102,9 @@ fn create_tranches() -> TrancheStructure {
         100.0,
         TrancheSeniority::Senior,
         Money::new(175_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         maturity(),
     )
     .unwrap();
@@ -113,7 +115,9 @@ fn create_tranches() -> TrancheStructure {
         30.0,
         TrancheSeniority::Mezzanine,
         Money::new(50_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.07 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(7, 2),
+        },
         maturity(),
     )
     .unwrap();
@@ -124,7 +128,9 @@ fn create_tranches() -> TrancheStructure {
         10.0,
         TrancheSeniority::Equity,
         Money::new(25_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.0 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(0, 1),
+        },
         maturity(),
     )
     .unwrap();
@@ -232,7 +238,7 @@ fn build_clo(cpr: f64, cdr: f64, recovery: f64, recovery_lag: u32) -> Structured
     clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
     clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
     clo.credit_model.recovery_spec =
-        RecoveryModelSpec::with_lag(recovery, recovery_lag).expect("valid model");
+        RecoveryModelSpec::constant(recovery, recovery_lag).expect("valid model");
     clo
 }
 
@@ -431,7 +437,9 @@ fn pik_accretion_increases_tranche_balance_on_shortfall() {
         .iter_mut()
         .find(|t| t.id.as_str() == "CLASS_B")
         .expect("CLASS_B");
-    note.coupon = RateSpec::Fixed { rate: 0.35 };
+    note.coupon = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(35, 2),
+    };
     note.pik_enabled = true;
     let run = run_full(&clo, &market);
     let mezz = &run.tranches["CLASS_B"];

@@ -88,7 +88,7 @@ fn default_correlation() -> f64 {
 
 impl Default for StochasticDefaultSpec {
     fn default() -> Self {
-        StochasticDefaultSpec::Deterministic(DefaultModelSpec::Constant { cdr: 0.02 })
+        StochasticDefaultSpec::Deterministic(DefaultModelSpec::CDR_2_PERCENT)
     }
 }
 
@@ -167,7 +167,11 @@ impl StochasticDefaultSpec {
     pub fn build(&self) -> finstack_quant_core::Result<Option<Box<dyn StochasticDefault>>> {
         Ok(match self {
             StochasticDefaultSpec::Deterministic(base) => {
-                base.validate()?;
+                if base.is_target() {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "stochastic defaults require conditional CDR inputs".into(),
+                    ));
+                }
                 None
             }
 
@@ -380,18 +384,8 @@ mod tests {
 
     #[test]
     fn factor_correlated_default_rejects_bad_curves_and_preserves_zero() {
-        for base in [
-            DefaultModelSpec::Constant { cdr: -0.01 },
-            DefaultModelSpec::Vector {
-                monthly_cdr: vec![],
-            },
-        ] {
-            assert!(
-                StochasticDefaultSpec::factor_correlated(base, 0.4, 0.2)
-                    .build()
-                    .is_err()
-            );
-        }
+        assert!(DefaultModelSpec::constant_cdr(-0.01).is_err());
+        assert!(DefaultModelSpec::vector(vec![]).is_err());
         let model = StochasticDefaultSpec::factor_correlated(
             DefaultModelSpec::constant_cdr(0.0).expect("valid model"),
             0.4,
@@ -436,9 +430,10 @@ mod tests {
         assert!(!spec.is_stochastic());
         assert!(spec.build().expect("deterministic spec is valid").is_none());
         assert!(
-            StochasticDefaultSpec::Deterministic(DefaultModelSpec::Constant { cdr: -0.01 })
-                .build()
-                .is_err()
+            serde_json::from_value::<StochasticDefaultSpec>(
+                serde_json::json!({"model":"deterministic","curve":"constant","cdr":-0.01})
+            )
+            .is_err()
         );
     }
 }

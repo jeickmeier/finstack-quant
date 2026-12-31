@@ -2,7 +2,8 @@
 
 use finstack_quant_cashflows::builder::{
     CashFlowBuilder, CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding,
-    FloatingRateSpec, OvernightIndexConstraintApplication, RollRule, ScheduleParams,
+    FloatingRateSpec, OvernightIndexConstraintApplication, OvernightObservationSchedule,
+    OvernightRateConstraints, ScheduleParams,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -145,7 +146,7 @@ pub(super) fn fixture(case: Case, as_of: Date) -> Fixture {
         coupon_type: CouponType::Cash,
         rate_spec: FloatingRateSpec {
             index_id: case.leg.index().into(),
-            forward_curve_id: case.leg.index().into(),
+            forward_curve_id: Some(case.leg.index().into()),
             spread_bp: dec!(200),
             gearing: dec!(1),
             gearing_includes_spread: true,
@@ -153,41 +154,47 @@ pub(super) fn fixture(case: Case, as_of: Date) -> Fixture {
             all_in_cap_bp: None,
             all_in_floor_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: (case.leg != Leg::Term)
+                .then_some(OvernightIndexConstraintApplication::Daily),
             reset_lag_days: if case.leg == Leg::Term { 2 } else { 0 },
-            fixing_calendar_id: None,
+            fixing_calendar_id: Some("weekends_only".into()),
             compounding: if case.leg == Leg::Term {
-                None
+                FloatingLegCompounding::Simple
             } else {
-                Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 })
+                FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }
             },
             overnight_basis: if case.leg == Leg::Term {
                 None
             } else {
                 Some(DayCount::Act360)
             },
-            index_day_count: None,
+            index_day_count: (case.leg == Leg::Term).then_some(DayCount::Act360),
         },
-        schedule: ScheduleParams {
+        schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::quarterly(),
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: StubKind::None,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        },
+        })
+        .expect("valid schedule conventions"),
     };
     let mut builder = CashFlowSchedule::builder();
-    let _ = builder.principal(
-        Money::new(1_000_000.0, Currency::USD).unwrap(),
-        issue(),
-        issue().add_months(192).unwrap(),
-    );
+    let _ = builder
+        .principal(
+            Money::new(1_000_000.0, Currency::USD).unwrap(),
+            issue(),
+            issue(),
+            issue().add_months(192).unwrap(),
+        )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization");
     for piece in 0..case.pieces {
         let start = issue()
             .add_months(192 * piece as i32 / case.pieces as i32)
@@ -195,7 +202,9 @@ pub(super) fn fixture(case: Case, as_of: Date) -> Fixture {
         let end = issue()
             .add_months(192 * (piece as i32 + 1) / case.pieces as i32)
             .unwrap();
-        let _ = builder.add_floating_window(start, end, spec.clone());
+        let _ = builder
+            .add_floating_window(start, end, spec.clone())
+            .expect("valid add floating window");
     }
     Fixture {
         case,
@@ -234,6 +243,12 @@ fn close(actual: f64, expected: f64, bound: f64) {
 }
 
 pub(super) fn check(fixture: &Fixture, schedule: &CashFlowSchedule) -> Reference {
+    check_at(fixture, schedule, fixture.as_of)
+}
+
+// These unregistered indices publish on their value dates. The matrix uses
+// the pre-publication phase, including after a frozen-forward roll.
+pub(super) fn check_at(fixture: &Fixture, schedule: &CashFlowSchedule, as_of: Date) -> Reference {
     schedule.validate().unwrap();
     assert_eq!(schedule.get_flows().len(), COUPONS + 2);
     assert_eq!(schedule.coupons().count(), COUPONS);
@@ -264,6 +279,39 @@ pub(super) fn check(fixture: &Fixture, schedule: &CashFlowSchedule) -> Reference
     };
     let reference: Reference = serde_json::from_str(source).unwrap();
     assert_eq!(reference.coupons.len(), COUPONS);
+    let meta = schedule.get_meta();
+    assert_eq!(meta.coupon_calculations.len(), COUPONS);
+    let coupons_per_window = COUPONS / fixture.case.pieces;
+    for (window, records) in meta
+        .coupon_calculations
+        .chunks(coupons_per_window)
+        .zip(reference.coupons.chunks(coupons_per_window))
+    {
+        // Grid provenance changes when the same economics are split into more windows.
+        for parent in window {
+            assert_eq!(parent.anchor, records[0].start);
+        }
+    }
+    let index_id = fixture.case.leg.index();
+    if fixture.case.leg == Leg::Overnight {
+        assert_eq!(meta.overnight_coupons.len(), COUPONS);
+    } else {
+        assert!(meta.overnight_coupons.is_empty());
+    }
+    let verify_origin =
+        |date: Date,
+         published: bool,
+         model: Option<&finstack_quant_cashflows::fixings::ProjectedFixing>| {
+            assert_eq!(published, date < fixture.as_of);
+            assert_eq!(model.is_some(), (fixture.as_of..as_of).contains(&date));
+            if let Some(model) = model {
+                assert_eq!(model.as_of(), fixture.as_of);
+                assert_eq!(model.source(), index_id);
+                assert_eq!(model.index_id(), index_id);
+                assert_eq!(model.date(), date);
+                close(model.value(), reference.raw_fixings[&date], 1e-11);
+            }
+        };
     for (quarter, (flow, expected)) in schedule.coupons().zip(&reference.coupons).enumerate() {
         assert_eq!(flow.get_kind(), CFKind::Floating);
         assert_eq!(flow.get_amount().currency(), Currency::USD);
@@ -285,18 +333,76 @@ pub(super) fn check(fixture: &Fixture, schedule: &CashFlowSchedule) -> Reference
             Some(quarter + 1 == COUPONS)
         );
         assert_eq!(flow.get_date(), expected.payment);
-        assert_eq!(flow.get_reset_date(), Some(expected.reset));
         close(flow.get_accrual_factor(), expected.accrual_factor, 1e-12);
-        let rate_bound = if fixture.case.leg == Leg::Term {
-            TERM_RATE_BOUND
-        } else {
-            RATE_BOUND
+        let parent = &meta.coupon_calculations[quarter];
+        let rate_bound = match fixture.case.leg {
+            Leg::Term => {
+                assert_eq!(flow.get_reset_date(), Some(expected.reset));
+                let term = parent
+                    .term
+                    .as_ref()
+                    .expect("one contractual term observation");
+                assert_eq!(term.fixing_date, expected.reset);
+                assert_eq!(term.as_of, as_of);
+                assert_eq!(
+                    term.source.as_deref(),
+                    (expected.reset >= as_of).then_some(index_id)
+                );
+                verify_origin(term.fixing_date, term.published, term.model.as_ref());
+                close(term.raw_rate, reference.raw_fixings[&expected.reset], 1e-11);
+                close(
+                    accrual.get_projected_index_rate().unwrap(),
+                    expected.index_rate,
+                    TERM_RATE_BOUND,
+                );
+                TERM_RATE_BOUND
+            }
+            Leg::Overnight => {
+                // The settlement has no single fixing or reset. Replay the
+                // retained observations through the production accumulator.
+                assert!(parent.term.is_none());
+                assert_eq!(flow.get_reset_date(), None);
+                assert_eq!(accrual.get_projected_index_rate(), None);
+                let overnight = &meta.overnight_coupons[quarter];
+                assert_eq!(&overnight.accrual, accrual);
+                let grid = OvernightObservationSchedule::compile(
+                    expected.start,
+                    expected.end,
+                    FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+                    finstack_quant_core::dates::calendar_by_id_strict("weekends_only").unwrap(),
+                )
+                .unwrap();
+                let mut state = grid
+                    .accumulator(
+                        360.,
+                        OvernightRateConstraints::unbounded(
+                            OvernightIndexConstraintApplication::Daily,
+                        ),
+                    )
+                    .unwrap();
+                let mut rows = overnight.observations.iter();
+                let replay = grid
+                    .advance(&mut state, expected.end, |slice| {
+                        let row = rows.next().expect("one retained observation per fixing");
+                        assert_eq!(row.observation_date, slice.observation_date);
+                        verify_origin(row.observation_date, row.published, row.model.as_ref());
+                        close(
+                            row.raw_rate,
+                            reference.raw_fixings[&row.observation_date],
+                            1e-11,
+                        );
+                        Ok(row.raw_rate)
+                    })
+                    .unwrap();
+                assert!(rows.next().is_none());
+                close(
+                    replay.get_raw_rate().unwrap(),
+                    expected.index_rate,
+                    RATE_BOUND,
+                );
+                RATE_BOUND
+            }
         };
-        close(
-            accrual.get_projected_index_rate().unwrap(),
-            expected.index_rate,
-            rate_bound,
-        );
         close(flow.get_rate().unwrap(), expected.all_in_rate, rate_bound);
         let amount_bound = if fixture.case.leg == Leg::Term {
             TERM_AMOUNT_BOUND
@@ -315,27 +421,22 @@ pub(super) fn check(fixture: &Fixture, schedule: &CashFlowSchedule) -> Reference
     close(principal[0].get_amount().amount(), -1_000_000.0, 0.0);
     assert_eq!(principal[1].get_date(), time::macros::date!(2041 - 01 - 15));
     close(principal[1].get_amount().amount(), 1_000_000.0, 0.0);
-    assert_eq!(
-        schedule.get_meta().projected_fixings.len(),
-        reference.raw_fixings.len()
-    );
-    for (actual, (date, raw)) in schedule
-        .get_meta()
-        .projected_fixings
-        .iter()
-        .zip(&reference.raw_fixings)
-    {
-        assert_eq!(actual.date, *date);
-        assert_eq!(
-            actual.series_id,
-            format!("FIXING:{}", fixture.case.leg.index())
-        );
-        close(actual.value.expect("successful raw fixing"), *raw, 1e-11);
+    // Published rows and previously frozen model rows stay with the
+    // coupon. Only forward projections enter the next roll batch.
+    let mut projected = reference.raw_fixings.range(as_of..);
+    for actual in &meta.projected_fixings {
+        let (date, raw) = projected.next().expect("unexpected projected observation");
+        assert_eq!(actual.date(), *date);
+        assert_eq!(actual.index_id(), index_id);
+        assert_eq!(actual.source(), index_id);
+        assert_eq!(actual.as_of(), as_of);
+        close(actual.value(), *raw, 1e-11);
     }
+    assert!(projected.next().is_none());
     if !fixture.history.is_empty() {
         let series = fixture
             .market
-            .get_series(format!("FIXING:{}", fixture.case.leg.index()))
+            .get_series(format!("FIXING:{index_id}"))
             .unwrap();
         assert_eq!(series.observations(), fixture.history);
         assert_eq!(series.currency(), Some(Currency::USD));

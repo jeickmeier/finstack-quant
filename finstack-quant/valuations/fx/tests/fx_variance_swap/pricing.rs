@@ -297,7 +297,9 @@ fn released_fx_swap_has_one_fixed_payment_and_only_domestic_discount_risk() {
         assert!(
             (swap.value(&market, swap.settlement_date).unwrap().amount() - amount).abs() < 1e-8
         );
-        let cash = swap.dated_cashflows(&market, swap.settlement_date).unwrap();
+        let cash = swap
+            .get_settlements(&market, swap.settlement_date, swap.settlement_date, true)
+            .unwrap();
         assert_eq!(cash.len(), 1);
         assert!((cash[0].1.amount() - amount).abs() < 1e-8);
     }
@@ -315,7 +317,9 @@ fn fx_observation_and_claim_evidence_are_mandatory() {
         due: overdue,
     };
     assert_eq!(swap.value(&market, overdue).unwrap().amount(), 90.);
-    let flows = swap.dated_cashflows(&market, overdue).unwrap();
+    let flows = swap
+        .get_settlements(&market, overdue, overdue, true)
+        .unwrap();
     assert_eq!(flows.len(), 1);
     assert_eq!(flows[0].0, overdue);
     assert_eq!(flows[0].1.amount(), 90.);
@@ -327,7 +331,11 @@ fn fx_observation_and_claim_evidence_are_mandatory() {
     swap.payment = VariancePayment::Discharged { date: overdue };
     assert!(swap.value(&market, swap.settlement_date).is_err());
     assert_eq!(swap.value(&market, overdue).unwrap().amount(), 0.);
-    assert!(swap.dated_cashflows(&market, overdue).unwrap().is_empty());
+    assert!(
+        swap.get_settlements(&market, overdue, overdue, true)
+            .unwrap()
+            .is_empty()
+    );
     swap.settlement_date = date(2025, 1, 7);
     assert!(swap.value(&market, overdue).is_err());
     assert!(swap.cashflow_schedule(&market, overdue).is_err());

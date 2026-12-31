@@ -406,7 +406,8 @@ def test_attribution_typed_equal_envelope(cls: type) -> None:
 def test_cap_attribution_requires_the_fixing_the_window_crosses() -> None:
     instrument, market, day, _ = typed_pricing_inputs(CapFloor)
     roll = ScenarioSpec("roll", [OperationSpec.time_roll_forward("7D", roll_mode="calendar_days")])
-    # Rolled without the cap, the market records no projected fixing for it.
+    # The explicit USD-SOFR-3M history is empty. Without the cap on the
+    # roll there is no projected observation to fill the December 29 reset.
     end = apply_scenario(roll, market, day)
     inputs = AttributionInputs(
         market_t0=market,
@@ -418,7 +419,7 @@ def test_cap_attribution_requires_the_fixing_the_window_crosses() -> None:
     _assert_same(
         lambda: attribute_pnl(instrument, inputs),
         lambda: attribute_pnl(_envelope(instrument), inputs),
-        error="requires fixings for index 'USD-SOFR-3M' on 2023-12-29",
+        error="Missing fixing for 'USD-SOFR-3M' on 2023-12-29 in series 'FIXING:USD-SOFR-3M': no exact observation",
     )
 
 

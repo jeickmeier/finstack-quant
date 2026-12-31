@@ -396,7 +396,14 @@ mod tests {
             crate::bond::pricing::settlement::QuoteDateContext::new(&bond, &market, as_of)
                 .expect("quote context");
         assert_eq!(quote_context.quote_date, date!(2025 - 01 - 02));
-        assert!((quote_context.accrued_at_quote_date - 27.833_333_333_333_332).abs() < 1e-10);
+        assert!(
+            (quote_context
+                .accrued_at_quote_date()
+                .expect("supported coupon quotation")
+                - 27.833_333_333_333_332)
+                .abs()
+                < 1e-10
+        );
 
         // Independent state-price integration on the default Hull-White
         // grid with QuantLib US payment dates (hw_settle_reference.py). The

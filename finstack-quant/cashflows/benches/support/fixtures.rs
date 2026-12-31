@@ -6,10 +6,9 @@
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowMeta, CashFlowSchedule, CashflowRepresentation, CouponType,
     FeeAccrualBasis, FeeBase, FeeSpec, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding,
-    FloatingRateSpec, Notional, OvernightIndexConstraintApplication, PrincipalExchange, RollRule,
-    ScheduleParams,
+    FloatingRateSpec, OvernightIndexConstraintApplication, PrincipalExchange, ScheduleParams,
 };
-use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows};
+
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
@@ -34,31 +33,31 @@ pub(super) fn maturity_of(base: Date, years: i32) -> Date {
 }
 
 pub(super) fn weekends_params(frequency: Tenor) -> ScheduleParams {
-    ScheduleParams {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency,
         day_count: DayCount::Act365F,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::None,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    })
+    .expect("valid schedule conventions")
 }
 
 pub(super) fn float_params(frequency: Tenor) -> ScheduleParams {
-    ScheduleParams {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency,
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::None,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    })
+    .expect("valid schedule conventions")
 }
 
 pub(super) fn make_discount_market(base: Date) -> MarketContext {
@@ -158,13 +157,20 @@ pub(super) fn make_fixed_schedule(base: Date, years: i32, frequency: Tenor) -> C
         .principal(
             Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
             base,
+            base,
             maturity_of(base, years),
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.06),
             schedule: weekends_params(frequency),
         })
+        .expect("valid fixed cf")
         .build(None, None)
         .unwrap()
 }
@@ -175,23 +181,30 @@ pub(super) fn build_monthly(base: Date, years: i32) -> CashFlowSchedule {
         .principal(
             Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
             base,
+            base,
             maturity,
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.06),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::monthly(),
                 day_count: DayCount::Act365F,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
         })
+        .expect("valid fixed cf")
         .build(None, None)
         .unwrap()
 }
@@ -207,23 +220,30 @@ pub(super) fn build_adjusted(
         .principal(
             Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
             base,
+            base,
             maturity,
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.06),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::quarterly(),
                 day_count: DayCount::Act365F,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: "usny".into(),
+                calendar_id: Some("usny".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: lag,
                 adjust_accrual_dates,
-                roll_rule: RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
         })
+        .expect("valid fixed cf")
         .build(None, None)
         .unwrap()
 }
@@ -246,27 +266,32 @@ pub(super) fn make_amortizing_monthly_schedule(
         .principal(
             Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
             base,
+            base,
             maturity,
         )
+        .expect("valid principal")
         .principal_exchange(exchange)
+        .expect("valid principal exchange")
         .amortization(AmortizationSpec::LinearTo {
             final_notional: Money::zero(Currency::USD),
         })
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.06),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::monthly(),
                 day_count: DayCount::Act365F,
                 business_day_convention,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
         })
+        .expect("valid fixed cf")
         .build(None, None)
         .expect("valid monthly amortizing schedule")
 }
@@ -275,7 +300,7 @@ pub(super) fn term_float_spec(frequency: Tenor) -> FloatingCouponSpec {
     FloatingCouponSpec {
         rate_spec: FloatingRateSpec {
             index_id: INDEX_ID.into(),
-            forward_curve_id: INDEX_ID.into(),
+            forward_curve_id: Some(INDEX_ID.into()),
             spread_bp: dec!(200.0),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -283,12 +308,10 @@ pub(super) fn term_float_spec(frequency: Tenor) -> FloatingCouponSpec {
             all_in_cap_bp: None,
             all_in_floor_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency: frequency,
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         },
@@ -304,7 +327,7 @@ pub(super) fn overnight_float_spec(
     FloatingCouponSpec {
         rate_spec: FloatingRateSpec {
             index_id: INDEX_ID.into(),
-            forward_curve_id: INDEX_ID.into(),
+            forward_curve_id: Some(INDEX_ID.into()),
             spread_bp: dec!(200.0),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -312,12 +335,10 @@ pub(super) fn overnight_float_spec(
             all_in_cap_bp: None,
             all_in_floor_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency: frequency,
-            index_tenor: None,
+            overnight_index_constraints: Some(OvernightIndexConstraintApplication::Daily),
             reset_lag_days: 0,
             fixing_calendar_id: Some("weekends_only".into()),
-            compounding: Some(method),
+            compounding: method,
             overnight_basis: Some(DayCount::Act360),
             index_day_count: None,
         },
@@ -335,9 +356,16 @@ pub(super) fn build_floating_term(
         .principal(
             Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
             base,
+            base,
             maturity_of(base, years),
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .floating_cf(term_float_spec(Tenor::quarterly()))
+        .expect("valid floating cf")
         .build(Some(market), Some(curve_base(base)))
         .unwrap()
 }
@@ -352,9 +380,16 @@ pub(super) fn build_overnight(
         .principal(
             Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
             base,
+            base,
             maturity_of(base, years),
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .floating_cf(overnight_float_spec(Tenor::quarterly(), method))
+        .expect("valid floating cf")
         .build(Some(market), Some(curve_base(base)))
         .unwrap()
 }
@@ -364,16 +399,22 @@ pub(super) fn build_amortizing_linear(base: Date, years: i32) -> CashFlowSchedul
         .principal(
             Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
             base,
+            base,
             maturity_of(base, years),
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
         .amortization(AmortizationSpec::LinearTo {
             final_notional: Money::new(0.0, Currency::USD).expect("valid money fixture"),
         })
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.06),
             schedule: weekends_params(Tenor::quarterly()),
         })
+        .expect("valid fixed cf")
         .build(None, None)
         .unwrap()
 }
@@ -383,13 +424,20 @@ pub(super) fn build_fixed_with_periodic_fee(base: Date, years: i32) -> CashFlowS
         .principal(
             Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
             base,
+            base,
             maturity_of(base, years),
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.06),
             schedule: weekends_params(Tenor::quarterly()),
         })
+        .expect("valid fixed cf")
         .fee(FeeSpec::PeriodicBp {
             base: FeeBase::Drawn,
             bp: dec!(25),
@@ -398,19 +446,20 @@ pub(super) fn build_fixed_with_periodic_fee(base: Date, years: i32) -> CashFlowS
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
             calendar_id: "weekends_only".to_string(),
             stub: StubKind::None,
-            accrual_basis: Default::default(),
+            accrual_basis: FeeAccrualBasis::Opening,
         })
+        .expect("valid fee")
         .build(None, None)
         .unwrap()
 }
 
-pub(super) fn make_quarterly_periods(n_quarters: u32) -> Vec<Period> {
+pub(super) fn make_quarterly_periods(n_quarters: u32) -> finstack_quant_core::dates::PeriodPlan {
     let (range, end) = match n_quarters {
         20 => ("2025Q1..2029Q4", "2029Q4"),
         40 => ("2025Q1..2034Q4", "2034Q4"),
         _ => panic!("unknown quarterly workload"),
     };
-    build_periods(range, Some(end)).unwrap().into_periods()
+    build_periods(range, Some(end)).unwrap()
 }
 
 pub(super) fn make_dated_flows(n: usize, base: Date) -> Vec<(Date, Money)> {
@@ -496,48 +545,57 @@ pub(super) fn make_heterogeneous_multicurrency_schedules(
             };
             let mut builder = CashFlowSchedule::builder();
             let _ = builder
-                .principal(principal, issue, maturity)
+                .principal(principal, issue, issue, maturity)
+                .expect("valid principal")
+                .principal_exchange(
+                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+                )
+                .expect("valid principal exchange")
                 .fixed_cf(FixedCouponSpec {
                     coupon_type: CouponType::Cash,
                     rate,
-                    schedule: ScheduleParams {
-                        frequency: freq,
-                        day_count,
-                        business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                        calendar_id: cal.into(),
-                        stub: StubKind::None,
-                        end_of_month: false,
-                        payment_lag_days: 0,
-                        adjust_accrual_dates: false,
-                        roll_rule: RollRule::None,
-                    },
-                });
+                    schedule: ScheduleParams::new(
+                        finstack_quant_cashflows::builder::ScheduleParamsInput {
+                            frequency: freq,
+                            day_count,
+                            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                            calendar_id: Some(cal.into()),
+                            stub: StubKind::None,
+                            grid: finstack_quant_core::dates::GridMode::Natural,
+                            payment_lag_days: 0,
+                            adjust_accrual_dates: false,
+                        },
+                    )
+                    .expect("valid schedule conventions"),
+                })
+                .expect("valid fixed cf");
             if i % 3 == 1 {
-                let _ = builder.amortization(AmortizationSpec::LinearTo {
-                    final_notional: Money::zero(ccy),
-                });
+                let _ = builder
+                    .amortization(AmortizationSpec::LinearTo {
+                        final_notional: Money::zero(ccy),
+                    })
+                    .expect("valid amortization");
             } else if i % 3 == 2 {
-                let _ = builder.fee(FeeSpec::PeriodicBp {
-                    base: FeeBase::Drawn,
-                    bp: dec!(25),
-                    frequency: freq,
-                    day_count: DayCount::Act360,
-                    business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                    calendar_id: cal.to_string(),
-                    stub: StubKind::None,
-                    accrual_basis: FeeAccrualBasis::PointInTime,
-                });
+                let _ = builder
+                    .fee(FeeSpec::PeriodicBp {
+                        base: FeeBase::Drawn,
+                        bp: dec!(25),
+                        frequency: freq,
+                        day_count: DayCount::Act360,
+                        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                        calendar_id: cal.to_string(),
+                        stub: StubKind::None,
+                        accrual_basis: FeeAccrualBasis::Opening,
+                    })
+                    .expect("valid fee");
             }
             let built = builder.build(None, None).expect("valid heterogeneous leg");
-            let mut meta = built.get_meta().clone();
-            meta.untracked_principal = true;
-            if i % 3 == 0 {
-                meta.representation = CashflowRepresentation::Projected;
-            }
-            let notional = built.get_notional().clone();
-            let dc = built.get_day_count();
-            CashFlowSchedule::from_flows(built.into_flows(), notional, dc, meta)
-                .expect("valid untracked multi-currency leg")
+            CashFlowSchedule::from_flows(
+                built.into_flows(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::Contractual),
+            )
+            .expect("valid untracked multi-currency leg")
         })
         .collect()
 }
@@ -563,17 +621,18 @@ pub(super) fn make_amortizing_schedule(base: Date, n_periods: usize) -> CashFlow
         })
         .collect();
 
-    schedule_from_classified_flows(
+    finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
         flows,
-        DayCount::Act365F,
-        ScheduleBuildOpts {
-            notional_hint: Some(
-                Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-            ),
-            meta: CashFlowMeta {
-                issue_date: Some(base),
-                ..Default::default()
-            },
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: base,
+            balance: Money::from((1_000_000_i64, Currency::USD)),
+            through_date: base + time::Duration::days(90 * n_periods as i64),
+        }),
+        CashFlowMeta {
+            issue_date: Some(base),
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("valid schedule fixture")
@@ -581,7 +640,9 @@ pub(super) fn make_amortizing_schedule(base: Date, n_periods: usize) -> CashFlow
 
 pub(super) fn five_year_fixed_json() -> &'static str {
     r#"{
+      "principal_exchange": "initial_and_final",
       "notional": {
+        "opening_date": "2025-01-15",
         "initial": { "amount": "1000000", "currency": "USD" },
         "amort": "none"
       },
@@ -592,18 +653,17 @@ pub(super) fn five_year_fixed_json() -> &'static str {
         "spec": {
           "coupon_type": "cash",
           "rate": "0.06",
-          "frequency": { "count": 3, "unit": "months" },
-          "day_count": "act_365f",
-          "business_day_convention": "modified_following",
-          "calendar_id": "weekends_only",
-          "stub": "none",
-          "end_of_month": false,
-          "payment_lag_days": 0
+          "schedule": {
+            "frequency": { "count": 3, "unit": "months" },
+            "day_count": "act_365f",
+            "business_day_convention": "modified_following",
+            "calendar_id": "weekends_only",
+            "stub": "none",
+            "grid": "natural",
+            "payment_lag_days": 0,
+            "adjust_accrual_dates": false
+          }
         }
       }]
     }"#
-}
-
-pub(super) fn notional(k: f64) -> Notional {
-    Notional::par(k, Currency::USD).expect("valid notional fixture")
 }

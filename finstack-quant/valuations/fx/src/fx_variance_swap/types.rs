@@ -643,6 +643,7 @@ impl Instrument for FxVarianceSwap {
         &self,
         _market: &MarketContext,
         _as_of: Date,
+        _horizon: Date,
     ) -> Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
         Ok(Vec::new())
     }
@@ -835,7 +836,6 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxVarianceSwap {
     ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         variance_cashflow_schedule(
             pricer::outstanding_cash(self, context, as_of)?,
-            self.day_count,
             &self.publication,
             self.id.as_str(),
             self.quote_currency,

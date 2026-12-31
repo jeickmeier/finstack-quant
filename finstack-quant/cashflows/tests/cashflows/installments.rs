@@ -17,8 +17,8 @@ fn usd(amount: &str) -> Value {
     json!({"amount": amount, "currency": "USD"})
 }
 
-fn event(day: &str, delta: &str, kind: &str) -> Value {
-    json!({"date": day, "payment_date": day, "delta": usd(delta), "kind": kind})
+fn event(day: &str, delta: &str, cash: &str, kind: &str) -> Value {
+    json!({"date": day, "payment_date": day, "delta": usd(delta), "cash":usd(cash), "kind": kind})
 }
 
 /// Fixed-rate loan with overridable build-spec and schedule fields.
@@ -26,21 +26,33 @@ fn loan(initial: &str, amort: Value, spec: Value, schedule: Value) -> CashFlowSc
     let mut coupon = json!({
         "coupon_type": "cash",
         "rate": "0.08",
-        "frequency": {"count": 3, "unit": "months"},
-        "day_count": "30_360",
-        "business_day_convention": "unadjusted",
-        "calendar_id": "weekends_only",
+        "schedule": {
+          "frequency": {"count": 3, "unit": "months"},
+          "day_count": "30_360",
+          "business_day_convention": "unadjusted",
+          "calendar_id": "weekends_only",
+          "stub": "short_front",
+          "grid": "natural",
+          "adjust_accrual_dates": false
+        },
     });
     let mut build = json!({
-        "notional": {"initial": usd(initial), "amort": amort},
+        "notional": {"initial": usd(initial), "amort": amort, "opening_date": "2025-01-15"},
+        "principal_exchange": "initial_and_final",
         "issue_date": "2025-01-15",
         "maturity": "2028-01-15",
     });
-    for (target, fields) in [(&mut coupon, schedule), (&mut build, spec)] {
-        for (key, value) in fields.as_object().expect("field overrides") {
-            target[key] = value.clone();
+    for (key, value) in schedule.as_object().expect("coupon inputs") {
+        if key == "rate" {
+            coupon["rate"] = value.clone();
+        } else {
+            coupon["schedule"][key] = value.clone();
         }
     }
+    for (key, value) in spec.as_object().expect("build inputs") {
+        build[key] = value.clone();
+    }
+    build["notional"]["opening_date"] = build["issue_date"].clone();
     build["coupon_program"] = json!([{"kind": "fixed", "spec": coupon}]);
     serde_json::from_value::<CashflowScheduleBuildSpec>(build)
         .expect("valid spec")
@@ -81,12 +93,18 @@ fn assert_installments(schedule: &CashFlowSchedule, expected: &[(Date, Decimal)]
 /// Interest plus principal on the first payment date.
 fn first_payment(schedule: &CashFlowSchedule) -> Decimal {
     let first = schedule.coupons().next().expect("a coupon").get_date();
-    schedule
-        .get_flows()
-        .iter()
-        .filter(|flow| flow.get_date() == first)
-        .map(|flow| flow.get_amount().amount_decimal())
-        .sum()
+    let payments = schedule
+        .get_settlements(first, true)
+        .unwrap()
+        .into_iter()
+        .take_while(|(day, _)| *day == first)
+        .collect::<Vec<_>>();
+    finstack_quant_cashflows::aggregation::cash_total(
+        &payments,
+        finstack_quant_core::currency::Currency::USD,
+    )
+    .unwrap()
+    .amount_decimal()
 }
 
 /// The payment repays 10,000,000 over the amortization term, wherever the loan
@@ -167,7 +185,7 @@ fn a_level_payment_does_not_depend_on_the_maturity_date() {
             "2026-02-28",
             300,
             dec!(64963.072270018),
-            json!({"day_count": "act_360", "frequency": monthly, "end_of_month": true}),
+            json!({"day_count": "act_360", "frequency": monthly, "grid": "end_of_month"}),
         ),
         // The 30th returns after a February maturity.
         (
@@ -182,7 +200,7 @@ fn a_level_payment_does_not_depend_on_the_maturity_date() {
             "2027-03-17",
             40,
             dec!(335577.550859316),
-            json!({"day_count": "act_360", "frequency": quarterly, "roll_rule": "imm"}),
+            json!({"day_count": "act_360", "frequency": quarterly, "grid": "quarterly_imm"}),
         ),
         (
             "2025-01-15",
@@ -253,7 +271,7 @@ fn a_pro_rata_prepayment_scales_level_installments() {
                 "1000000",
                 json!({"level_payment": {"reset_policy": policy}}),
                 json!({
-                    "principal_events": [event(day, "-200000", "pre_payment")],
+                    "principal_events": [event(day, "-200000", "200000", "pre_payment")],
                     "prepayment_application_order": "pro_rata",
                 }),
                 json!({}),
@@ -291,7 +309,7 @@ fn a_level_payment_covers_the_interest_a_mid_period_draw_accrued() {
         let schedule = loan(
             "1000000",
             json!({"level_payment": {"reset_policy": policy}}),
-            json!({"principal_events": [event("2025-09-30", "500000", "notional")]}),
+            json!({"principal_events": [event("2025-09-30", "500000", "-500000", "notional")]}),
             json!({}),
         );
         assert_installments(&schedule, &expected, policy);
@@ -320,18 +338,61 @@ fn a_repaid_level_payment_loan_starts_again_on_a_later_draw() {
             dec!(66916.56820282),
         ])
         .collect();
+    use finstack_quant_cashflows::builder::{
+        AmortizationSpec, PrincipalEventSpec, PrincipalExchange,
+    };
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::money::Money;
+    let issue = date!(2025 - 01 - 15);
+    let draw = date!(2026 - 01 - 15);
+    let principal = Money::from((1_000_000_i64, Currency::USD));
     for order in ["inverse_order", "forward_order", "pro_rata"] {
-        let mut payoff = event("2025-08-31", "-1000000", "pre_payment");
-        payoff["cap_to_outstanding"] = json!(true);
-        let schedule = loan(
-            "1000000",
-            json!({"level_payment": {}}),
-            json!({
-                "principal_events": [payoff, event("2026-01-15", "500000", "notional")],
-                "prepayment_application_order": order,
-            }),
-            json!({}),
-        );
+        let schedule = CashFlowSchedule::builder()
+            .principal(principal, issue, issue, date!(2028 - 01 - 15))
+            .unwrap()
+            .principal_exchange(PrincipalExchange::InitialAndFinal)
+            .unwrap()
+            .amortization(AmortizationSpec::LevelPayment {
+                start: None,
+                end: None,
+                final_notional: None,
+                amortization_periods: None,
+                reset_policy:
+                    finstack_quant_cashflows::builder::LevelPaymentResetPolicy::ReamortizeOnReset,
+            })
+            .unwrap()
+            .fixed_cf(
+                serde_json::from_value(json!({
+                    "coupon_type": "cash", "rate": "0.08",
+                    "schedule": {
+                        "frequency": {"count": 3, "unit": "months"},
+                        "day_count": "30_360", "business_day_convention": "unadjusted",
+                        "calendar_id": "weekends_only", "stub": "short_front", "grid": "natural",
+                        "adjust_accrual_dates": false
+                    }
+                }))
+                .unwrap(),
+            )
+            .unwrap()
+            .add_prepayment_sweep(
+                date!(2025 - 08 - 31),
+                principal,
+                Some(serde_json::from_value(json!(order)).unwrap()),
+            )
+            .unwrap()
+            .add_principal_event(
+                PrincipalEventSpec::new(
+                    draw,
+                    draw,
+                    Money::from((500_000_i64, Currency::USD)),
+                    Money::from((-500_000_i64, Currency::USD)),
+                    CFKind::Notional,
+                )
+                .unwrap(),
+            )
+            .unwrap()
+            .build(None, None)
+            .unwrap();
         assert_installments(&schedule, &expected, order);
     }
 }
@@ -349,8 +410,8 @@ fn linear_between_forgets_prepayments_of_a_repaid_balance() {
             json!({"linear_between": {"start": "2025-01-15", "end": "2027-01-15"}}),
             json!({
                 "principal_events": [
-                    event("2025-05-31", "-8750000", "pre_payment"),
-                    event("2025-08-31", "6000000", "notional"),
+                    event("2025-05-31", "-8750000", "8750000", "pre_payment"),
+                    event("2025-08-31", "6000000", "-6000000", "notional"),
                 ],
                 "prepayment_application_order": order,
             }),
@@ -360,61 +421,67 @@ fn linear_between_forgets_prepayments_of_a_repaid_balance() {
     }
 }
 
-/// A pro-rata prepayment halves the installments of the balance it repays. The
-/// 500 drawn afterwards adds its own installments at full size.
+/// CASHFLOWS-004 sections 7 and 9 keep the original base after the draw.
+/// On the ten-date grid the draw stays in the linear final sweep. The
+/// weighted rule separately distributes each funded tranche over that grid.
 #[test]
-fn a_pro_rata_prepayment_leaves_later_draws_alone() {
+fn pro_rata_allocations_preserve_each_rules_principal_base() {
     let weights = vec![1.0; 10];
-    for (label, amort, prepaid, first, second, later, last) in [
-        // 100 a quarter on 1,000. 900 is halved, so 50, then 50 + 500 / 10.
+    for (label, amort, prepaid, cash, first, second, later, last) in [
+        // 100 on the first date, eight halved installments, then the
+        // remaining 50 of the opening stock and the full 500 draw.
         (
             "linear",
             json!({"linear_to": {"final_notional": usd("0")}}),
             "-450",
+            "450",
             100,
             50,
-            100,
-            200,
+            50,
+            550,
         ),
         (
             "weighted",
             json!({"weighted_schedule": {"weights": weights, "final_notional": usd("0")}}),
             "-450",
+            "450",
             100,
             50,
             100,
             200,
         ),
-        // 80 a quarter above a balloon of 200. 920 is halved, so 40, then
-        // 40 + 500 / 10, and the balloon is 100.
+        // The halved target is 100, leaving 40 and the draw for date ten.
         (
             "balloon",
             json!({"linear_to": {"final_notional": usd("200")}}),
             "-460",
+            "460",
             80,
             40,
-            90,
-            190,
+            40,
+            540,
         ),
-        // 5% of 1,000. 950 is halved, so 25, then 25 + 5% of 500.
+        // The halved original installment is 25, without a final sweep.
         (
             "original",
             json!({"percent_of_original_per_period": {"fraction": "0.05"}}),
             "-475",
+            "475",
             50,
             25,
-            50,
-            50,
+            25,
+            25,
         ),
-        // Nothing is left of the first draw, so only 500 / 10 is due.
+        // Full pro-rata repayment leaves only the draw for the final sweep.
         (
             "repaid",
             json!({"linear_to": {"final_notional": usd("0")}}),
             "-900",
+            "900",
             100,
             0,
-            50,
-            150,
+            0,
+            500,
         ),
     ] {
         let schedule = loan(
@@ -423,8 +490,8 @@ fn a_pro_rata_prepayment_leaves_later_draws_alone() {
             json!({
                 "maturity": "2027-07-15",
                 "principal_events": [
-                    event("2025-05-31", prepaid, "pre_payment"),
-                    event("2025-08-31", "500", "notional"),
+                    event("2025-05-31", prepaid, cash, "pre_payment"),
+                    event("2025-08-31", "500", "-500", "notional"),
                 ],
                 "prepayment_application_order": "pro_rata",
             }),
@@ -456,7 +523,7 @@ fn step_remaining_gives_the_same_payments_in_every_prepayment_order() {
                 ["2025-10-15", usd("400")],
             ]}}),
             json!({
-                "principal_events": [event("2025-05-31", "-300", "pre_payment")],
+                "principal_events": [event("2025-05-31", "-300", "300", "pre_payment")],
                 "prepayment_application_order": order,
             }),
             json!({}),

@@ -85,7 +85,7 @@ pub(crate) fn opt_serde_to_py<'py, T: Serialize + Sync>(
 // nested inside lists and dicts:
 //
 // - `Tenor`, `DayCount`, `SifmaSettlementClass`, the schedule enums
-//   (`BusinessDayConvention`, `StubKind`, `RollRule`,
+//   (`BusinessDayConvention`, `StubKind`,
 //   `OvernightIndexConstraintApplication`, `FeeAccrualBasis`), feature op
 //   enums (`TimeSeriesOp`, `CrossSectionalOp`, `PairwiseOp`), and the
 //   statements/analytics/margin/portfolio/scenarios `label_enum!` wrappers give
@@ -116,7 +116,7 @@ pub(crate) fn json_default<'py>(
     // its backing value.
     crate::bindings::dataframe_utils::reject_active_mask(obj, "serialized input")?;
     use crate::bindings::cashflows::builder::specs::{
-        PyFeeAccrualBasis, PyOvernightIndexConstraintApplication, PyPrincipalExchange, PyRollRule,
+        PyFeeAccrualBasis, PyOvernightIndexConstraintApplication, PyPrincipalExchange,
     };
     use crate::bindings::core::cashflow::PyCFKind;
     use crate::bindings::core::dates::calendar::PyBusinessDayConvention;
@@ -170,7 +170,6 @@ pub(crate) fn json_default<'py>(
         PyGridMode,
         PySifmaSettlementClass,
         PyFxConversionPolicy,
-        PyRollRule,
         PyPrincipalExchange,
         PyOvernightIndexConstraintApplication,
         PyFeeAccrualBasis,

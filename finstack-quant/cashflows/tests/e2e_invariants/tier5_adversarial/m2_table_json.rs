@@ -4,7 +4,7 @@
 
 use finstack_quant_cashflows::builder::{
     CashFlowMeta, CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingRateSpec, Notional,
-    OvernightIndexConstraintApplication, PrepaymentApplicationOrder, PrincipalExchange,
+    PrepaymentApplicationOrder, PrincipalExchange,
 };
 use finstack_quant_cashflows::{
     CashflowScheduleBuildSpec, CouponLegSpec, MarginStepSpec, PaymentProgramSpec, PaymentStepSpec,
@@ -262,12 +262,8 @@ fn tier5_gap10_to_table_byte_exact_wire_encoding_all_variants_and_escapes() {
 
     let sched = CashFlowSchedule::from_flows(
         flows,
-        Notional::par(0.0, Currency::USD).expect("0"),
-        DayCount::Act365F,
-        CashFlowMeta {
-            untracked_principal: true,
-            ..Default::default()
-        },
+        None,
+        CashFlowMeta::new(finstack_quant_cashflows::builder::CashflowRepresentation::Contractual),
     )
     .expect("wire test schedule");
 
@@ -322,7 +318,7 @@ fn tier5_gap11_json_build_spec_program_step_boundaries_0_16_17() {
     let base_float = FloatingCouponSpec {
         rate_spec: FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: "USD-SOFR-3M".into(),
+            forward_curve_id: Some("USD-SOFR-3M".into()),
             spread_bp: dec!(100),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -330,12 +326,10 @@ fn tier5_gap11_json_build_spec_program_step_boundaries_0_16_17() {
             all_in_floor_bp: None,
             index_cap_bp: None,
             all_in_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency: Tenor::quarterly(),
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: Some("usny".into()),
-            index_tenor: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         },
@@ -351,56 +345,76 @@ fn tier5_gap11_json_build_spec_program_step_boundaries_0_16_17() {
         .take(step_count)
         .enumerate()
         .map(|(i, spread)| MarginStepSpec {
-            date: d(2026 + i as i32, Month::January, 15),
+            from_date: d(2026 + i as i32, Month::January, 15),
             spread_bp: Decimal::from(spread),
         })
         .collect();
         let payment_steps: Vec<PaymentStepSpec> = (0..step_count)
             .map(|i| PaymentStepSpec {
-                date: d(2026 + i as i32, Month::January, 15),
+                until: d(2026 + i as i32, Month::January, 15),
                 split: if i.is_multiple_of(2) {
-                    CouponType::Split {
-                        cash_fraction: dec!(0.7),
-                        pik_fraction: dec!(0.3),
-                    }
+                    CouponType::split(dec!(0.7)).expect("cash share")
                 } else {
                     CouponType::Cash
                 },
             })
             .collect();
 
-        let spec = CashflowScheduleBuildSpec {
-            notional: Notional::par(1_000_000.0, Currency::USD).expect("par"),
-            issue_date: issue,
-            maturity: mat,
-            coupon_program: vec![CouponLegSpec::FloatingMarginProgram {
-                steps: margin_steps.clone(),
-                base: base_float.clone(),
-            }],
-            payment_program: vec![PaymentProgramSpec::Program {
-                steps: payment_steps.clone(),
-            }],
-            fees: vec![],
-            principal_events: vec![],
-            principal_exchange: PrincipalExchange::InitialAndFinal,
-            prepayment_application_order: PrepaymentApplicationOrder::InverseOrder,
-            as_of: Some(as_of),
-        };
+        let spec =
+            CashflowScheduleBuildSpec::new(finstack_quant_cashflows::CashflowScheduleBuildInput {
+                notional: Notional::new(
+                    usd_i(1_000_000),
+                    issue,
+                    finstack_quant_cashflows::builder::AmortizationSpec::None,
+                )
+                .expect("dated opening"),
+                issue_date: issue,
+                maturity: mat,
+                coupon_program: vec![CouponLegSpec::FloatingMarginProgram {
+                    steps: margin_steps.clone(),
+                    base: base_float.clone(),
+                }],
+                payment_program: vec![PaymentProgramSpec::Program {
+                    steps: payment_steps.clone(),
+                }],
+                fees: vec![],
+                principal_events: vec![],
+                principal_exchange: PrincipalExchange::InitialAndFinal,
+                prepayment_application_order: PrepaymentApplicationOrder::InverseOrder,
+                as_of: Some(as_of),
+            })
+            .expect("valid cashflow program");
         let from_spec = spec
             .build(Some(&market), None)
             .unwrap_or_else(|err| panic!("spec build failed for step_count={step_count}: {err}"));
 
         let mut direct_builder = CashFlowSchedule::builder();
-        let _ = direct_builder.principal(usd_i(1_000_000), issue, mat);
+        let _ = direct_builder
+            .principal(usd_i(1_000_000), issue, issue, mat)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization");
         if step_count == 0 {
-            let _ = direct_builder.floating_cf(base_float.clone());
+            let _ = direct_builder
+                .floating_cf(base_float.clone())
+                .expect("valid floating cf");
         } else {
-            let m_pairs: Vec<(Date, Decimal)> =
-                margin_steps.iter().map(|s| (s.date, s.spread_bp)).collect();
-            let _ = direct_builder.float_margin_steps(&m_pairs, base_float.clone());
+            let m_pairs: Vec<(Date, Decimal)> = margin_steps
+                .iter()
+                .map(|s| (s.from_date, s.spread_bp))
+                .collect();
+            let _ = direct_builder
+                .float_margin_steps(&m_pairs, base_float.clone())
+                .expect("valid float margin steps");
             let p_pairs: Vec<(Date, CouponType)> =
-                payment_steps.iter().map(|s| (s.date, s.split)).collect();
-            let _ = direct_builder.payment_split_program(&p_pairs);
+                payment_steps.iter().map(|s| (s.until, s.split)).collect();
+            let _ = direct_builder
+                .payment_splits_until(&p_pairs)
+                .expect("valid payment split program");
         }
         let direct = direct_builder
             .build(Some(&market), Some(as_of))

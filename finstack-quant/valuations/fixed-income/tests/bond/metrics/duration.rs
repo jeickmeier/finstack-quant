@@ -74,10 +74,18 @@ fn test_yield_duration_convexity_act_act_isma() {
     )
     .unwrap();
     if let CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec {
-        spec.schedule.day_count = DayCount::ActActIsma;
-        spec.schedule.business_day_convention =
-            finstack_quant_core::dates::BusinessDayConvention::Unadjusted;
-        spec.schedule.calendar_id = "weekends_only".into();
+        spec.schedule
+            .update(|input| input.day_count = DayCount::ActActIsma)
+            .expect("valid schedule update");
+        spec.schedule
+            .update(|input| {
+                input.business_day_convention =
+                    finstack_quant_core::dates::BusinessDayConvention::Unadjusted
+            })
+            .expect("valid adjustment");
+        spec.schedule
+            .update(|input| input.calendar_id = Some("weekends_only".into()))
+            .expect("valid schedule update");
     }
     bond.settlement_convention = None;
     bond.instrument_pricing_overrides =

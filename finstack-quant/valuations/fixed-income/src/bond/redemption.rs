@@ -91,7 +91,13 @@ impl Bond {
 
         let mut flows: Vec<CashFlow> = Vec::new();
         let mut accrued = 0.0;
-        for flow in schedule.get_flows() {
+        let indices = schedule.get_coupon_parent_indices()?;
+        for (flow, parent) in schedule.get_flows().iter().zip(indices) {
+            if parent.is_some() {
+                // Settle the original calculation once, including any PIK,
+                // without splitting an already aggregated cash row.
+                continue;
+            }
             if flow.get_date() <= date {
                 flows.push(flow.clone());
             } else if flow.get_kind().is_coupon() || flow.get_kind() == CFKind::Pik {
@@ -108,15 +114,27 @@ impl Bond {
                 flows.push(due.build()?);
             }
         }
-        let (_, notional, day_count, mut meta) = schedule.clone().into_parts();
+        let notional = schedule.get_opening().copied();
+        let mut meta = schedule.get_meta().clone();
+        for parent in std::mem::take(&mut meta.coupon_calculations) {
+            let pending = parent.payment_date > date;
+            if let Some((retained, rows)) = parent.settle_by(date)? {
+                if pending {
+                    accrued += retained.cash.amount();
+                }
+                flows.extend(rows);
+                meta.coupon_calculations.push(retained);
+            }
+        }
         meta.overnight_coupons
             .retain(|coupon| coupon.accrual.get_end() <= date);
-        let open =
-            CashFlowSchedule::from_flows(flows.clone(), notional.clone(), day_count, meta.clone())?;
-        let principal = open
-            .outstanding_by_date()?
-            .last()
-            .map_or(notional.initial, |(_, balance)| *balance);
+        for coupon in &mut meta.overnight_coupons {
+            coupon.payment_date = coupon.payment_date.min(date);
+        }
+        meta.projected_fixings
+            .retain(|fixing| fixing.date() <= date);
+        let open = CashFlowSchedule::from_flows(flows.clone(), notional, meta.clone())?;
+        let principal = open.outstanding_at_dates(&[date])?[0];
         if principal.amount() <= 0.0 {
             return Err(invalid("no principal is outstanding"));
         }
@@ -155,7 +173,7 @@ impl Bond {
                 .build()?,
         );
         Ok(Some(BondRedemption {
-            schedule: CashFlowSchedule::from_flows(flows, notional, day_count, meta)?,
+            schedule: CashFlowSchedule::from_flows(flows, notional, meta)?,
             price,
         }))
     }

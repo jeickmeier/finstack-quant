@@ -29,7 +29,9 @@ fn test_mc_pricer_stochastic_utilization() {
         .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture")) // 50% initial utilization
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.05 }) // 5% interest
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        }) // 5% interest
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -115,7 +117,9 @@ fn test_mc_pricer_market_anchored_zero_utilization_vol_and_vol_sensitivity() {
             .drawn(Money::new(2_000_000.0, Currency::USD).expect("valid money fixture"))
             .issue_date(issue_date)
             .maturity(maturity_date)
-            .rate(RateSpec::Fixed { rate: 0.055 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(55, 3),
+            })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())
@@ -172,7 +176,9 @@ fn test_mc_pricer_market_anchored_zero_utilization_vol_and_vol_sensitivity() {
         .drawn(Money::new(2_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.055 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(55, 3),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -232,7 +238,9 @@ fn test_mc_pricer_deterministic_reproducibility() {
         .drawn(Money::new(2_500_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.04 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(4, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -293,7 +301,7 @@ fn test_mc_pricer_convergence() {
             .drawn(Money::new(6_000_000.0, Currency::USD).expect("valid money fixture"))
             .issue_date(issue_date)
             .maturity(maturity_date)
-            .rate(RateSpec::Fixed { rate: 0.06 })
+            .rate(RateSpec::Fixed { rate: rust_decimal::Decimal::new(6, 2) })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())
@@ -341,7 +349,9 @@ fn test_mc_utilization_mean_reversion() {
         .drawn(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture")) // 10% initial
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -381,7 +391,9 @@ fn test_mc_utilization_mean_reversion() {
         .drawn(Money::new(8_000_000.0, Currency::USD).expect("valid money fixture")) // 80% constant
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -458,7 +470,7 @@ fn test_mc_stochastic_floating_rate_index_cap() {
     let make_float_spec = |all_in_cap_bp: Option<Decimal>| -> FloatingRateSpec {
         FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: "USD-SOFR-3M".into(),
+            forward_curve_id: Some("USD-SOFR-3M".into()),
             spread_bp: Decimal::try_from(100.0).expect("valid"), // 100 bp spread
             gearing: Decimal::try_from(1.0).expect("valid"),
             gearing_includes_spread: true,
@@ -466,12 +478,10 @@ fn test_mc_stochastic_floating_rate_index_cap() {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: all_in_cap_bp,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         }
@@ -542,7 +552,7 @@ fn overnight_rfr_rejects_stochastic_hull_white_and_prices_when_sigma_is_zero() {
     let maturity_date = date!(2026 - 01 - 02);
     let float_spec = FloatingRateSpec {
         index_id: "USD-SOFR-OIS".into(),
-        forward_curve_id: "USD-SOFR-OIS".into(),
+        forward_curve_id: Some("USD-SOFR-OIS".into()),
         spread_bp: Decimal::ZERO,
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -550,13 +560,16 @@ fn overnight_rfr_rejects_stochastic_hull_white_and_prices_when_sigma_is_zero() {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: Some(
+            finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
+        ),
         reset_lag_days: 0,
         fixing_calendar_id: Some("usny".into()),
-        compounding: None,
-        overnight_basis: None,
+        compounding:
+            finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
+                lookback_days: 0,
+            },
+        overnight_basis: Some(DayCount::Act360),
         index_day_count: None,
     };
     let fwd = ForwardCurve::flat("USD-SOFR-OIS", val_date, 0.04, DayCount::Act360)
@@ -646,7 +659,9 @@ fn stochastic_utilization_coupon_integral_converges_to_independent_ou_mean() {
                 .drawn(Money::new(500_000.0, Currency::USD).unwrap())
                 .issue_date(start)
                 .maturity(end)
-                .rate(RateSpec::Fixed { rate: 0.04 })
+                .rate(RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(4, 2),
+                })
                 .day_count(DayCount::Act365F)
                 .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
                 .frequency(frequency)

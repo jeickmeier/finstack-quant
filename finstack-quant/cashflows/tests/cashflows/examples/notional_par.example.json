@@ -1,6 +1,7 @@
 {
   "schema": "finstack_quant.cashflow/1",
   "notional": {
+    "opening_date": "2025-01-15",
     "initial": {
       "amount": "1000000",
       "currency": "USD"

@@ -70,7 +70,6 @@ pub(super) fn settlement_schedule(
     let cash = resolve_claim(inst, curves, as_of, false)?;
     variance_cashflow_schedule(
         cash,
-        inst.day_count,
         &inst.publication,
         inst.id.as_str(),
         inst.notional.currency(),

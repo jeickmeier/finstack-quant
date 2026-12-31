@@ -34,7 +34,7 @@
       },
       "rate": {
         "fixed": {
-          "rate": 0.06
+          "rate": "0.06"
         }
       },
       "settlement_days": 2,

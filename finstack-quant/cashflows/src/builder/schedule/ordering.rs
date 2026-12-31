@@ -43,7 +43,7 @@ pub(super) fn kind_rank(kind: CFKind) -> u8 {
 /// 7. **Rate** — `Option<f64>` ordering, with `None` first, then `total_cmp`.
 /// 8. **Accrual metadata** — period, day count, then projected index rate.
 /// 9. **Principal delta** — currency, then exact Decimal value.
-/// 10. **Representation ties** — actual kind and Decimal encodings distinguish
+/// 10. **Representation ties** — canonical kind and source identity distinguish
 ///     rows whose preceding comparison keys are equal.
 /// 11. **Enclosing coupon** — components with identical accrual metadata may
 ///     belong to different original payment periods.
@@ -57,7 +57,7 @@ pub(super) fn kind_rank(kind: CFKind) -> u8 {
 /// A stable sort is used deliberately: `merge_cashflow_schedules` concatenates
 /// already-sorted schedules, and the stable sort's run detection handles those
 /// pre-sorted runs in near-linear time (an unstable sort re-partitions them).
-pub(super) fn compare_flows(a: &CashFlow, b: &CashFlow) -> std::cmp::Ordering {
+pub(crate) fn compare_flows(a: &CashFlow, b: &CashFlow) -> std::cmp::Ordering {
     a.get_date()
         .cmp(&b.get_date())
         .then_with(|| kind_rank(a.get_kind()).cmp(&kind_rank(b.get_kind())))
@@ -90,20 +90,22 @@ pub(super) fn compare_flows(a: &CashFlow, b: &CashFlow) -> std::cmp::Ordering {
             )
         })
         // Retain the existing economic precedence before resolving representation ties.
-        .then_with(|| (a.get_kind() as usize).cmp(&(b.get_kind() as usize)))
+        .then_with(|| a.get_kind().to_string().cmp(&b.get_kind().to_string()))
         .then_with(|| {
-            a.get_amount()
-                .amount_decimal()
-                .serialize()
-                .cmp(&b.get_amount().amount_decimal().serialize())
-        })
-        .then_with(|| {
-            a.get_principal_delta()
-                .map(|value| value.amount_decimal().serialize())
-                .cmp(
-                    &b.get_principal_delta()
-                        .map(|value| value.amount_decimal().serialize()),
+            fn key(
+                source: &finstack_quant_core::cashflow::SettlementSource,
+            ) -> (&str, &str, &str, &str, finstack_quant_core::dates::Date) {
+                (
+                    source.id.as_str(),
+                    source.authority.source.as_str(),
+                    source.authority.version.as_str(),
+                    source.authority.basis.as_str(),
+                    source.cutoff,
                 )
+            }
+            a.get_settlement_source()
+                .map(key)
+                .cmp(&b.get_settlement_source().map(key))
         })
         .then_with(|| {
             compare_accrual(

@@ -1429,7 +1429,7 @@ pub(crate) fn execute_waterfall(
         let post_sweep_balance = if post_pay_amount.abs() < dust {
             zero
         } else {
-            Money::new(post_pay_amount, currency)?
+            principal_close.economic
         };
         // Contractual and elected PIK are already in payable principal: the
         // schedule capitalizes them on their coupon dates.

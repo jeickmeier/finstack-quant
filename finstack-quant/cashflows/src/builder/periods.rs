@@ -1,204 +1,402 @@
-//! Period schedule utilities for rates pricing.
-//!
-//! Provides canonical accrual/payment periods built on top of the cashflow
-//! builder's date generation and calendar policy.
+//! Contractual coupon periods, including the original grid and full accrual context.
 
+use super::date_generation::{generate_periods, icma_coupon_period, icma_sliced_year_fraction};
+use super::specs::ScheduleParams;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, HolidayCalendar, StubKind,
-    Tenor, adjust,
+    BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, DayCountContextState,
+    GridMode, HolidayCalendar, StubKind, Tenor, adjust,
 };
+use finstack_quant_core::{Error, Result};
 
-use super::date_generation::{
-    build_schedule_period, generate_periods, icma_coupon_period, icma_sliced_year_fraction,
-    validate_accrual_grid,
-};
-use super::specs::{RollRule, ScheduleParams};
-use finstack_quant_core::dates::calendar_by_id_strict;
-
-/// Reset (fixing) date of a coupon that accrues from `accrual_start`.
-///
-/// Market standard: reset dates are computed as `accrual_start - reset_lag_days`
-/// **business days** using the fixing calendar (or accrual calendar), then adjusted
-/// to a business day using the specified business-day convention.
-///
-/// With a zero lag the supplied convention still adjusts the date. An
-/// explicitly unadjusted date retains the contractual accrual start.
+/// Subtract business days directly from the actual accrual start.
 ///
 /// # Arguments
 ///
-/// * `accrual_start` - Contractual accrual start of the coupon.
-/// * `reset_lag_days` - Non-negative fixing lag in business days.
-/// * `business_day_convention` - Adjustment applied to the lagged date.
-/// * `cal` - Fixing calendar for the business-day lag and adjustment.
-///
-/// # Errors
-///
-/// Returns `Error::Validation` for a negative lag; calendar errors propagate.
+/// * `accrual_start` - Actual accrual boundary, preserved even on closed days at zero lag.
+/// * `reset_lag_days` - Nonnegative number of business days before the start.
+/// * `cal` - Explicit fixing calendar for the backward shift.
 pub fn compute_reset_date(
     accrual_start: Date,
     reset_lag_days: i32,
-    business_day_convention: BusinessDayConvention,
     cal: &dyn HolidayCalendar,
-) -> finstack_quant_core::Result<Date> {
-    if reset_lag_days < 0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "reset_lag_days must be non-negative; got {reset_lag_days}"
-        )));
+) -> Result<Date> {
+    match reset_lag_days {
+        ..0 => Err(Error::Validation(
+            "reset_lag_days must be non-negative".into(),
+        )),
+        0 => Ok(accrual_start),
+        lag => accrual_start.add_business_days(-lag, cal),
     }
-
-    if reset_lag_days == 0 {
-        return adjust(accrual_start, business_day_convention, cal);
-    }
-
-    // Business-day subtraction avoids weekend/holiday traps where calendar-day subtraction
-    // plus ModifiedFollowing could accidentally roll past the accrual start/end, and
-    // `add_business_days(-lag, cal)` already lands on a business day of `cal`.
-    accrual_start.add_business_days(-reset_lag_days, cal)
 }
 
-/// Accrual period with payment timing.
-///
-/// Fields not relevant in a given context remain at their defaults (`None` / `0.0`).
+/// One priced contractual interval with its raw grid and actual accrual dates.
 #[derive(Debug, Clone, Copy)]
 pub struct SchedulePeriod {
-    /// Accrual start date (inclusive).
-    pub accrual_start: Date,
-    /// Accrual end date (exclusive boundary).
-    pub accrual_end: Date,
-    /// Payment date after applying payment lag.
-    pub payment_date: Date,
-    /// Optional reset/fixing date for floating legs.
-    pub reset_date: Option<Date>,
-    /// Accrual year fraction for the period (0.0 when not computed).
-    pub accrual_year_fraction: f64,
-    /// Unadjusted (scheduled) accrual start — the raw roll-grid anchor before
-    /// any business-day adjustment. Equals `accrual_start` for unadjusted
-    /// schedules. Period regularity (stub vs regular, ISDA 2006 §4.16(c)) is
-    /// judged on these dates, never on the adjusted boundaries.
-    pub unadjusted_start: Date,
-    /// Unadjusted (scheduled) accrual end — see [`Self::unadjusted_start`].
-    pub unadjusted_end: Date,
+    pub(super) accrual_start: Date,
+    pub(super) accrual_end: Date,
+    pub(super) payment_date: Date,
+    pub(super) reset_date: Option<Date>,
+    pub(super) accrual_year_fraction: f64,
+    pub(super) unadjusted_start: Date,
+    pub(super) unadjusted_end: Date,
+    full_period: (Date, Date),
+    is_stub: bool,
+    day_count: DayCount,
+    context: DayCountContext<'static>,
+    anchor: Date,
+    grid: GridMode,
 }
 
-/// Parameters for building schedule periods.
-///
-/// This struct captures the canonical schedule conventions used to derive
-/// accrual periods, payment dates, and optional reset dates.
-#[derive(Clone, Copy)]
-pub struct BuildPeriodsParams<'a> {
-    /// Start date of the schedule.
-    pub start: Date,
-    /// End date (maturity) of the schedule.
-    pub end: Date,
-    /// Coupon/payment frequency.
-    pub frequency: Tenor,
-    /// Stub handling convention.
-    pub stub: StubKind,
-    /// Business day convention for date adjustments.
-    pub business_day_convention: BusinessDayConvention,
-    /// Holiday calendar identifier (use "weekends_only" for weekends-only adjustments).
-    pub calendar_id: &'a str,
-    /// Whether to enforce end-of-month rolling. Incompatible with IMM roll rules.
-    /// ACT/ACT ICMA requires the regular anchor (end for front stubs, start
-    /// otherwise) to be month-end when this flag is set.
-    pub end_of_month: bool,
-    /// Day count convention for accrual fractions.
-    pub day_count: DayCount,
-    /// Non-negative payment lag in business days after the adjusted accrual end.
-    pub payment_lag_days: i32,
-    /// Optional non-negative reset lag in business days before accrual start,
-    /// counted on `calendar_id`. There is no separate fixing calendar here, so
-    /// callers whose index fixes on another calendar (the cashflow builder
-    /// uses `FloatingRateSpec::fixing_calendar_id`) must compute those resets
-    /// themselves.
-    pub reset_lag_days: Option<i32>,
-    /// Adjust accrual start/end boundaries with the business-day convention.
-    pub adjust_accrual_dates: bool,
-    /// Roll-date rule for schedule anchors (plain or standard IMM grid).
-    ///
-    /// [`RollRule::Imm`] rolls on IMM dates at `frequency` with `stub`;
-    /// Third-Wednesday IMM with ACT/ACT ICMA is unsupported
-    /// because that day count requires nominal month-grid reference coupons.
-    pub roll_rule: RollRule,
-}
+impl SchedulePeriod {
+    /// Actual start of interest accrual.
+    pub fn get_accrual_start(&self) -> Date {
+        self.accrual_start
+    }
+    /// Actual end of interest accrual.
+    pub fn get_accrual_end(&self) -> Date {
+        self.accrual_end
+    }
+    /// Payment date after adjustment and positive lag.
+    pub fn get_payment_date(&self) -> Date {
+        self.payment_date
+    }
+    /// Fixing date if a reset was requested.
+    pub fn get_reset_date(&self) -> Option<Date> {
+        self.reset_date
+    }
+    /// Computed accrual in years, including legitimate zero fractions.
+    pub fn get_accrual_year_fraction(&self) -> f64 {
+        self.accrual_year_fraction
+    }
+    /// Start of the raw contractual period before adjustment.
+    pub fn get_unadjusted_start(&self) -> Date {
+        self.unadjusted_start
+    }
+    /// End of the raw contractual period before adjustment.
+    pub fn get_unadjusted_end(&self) -> Date {
+        self.unadjusted_end
+    }
+    /// Day-count convention used for the stored accrual and all partial queries.
+    pub fn get_day_count(&self) -> DayCount {
+        self.day_count
+    }
 
-impl<'a> BuildPeriodsParams<'a> {
-    /// Reject lags, dates and grid combinations that define no schedule.
-    pub(crate) fn validate(&self) -> finstack_quant_core::Result<()> {
-        if self.start >= self.end {
-            return Err(finstack_quant_core::Error::Validation(
-                "a period schedule requires start strictly before end".into(),
-            ));
-        }
-        if self.payment_lag_days < 0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "payment_lag_days must be non-negative; got {}",
-                self.payment_lag_days
+    pub(super) fn compile(
+        params: &BuildPeriodsParams<'_>,
+        raw: (Date, Date),
+        actual: (Date, Date),
+        payment_date: Date,
+        calendar: Option<&'static dyn HolidayCalendar>,
+        fixing: Option<&dyn HolidayCalendar>,
+        is_stub: bool,
+    ) -> Result<Self> {
+        let (accrual_start, accrual_end) = actual;
+        if accrual_start >= accrual_end {
+            return Err(Error::Validation(format!(
+                "business-day adjustment collapsed period {:?} to {actual:?}",
+                raw
             )));
         }
-        if self.reset_lag_days.is_some_and(|lag| lag < 0) {
-            return Err(finstack_quant_core::Error::Validation(
-                "reset_lag_days must be non-negative".into(),
+        let reset_date = match params.reset_lag_days {
+            None => None,
+            Some(0) => Some(accrual_start),
+            Some(lag) => Some(compute_reset_date(
+                accrual_start,
+                lag,
+                fixing.ok_or_else(|| {
+                    Error::Validation("positive reset lag requires fixing_calendar_id".into())
+                })?,
+            )?),
+        };
+        let anchor = params.anchor();
+        let coupon_period = match params.day_count {
+            DayCount::ActActIsma => icma_coupon_period(
+                raw.0,
+                raw.1,
+                params.frequency,
+                params.stub,
+                params.grid,
+                anchor,
+            )?,
+            DayCount::Act365L => actual,
+            _ => raw,
+        };
+        let context = DayCountContext {
+            calendar,
+            frequency: Some(params.frequency),
+            bus_basis: None,
+            coupon_period: Some(coupon_period),
+            end_is_termination_date: if raw.1 == params.end {
+                params.end_is_termination_date
+            } else {
+                Some(false)
+            },
+        };
+        let mut period = Self {
+            accrual_start,
+            accrual_end,
+            payment_date,
+            reset_date: None,
+            unadjusted_start: raw.0,
+            unadjusted_end: raw.1,
+            accrual_year_fraction: 0.0,
+            full_period: actual,
+            is_stub,
+            day_count: params.day_count,
+            context,
+            anchor,
+            grid: params.grid,
+        };
+        period.accrual_year_fraction = period_accrual(&period, accrual_start, accrual_end)?;
+        period.with_events(payment_date, reset_date)
+    }
+
+    /// Apply the product's payment and observation dates without changing accrual.
+    ///
+    /// # Arguments
+    ///
+    /// * `payment_date` - Contractual cash settlement date after product-specific adjustments.
+    /// * `reset_date` - Single observation date on or before payment, or absent for no single reset.
+    pub fn with_events(self, payment_date: Date, reset_date: Option<Date>) -> Result<Self> {
+        if reset_date.is_some_and(|date| date > payment_date) {
+            return Err(Error::Validation(
+                "reset date must not follow payment date".into(),
             ));
         }
-        validate_accrual_grid(
-            self.start,
-            self.end,
-            self.stub,
-            self.end_of_month,
+        Ok(Self {
+            payment_date,
+            reset_date,
+            ..self
+        })
+    }
+
+    /// Whether the original grid identified this coupon as an irregular interval.
+    pub fn is_stub(&self) -> bool {
+        self.is_stub
+    }
+
+    /// Whether this view covers the whole original calculation period.
+    pub fn is_full_parent(&self) -> bool {
+        (self.accrual_start, self.accrual_end) == self.full_period
+    }
+
+    /// Compute an immutable subperiod while retaining the parent calculation context.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - Inclusive actual date inside this interval.
+    /// * `end` - Exclusive upper boundary after `start` within the same interval.
+    pub fn slice(&self, start: Date, end: Date) -> Result<Self> {
+        if start >= end {
+            return Err(Error::Validation(
+                "a calculation slice must have increasing boundaries".into(),
+            ));
+        }
+        Ok(Self {
+            accrual_start: start,
+            accrual_end: end,
+            accrual_year_fraction: period_accrual(self, start, end)?,
+            ..*self
+        })
+    }
+
+    pub(super) fn cut(
+        &self,
+        end: Date,
+        business_day_convention: BusinessDayConvention,
+        lag: i32,
+        adjust_accrual: bool,
+    ) -> Result<Self> {
+        let adjusted = match self.context.calendar {
+            Some(cal) => adjust(end, business_day_convention, cal)?,
+            None => end,
+        };
+        let payment_date = payment_after_lag(adjusted, lag, self.context.calendar)?;
+        let actual_end = if adjust_accrual { adjusted } else { end };
+        Self {
+            unadjusted_end: end,
+            is_stub: true,
+            ..self.slice(self.accrual_start, actual_end)?
+        }
+        .with_events(payment_date, self.reset_date)
+    }
+
+    /// Measure ICMA quote time on the original nominal grid, including time
+    /// beyond the final accrual date when a contractual payment lags maturity.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - Inclusive start of the unadjusted quote interval.
+    /// * `end` - Exclusive end on or after `start`. All required nominal dates must be representable.
+    pub fn nominal_accrual(&self, start: Date, end: Date) -> Result<f64> {
+        if self.day_count != DayCount::ActActIsma {
+            return Err(Error::Validation(
+                "nominal accrual requires an ICMA period".into(),
+            ));
+        }
+        icma_sliced_year_fraction(start, end, self.context, Some(self.grid), Some(self.anchor))
+    }
+
+    /// Retain all reference intervals touched by an actual coupon slice.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - First accrual date within this period.
+    /// * `end` - Exclusive ending boundary after `start` within this period.
+    /// * `projected_index_rate` - Optional projected decimal index rate before spread.
+    pub fn accrual(
+        &self,
+        start: Date,
+        end: Date,
+        projected_index_rate: Option<f64>,
+    ) -> Result<finstack_quant_core::cashflow::CashFlowAccrual> {
+        self.check_interval(start, end)?;
+        let mut context = self.context;
+        context.end_is_termination_date = context
+            .end_is_termination_date
+            .map(|flag| flag && end == self.full_period.1);
+        if !matches!(self.day_count, DayCount::Act365L | DayCount::ActActIsma) {
+            context.frequency = None;
+        }
+        schedule_cashflow_accrual(
+            start,
+            end,
             self.day_count,
-            self.roll_rule,
+            projected_index_rate,
+            DayCountContextState::try_from(context)?,
+            self.anchor,
+            self.grid,
         )
     }
 
-    /// Public period builders also reject an IMM grid without a quarterly frequency.
-    fn validate_with_frequency(&self) -> finstack_quant_core::Result<()> {
-        self.validate()?;
-        if matches!(self.roll_rule, RollRule::Imm)
-            && !self
-                .frequency
-                .months()
-                .is_some_and(|months| months > 0 && months % 3 == 0)
-        {
-            return Err(finstack_quant_core::Error::Validation(
-                "IMM roll grids require a quarterly-multiple coupon frequency".into(),
+    fn check_interval(&self, start: Date, end: Date) -> Result<()> {
+        if start < self.accrual_start || end > self.accrual_end || end < start {
+            return Err(Error::Validation(
+                "accrual subinterval lies outside its contractual period".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(super) fn payment_after_lag(
+    adjusted: Date,
+    lag: i32,
+    calendar: Option<&dyn HolidayCalendar>,
+) -> Result<Date> {
+    if lag == 0 {
+        return Ok(adjusted);
+    }
+    adjusted.add_business_days(
+        lag,
+        calendar.ok_or_else(|| Error::Validation("payment lag requires a calendar".into()))?,
+    )
+}
+
+/// Explicit request for contractual periods and optional reset dates.
+#[derive(Clone, Copy)]
+pub struct BuildPeriodsParams<'a> {
+    /// Contractual start before adjustment.
+    pub start: Date,
+    /// Contractual end before adjustment.
+    pub end: Date,
+    /// Nominal interval between consecutive coupons.
+    pub frequency: Tenor,
+    /// Stub side, length and grid direction.
+    pub stub: StubKind,
+    /// Natural, end-of-month or quarterly IMM roll.
+    pub grid: GridMode,
+    /// Adjustment for payments and optionally accrual boundaries.
+    pub business_day_convention: BusinessDayConvention,
+    /// Registered calendar for payment adjustment, lag and Bus/252 accrual.
+    pub calendar_id: Option<&'a str>,
+    /// Coupon accrual convention.
+    pub day_count: DayCount,
+    /// Extra business days after adjusting each payment date.
+    pub payment_lag_days: i32,
+    /// Optional business days before the actual start. Zero preserves the start.
+    pub reset_lag_days: Option<i32>,
+    /// Registered fixing calendar, required for a positive reset lag.
+    pub fixing_calendar_id: Option<&'a str>,
+    /// Whether to adjust shared accrual boundaries using the payment convention.
+    pub adjust_accrual_dates: bool,
+    /// Contractual termination status of the final actual end, required by 30E/360 ISDA.
+    pub end_is_termination_date: Option<bool>,
+}
+
+impl<'a> BuildPeriodsParams<'a> {
+    pub(super) fn anchor(&self) -> Date {
+        if matches!(self.stub, StubKind::ShortFront | StubKind::LongFront) {
+            self.end
+        } else {
+            self.start
+        }
+    }
+
+    pub(super) fn validate(&self) -> Result<()> {
+        if self.start >= self.end {
+            return Err(Error::Validation(
+                "a period schedule requires start strictly before end".into(),
+            ));
+        }
+        super::specs::schedule::validate_controls(
+            self.frequency,
+            self.day_count,
+            self.grid,
+            self.business_day_convention,
+            self.calendar_id,
+            self.payment_lag_days,
+        )?;
+        if self.reset_lag_days.is_some_and(|lag| lag < 0) {
+            return Err(Error::Validation(
+                "reset_lag_days must be non-negative".into(),
+            ));
+        }
+        if self.reset_lag_days.is_some_and(|lag| lag > 0) && self.fixing_calendar_id.is_none() {
+            return Err(Error::Validation(
+                "positive reset lag requires fixing_calendar_id".into(),
+            ));
+        }
+        if self.day_count == DayCount::ThirtyE360Isda && self.end_is_termination_date.is_none() {
+            return Err(Error::Validation(
+                "30E/360 ISDA requires end_is_termination_date".into(),
             ));
         }
         Ok(())
     }
 
-    /// Create period-generation parameters from canonical schedule conventions.
-    ///
-    /// The conversion keeps start/end boundaries and reset lag explicit while
-    /// reusing every date, calendar, stub, and day-count convention from the
-    /// schedule specification.
+    /// Combine checked conventions with an explicit contract window and reset recipe.
     ///
     /// # Arguments
     ///
-    /// * `schedule` - Coupon date conventions; explicit IMM rules resolve to a quarterly grid when built.
-    /// * `start` - Inclusive contractual schedule start before adjustment.
-    /// * `end` - Contractual maturity before adjustment, strictly after `start`.
-    /// * `reset_lag_days` - Optional non-negative fixing lag in business days before accrual starts.
-    #[must_use]
+    /// * `schedule` - Validated payment, grid and accrual conventions.
+    /// * `start` - Inclusive unadjusted start.
+    /// * `end` - Unadjusted final boundary after `start`.
+    /// * `reset_lag_days` - Optional nonnegative business days before each actual start.
+    /// * `fixing_calendar_id` - Explicit fixing calendar, required for positive lags.
+    /// * `end_is_termination_date` - Whether this window ends at contractual termination, required for 30E/360 ISDA.
     pub fn from_schedule(
         schedule: &'a ScheduleParams,
         start: Date,
         end: Date,
         reset_lag_days: Option<i32>,
+        fixing_calendar_id: Option<&'a str>,
+        end_is_termination_date: Option<bool>,
     ) -> Self {
         Self {
             start,
             end,
-            frequency: schedule.frequency,
-            stub: schedule.stub,
-            business_day_convention: schedule.business_day_convention,
-            calendar_id: &schedule.calendar_id,
-            end_of_month: schedule.end_of_month,
-            day_count: schedule.day_count,
-            payment_lag_days: schedule.payment_lag_days,
+            frequency: schedule.get_frequency(),
+            stub: schedule.get_stub(),
+            grid: schedule.get_grid(),
+            business_day_convention: schedule.get_business_day_convention(),
+            calendar_id: schedule.get_calendar_id().map(|id| id.as_str()),
+            day_count: schedule.get_day_count(),
+            payment_lag_days: schedule.get_payment_lag_days(),
             reset_lag_days,
-            adjust_accrual_dates: schedule.adjust_accrual_dates,
-            roll_rule: schedule.roll_rule,
+            fixing_calendar_id,
+            adjust_accrual_dates: schedule.get_adjust_accrual_dates(),
+            end_is_termination_date,
         }
     }
 }
@@ -214,7 +412,7 @@ impl<'a> BuildPeriodsParams<'a> {
 /// * `projected_index_rate` - Projected decimal index rate before spread, when applicable.
 /// * `context` - Day-count metadata including the adjacent nominal reference coupon and frequency for ICMA.
 /// * `grid_anchor` - Original contractual roll date for ICMA, before business-day adjustments.
-/// * `end_of_month` - Whether the contractual ICMA schedule rolls to month end.
+/// * `grid` - Roll convention on the nominal coupon sequence.
 ///
 /// # Errors
 ///
@@ -226,10 +424,9 @@ pub fn schedule_cashflow_accrual(
     projected_index_rate: Option<f64>,
     context: finstack_quant_core::dates::DayCountContextState,
     grid_anchor: Date,
-    end_of_month: bool,
+    grid: GridMode,
 ) -> finstack_quant_core::Result<finstack_quant_core::cashflow::CashFlowAccrual> {
     use finstack_quant_core::cashflow::CashFlowAccrual;
-    use finstack_quant_core::dates::DayCountContextState;
 
     if day_count != DayCount::ActActIsma
         || context
@@ -243,9 +440,12 @@ pub fn schedule_cashflow_accrual(
         start,
         end,
         context.to_ctx()?,
-        Some(end_of_month),
+        Some(grid),
         Some(grid_anchor),
         |lo, hi| {
+            dates
+                .try_reserve(2)
+                .map_err(|_| Error::Validation("cannot allocate ICMA reference dates".into()))?;
             if dates.is_empty() {
                 dates.push(lo);
             }
@@ -285,104 +485,31 @@ pub fn schedule_cashflow_accrual(
 /// * `period` - Original contractual period, retaining unadjusted stub anchors.
 /// * `start` - Inclusive accrual start within the original period.
 /// * `end` - Exclusive accrual end within the original period.
-/// * `params` - Original schedule conventions, including ICMA frequency and calendar.
-///
-/// # Errors
-///
-/// Returns a validation error for an interval outside the period or invalid conventions.
-pub fn period_accrual(
-    period: &SchedulePeriod,
-    start: Date,
-    end: Date,
-    params: &BuildPeriodsParams<'_>,
-) -> finstack_quant_core::Result<f64> {
-    params.validate_with_frequency()?;
-    let cal = calendar_by_id_strict(params.calendar_id)?;
-    period_accrual_with_cal(period, start, end, params, cal)
-}
-
-fn period_accrual_with_cal(
-    period: &SchedulePeriod,
-    start: Date,
-    end: Date,
-    params: &BuildPeriodsParams<'_>,
-    cal: &dyn finstack_quant_core::dates::HolidayCalendar,
-) -> finstack_quant_core::Result<f64> {
-    if start < period.accrual_start || end > period.accrual_end || end < start {
-        return Err(finstack_quant_core::Error::Validation(
-            "accrual subinterval lies outside its contractual period".into(),
-        ));
-    }
-    let grid_anchor = match params.stub {
-        StubKind::ShortFront | StubKind::LongFront => params.end,
-        _ => params.start,
-    };
-    // No other convention reads the reference coupon.
-    let coupon_period = match params.day_count {
-        DayCount::ActActIsma => Some(icma_coupon_period(
-            period.unadjusted_start,
-            period.unadjusted_end,
-            params.frequency,
-            params.stub,
-            params.end_of_month,
-            Some(grid_anchor),
-        )?),
-        DayCount::Act365L => Some((period.accrual_start, period.accrual_end)),
-        _ => None,
-    };
-    let context = DayCountContext {
-        calendar: Some(cal),
-        frequency: Some(params.frequency),
-        bus_basis: None,
-        coupon_period,
-        end_is_termination_date: Some(period.unadjusted_end == params.end),
-    };
-    if params.day_count == DayCount::ActActIsma {
-        return icma_sliced_year_fraction(
+pub fn period_accrual(period: &SchedulePeriod, start: Date, end: Date) -> Result<f64> {
+    period.check_interval(start, end)?;
+    let value = if period.day_count == DayCount::ActActIsma {
+        icma_sliced_year_fraction(
             start,
             end,
-            context,
-            Some(params.end_of_month),
-            Some(grid_anchor),
-        );
-    }
-    contractual_accrual(
-        params.day_count,
-        (period.accrual_start, period.accrual_end),
-        start,
-        end,
-        context,
-    )
-}
-
-/// Prorate a validated actual-day coupon fraction without changing its denominator.
-///
-/// # Arguments
-///
-/// * `full_period` - Contractual start/end dates whose actual days determined the supplied fraction.
-/// * `start` - Inclusive accrual cutoff within `full_period`.
-/// * `end` - Exclusive accrual cutoff within `full_period`, on or after `start`.
-/// * `full_accrual` - Finite non-negative fraction in years for the entire contractual period.
-pub(crate) fn prorated_actual_accrual(
-    full_period: (Date, Date),
-    start: Date,
-    end: Date,
-    full_accrual: f64,
-) -> finstack_quant_core::Result<f64> {
-    let (full_start, full_end) = full_period;
-    if full_end <= full_start
-        || start < full_start
-        || end > full_end
-        || end < start
-        || !full_accrual.is_finite()
-        || full_accrual < 0.0
-    {
-        return Err(finstack_quant_core::Error::Validation(
-            "invalid contractual actual-day accrual interval or fraction".into(),
+            period.context,
+            Some(period.grid),
+            Some(period.anchor),
+        )?
+    } else {
+        contractual_accrual(
+            period.day_count,
+            period.full_period,
+            start,
+            end,
+            period.context,
+        )?
+    };
+    if !value.is_finite() || value < 0.0 {
+        return Err(Error::Validation(
+            "invalid contractual accrual fraction".into(),
         ));
     }
-    Ok(full_accrual * (end - start).whole_days() as f64
-        / (full_end - full_start).whole_days() as f64)
+    Ok(value)
 }
 
 /// Calculate a subperiod fraction while preserving contractual ACT/365L rules.
@@ -413,8 +540,6 @@ pub fn contractual_accrual(
         day_count.year_fraction(start, end, context)
     } else if day_count == DayCount::ActActIsma {
         icma_sliced_year_fraction(start, end, context, None, None)
-    } else if day_count == DayCount::OneOne {
-        prorated_actual_accrual(full_period, start, end, 1.0)
     } else {
         let prefix_at = |endpoint: Date| -> finstack_quant_core::Result<f64> {
             let ctx = DayCountContext {
@@ -426,129 +551,52 @@ pub fn contractual_accrual(
             day_count.year_fraction(full_period.0, endpoint, ctx)
         };
         if start == full_period.0 {
-            return Ok(prefix_at(end)?.max(0.0));
+            return prefix_at(end);
         }
         let prefix_start = prefix_at(start)?;
         if start == end {
             return Ok(0.0);
         }
         let prefix_end = prefix_at(end)?;
-        Ok((prefix_end - prefix_start).max(0.0))
+        if prefix_end < prefix_start {
+            return Err(Error::Validation(
+                "contractual accrual prefixes must not decrease".into(),
+            ));
+        }
+        Ok(prefix_end - prefix_start)
     }
 }
 
 /// Accrual of one full, unadjusted period on a coupon leg's regular grid.
 pub(crate) fn regular_accrual(
     schedule: &ScheduleParams,
-    calendar: &dyn HolidayCalendar,
+    calendar: Option<&dyn HolidayCalendar>,
     start: Date,
     end: Date,
 ) -> finstack_quant_core::Result<f64> {
     let context = DayCountContext {
-        calendar: Some(calendar),
-        frequency: Some(schedule.frequency),
+        calendar,
+        frequency: Some(schedule.get_frequency()),
         bus_basis: None,
         coupon_period: Some((start, end)),
         end_is_termination_date: Some(false),
     };
-    contractual_accrual(schedule.day_count, (start, end), start, end, context)
+    contractual_accrual(schedule.get_day_count(), (start, end), start, end, context)
 }
 
-fn enrich_period(
-    mut period: SchedulePeriod,
-    params: &BuildPeriodsParams<'_>,
-    cal: &dyn finstack_quant_core::dates::HolidayCalendar,
-) -> finstack_quant_core::Result<SchedulePeriod> {
-    period.accrual_year_fraction = period_accrual_with_cal(
-        &period,
-        period.accrual_start,
-        period.accrual_end,
-        params,
-        cal,
-    )?;
-    period.reset_date = params
-        .reset_lag_days
-        .map(|lag| {
-            compute_reset_date(
-                period.accrual_start,
-                lag,
-                params.business_day_convention,
-                cal,
-            )
-        })
-        .transpose()?;
-    Ok(period)
-}
-
-/// Build one canonical schedule period from explicit start and end dates.
-///
-/// This helper applies the same date adjustment, payment-lag handling and
-/// accrual-factor calculation as the full schedule builder. Its reset date
-/// lags on `params.calendar_id`; the builder lags on the coupon's fixing
-/// calendar, so the two differ when that calendar is set separately.
+/// Build exactly one coupon using the validated schedule grid.
 ///
 /// # Arguments
 ///
-/// * `params` - Start/end dates and schedule conventions for the single period.
-///
-/// # Returns
-///
-/// A fully populated [`SchedulePeriod`] containing adjusted accrual boundaries,
-/// payment date, optional reset date, and accrual year fraction.
-///
-/// # Errors
-///
-/// Returns an error if:
-///
-/// - `params.calendar_id` cannot be resolved
-/// - date adjustment fails for the supplied calendar and business-day
-///   convention
-/// - day-count calculation fails for the supplied convention
-/// - reset-date computation fails when `reset_lag_days` is provided
-/// - either lag is negative, the dates are not strictly increasing, or the
-///   day count cannot represent the selected roll grid
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_cashflows::builder::{build_single_period, BuildPeriodsParams};
-/// use finstack_quant_cashflows::builder::RollRule;
-/// use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
-/// use time::Month;
-///
-/// let period = build_single_period(BuildPeriodsParams {
-///     start: Date::from_calendar_date(2025, Month::January, 15).expect("valid date"),
-///     end: Date::from_calendar_date(2025, Month::April, 15).expect("valid date"),
-///     frequency: Tenor::quarterly(),
-///     stub: StubKind::None,
-///     business_day_convention: BusinessDayConvention::ModifiedFollowing,
-///     calendar_id: "weekends_only",
-///     end_of_month: false,
-///     day_count: DayCount::Act360,
-///     payment_lag_days: 2,
-///     reset_lag_days: Some(2),
-///     adjust_accrual_dates: false,
-///     roll_rule: RollRule::None,
-/// })
-/// .expect("single-period build succeeds");
-///
-/// assert!(period.accrual_start <= period.accrual_end);
-/// assert!(period.payment_date >= period.accrual_end);
-/// ```
-pub fn build_single_period(
-    params: BuildPeriodsParams<'_>,
-) -> finstack_quant_core::Result<SchedulePeriod> {
-    params.validate_with_frequency()?;
-    let cal = calendar_by_id_strict(params.calendar_id)?;
-    let period = build_schedule_period(
-        params.start,
-        params.end,
-        params.business_day_convention,
-        params.payment_lag_days,
-        cal,
-        params.adjust_accrual_dates,
-    )?;
-    enrich_period(period, &params, cal)
+/// * `params` - Contractual dates and conventions selecting a one-period grid.
+pub fn build_single_period(params: BuildPeriodsParams<'_>) -> Result<SchedulePeriod> {
+    let periods = build_periods(params)?;
+    match periods.as_slice() {
+        [period] => Ok(*period),
+        _ => Err(Error::Validation(
+            "build_single_period requires exactly one contractual period".into(),
+        )),
+    }
 }
 
 /// Build canonical schedule periods with consistent market conventions.
@@ -579,7 +627,6 @@ pub fn build_single_period(
 ///
 /// ```rust
 /// use finstack_quant_cashflows::builder::{build_periods, BuildPeriodsParams};
-/// use finstack_quant_cashflows::builder::RollRule;
 /// use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 /// use time::Month;
 ///
@@ -589,13 +636,14 @@ pub fn build_single_period(
 ///     frequency: Tenor::quarterly(),
 ///     stub: StubKind::None,
 ///     business_day_convention: BusinessDayConvention::ModifiedFollowing,
-///     calendar_id: "weekends_only",
-///     end_of_month: false,
+///     calendar_id: Some("weekends_only"),
+///     grid: finstack_quant_core::dates::GridMode::Natural,
 ///     day_count: DayCount::Act360,
 ///     payment_lag_days: 2,
+///     end_is_termination_date: Some(true),
+///     fixing_calendar_id: Some("weekends_only"),
 ///     reset_lag_days: Some(2),
 ///     adjust_accrual_dates: false,
-///     roll_rule: RollRule::None,
 /// })
 /// .expect("period build succeeds");
 ///
@@ -604,8 +652,7 @@ pub fn build_single_period(
 pub fn build_periods(
     params: BuildPeriodsParams<'_>,
 ) -> finstack_quant_core::Result<Vec<SchedulePeriod>> {
-    params.validate_with_frequency()?;
-    generate_periods(&params, |period, cal| enrich_period(period, &params, cal))
+    generate_periods(&params, |period| period)
 }
 
 /// Build the periods of a full schedule that ends early.
@@ -638,85 +685,14 @@ pub fn build_periods_until(
     if let Some(last) = periods.last_mut()
         && last.unadjusted_end > end
     {
-        let cal = calendar_by_id_strict(params.calendar_id)?;
-        let cut = build_schedule_period(
-            last.unadjusted_start,
+        *last = last.cut(
             end,
             params.business_day_convention,
             params.payment_lag_days,
-            cal,
             params.adjust_accrual_dates,
         )?;
-        *last = SchedulePeriod {
-            accrual_year_fraction: period_accrual_with_cal(
-                last,
-                cut.accrual_start,
-                cut.accrual_end,
-                &params,
-                cal,
-            )?,
-            reset_date: last.reset_date,
-            ..cut
-        };
     }
     Ok(periods)
-}
-
-/// Resolve a floating coupon's term-rate reset grid within its payment periods.
-///
-/// Returns every reset date on the coupon's own roll day and every coupon
-/// start, or `None` for an overnight coupon or one that resets once a period.
-///
-/// # Errors
-///
-/// Returns an error for invalid schedule conventions or for a term reset
-/// cadence longer than its contractual payment cadence.
-pub(super) fn term_reset_starts(
-    spec: &super::FloatingRateSpec,
-    schedule: &ScheduleParams,
-    start: Date,
-    end: Date,
-) -> finstack_quant_core::Result<Option<std::sync::Arc<[Date]>>> {
-    use super::FloatingLegCompounding;
-    use BusinessDayConvention::Unadjusted;
-
-    if spec.compounding.unwrap_or_default() != FloatingLegCompounding::Simple
-        || spec.reset_frequency == schedule.frequency
-    {
-        return Ok(None);
-    }
-    let coupons = build_periods(BuildPeriodsParams::from_schedule(
-        schedule, start, end, None,
-    ))?;
-    for coupon in &coupons {
-        let start = coupon.accrual_start;
-        if spec.reset_frequency.add_to_date(start, None, Unadjusted)?
-            > schedule.frequency.add_to_date(start, None, Unadjusted)?
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "term reset cadence {} is longer than payment cadence {}",
-                spec.reset_frequency, schedule.frequency
-            )));
-        }
-    }
-    // One grid across the whole coupon keeps the contractual roll day. A grid
-    // per coupon would take it from a coupon end that February has shortened.
-    let mut reset_schedule = schedule.clone();
-    reset_schedule.frequency = spec.reset_frequency;
-    let resets = build_periods(BuildPeriodsParams::from_schedule(
-        &reset_schedule,
-        start,
-        end,
-        None,
-    ))?;
-    let mut starts: Vec<Date> = coupons
-        .iter()
-        .chain(&resets)
-        .map(|period| period.accrual_start)
-        .collect();
-    starts.sort_unstable();
-    starts.dedup();
-    Ok(Some(starts.into()))
 }
 
 #[cfg(test)]
@@ -732,13 +708,14 @@ mod tests {
             frequency: Tenor::quarterly(),
             stub: StubKind::None,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only",
-            end_of_month: false,
+            calendar_id: Some("weekends_only"),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             day_count: DayCount::Act360,
             payment_lag_days: 2,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: Some("weekends_only"),
             reset_lag_days: Some(2),
             adjust_accrual_dates: false,
-            roll_rule: crate::builder::specs::RollRule::None,
         }
     }
 
@@ -751,14 +728,15 @@ mod tests {
         let scheduled = schedule.next().expect("one period");
         assert!(schedule.next().is_none());
 
-        assert_eq!(single.accrual_start, scheduled.accrual_start);
-        assert_eq!(single.accrual_end, scheduled.accrual_end);
-        assert_eq!(single.payment_date, scheduled.payment_date);
-        assert_eq!(single.reset_date, scheduled.reset_date);
-        assert_eq!(
-            single.accrual_year_fraction,
-            scheduled.accrual_year_fraction
-        );
+        // 90 days on ACT/360. Both Tuesday 15 April and Wednesday 15 January
+        // are open under WeekendsOnly, so the two-day lags remain in-week.
+        for period in [single, scheduled] {
+            assert_eq!(period.accrual_start, date!(2025 - 01 - 15));
+            assert_eq!(period.accrual_end, date!(2025 - 04 - 15));
+            assert_eq!(period.payment_date, date!(2025 - 04 - 17));
+            assert_eq!(period.reset_date, Some(date!(2025 - 01 - 13)));
+            assert_eq!(period.accrual_year_fraction, 0.25);
+        }
     }
 
     fn adjusted_params() -> BuildPeriodsParams<'static> {
@@ -769,13 +747,14 @@ mod tests {
             frequency: Tenor::quarterly(),
             stub: StubKind::None,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only",
-            end_of_month: false,
+            calendar_id: Some("weekends_only"),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             day_count: DayCount::Act360,
             payment_lag_days: 0,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: None,
             reset_lag_days: None,
             adjust_accrual_dates: true,
-            roll_rule: RollRule::None,
         }
     }
 
@@ -816,7 +795,7 @@ mod tests {
         // §4.16(c); QuantLib Schedule::isRegular), and the ICMA reference
         // period is the unadjusted scheduled period. Adjusted accrual days are
         // measured against that reference; accrual spilling past the scheduled
-        // end is split into the next quasi-coupon period by core.
+        // end is split into the next quasi-coupon period before calling core.
         //
         // Schedule: semiannual, anchors 2025-01-04 (Sat) → 2025-07-04 (Fri) →
         // 2026-01-04 (Sun); ModifiedFollowing weekends-only adjustment gives
@@ -827,13 +806,14 @@ mod tests {
             frequency: Tenor::semi_annual(),
             stub: StubKind::None,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only",
-            end_of_month: false,
+            calendar_id: Some("weekends_only"),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             day_count: DayCount::ActActIsma,
             payment_lag_days: 0,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: None,
             reset_lag_days: None,
             adjust_accrual_dates: true,
-            roll_rule: RollRule::None,
         };
         let periods = build_periods(params).expect("periods");
         assert_eq!(periods.len(), 2);
@@ -865,13 +845,14 @@ mod tests {
             frequency: Tenor::semi_annual(),
             stub: StubKind::ShortFront,
             business_day_convention: BusinessDayConvention::Unadjusted,
-            calendar_id: "weekends_only",
-            end_of_month: false,
+            calendar_id: Some("weekends_only"),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             day_count: DayCount::ActActIsma,
             payment_lag_days: 0,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: None,
             reset_lag_days: None,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
         };
         let periods = build_periods(params).expect("short front stub period");
         assert_eq!(periods.len(), 1);
@@ -892,13 +873,14 @@ mod tests {
             frequency: Tenor::annual(),
             stub: StubKind::None,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "usny",
-            end_of_month: false,
+            calendar_id: Some("usny"),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             day_count: DayCount::Act360,
             payment_lag_days: 2,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: None,
             reset_lag_days: None,
             adjust_accrual_dates: true,
-            roll_rule: crate::builder::specs::RollRule::None,
         };
         let periods = build_periods(params).expect("periods");
         assert_eq!(
@@ -912,13 +894,14 @@ mod tests {
             frequency: Tenor::annual(),
             stub: StubKind::None,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "usny",
-            end_of_month: false,
+            calendar_id: Some("usny"),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             day_count: DayCount::Act360,
             payment_lag_days: 2,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: None,
             reset_lag_days: None,
             adjust_accrual_dates: false,
-            roll_rule: crate::builder::specs::RollRule::None,
         };
         let periods = build_periods(params).expect("periods");
         assert_eq!(
@@ -935,13 +918,14 @@ mod tests {
             frequency: Tenor::daily(),
             stub: StubKind::None,
             business_day_convention: BusinessDayConvention::Following,
-            calendar_id: "weekends_only",
-            end_of_month: false,
+            calendar_id: Some("weekends_only"),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             day_count: DayCount::Act360,
             payment_lag_days: 0,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: None,
             reset_lag_days: None,
             adjust_accrual_dates: false,
-            roll_rule: crate::builder::specs::RollRule::None,
         };
 
         let unadjusted = build_periods(params).expect("unadjusted daily periods should succeed");
@@ -965,13 +949,14 @@ mod tests {
             frequency: Tenor::monthly(),
             stub: StubKind::LongBack,
             business_day_convention: BusinessDayConvention::Unadjusted,
-            calendar_id: "weekends_only",
-            end_of_month: false,
+            calendar_id: Some("weekends_only"),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             day_count: DayCount::ActActIsma,
             payment_lag_days: 0,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: None,
             reset_lag_days: None,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
         };
         let back_periods = build_periods(long_back).expect("long back ICMA stub");
         assert_eq!(back_periods.len(), 1);
@@ -996,100 +981,169 @@ mod tests {
         assert!((front_periods[1].accrual_year_fraction - 0.08333333333333333).abs() < 1e-14);
     }
 
-    fn monthly_resets(start: Date, end: Date, stub: StubKind) -> Vec<Date> {
-        let rate: crate::builder::FloatingRateSpec = serde_json::from_value(serde_json::json!({
-            "index_id": "USD-SOFR-1M",
-            "forward_curve_id": "USD-SOFR-1M",
-            "spread_bp": "0",
-            "reset_frequency": {"count": 1, "unit": "months"},
-        }))
-        .expect("rate spec");
-        let schedule = ScheduleParams {
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only".into(),
-            stub,
-            end_of_month: false,
+    #[test]
+    fn reset_roles_and_identity_are_explicit() {
+        let request = BuildPeriodsParams {
+            start: date!(2025 - 01 - 04),
+            end: date!(2025 - 04 - 04),
+            business_day_convention: BusinessDayConvention::Unadjusted,
             payment_lag_days: 0,
-            adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
+            calendar_id: None,
+            fixing_calendar_id: None,
+            reset_lag_days: None,
+            ..params()
         };
-        term_reset_starts(&rate, &schedule, start, end)
-            .expect("reset grid")
-            .expect("monthly resets differ from quarterly payments")
-            .to_vec()
-    }
-
-    /// February shortens one coupon, and only that coupon's own dates.
-    #[test]
-    fn monthly_resets_keep_the_facility_roll_day() {
-        for stub in [
-            StubKind::None,
-            StubKind::ShortFront,
-            StubKind::LongFront,
-            StubKind::ShortBack,
-            StubKind::LongBack,
+        let period = build_single_period(request).expect("no business-day roles");
+        assert_eq!(period.get_reset_date(), None);
+        let closed = build_single_period(BuildPeriodsParams {
+            reset_lag_days: Some(0),
+            ..request
+        })
+        .expect("Saturday identity");
+        assert_eq!(closed.get_reset_date(), Some(date!(2025 - 01 - 04)));
+        // Saturday reset would follow the Friday preceding Sunday's payment.
+        assert!(
+            build_single_period(BuildPeriodsParams {
+                end: date!(2025 - 01 - 05),
+                frequency: Tenor::daily(),
+                business_day_convention: BusinessDayConvention::Preceding,
+                calendar_id: Some("weekends_only"),
+                reset_lag_days: Some(0),
+                ..request
+            })
+            .is_err()
+        );
+        for invalid in [
+            BuildPeriodsParams {
+                reset_lag_days: Some(1),
+                ..request
+            },
+            BuildPeriodsParams {
+                fixing_calendar_id: Some("unknown"),
+                reset_lag_days: Some(0),
+                ..request
+            },
+            BuildPeriodsParams {
+                day_count: DayCount::Bus252,
+                ..request
+            },
+            BuildPeriodsParams {
+                payment_lag_days: 1,
+                ..request
+            },
+            BuildPeriodsParams {
+                business_day_convention: BusinessDayConvention::Following,
+                ..request
+            },
+            BuildPeriodsParams {
+                day_count: DayCount::ThirtyE360Isda,
+                end_is_termination_date: None,
+                ..request
+            },
+            BuildPeriodsParams {
+                frequency: Tenor::monthly(),
+                ..request
+            },
         ] {
-            assert_eq!(
-                monthly_resets(date!(2025 - 11 - 30), date!(2026 - 11 - 30), stub),
-                [
-                    date!(2025 - 11 - 30),
-                    date!(2025 - 12 - 30),
-                    date!(2026 - 01 - 30),
-                    date!(2026 - 02 - 28),
-                    date!(2026 - 03 - 30),
-                    date!(2026 - 04 - 30),
-                    date!(2026 - 05 - 30),
-                    date!(2026 - 06 - 30),
-                    date!(2026 - 07 - 30),
-                    date!(2026 - 08 - 30),
-                    date!(2026 - 09 - 30),
-                    date!(2026 - 10 - 30),
-                ],
-                "{stub:?}"
-            );
-            assert_eq!(
-                monthly_resets(date!(2025 - 08 - 31), date!(2026 - 08 - 31), stub),
-                [
-                    date!(2025 - 08 - 31),
-                    date!(2025 - 09 - 30),
-                    date!(2025 - 10 - 31),
-                    date!(2025 - 11 - 30),
-                    date!(2025 - 12 - 31),
-                    date!(2026 - 01 - 31),
-                    date!(2026 - 02 - 28),
-                    date!(2026 - 03 - 31),
-                    date!(2026 - 04 - 30),
-                    date!(2026 - 05 - 31),
-                    date!(2026 - 06 - 30),
-                    date!(2026 - 07 - 31),
-                ],
-                "{stub:?}"
-            );
+            assert!(build_single_period(invalid).is_err());
         }
+        // Friday Jan 3 and Thursday Jan 2 count. New Year's Day is closed
+        // in New York even though the payment calendar only closes weekends.
+        let lagged = build_single_period(BuildPeriodsParams {
+            calendar_id: Some("weekends_only"),
+            fixing_calendar_id: Some("usny"),
+            reset_lag_days: Some(3),
+            ..request
+        })
+        .expect("independent fixing calendar");
+        assert_eq!(lagged.get_reset_date(), Some(date!(2024 - 12 - 31)));
     }
 
-    /// The front stub of the payment grid is one month and ten days shorter than a
-    /// quarter. Its resets still fall on the 15th.
     #[test]
-    fn monthly_resets_in_a_front_stub_follow_the_maturity_day() {
+    fn partial_queries_preserve_calculation_period_and_zero_fractions() {
+        // 184 days between calendar month-ends, all using the leap end year's 366 days.
+        let request = BuildPeriodsParams {
+            start: date!(2024 - 06 - 30),
+            end: date!(2024 - 12 - 31),
+            frequency: Tenor::semi_annual(),
+            grid: GridMode::EndOfMonth,
+            day_count: DayCount::Act365L,
+            reset_lag_days: None,
+            ..params()
+        };
+        let period = build_single_period(request).expect("end-of-month coupon");
+        assert_eq!(period.get_payment_date(), date!(2025 - 01 - 02));
+        assert!((period.get_accrual_year_fraction() - 0.502_732_240_437_158_5).abs() < 1e-15);
+        let slice = period
+            .slice(request.start, date!(2024 - 07 - 01))
+            .expect("one day");
+        assert!(!slice.is_full_parent());
+        assert!((slice.get_accrual_year_fraction() - 0.002_732_240_437_158_47).abs() < 1e-15);
+        let metadata = slice
+            .accrual(request.start, date!(2024 - 07 - 01), None)
+            .expect("slice");
         assert_eq!(
-            monthly_resets(
-                date!(2025 - 02 - 25),
-                date!(2025 - 10 - 15),
-                StubKind::ShortFront
-            ),
-            [
-                date!(2025 - 02 - 25),
-                date!(2025 - 03 - 15),
-                date!(2025 - 04 - 15),
-                date!(2025 - 05 - 15),
-                date!(2025 - 06 - 15),
-                date!(2025 - 07 - 15),
-                date!(2025 - 08 - 15),
-                date!(2025 - 09 - 15),
+            metadata.get_context().get_coupon_period(),
+            Some((request.start, request.end))
+        );
+        assert!(period_accrual(&period, date!(2025 - 01 - 01), date!(2025 - 01 - 01)).is_err());
+        let zero = build_single_period(BuildPeriodsParams {
+            start: date!(2025 - 01 - 30),
+            end: date!(2025 - 01 - 31),
+            day_count: DayCount::ThirtyE360,
+            frequency: Tenor::daily(),
+            ..params()
+        })
+        .expect("30E/360 daily");
+        assert_eq!(zero.get_accrual_year_fraction(), 0.0);
+    }
+
+    #[test]
+    fn icma_retains_nominal_dates_for_imm_and_long_coupons() {
+        let request = BuildPeriodsParams {
+            start: date!(2025 - 03 - 19),
+            end: date!(2025 - 06 - 18),
+            grid: GridMode::QuarterlyImm,
+            day_count: DayCount::ActActIsma,
+            reset_lag_days: None,
+            ..params()
+        };
+        // Consecutive quarterly third Wednesdays contribute exactly one quarter.
+        let imm = build_single_period(request).expect("IMM quarter");
+        assert_eq!(imm.get_accrual_year_fraction(), 0.25);
+        let long = build_single_period(BuildPeriodsParams {
+            start: date!(2024 - 11 - 15),
+            end: date!(2025 - 07 - 15),
+            grid: GridMode::Natural,
+            frequency: Tenor::semi_annual(),
+            stub: StubKind::LongFront,
+            ..request
+        })
+        .expect("long front");
+        // CASHFLOWS-001, 61/368 followed by a full half-year.
+        assert!((long.get_accrual_year_fraction() - 0.665_760_869_565_217_4).abs() < 1e-15);
+        let metadata = long
+            .accrual(date!(2024 - 11 - 15), date!(2025 - 07 - 15), None)
+            .expect("grid");
+        assert_eq!(
+            metadata.get_nominal_dates(),
+            &[
+                date!(2024 - 07 - 15),
+                date!(2025 - 01 - 15),
+                date!(2025 - 07 - 15)
             ]
         );
+        let beyond = BuildPeriodsParams {
+            start: date!(9999 - 11 - 15),
+            end: date!(9999 - 12 - 15),
+            grid: GridMode::Natural,
+            calendar_id: None,
+            fixing_calendar_id: None,
+            payment_lag_days: 0,
+            business_day_convention: BusinessDayConvention::Unadjusted,
+            stub: StubKind::ShortBack,
+            ..request
+        };
+        assert!(build_periods(beyond).is_err());
     }
 }

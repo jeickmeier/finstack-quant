@@ -103,7 +103,9 @@ fn build_tranches(senior: f64, mezz: f64, equity: f64) -> TrancheStructure {
             "SR",
             TrancheSeniority::Senior,
             Money::new(senior, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         )
         .unwrap(),
@@ -111,7 +113,9 @@ fn build_tranches(senior: f64, mezz: f64, equity: f64) -> TrancheStructure {
             "MZ",
             TrancheSeniority::Mezzanine,
             Money::new(mezz, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.07 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(7, 2),
+            },
             finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         )
         .unwrap(),
@@ -119,7 +123,9 @@ fn build_tranches(senior: f64, mezz: f64, equity: f64) -> TrancheStructure {
             "EQ",
             TrancheSeniority::Equity,
             Money::new(equity, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             finstack_quant_valuations_test_support::date::date(2030, 1, 1),
         )
         .unwrap(),
@@ -146,7 +152,7 @@ fn build_clo(cpr: f64, cdr: f64, recovery: f64, lag: u32) -> StructuredCredit {
     clo.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
     clo.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
     clo.credit_model.recovery_spec =
-        RecoveryModelSpec::with_lag(recovery, lag).expect("valid model");
+        RecoveryModelSpec::constant(recovery, lag).expect("valid model");
     clo
 }
 
@@ -463,7 +469,9 @@ mod afc_tests {
                 80.0,
                 TrancheSeniority::Senior,
                 Money::new(800_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.06 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(6, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -473,7 +481,9 @@ mod afc_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -496,7 +506,7 @@ mod afc_tests {
         sc.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
         sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         if with_afc {
             sc.waterfall_rules = Some(WaterfallRules {
                 afc: Some(AfcSpec {
@@ -558,7 +568,9 @@ mod afc_tests {
                 80.0,
                 TrancheSeniority::Senior,
                 Money::new(800_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.058 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(58, 3),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -568,7 +580,9 @@ mod afc_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -591,7 +605,7 @@ mod afc_tests {
         sc.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
         sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         sc.waterfall_rules = Some(WaterfallRules {
             afc: Some(AfcSpec {
                 capped_tranches: vec!["SR".to_string()],
@@ -628,7 +642,7 @@ mod excess_spread_tests {
         DefaultModelSpec, FloatingRateSpec, PrepaymentModelSpec, RecoveryModelSpec,
     };
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{Date, DayCount, Tenor};
+    use finstack_quant_core::dates::{Date, DayCount};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
@@ -681,7 +695,9 @@ mod excess_spread_tests {
                 80.0,
                 TrancheSeniority::Senior,
                 Money::new(800_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -691,7 +707,9 @@ mod excess_spread_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -714,7 +732,7 @@ mod excess_spread_tests {
         sc.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
         sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         if let Some(es) = excess {
             sc.waterfall_rules = Some(WaterfallRules {
                 afc: None,
@@ -849,7 +867,7 @@ mod excess_spread_tests {
     fn floating_senior_spec() -> FloatingRateSpec {
         FloatingRateSpec {
             index_id: "SOFR-3M".into(),
-            forward_curve_id: CurveId::new("SOFR-3M"),
+            forward_curve_id: Some(CurveId::new("SOFR-3M")),
             spread_bp: rust_decimal_macros::dec!(100),
             gearing: rust_decimal_macros::dec!(1),
             gearing_includes_spread: true,
@@ -857,12 +875,10 @@ mod excess_spread_tests {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         }
@@ -901,7 +917,9 @@ mod excess_spread_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -924,7 +942,7 @@ mod excess_spread_tests {
         sc.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
         sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         if with_account {
             sc.waterfall_rules = Some(WaterfallRules {
                 afc: None,
@@ -1039,7 +1057,9 @@ mod step_down_tests {
                 70.0,
                 TrancheSeniority::Senior,
                 Money::new(700_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.04 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(4, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1049,7 +1069,9 @@ mod step_down_tests {
                 90.0,
                 TrancheSeniority::Mezzanine,
                 Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1059,7 +1081,9 @@ mod step_down_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(100_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1082,7 +1106,7 @@ mod step_down_tests {
         sc.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
         sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         if let Some(sd) = step_down {
             sc.waterfall_rules = Some(WaterfallRules {
                 afc: None,
@@ -1282,7 +1306,9 @@ mod shifting_interest_tests {
                 70.0,
                 TrancheSeniority::Senior,
                 Money::new(700_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.04 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(4, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1292,7 +1318,9 @@ mod shifting_interest_tests {
                 90.0,
                 TrancheSeniority::Mezzanine,
                 Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1302,7 +1330,9 @@ mod shifting_interest_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(100_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1325,7 +1355,7 @@ mod shifting_interest_tests {
         sc.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
         sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         if let Some(si) = shifting {
             sc.waterfall_rules = Some(WaterfallRules {
                 afc: None,
@@ -1443,7 +1473,9 @@ mod shifting_interest_tests {
                 70.0,
                 TrancheSeniority::Senior,
                 Money::new(700_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.04 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(4, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1453,7 +1485,9 @@ mod shifting_interest_tests {
                 90.0,
                 TrancheSeniority::Mezzanine,
                 Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1463,7 +1497,9 @@ mod shifting_interest_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(100_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1486,7 +1522,7 @@ mod shifting_interest_tests {
         sc.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
         sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         if let Some(si) = shifting {
             sc.waterfall_rules = Some(WaterfallRules {
                 shifting_interest: Some(si),
@@ -1538,7 +1574,9 @@ mod shifting_interest_tests {
                 60.0,
                 TrancheSeniority::Senior,
                 Money::new(600_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.04 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(4, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1548,7 +1586,9 @@ mod shifting_interest_tests {
                 80.0,
                 TrancheSeniority::Mezzanine,
                 Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1558,7 +1598,9 @@ mod shifting_interest_tests {
                 90.0,
                 TrancheSeniority::Subordinated,
                 Money::new(100_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.06 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(6, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1568,7 +1610,9 @@ mod shifting_interest_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(100_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1591,7 +1635,7 @@ mod shifting_interest_tests {
         sc.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
         sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         sc.waterfall_rules = Some(WaterfallRules {
             shifting_interest: Some(ShiftingInterestSpec::new(
                 "SR",
@@ -1694,7 +1738,9 @@ mod early_amortization_tests {
                 80.0,
                 TrancheSeniority::Senior,
                 Money::new(800_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.04 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(4, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1704,7 +1750,9 @@ mod early_amortization_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1727,7 +1775,7 @@ mod early_amortization_tests {
         sc.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
         sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         if let Some(threshold) = early_am_threshold {
             sc.waterfall_rules = Some(WaterfallRules {
                 afc: None,
@@ -1840,7 +1888,9 @@ mod controlled_accumulation_tests {
                 80.0,
                 TrancheSeniority::Senior,
                 Money::new(800_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.04 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(4, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1850,7 +1900,9 @@ mod controlled_accumulation_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -1873,7 +1925,7 @@ mod controlled_accumulation_tests {
         sc.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
         sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         if let Some(spec) = accumulation {
             sc.waterfall_rules = Some(WaterfallRules {
                 controlled_accumulation: Some(spec),
@@ -2006,6 +2058,7 @@ mod controlled_accumulation_tests {
                 closing(),
             )
             .expect("senior WAL")
+            .expect("positive repayments")
         };
 
         // ACT/365F from 2024-01-01. The independently projected schedule

@@ -23,10 +23,13 @@ fn leading_weekend_carry_reuses_one_day_fixing_as_weight_grows() {
         &WEEKENDS_ONLY,
     )
     .expect("weekend-start observations");
-    assert_eq!(schedule.observations()[0].observation_date, january(3));
-    assert_eq!(schedule.observations()[0].weight_days, 2);
+    assert_eq!(schedule.get_observations()[0].observation_date, january(3));
+    assert_eq!(schedule.get_observations()[0].weight_days, 2);
     let mut accumulator = schedule
-        .accumulator(360.0, OvernightRateConstraints::default())
+        .accumulator(
+            360.0,
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+        )
         .expect("accumulator");
     let mut seen = Vec::new();
     let mut replay = None;
@@ -48,7 +51,7 @@ fn leading_weekend_carry_reuses_one_day_fixing_as_weight_grows() {
     // Independent 2-day 3% and 1-day 4% deposits on ACT/360.
     let expected = 0.03333555555555556;
     let replay = replay.expect("replayed through the final cutoff");
-    assert!((replay.projected_rate - expected).abs() < 1e-12);
+    assert!((replay.get_raw_rate().expect("positive weight") - expected).abs() < 1e-12);
 }
 
 #[test]
@@ -63,7 +66,7 @@ fn in_arrears_compiles_business_observations_with_weekend_weight() {
     )
     .expect("in-arrears observations compile");
 
-    let observations = schedule.observations();
+    let observations = schedule.get_observations();
     assert_eq!(observations.len(), 5);
     assert_eq!(
         observations
@@ -81,15 +84,21 @@ fn in_arrears_compiles_business_observations_with_weekend_weight() {
     );
 
     let replay = schedule
-        .accumulator(360.0, OvernightRateConstraints::default())
+        .accumulator(
+            360.0,
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+        )
         .and_then(|mut acc| schedule.advance(&mut acc, end, constant_rate))
         .expect("full replay");
     // Four 1-day deposits and one 3-day deposit. Allow 1e-12 for
     // cancellation when annualizing the compounded weekly return.
     let expected = 0.05001786017441105;
-    assert!((replay.projected_rate - expected).abs() < 1e-12);
-    assert_eq!(replay.projected_rate, replay.constrained_rate);
-    assert_eq!(replay.weight_days, 7);
+    assert!((replay.get_raw_rate().expect("positive weight") - expected).abs() < 1e-12);
+    assert_eq!(
+        replay.get_raw_rate().expect("positive weight"),
+        replay.get_bounded_rate().expect("complete parent")
+    );
+    assert_eq!(replay.get_weight_days(), 7);
 }
 
 #[test]
@@ -106,7 +115,7 @@ fn lookback_moves_observations_and_keeps_accrual_weights() {
 
     assert_eq!(
         schedule
-            .observations()
+            .get_observations()
             .iter()
             .map(|slice| slice.observation_date.day())
             .collect::<Vec<_>>(),
@@ -114,7 +123,7 @@ fn lookback_moves_observations_and_keeps_accrual_weights() {
     );
     assert_eq!(
         schedule
-            .observations()
+            .get_observations()
             .iter()
             .map(|slice| (slice.weight_start.day(), slice.weight_days))
             .collect::<Vec<_>>(),
@@ -136,7 +145,7 @@ fn lockout_freezes_only_from_the_contractual_cutoff() {
 
     assert_eq!(
         schedule
-            .observations()
+            .get_observations()
             .iter()
             .map(|slice| slice.observation_date.day())
             .collect::<Vec<_>>(),
@@ -145,7 +154,10 @@ fn lockout_freezes_only_from_the_contractual_cutoff() {
 
     let mut seen = Vec::new();
     schedule
-        .accumulator(360.0, OvernightRateConstraints::default())
+        .accumulator(
+            360.0,
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+        )
         .and_then(|mut acc| {
             schedule.advance(&mut acc, january(9), |slice| {
                 seen.push(slice.observation_date.day());
@@ -169,10 +181,10 @@ fn observation_shift_moves_rates_weights_and_partial_cutoff() {
     )
     .expect("observation-shift schedule compiles");
 
-    assert_eq!(schedule.observations()[0].weight_start, january(9));
+    assert_eq!(schedule.get_observations()[0].weight_start, january(9));
     assert_eq!(
         schedule
-            .observations()
+            .get_observations()
             .iter()
             .map(|slice| (slice.observation_date.day(), slice.weight_days))
             .collect::<Vec<_>>(),
@@ -181,7 +193,10 @@ fn observation_shift_moves_rates_weights_and_partial_cutoff() {
 
     let mut seen = Vec::new();
     let partial = schedule
-        .accumulator(360.0, OvernightRateConstraints::default())
+        .accumulator(
+            360.0,
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+        )
         .and_then(|mut acc| {
             schedule.advance(&mut acc, january(15), |slice| {
                 seen.push((slice.observation_date.day(), slice.weight_days));
@@ -190,7 +205,7 @@ fn observation_shift_moves_rates_weights_and_partial_cutoff() {
         })
         .expect("shifted partial replay");
     assert_eq!(seen, vec![(9, 1), (10, 3)]);
-    assert_eq!(partial.weight_days, 4);
+    assert_eq!(partial.get_weight_days(), 4);
 }
 
 /// Each accrual endpoint is counted back on its own, as ISDA defines the
@@ -204,8 +219,8 @@ fn observation_shift_counts_each_endpoint_back_on_its_own() {
     let schedule =
         OvernightObservationSchedule::compile(january(11), january(14), method, &WEEKENDS_ONLY)
             .expect("Saturday to Tuesday");
-    let [only] = schedule.observations() else {
-        panic!("one observation, got {:?}", schedule.observations())
+    let [only] = schedule.get_observations() else {
+        panic!("one observation, got {:?}", schedule.get_observations())
     };
     assert_eq!(
         (only.observation_date, only.weight_start, only.weight_end),
@@ -218,7 +233,10 @@ fn observation_shift_counts_each_endpoint_back_on_its_own() {
     assert_eq!(only.weight_days, 1);
 
     let mut state = schedule
-        .accumulator(360.0, OvernightRateConstraints::default())
+        .accumulator(
+            360.0,
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+        )
         .expect("empty accumulator");
     let mut seen = Vec::new();
     for (cutoff, weight, rate) in [(11, 0, 0.0), (12, 0, 0.0), (13, 0, 0.0), (14, 1, 0.05)] {
@@ -228,8 +246,14 @@ fn observation_shift_counts_each_endpoint_back_on_its_own() {
                 Ok(0.05)
             })
             .expect("prefix replay");
-        assert_eq!(replay.weight_days, weight, "through January {cutoff}");
-        assert!((replay.projected_rate - rate).abs() < 1e-13);
+        assert_eq!(replay.get_weight_days(), weight, "through January {cutoff}");
+        if weight == 0 {
+            assert_eq!(replay.get_raw_rate(), None);
+            assert_eq!(replay.get_base_rate(), None);
+            assert_eq!(replay.get_raw_growth(), 0.0);
+            continue;
+        }
+        assert!((replay.get_raw_rate().expect("positive weight") - rate).abs() < 1e-13);
     }
     assert_eq!(seen, vec![january(9)]);
 
@@ -245,7 +269,7 @@ fn observation_shift_counts_each_endpoint_back_on_its_own() {
         .expect("Friday start");
         assert_eq!(
             schedule
-                .observations()
+                .get_observations()
                 .iter()
                 .map(|slice| (slice.observation_date, slice.weight_days))
                 .collect::<Vec<_>>(),
@@ -267,15 +291,8 @@ fn observation_shift_counts_each_endpoint_back_on_its_own() {
         );
     }
 
-    let empty =
-        OvernightObservationSchedule::compile(january(11), january(11), method, &WEEKENDS_ONLY)
-            .expect("a genuinely empty contractual period remains valid");
-    let result = empty
-        .accumulator(360.0, OvernightRateConstraints::default())
-        .and_then(|mut acc| empty.advance(&mut acc, january(11), constant_rate))
-        .expect("empty replay");
-    assert_eq!(result.weight_days, 0);
-    assert_eq!(result.projected_rate, 0.0);
+    OvernightObservationSchedule::compile(january(11), january(11), method, &WEEKENDS_ONLY)
+        .expect_err("a complete overnight period must have positive length");
 }
 
 /// Five-day shift from Saturday February 15, 2025, before Presidents' Day.
@@ -291,7 +308,10 @@ fn observation_shift_starts_after_a_long_weekend() {
     )
     .expect("quarter from a long weekend");
     let mut state = schedule
-        .accumulator(360.0, OvernightRateConstraints::default())
+        .accumulator(
+            360.0,
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+        )
         .expect("empty accumulator");
     // February 15 to 18 all count back to Monday the 10th, and the 19th to the
     // 11th. May 15 counts back to May 8, 87 days after February 10.
@@ -302,11 +322,20 @@ fn observation_shift_starts_after_a_long_weekend() {
                 Ok(0.0403)
             })
             .expect("prefix replay");
-        assert_eq!(replay.weight_days, weight);
-        assert!((replay.projected_rate - rate).abs() < 1e-13, "{cutoff}");
+        assert_eq!(replay.get_weight_days(), weight);
+        if weight == 0 {
+            assert_eq!(replay.get_raw_rate(), None);
+            assert_eq!(replay.get_base_rate(), None);
+            assert_eq!(replay.get_raw_growth(), 0.0);
+            continue;
+        }
+        assert!(
+            (replay.get_raw_rate().expect("positive weight") - rate).abs() < 1e-13,
+            "{cutoff}"
+        );
     }
     let days: u32 = schedule
-        .observations()
+        .get_observations()
         .iter()
         .map(|slice| slice.weight_days)
         .sum();
@@ -337,7 +366,12 @@ fn replay_to_a_date_matches_a_period_ending_on_that_date() {
             let coupon = OvernightObservationSchedule::compile(day(start), day(18), method, sofr)
                 .expect("coupon");
             let mut state = coupon
-                .accumulator(360.0, OvernightRateConstraints::default())
+                .accumulator(
+                    360.0,
+                    OvernightRateConstraints::unbounded(
+                        OvernightIndexConstraintApplication::Period,
+                    ),
+                )
                 .expect("accumulator");
             for end in start + 1..=18 {
                 let replay = coupon
@@ -347,16 +381,28 @@ fn replay_to_a_date_matches_a_period_ending_on_that_date() {
                 match OvernightObservationSchedule::compile(day(start), day(end), method, sofr) {
                     Ok(period) => {
                         let whole = period
-                            .accumulator(360.0, OvernightRateConstraints::default())
+                            .accumulator(
+                                360.0,
+                                OvernightRateConstraints::unbounded(
+                                    OvernightIndexConstraintApplication::Period,
+                                ),
+                            )
                             .and_then(|mut acc| period.advance(&mut acc, day(end), rate))
                             .expect("whole period");
-                        assert_eq!(replay.weight_days, whole.weight_days, "{context}");
+                        assert_eq!(
+                            replay.get_weight_days(),
+                            whole.get_weight_days(),
+                            "{context}"
+                        );
                         assert!(
-                            (replay.projected_rate - whole.projected_rate).abs() < 1e-13,
+                            (replay.get_raw_rate().expect("positive weight")
+                                - whole.get_raw_rate().expect("positive weight"))
+                            .abs()
+                                < 1e-13,
                             "{context}"
                         );
                     }
-                    Err(_) => assert_eq!(replay.weight_days, 0, "{context}"),
+                    Err(_) => assert_eq!(replay.get_weight_days(), 0, "{context}"),
                 }
             }
         }
@@ -379,7 +425,10 @@ fn observation_shift_reproduces_the_arrc_holiday_example() {
     )
     .expect("July 4 coupon");
     let replay = schedule
-        .accumulator(360.0, OvernightRateConstraints::default())
+        .accumulator(
+            360.0,
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+        )
         .and_then(|mut acc| {
             schedule.advance(&mut acc, end, |slice| {
                 Ok(
@@ -392,8 +441,8 @@ fn observation_shift_reproduces_the_arrc_holiday_example() {
             })
         })
         .expect("holiday coupon");
-    assert_eq!(replay.weight_days, 2);
-    assert!((replay.projected_rate - 0.024_200_813_375).abs() < 1e-13);
+    assert_eq!(replay.get_weight_days(), 2);
+    assert!((replay.get_raw_rate().expect("positive weight") - 0.024_200_813_375).abs() < 1e-13);
 }
 
 #[test]
@@ -417,8 +466,8 @@ fn daily_and_period_index_bounds_apply_at_different_levels() {
     };
     let bounds = |application| OvernightRateConstraints {
         application,
-        index_floor_bp: Some(300.0),
-        index_cap_bp: Some(500.0),
+        index_floor_bp: Some(rust_decimal::Decimal::from(300)),
+        index_cap_bp: Some(rust_decimal::Decimal::from(500)),
     };
 
     let daily = schedule
@@ -430,10 +479,10 @@ fn daily_and_period_index_bounds_apply_at_different_levels() {
         .and_then(|mut acc| schedule.advance(&mut acc, end, observed_rate))
         .expect("period constrained replay");
 
-    assert!((daily.projected_rate - 0.08).abs() < 1e-12);
-    assert!((period.projected_rate - 0.08).abs() < 1e-12);
-    assert!((daily.constrained_rate - 0.04).abs() < 1e-12);
-    assert!((period.constrained_rate - 0.05).abs() < 1e-12);
+    assert!((daily.get_raw_rate().expect("positive weight") - 0.08).abs() < 1e-12);
+    assert!((period.get_raw_rate().expect("positive weight") - 0.08).abs() < 1e-12);
+    assert!((daily.get_bounded_rate().expect("complete parent") - 0.04).abs() < 1e-12);
+    assert!((period.get_bounded_rate().expect("complete parent") - 0.05).abs() < 1e-12);
 }
 
 #[test]
@@ -447,14 +496,14 @@ fn partial_replay_clips_weekend_weight_without_changing_fixing_tenor() {
         &WEEKENDS_ONLY,
     )
     .expect("in-arrears observations compile");
-    assert_eq!(schedule.observations()[0].weight_days, 3);
+    assert_eq!(schedule.get_observations()[0].weight_days, 3);
 
     let mut seen = Vec::new();
     let replay = schedule
         .accumulator(
             // Sunday exercise
             360.0,
-            OvernightRateConstraints::default(),
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
         )
         .and_then(|mut acc| {
             schedule.advance(&mut acc, january(12), |slice| {
@@ -464,9 +513,9 @@ fn partial_replay_clips_weekend_weight_without_changing_fixing_tenor() {
         })
         .expect("partial weekend replay");
 
-    assert_eq!(seen, vec![(january(10), 2)]);
-    assert_eq!(replay.weight_days, 2);
-    assert!((replay.projected_rate - 0.05).abs() < 1e-12);
+    assert_eq!(seen, vec![(january(10), 3)]);
+    assert_eq!(replay.get_weight_days(), 2);
+    assert!((replay.get_raw_rate().expect("positive weight") - 0.05).abs() < 1e-12);
 }
 
 #[test]
@@ -488,19 +537,26 @@ fn weekend_only_window_preserves_the_same_fixing_as_a_longer_prefix() {
         let long =
             OvernightObservationSchedule::compile(january(4), january(7), method, &WEEKENDS_ONLY)
                 .expect("longer window");
-        assert_eq!(short.observations().len(), 1);
-        assert_eq!(short.observations()[0].observation_date, expected_date);
+        assert_eq!(short.get_observations().len(), 1);
+        assert_eq!(short.get_observations()[0].observation_date, expected_date);
         let direct = short
-            .accumulator(360.0, OvernightRateConstraints::default())
+            .accumulator(
+                360.0,
+                OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+            )
             .and_then(|mut acc| short.advance(&mut acc, january(6), constant_rate))
             .expect("weekend replay");
         let prefix = long
-            .accumulator(360.0, OvernightRateConstraints::default())
+            .accumulator(
+                360.0,
+                OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+            )
             .and_then(|mut acc| long.advance(&mut acc, january(6), constant_rate))
             .expect("prefix replay");
-        assert_eq!(direct, prefix);
-        assert_eq!(direct.weight_days, 2);
-        assert!((direct.projected_rate - 0.05).abs() < 1e-12);
+        assert_eq!(direct.get_raw_growth(), prefix.get_raw_growth());
+        assert_eq!(direct.get_base_rate(), prefix.get_base_rate());
+        assert_eq!(direct.get_weight_days(), 2);
+        assert!((direct.get_raw_rate().expect("positive weight") - 0.05).abs() < 1e-12);
     }
 }
 
@@ -517,7 +573,10 @@ fn overflow_and_wrong_schedule_fail_without_changing_accumulated_state() {
             OvernightObservationSchedule::compile(january(6), january(13), method, &WEEKENDS_ONLY)
                 .expect("schedule");
         let mut state = schedule
-            .accumulator(360.0, OvernightRateConstraints::default())
+            .accumulator(
+                360.0,
+                OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+            )
             .expect("accumulator");
         let initial = format!("{state:?}");
         assert!(
@@ -552,4 +611,131 @@ fn overflow_and_wrong_schedule_fail_without_changing_accumulated_state() {
             .advance(&mut state, january(13), constant_rate)
             .expect("cloned original schedule");
     }
+}
+
+#[test]
+fn cutoff_freezes_one_quote_and_keeps_two_individual_factors() {
+    // Two one-day increments of 0.1. Separate factors give H=0.21.
+    let schedule = OvernightObservationSchedule::compile(
+        january(6),
+        january(8),
+        FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 1 },
+        &WEEKENDS_ONLY,
+    )
+    .expect("schedule");
+    let mut state = schedule
+        .accumulator(
+            360.0,
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+        )
+        .expect("state");
+    let first = schedule
+        .advance(&mut state, january(7), |block| {
+            assert_eq!(block.observation_end, january(7));
+            Ok(36.0)
+        })
+        .expect("first day");
+    assert_eq!(first.get_raw_growth(), 0.1);
+    assert_eq!(first.get_bounded_rate(), None);
+    let mut cloned = state.clone();
+    for checkpoint in [&mut state, &mut cloned] {
+        let full = schedule
+            .advance(checkpoint, january(8), |_| unreachable!("frozen quote"))
+            .expect("cutoff");
+        assert!((full.get_raw_growth() - 0.21).abs() < 1e-16);
+        assert_eq!(full.get_weight_days(), 2);
+    }
+}
+
+#[test]
+fn model_growth_preserves_sub_decimal_increments_and_refuses_unresolved_updates() {
+    for method in [
+        FloatingLegCompounding::SimpleAverage,
+        FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+    ] {
+        let schedule =
+            OvernightObservationSchedule::compile(january(6), january(8), method, &WEEKENDS_ONLY)
+                .expect("schedule");
+        let mut state = schedule
+            .accumulator(
+                360.0,
+                OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Daily),
+            )
+            .expect("state");
+        let tiny = schedule
+            .advance(&mut state.clone(), january(7), |_| Ok(1e-28))
+            .expect("native growth");
+        // A single day at 1e-28 ACT/360 fits binary64, below Decimal scale 28.
+        assert!((tiny.get_base_growth() - 2.777777777777778e-31).abs() < 1e-46);
+        assert!(tiny.get_monetary_growth().is_err());
+        let normal = schedule
+            .advance(&mut state, january(7), |_| Ok(0.036))
+            .expect("normal prefix");
+        assert!(matches!(
+            schedule.advance(&mut state, january(8), |_| Ok(1e-28)),
+            Err(finstack_quant_core::Error::Computation(_))
+        ));
+        assert_eq!(
+            schedule
+                .advance(&mut state, january(7), |_| unreachable!())
+                .expect("unchanged"),
+            normal
+        );
+    }
+}
+
+#[test]
+fn clipped_friday_quote_must_be_valid_on_its_full_benchmark_interval() {
+    let schedule = OvernightObservationSchedule::compile(
+        january(10),
+        january(11),
+        FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+        &WEEKENDS_ONLY,
+    )
+    .expect("clipped coupon");
+    let mut state = schedule
+        .accumulator(
+            360.0,
+            OvernightRateConstraints {
+                application: OvernightIndexConstraintApplication::Daily,
+                index_floor_bp: Some(rust_decimal::Decimal::ZERO),
+                index_cap_bp: None,
+            },
+        )
+        .expect("state");
+    schedule
+        .advance(&mut state, january(11), |block| {
+            assert_eq!(block.observation_end, january(13));
+            assert_eq!(block.weight_days, 1);
+            Ok(-120.0)
+        })
+        .expect_err("three-day raw benchmark gross is zero");
+}
+
+#[test]
+fn observation_block_limit_is_inclusive() {
+    // Exactly 20,000 complete weeks on a weekends-only calendar.
+    let last = Date::from_calendar_date(2408, Month::April, 28).expect("Monday");
+    let overflow = Date::from_calendar_date(2408, Month::April, 29).expect("Tuesday");
+    let compile = |end| {
+        OvernightObservationSchedule::compile(
+            january(6),
+            end,
+            FloatingLegCompounding::SimpleAverage,
+            &WEEKENDS_ONLY,
+        )
+    };
+    assert_eq!(
+        compile(last)
+            .expect("100,000 blocks")
+            .get_observations()
+            .len(),
+        100_000
+    );
+    assert!(
+        compile(overflow)
+            .expect_err("excess block")
+            .to_string()
+            .contains("100000")
+    );
 }

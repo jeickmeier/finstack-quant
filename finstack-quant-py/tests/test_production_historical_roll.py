@@ -5,10 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule, Notional
+from finstack_quant.cashflows.builder import CashFlowMeta
 from finstack_quant.cashflows.fixings import ProjectedFixing, materialize_fixings
 from finstack_quant.core.dates import DayCount, Tenor
-from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.market_data import MarketContext, ScalarTimeSeries
 from finstack_quant.core.money import Money
 from finstack_quant.scenarios import ScenarioSpec, apply_scenario
 from finstack_quant.valuations.instruments import Bond
@@ -18,30 +18,27 @@ FIXTURES = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/test
 
 def test_materialized_fixings_roundtrip_and_failure_atomicity() -> None:
     market = MarketContext()
-    observation = ProjectedFixing("FIXING:USD-SOFR", "2025-01-03", 0.03)
-    metadata = CashFlowMeta(projected_fixings=[observation])
+    observation = ProjectedFixing("USD-SOFR", "2025-01-03", 0.03, "2025-01-02", "USD-OIS")
+    metadata = CashFlowMeta(representation="projected", projected_fixings=[observation])
     assert metadata.projected_fixings[0].value == 0.03
     assert CashFlowMeta.from_json(metadata.to_json()).projected_fixings[0].value == 0.03
-    schedule = CashFlowSchedule.from_flows([], Notional.par(1.0, "USD"), DayCount.ACT_360, metadata)
-    # Friday SOFR publishes on Monday. A roll arriving before its release has no observation.
-    pre_release = materialize_fixings(market, [schedule], "2025-01-02", "2025-01-06")
-    assert json.loads(pre_release.to_json())["series"] == []
-    rolled = materialize_fixings(pre_release, [schedule], "2025-01-06", "2025-01-07")
-    repeated = materialize_fixings(rolled, [schedule], "2025-01-06", "2025-01-07")
-    data = json.loads(repeated.to_json())
-    assert data["series"][0]["observations"] == [["2025-01-03", 0.03]]
-    assert json.loads(market.to_json())["series"] == []
-    missing = CashFlowSchedule.from_flows(
-        [],
-        Notional.par(1.0, "USD"),
-        DayCount.ACT_360,
-        CashFlowMeta(projected_fixings=[ProjectedFixing("FIXING:USD-SOFR", "2025-01-03")]),
-    )
+    keys = [("USD-SOFR", "2025-01-03")]
+    with pytest.raises(ValueError, match="No fixing series"):
+        materialize_fixings(market, keys, [observation])
+    market.insert_series(ScalarTimeSeries("FIXING:USD-SOFR", [], "step", "error"))
+    original = market.to_json()
     with pytest.raises(ValueError, match="missing pre-roll projection"):
-        materialize_fixings(market, [missing], "2025-01-06", "2025-01-07")
-    assert json.loads(market.to_json())["series"] == []
-    # The existing observation has priority over an unavailable projection.
-    retained = materialize_fixings(rolled, [missing], "2025-01-06", "2025-01-07")
+        materialize_fixings(market, keys, [])
+    with pytest.raises(ValueError, match="unrequested"):
+        materialize_fixings(market, [], [observation])
+    rolled = materialize_fixings(market, keys, [observation])
+    restored = MarketContext.from_json(rolled.to_json())
+    repeated = materialize_fixings(restored, keys, [observation])
+    data = json.loads(repeated.to_json())
+    assert data["series"][0]["observations"] == []
+    assert data["series"][0]["model_fixings"] == [json.loads(observation.to_json())]
+    assert market.to_json() == original
+    retained = materialize_fixings(rolled, keys, [])
     assert json.loads(retained.to_json())["series"] == data["series"]
 
 
@@ -100,6 +97,15 @@ def test_frn_time_roll_preserves_raw_index_excluding_coupon_spread() -> None:
         "rate_calibration": None,
         "fx_policy": None,
     })
+    market["series"] = [
+        {
+            "id": "FIXING:USD-SOFR-3M",
+            "observations": [],
+            "currency": None,
+            "interpolation": "step",
+            "extrapolation": "error",
+        }
+    ]
     bond = Bond.floating({
         "id": "ROLL-FRN",
         "notional": Money(1_000_000, "USD"),
@@ -131,7 +137,10 @@ def test_frn_time_roll_preserves_raw_index_excluding_coupon_spread() -> None:
     series = next(
         series for series in json.loads(result.market.to_json())["series"] if series["id"] == "FIXING:USD-SOFR-3M"
     )
-    assert series["observations"] == [["2025-01-03", pytest.approx(0.03, abs=1e-12)]]
+    assert series["observations"] == []
+    assert len(series["model_fixings"]) == 1
+    assert series["model_fixings"][0]["date"] == "2025-01-03"
+    assert series["model_fixings"][0]["value"] == pytest.approx(0.03, abs=1e-12)
     scenario["operations"][0]["period"] = "1D"
     repeated = apply_scenario(
         ScenarioSpec.from_json(json.dumps(scenario)),

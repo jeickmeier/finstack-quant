@@ -75,17 +75,17 @@ pub(crate) fn resolve_roll_dates(
 /// carry for each instrument (if a portfolio is supplied): one amount per
 /// instrument in its PV currency, `PV_rolled(t1) - PV(t0) + period cash`, the
 /// valuations theta over the same window (see `calculate_instrument_pnl` for
-/// the rolled value, the cap at the last payment and the one fixing-rule
-/// difference from theta). `t1` is valued on the market after
+/// the rolled value and the cap at the last payment). `t1` is valued on the market after
 /// [`MarketContext::condition`](finstack_quant_core::market_data::context::MarketContext::condition)
 /// (discount, forward, parametric, and hazard curves condition onto `new_date`). It is not a frozen-knot lookup of the
 /// unrolled market at a shifted `as_of`. Before rolling curves, raw coupon
 /// observations whose publication date is not yet published at `old_date` and
 /// becomes released by `new_date` (`publication < old_date || (publication ==
 /// old_date && published)` false on opening, true at `new_date`) are
-/// materialized from the canonical pre-roll schedules. Existing exact-date
-/// observations retain priority. A missing or conflicting required projection
-/// returns an error atomically.
+/// materialized from pre-roll instrument projections. An unpublished actual
+/// observation already loaded at a crossing key makes the selected dataset
+/// ineligible. That conflict or a missing projection fails before committing
+/// any fixing additions.
 /// A nonzero roll of a calibrated hazard curve replays its calibration recipe
 /// on the rolled market through `provider`.
 /// A business-day adjustment that returns the starting date is a no-op.
@@ -161,10 +161,10 @@ pub(crate) fn apply_time_roll_forward(
     // `hazard` condition onto `new_date`, while `inflation`, `price`, and `basis_spread`
     // remain frozen per CORE-MARKET-20). Carry evaluates on the pre-reanchored market
     // (holding opening vol coordinates); dated volatility clocks anchored on `old_date`
-    // re-anchor onto `new_date` when committing `ctx.market`. FX spot and fixings stay static.
+    // re-anchor onto `new_date` when committing `ctx.market`. FX spot remains static. Newly released quotes are materialized below.
     let mut pre_roll_observations = Vec::new();
     let project_into = |instrument: &dyn Instrument, out: &mut Vec<_>| -> Result<()> {
-        let obs = instrument.projected_fixing_observations(ctx.market, old_date)?;
+        let obs = instrument.projected_fixing_observations(ctx.market, old_date, new_date)?;
         out.extend(obs);
         Ok(())
     };
@@ -176,7 +176,7 @@ pub(crate) fn apply_time_roll_forward(
             project_into(instrument.as_ref(), &mut pre_roll_observations)?;
         }
     }
-    let projected_market = finstack_quant_cashflows::fixings::materialize_fixings(
+    let projected_market = finstack_quant_cashflows::fixings::roll_fixings(
         ctx.market,
         &pre_roll_observations,
         old_date,
@@ -464,12 +464,9 @@ fn fold_instrument_pnl_rows(rows: Vec<InstrumentPnlRow>) -> InstrumentPnlResult 
 ///   both window ends, a bond coupon counts on its ex-date, and each flow is
 ///   converted into the PV currency at its payment-date FX rate.
 ///
-/// Theta itself differs in one input. The roll materializes crossed coupon
-/// fixings with `materialize_fixings`, where an observation already in the
-/// input series wins; theta projects them with `project_fixings`, which
-/// keeps the opening projection even when the series holds the later
-/// release. For an instrument whose crossed fixing is already published,
-/// carry here and theta can differ by that fixing's effect.
+/// Theta and carry both use opening projections for observations released
+/// during the roll. The scenario owner must select a dataset without
+/// preloaded actual observations at those keys before starting this roll.
 ///
 /// # Failure handling
 ///

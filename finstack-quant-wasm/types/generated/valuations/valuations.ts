@@ -134,6 +134,9 @@ export type {
   CorporateBorrowingBaseSpec,
   CorrelationStructure,
   CorrelationWire,
+  CouponCalculation,
+  CouponContribution,
+  CouponDeferral,
   CouponType,
   CoveragePlacement,
   CoverageRules,
@@ -156,6 +159,7 @@ export type {
   DealFees,
   DealType,
   DecimalWire,
+  DefaultCurve,
   DefaultModelSpec,
   DefaultedValuation,
   DeflationProtection,
@@ -239,6 +243,7 @@ export type {
   FxTouchOption,
   FxValuationDetails,
   FxVarianceSwap,
+  GridMode,
   HedgeSwap,
   Id,
   ImMethodology,
@@ -315,15 +320,16 @@ export type {
   Ndf,
   NdfFixingSource,
   NdfQuoteConvention,
-  Notional,
   NotionalExchange,
   OidEirSpec,
   OidPolicy,
+  Opening,
   OptionType,
   OtcMarginSpec,
   OveradvancePolicy,
   OvernightCoupon,
   OvernightCouponConvention,
+  OvernightFixing,
   OvernightIndexConstraintApplication,
   OvernightSpreadCompounding,
   PacCollar,
@@ -350,6 +356,7 @@ export type {
   PositiveF64Wire,
   PremiumLegSpec,
   PrepaymentApplicationOrder,
+  PrepaymentCurve,
   PrepaymentModelSpec,
   PrepaymentPenalty,
   PriceTrigger,
@@ -380,6 +387,7 @@ export type {
   RebalanceRule,
   Recipient,
   RecipientType,
+  RecoveryCurve,
   RecoveryModelSpec,
   RecoverySpec,
   ReinvestmentAssumptions,
@@ -400,7 +408,6 @@ export type {
   RevolvingCredit,
   RevolvingCreditFees,
   RevolvingCreditValuationDetails,
-  RollRule,
   RoughHestonControls,
   RoundingContext,
   RoundingConvention,
@@ -408,6 +415,7 @@ export type {
   RunMetadata,
   SabrParameters,
   Sampling,
+  ScalarTimeSeries,
   ScenarioPricingOverrides,
   ScheduleParams,
   ScheduledFee,
@@ -415,6 +423,7 @@ export type {
   SeedWire,
   SensitivityBumps,
   SeriesAuthority,
+  SeriesExtrapolation,
   SeriesInterpolation,
   SettlementSource,
   SettlementType,
@@ -455,6 +464,7 @@ export type {
   TenorUnit,
   TermLoan,
   TermLoanCovenantEvents,
+  TermObservation,
   TermOutSpec,
   TerminalValueSpec,
   ThetaDayBasis,
@@ -1095,9 +1105,9 @@ export interface CapFloorParams {
    */
   forward_curve_id: _common.Id;
   /**
-   * Payment frequency generating the period schedule. `None` infers a
-   * single period spanning `[start_date, maturity]` (the caplet/floorlet
-   * convention).
+   * Payment frequency generating the period schedule. `None` requests one
+   * period with the exact calendar-day span from start to maturity. Supply
+   * the contractual tenor for accrual conventions requiring a nominal frequency.
    */
   frequency?: _common.Tenor | null;
   /**
@@ -1155,8 +1165,7 @@ export interface CashflowRow {
    * principal effective on that date. This is the opening balance, not an
    * average: a draw or repayment later in the period does not change it, and
    * the coupon then differs from `accrual_notional * rate * accrual_factor`.
-   * Absent when the flow has no accrual period or the schedule has no issue
-   * date to replay balances from.
+   * Absent without an accrual period or a tracked close covering its start.
    */
   accrual_notional?: number | null;
   /**
@@ -1165,18 +1174,18 @@ export interface CashflowRow {
    */
   accrual_start?: _common.DateWire | null;
   /**
-   * Signed cashflow amount in row currency.
+   * Floating-point display of the original signed cashflow in row currency.
    */
   amount: number;
   /**
-   * Outstanding principal before this row, in row currency, for bonds, term
-   * loans and revolving credit facilities: a coupon row keeps it, a principal
-   * row (amortization, PIK, sweep, draw, repayment) moves it, and an issue
-   * funding row starts from zero. For agency MBS it is the pool balance at the
-   * start of the period, shared by every row of that period. Absent for other
-   * instruments and for a schedule with no issue date.
+   * Producer-supplied pool balance at the start of an agency MBS period.
    */
   beginning_balance?: number | null;
+  /**
+   * Tracked closing principal at `principal_date` or, without a principal
+   * movement, at the payment date. Absent outside the stock coverage interval.
+   */
+  closing_outstanding?: _common.Money | null;
   /**
    * Row currency (matters for instruments whose legs settle in several currencies).
    */
@@ -1191,12 +1200,11 @@ export interface CashflowRow {
   discount_curve_id: _common.Id;
   /**
    * `df(as_of, date)`.
+   * One for excluded rows and cash due on the valuation date.
    */
   discount_factor: number;
   /**
-   * Outstanding principal after this row, in row currency, on the same basis
-   * as `beginning_balance`. For agency MBS it is the pool balance at the end
-   * of the period.
+   * Producer-supplied pool balance at the end of an agency MBS period.
    */
   ending_balance?: number | null;
   /**
@@ -1218,6 +1226,10 @@ export interface CashflowRow {
    */
   kind: _common.CFKind;
   /**
+   * Exact signed amount from the source row, before any model attribution.
+   */
+  native_amount: _common.Money;
+  /**
    * Present value in row currency, before FX conversion and before any
    * scenario price shock. Absent when the pricer excludes this source row.
    */
@@ -1233,11 +1245,10 @@ export interface CashflowRow {
    */
   principal_date?: _common.DateWire | null;
   /**
-   * Change in outstanding principal carried by this flow, in row currency
-   * (positive increases the balance). Absent for a row that moves no
-   * principal.
+   * Exact signed principal change in row currency. An explicit zero
+   * differs from the absence of a principal instruction.
    */
-  principal_delta?: number | null;
+  principal_delta?: _common.Money | null;
   /**
    * Per-flow present value in the envelope reporting currency, after FX
    * conversion and any scenario price shock. Model recovery is attributed separately.
@@ -1256,11 +1267,12 @@ export interface CashflowRow {
    */
   settlement_source?: _common.SettlementSource | null;
   /**
-   * Cumulative survival probability (hazard mode only).
+   * Owner-supplied survival conditional on the effective valuation date.
    */
   survival_probability?: number | null;
   /**
    * Year fraction from `as_of` to `date` under the discount curve's day count.
+   * Zero for excluded rows with no discount horizon.
    */
   year_fraction: number;
 }
@@ -1846,7 +1858,7 @@ export interface CreditModelConfig {
    * Optional stochastic recovery model for `price_stochastic`:
    * `MarketCorrelated` recoveries move with the systematic factor (and
    * disperse per name), so a path with heavy defaults also recovers
-   * less. `None` keeps recoveries constant at `recovery_spec.rate`.
+   * less. `None` keeps recoveries constant at the supplied flat recovery.
    */
   stochastic_recovery_spec?: _common.RecoverySpec | null;
 }
@@ -2776,6 +2788,11 @@ export interface InstrumentCashflowEnvelope {
    */
   model: string;
   /**
+   * Owner-declared pre-event principal, opening date and inclusive
+   * coverage for a tracked schedule. Absent for untracked native events.
+   */
+  opening?: _common.Opening | null;
+  /**
    * `true` when `total_pv` agrees with the instrument's canonical
    * `base_value` (`Instrument::value`) within rounding tolerance. The
    * exporter returns an error instead of emitting a non-reconciling
@@ -2787,7 +2804,7 @@ export interface InstrumentCashflowEnvelope {
    */
   recovery?: RecoveryContribution[];
   /**
-   * Recovery rate from the hazard curve (omitted for `discounting` model).
+   * Recovery fraction declared by the credit valuation owner, when applicable.
    */
   recovery_rate?: number | null;
   /**
@@ -3689,9 +3706,9 @@ export interface ScenarioCell {
    */
   severity: number;
   /**
-   * Weighted-average life in years.
+   * ACT/365F years to payment weighted by retired par, absent without qualifying repayments.
    */
-  wal: number;
+  wal?: number | null;
   /**
    * Total principal writedown, in units of [`ScenarioTable::currency`].
    */
@@ -3963,9 +3980,9 @@ export interface TrancheMetrics {
    */
   tranche_id: string;
   /**
-   * Weighted-average life (years).
+   * ACT/365F years to payment weighted by retired par, absent without qualifying repayments.
    */
-  wal: number;
+  wal?: number | null;
   /**
    * Weighted-average life to the deal's assumed call (years); `None`
    * without a `call_assumption` covering this tranche.

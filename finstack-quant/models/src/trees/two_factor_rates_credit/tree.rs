@@ -1,7 +1,7 @@
 //! Core [`RatesCreditTree`] types, grid structures, and accessors.
 
 use super::band_table::BandTable;
-use finstack_quant_cashflows::builder::FloatingRateParams;
+use finstack_quant_cashflows::builder::RateControls;
 use finstack_quant_core::{Error, Result};
 
 /// Maximum allowed mean-reversion speed (κ) for either factor.
@@ -420,7 +420,7 @@ pub struct NodeCoupon {
     /// Floating-rate composition parameters (index floor/cap, gearing,
     /// spread, all-in floor/cap) taken from the instrument's
     /// `FloatingRateSpec` — no second coupon specification.
-    pub params: FloatingRateParams,
+    pub params: RateControls,
 }
 
 impl NodeCoupon {

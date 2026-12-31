@@ -356,10 +356,7 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxDig
     }
 }
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    FxDigitalOption,
-    finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for FxDigitalOption {}
 
 #[cfg(test)]
 mod tests {

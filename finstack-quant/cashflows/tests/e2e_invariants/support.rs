@@ -3,9 +3,9 @@
 use std::cmp::Ordering;
 
 use finstack_quant_cashflows::CashflowScheduleSource;
-use finstack_quant_cashflows::accrual::{AccrualConfig, AccrualIndex, accrued_interest_amount};
+use finstack_quant_cashflows::accrual::{AccrualIndex, accrued_interest};
 use finstack_quant_cashflows::builder::{
-    CashFlowMeta, CashFlowRow, CashFlowSchedule, Notional, RollRule, ScheduleParams,
+    CashFlowMeta, CashFlowRow, CashFlowSchedule, ScheduleParams,
 };
 use finstack_quant_cashflows::sculpting::SculptedPeriod;
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, SettlementSource};
@@ -53,32 +53,32 @@ pub(super) fn money_dec(amount: Decimal, currency: Currency) -> Money {
 
 /// Standard unadjusted annual 30/360 schedule params.
 pub(super) fn annual_30360() -> ScheduleParams {
-    ScheduleParams {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::annual(),
         day_count: DayCount::Thirty360,
         business_day_convention: BusinessDayConvention::Unadjusted,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::None,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    })
+    .expect("valid schedule conventions")
 }
 
 /// Standard unadjusted quarterly ACT/360 schedule params.
 pub(super) fn quarterly_act360() -> ScheduleParams {
-    ScheduleParams {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::Unadjusted,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::None,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    })
+    .expect("valid schedule conventions")
 }
 
 /// Build a `MarketContext` containing one flat forward curve.
@@ -95,14 +95,16 @@ pub(super) fn flat_forward_market(
 }
 
 /// Minimal `CashflowScheduleSource` wrapper to exercise `CashflowProvider::cashflow_schedule`
-/// (and therefore `normalize_public`) strictly through public APIs.
+/// and explicit payment selection strictly through public APIs.
 pub(super) struct TestScheduleSource {
     pub(super) raw: CashFlowSchedule,
 }
 
 impl CashflowScheduleSource for TestScheduleSource {
     fn notional(&self) -> Result<Option<Money>> {
-        Ok(Some(self.raw.get_notional().initial))
+        Ok(Some(
+            self.raw.get_opening().expect("tracked principal").balance,
+        ))
     }
 
     fn raw_cashflow_schedule(
@@ -114,16 +116,13 @@ impl CashflowScheduleSource for TestScheduleSource {
     }
 }
 
-/// Representation-level identity key for a `CashFlow`, distinguishing signed zeros
-/// and distinct `Decimal` scales (`1.0` vs `1.00`) that `PartialEq` treats as equal.
+/// Canonical wire identity plus signed zero distinctions on floating fields.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct FlowReprKey {
     json: String,
     accrual_factor_bits: u64,
     rate_bits: Option<u64>,
     projected_index_rate_bits: Option<u64>,
-    amount_decimal_bytes: [u8; 16],
-    principal_delta_bytes: Option<[u8; 16]>,
 }
 
 /// Compute the representation-level key for a `CashFlow`.
@@ -137,23 +136,15 @@ pub(super) fn flow_repr_key(flow: &CashFlow) -> FlowReprKey {
             .as_ref()
             .and_then(|acc| acc.get_projected_index_rate())
             .map(f64::to_bits),
-        amount_decimal_bytes: flow.get_amount().amount_decimal().serialize(),
-        principal_delta_bytes: flow
-            .get_principal_delta()
-            .map(|delta| delta.amount_decimal().serialize()),
     }
 }
 
-/// Sort arbitrary valid flows via `CashFlowSchedule::from_flows` with `untracked_principal: true`.
+/// Sort arbitrary valid flows via `CashFlowSchedule::from_flows` without principal coverage.
 pub(super) fn sort_flows_untracked(flows: Vec<CashFlow>) -> Vec<CashFlow> {
     CashFlowSchedule::from_flows(
         flows,
-        Notional::par(0.0, Currency::USD).expect("zero notional"),
-        DayCount::Act365F,
-        CashFlowMeta {
-            untracked_principal: true,
-            ..Default::default()
-        },
+        None,
+        CashFlowMeta::new(finstack_quant_cashflows::builder::CashflowRepresentation::Contractual),
     )
     .expect("valid untracked schedule")
     .into_flows()
@@ -183,15 +174,22 @@ pub(super) fn cmp_via_public_sort(a: &CashFlow, b: &CashFlow) -> Ordering {
     }
 }
 
-/// Assert `accrued_interest_amount` and `AccrualIndex::accrued_at` agree bit-for-bit.
+/// Assert `accrued_interest` and `AccrualIndex::get_accrued` agree bit-for-bit.
 pub(super) fn assert_accrual_bit_exact(
     schedule: &CashFlowSchedule,
-    cfg: &AccrualConfig,
+    cfg: &[Option<Date>],
     as_of: Date,
 ) -> Money {
-    let index = AccrualIndex::build(schedule, cfg).expect("AccrualIndex::build");
-    let direct = accrued_interest_amount(schedule, as_of, cfg).expect("direct accrual");
-    let indexed = index.accrued_at(as_of).expect("indexed accrual");
+    let index = AccrualIndex::build(schedule, finstack_quant_core::currency::Currency::USD, cfg)
+        .expect("AccrualIndex::build");
+    let direct = accrued_interest(
+        schedule,
+        as_of,
+        finstack_quant_core::currency::Currency::USD,
+        cfg,
+    )
+    .expect("direct accrual");
+    let indexed = index.get_accrued(as_of).expect("indexed accrual");
     assert_eq!(
         direct.currency(),
         indexed.currency(),
@@ -206,26 +204,6 @@ pub(super) fn assert_accrual_bit_exact(
     );
     assert_eq!(direct, indexed, "Money equality mismatch on {as_of}");
     direct
-}
-
-/// Assert `accrued_interest_amount` and `AccrualIndex::accrued_at` fail with the exact same message.
-pub(super) fn assert_accrual_error_exact(
-    schedule: &CashFlowSchedule,
-    index: &AccrualIndex,
-    cfg: &AccrualConfig,
-    as_of: Date,
-) -> String {
-    let direct_err =
-        accrued_interest_amount(schedule, as_of, cfg).expect_err("direct accrual should error");
-    let indexed_err = index
-        .accrued_at(as_of)
-        .expect_err("indexed accrual should error");
-    assert_eq!(
-        direct_err.to_string(),
-        indexed_err.to_string(),
-        "error text mismatch on {as_of}"
-    );
-    direct_err.to_string()
 }
 
 /// Parse `CashFlowSchedule::to_table(...)` columns back into `Vec<CashFlowRow>`.
@@ -393,7 +371,7 @@ pub(super) fn assert_schedule_table_columns_exact(
         "settlement_source",
     ];
     if include_outstanding {
-        expected.push("outstanding");
+        expected.push("closing_outstanding");
     }
     let actual: Vec<&str> = table
         .get_columns()

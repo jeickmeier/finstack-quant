@@ -1,18 +1,21 @@
 # CASHFLOWS-008 — Compiled floating coupon replay and settlement
 
 - Decision status: **Accepted — complete parent-bound floating replay package, 2026-11-09**.
-- Implementation status: **Observed; reconciliation pending**, scoped to `floating_replay.rs` and its actual builder/bond replay consumers.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact examples and read-only state/consumer reviews are reported below; they do not qualify production execution or a model's information set.
+- Implementation status: **Implemented for Rust constant-principal replay and its bond consumer, 2026-12-30**.
+- Validation status: **Scoped replay and integration tests passed**. The evidence below describes the covered calculation boundary. Stochastic calibration and exercise-policy qualification belong to the bond owner.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice and supported use
 
-Reusable compiled coupons separate term-rate observation from accrual-start notional capture. This supports simulation/replay consumers whose principal can change between reset and accrual start. The observed replay state locks one nonnegative float notional for one contractual coupon; the builder separately settles balance segments using `settle_index_rate`. These observed paths require reconciliation with accepted001–007. The accepted replacement below keeps one constant-principal replay profile and one original-parent amount authority.
+A term observation can lock before principal is known. A compiled coupon
+takes one exact balance at the logical accrual start and requires that balance
+to remain constant throughout the evaluated parent. The schedule builder handles
+changing principal with the same original-parent calculation conventions.
+Bond simulation rejects changes inside an active parent.
 
 ## Accepted decision: parent-bound replay, exact full settlement and explicit timing ownership
 
-Accepted on **2026-11-09** after complete whole-record review. Runtime/caller/host
-reconciliation and independent complete-path qualification remain pending. Inherit accepted
+Accepted on **2026-11-09** after complete whole-record review. This decision incorporates
 [001's immutable periods and complete day-count context](01-schedule-periods.md#accepted-decision-contractual-periods-calendars-and-day-count-context),
 [003's covered economic history and event phases](03-principal-and-emission-order.md#accepted-decision-dated-opening-principal-signed-cash-and-atomic-event-phases),
 [005's original-parent amount/allocation authority](05-coupon-cash-and-pik.md#accepted-decision-parent-coupon-accrual-exact-splits-and-capitalization),
@@ -20,8 +23,7 @@ reconciliation and independent complete-path qualification remain pending. Inher
 and [007's overnight growth and parent contributions](07-overnight-compounding.md#accepted-decision-resolved-overnight-blocks-cumulative-growth-and-parent-allocation).
 Those accepted choices are not reopened. This record selects a replay calculation
 boundary; it does not select a stochastic rate model, exercise entitlement,
-unpaid-claim lifecycle or schedule-based accrued-interest convention. No runtime
-changes are authorized by this documentation acceptance.
+unpaid-claim lifecycle or schedule-based accrued-interest convention. The implementation scope is recorded below.
 
 1. **Compile the original owned parent once.** Keep CompiledFloatingCoupon as
    an immutable calculation owner using001/005's actual S<E, payment P, nominal
@@ -111,7 +113,10 @@ changes are authorized by this documentation acceptance.
 10. **Return truthful exact components.** Keep a plain FloatingCouponSettlement
     value with exact Money total/cash and explicit noncash pik_delta (renaming
     pik_amount), retaining parent dates/provenance. Require cash+pik_delta=total
-    exactly, nonnegative generated PIK per005, and enabled zero components.
+    exactly for cash-bearing coupons, nonnegative generated PIK per005,
+    and enabled zero components. The later [005 capitalization amendment](05-coupon-cash-and-pik.md#amendment-2026-12-22-bounded-capitalized-interest)
+    governs PIK-only coupons. Total is the calculated interest and the posted
+    principal increase is rounded once to 12 places, with no residual cash.
     Negative total is supported only where005's actual split/PIK gate permits
     it, including cash-only negative coupons. An eventual PIK CashFlow has
     amount0 and the explicit economic principal delta at E. Expose an admitted
@@ -221,44 +226,14 @@ and consumer boundaries. These checks support the accepted package’s distincti
 they are not a production state-machine test, vendor price comparison, model
 calibration or contractual adoption evidence.
 
-## Observed compile and state transitions
+## Implementation and evidence
 
-1. Require accrual end after start, finite positive accrual factor, finite split fractions in `[0,1]`, sum within `1e-12`, and valid rate parameters.
-2. Verify accrual factor against the supplied day-count context to relative tolerance `1e-12 × max(|computed accrual|,1)`. For ACT/365L, instead require the factor's implied denominator to be 365 or 366 within `1e-9`; later partial accrual prorates the stored fraction.
-3. For overnight observation, require exactly matching accrual endpoints and a constructible accumulator. Daily index bounds in coupon economics must match any explicit economic bound to the observation constraint; then clear economic index bounds to avoid applying them twice. Period constraints are preserved.
-4. `observe_term` accepts one finite index fixing only for Term observation. It does **not** capture notional. Repeated fixing errors without replacing the locked value. `capture_notional` accepts one finite nonnegative notional, initializing overnight accumulation if needed; duplicate capture errors.
-5. `advance_overnight` requires an overnight coupon and prior notional capture, delegates to the atomic monotone accumulator and preserves the full contractual grid. Term observation cannot be applied to overnight coupons or vice versa.
-6. `settle` requires captured notional and a term fixing, or a complete overnight replay. Compute all-in rate with the shared bounds/spread/gearing kernel, then `total=N×accrual_factor×rate`, `cash=total×cash_fraction`, `PIK=total×pik_fraction`. Reject nonfinite results. `settle_index_rate` accepts a supplied constrained/raw index pair and a finite nonnegative segment accrual fraction; it does not itself require that fraction to be at most the full coupon accrual.
+- [Compiled coupon and checkpoints](../../../../finstack-quant/cashflows/src/builder/floating_replay.rs) bind each state to one immutable parent. Only clones of that owner can restore the checkpoint. The product supplies any post-lag term fixing convention explicitly. Compilation resolves the original fixing and index interval once for all scenario quotes. Observation, principal capture and overnight progress are independent. The full settlement query reports monetary components and observation provenance without posting events.
+- [Coupon arithmetic](../../../../finstack-quant/cashflows/src/builder/coupon_amount.rs) restores the contractual amount and allocates the split. [Builder emission](../../../../finstack-quant/cashflows/src/builder/emission/coupons.rs) retains the original calculation across balance changes and composite periods. Both execution routes use the same term observation and overnight rate controls.
+- [Bond replay](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay/floating.rs) matches generated events to original parent calculations, checks exact calendar nodes and retains observation provenance. [The cursor](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay/cursor.rs) carries principal as Money and applies payment and capitalization at their separate phases. This route rejects cash due before its post-capture phase, an early payment requiring a later release, and changing principal within an active parent.
+- [Bond exercise](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay/evaluation.rs) uses original-period prefixes for locked term coupons and rejects an unresolved overnight termination amount. Generic replay exposes native observation progress only. [Accrued quotation](13-accrued-interest.md) and [exercise entitlements](../valuations-bonds/06-joint-coupon-replay.md) have distinct owners.
+- [The host parity ledger](../../../../finstack-quant-py/parity_contract.toml) records the Rust-only callback and checkpoint boundary. No serialized state or host replay classes are introduced.
 
-The observed state has no parent binding for Term operations; Overnight advance
-checks its accumulator schedule identity, while full settlement does not itself
-validate a supplied state's parent. The accepted package requires both modes and every
-coupon operation to use the same bound owner.
+[Replay tests](../../../../finstack-quant/cashflows/src/builder/tests/floating_replay.rs) exercise owner identity, independent clones, atomic rollback, qualified observations, exact split amounts, signed cash, rejected negative capitalization, daily and period bounds, long ICMA stubs and ACT/365L. The cashflows run passed the initial ten focused tests, including a zero business-day accrual, Decimal admission failures and a published split reconciled to actual builder cash and principal rows. The tier-one lifecycle and tier-two boundary tests also passed. [Bond replay tests](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/tests.rs) passed for known early carry, unavailable information, delayed cash, pending capitalization and unsupported profiles. The [callable floating cases](../../../../finstack-quant/valuations/tests/instruments/common/test_callable_floating_resets.rs) also exercise the separate publication clock when a zero-lag reset falls on a holiday.
 
-## Observed accrued amount and conventions
-
-`accrued_amount` returns zero on/before accrual start or on/after `max(payment_date,accrual_end)`. Otherwise it accrues through `min(requested_date,accrual_end)`, with contractual calendar/frequency/reference context and termination flag only at the end. ACT/365L preserves its denominator by actual-day proration of the stored full factor. A term coupon requires the locked fixing; an overnight coupon requires accumulator progress exactly through the requested elapsed endpoint, rejecting stale or future replay state. Amount is `N×elapsed_yf×all_in_rate`; this method returns the total coupon amount, without an ex-coupon adjustment or cash/PIK exclusion.
-
-The recorded reset date is metadata: the replay methods do not themselves receive a clock that enforces invocation on that date. The caller orchestrates observation/capture timing. `settle` is observational and can be called repeatedly; it does not consume/reset state. Negative settlement PIK can be returned here; builder emission imposes the separate nonnegative net-capitalization restriction.
-
-## Alternatives and limitations
-
-The observed advice to use builder-style segment settlement or compile suitable
-segments is superseded by the accepted original-parent boundary; accepted005/007
-already own amount and overnight allocation. A separate principal ledger inside
-replay would duplicate003. Schedule-based accrued interest uses different payment/
-ex-coupon selection rules in [CASHFLOWS-013](13-accrued-interest.md); its unreviewed
-financial choices are not adopted by removing this generic partial method.
-
-## Evidence
-
-- [floating_replay.rs](../../../../finstack-quant/cashflows/src/builder/floating_replay.rs) contains compile, transition, amount and accrued-interest algorithms.
-- Located tests there: `term_fixing_precedes_and_does_not_capture_accrual_notional`, `overnight_incremental_state_matches_one_shot_coupon_settlement`, `unfinished_overnight_coupons_cannot_settle`, `overnight_accrued_interest_rejects_stale_and_future_replay_state`, `duplicate_fixing_and_notional_errors_preserve_locked_state`, and ACT/365L denominator examples. These are state/invariant and production-kernel comparisons, not independent pricing-engine validation.
-- [builder coupon emission](../../../../finstack-quant/cashflows/src/builder/emission/coupons.rs) constructs duplicate descriptors and calls segment settlement. [Bond LSMC replay](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/replay.rs) creates/reset Default states, captures float stock and calls accrued_amount before independently splitting it. Its early-payment settlement helper advances a clone to E after caller guards; this is not unconditional future access. The actual guards/source qualification require reconciliation, including known_reset error handling. [LSMC build](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/tree/lsmc/build.rs) and replay also classify principal using missing delta or infer its effect from cash. These are static findings, not executed pricing reproductions.
-- The [host parity ledger](../../../../finstack-quant-py/parity_contract.toml) currently excludes these compiled/state/callback APIs as Rust-only. The accepted package adds no host state framework.
-- [ISDA 2006 Definitions, section4.9(a)–(d)](https://www.sc.com/en/uploads/sites/66/content/docs/2006-ISDA-Definitions.pdf) distinguishes payment dates from calculation-period endpoints, including Early Payment and Delayed Payment. It does not supply this utility's replay state machine, model information set or partial payoff. [ARRC technical appendices](https://www.newyorkfed.org/medialibrary/Microsites/arrc/files/2020/ARRC-Syndicated-Loan-Conventions-Technical-Appendices.pdf) provide specific observation/payment convention examples, not a universal early-payment availability rule. These primary pointers and accepted006/007 do not authorize borrowing a future path value. No independently adopted replay state machine or error-tolerance standard was located. No production tests executed.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).
+[ISDA 2006 Definitions, section 4.9(a)–(d)](https://www.sc.com/en/uploads/sites/66/content/docs/2006-ISDA-Definitions.pdf) distinguishes payment dates from calculation-period endpoints. [ARRC technical appendices](https://www.newyorkfed.org/medialibrary/Microsites/arrc/files/2020/ARRC-Syndicated-Loan-Conventions-Technical-Appendices.pdf) illustrate specific observation and payment conventions. The state machine and information checks above are implementation decisions.

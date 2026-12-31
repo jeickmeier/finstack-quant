@@ -12,7 +12,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 
-use finstack_quant_cashflows::builder::{CashFlowSchedule, Notional, merge_cashflow_schedules};
+use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_valuations_core::impl_instrument_base;
 
@@ -252,7 +252,7 @@ impl FxSwap {
         } else {
             vec![(payment_date, amount)]
         };
-        finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows
                 .into_iter()
                 .map(
@@ -281,16 +281,10 @@ impl FxSwap {
                     },
                 )
                 .collect::<finstack_quant_core::Result<Vec<_>>>()?,
-            finstack_quant_core::dates::DayCount::Act365F,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(Money::new(amount.amount().abs(), amount.currency())?),
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                    untracked_principal: true,
-                    ..Default::default()
-                },
-            },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+            ),
         )
     }
 }
@@ -406,10 +400,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxSwap {
 
         self.validate()?;
         if crate::market_inputs::event_has_occurred(self.far_date, as_of) {
-            return crate::market_inputs::settled_schedule(Some(Money::from((
-                0_i64,
-                self.base_currency,
-            ))));
+            return crate::market_inputs::settled_schedule();
         }
 
         let ctx = FxSwapPricingContext::build(self, curves, as_of)?;
@@ -438,15 +429,20 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxSwap {
             Money::from_model_value(far_quote, self.quote_currency)?,
         )?;
 
-        merge_cashflow_schedules(
+        CashFlowSchedule::from_flows(
             [
                 near_base,
                 near_quote_schedule,
                 far_base_schedule,
                 far_quote_schedule,
-            ],
-            Notional::par(0.0, self.base_currency)?,
-            finstack_quant_core::dates::DayCount::Act365F,
+            ]
+            .into_iter()
+            .flat_map(CashFlowSchedule::into_flows)
+            .collect(),
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+            ),
         )
     }
 }
@@ -603,7 +599,7 @@ mod tests {
         let swap = FxSwap::example().expect("example");
 
         let flows = swap
-            .dated_cashflows(&market, as_of)
+            .get_settlements(&market, as_of, as_of, true)
             .expect("fx swap contractual schedule should build");
 
         assert_eq!(

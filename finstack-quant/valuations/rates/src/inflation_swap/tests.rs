@@ -326,7 +326,7 @@ fn zero_coupon_swap_cashflow_provider_emits_two_maturity_flows() {
         .expect("swap should build");
 
     let flows = swap
-        .dated_cashflows(&market, as_of)
+        .get_settlements(&market, as_of, as_of, true)
         .expect("contractual schedule should build");
     let schedule = swap
         .cashflow_schedule(&market, as_of)
@@ -523,7 +523,7 @@ fn yoy_swap_cashflow_provider_emits_two_flows_per_period() {
         .expect("yoy swap should build");
 
     let flows = swap
-        .dated_cashflows(&market, as_of)
+        .get_settlements(&market, as_of, as_of, true)
         .expect("yoy contractual schedule should build");
     let schedule = swap
         .cashflow_schedule(&market, as_of)

@@ -8,7 +8,7 @@ use super::super::state::{SimulationState, WRITEDOWN_DE_MINIMIS};
 use super::step::PeriodInputs;
 use crate::structured_credit::types::{StructuredCredit, TrancheSeniority};
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DayCountContext};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 
 /// Preserve the opening claim before this period's projected writedowns or
@@ -32,18 +32,15 @@ pub(super) fn record_opening_accruals(
         let Some(cap) = claim_caps.get(tranche.id.as_str()) else {
             continue;
         };
-        let accrual = tranche.day_count.year_fraction(
-            period.accrual_start,
-            period.accrual_end,
-            DayCountContext::default(),
-        )?;
-        let mut rate = tranche.coupon.rate_for_period(
-            period.accrual_start,
-            period.accrual_end,
-            accrual,
-            as_of,
-            context,
-        )?;
+        let mut rate = tranche
+            .coupon
+            .get_rate(tranche.term_request(
+                period.accrual_start,
+                period.accrual_end,
+                as_of,
+                Some(context),
+            )?)?
+            .as_f64();
         if matches!(
             tranche.coupon,
             finstack_quant_cashflows::builder::RateSpec::Floating(_)
@@ -85,16 +82,24 @@ pub(super) fn queue_recoveries(
 ) -> Result<()> {
     let mut workout_recovery = Money::from((0_i64, state.currency));
     let mut workout_par = Money::from((0_i64, state.currency));
-    for (date, recovery, par) in &pool_flows.workout_claims {
-        state.recovery_queue.add_recovery(*date, *recovery, *par);
+    for (_, recovery, par) in &pool_flows.workout_claims {
         workout_recovery = workout_recovery.checked_add(*recovery)?;
         workout_par = workout_par.checked_add(*par)?;
     }
-    state.recovery_queue.add_recovery(
-        pay_date,
-        pool_flows.recovery.checked_sub(workout_recovery)?,
-        pool_flows.default.checked_sub(workout_par)?,
-    );
+    let amount = pool_flows.recovery.checked_sub(workout_recovery)?;
+    let par = pool_flows.default.checked_sub(workout_par)?;
+    if amount.amount() > 0.0 || par.amount() > 0.0 {
+        use finstack_quant_core::dates::DateExt;
+        let lag = super::super::period_helpers::months_i32(
+            state.recovery_lag_months,
+            "recovery lag months",
+        )?;
+        let due = pay_date.add_months(lag)?;
+        state.recovery_queue.add_recovery(due, amount, par);
+    }
+    for (date, recovery, par) in &pool_flows.workout_claims {
+        state.recovery_queue.add_recovery(*date, *recovery, *par);
+    }
     Ok(())
 }
 

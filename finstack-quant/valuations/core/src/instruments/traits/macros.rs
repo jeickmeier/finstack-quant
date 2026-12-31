@@ -165,26 +165,11 @@ macro_rules! validate_on_deserialize {
     };
 }
 
-/// Implement a standard empty-schedule `CashflowProvider` for products whose
-/// waterfall policy is intentionally empty for now.
+/// Implement an explicitly empty schedule for an owner with no residual events.
 #[macro_export]
 macro_rules! impl_empty_cashflow_provider {
     ($ty:ty, $representation:expr_2021) => {
-        $crate::impl_empty_cashflow_provider!(
-            $ty,
-            $representation,
-            None,
-            finstack_quant_core::dates::DayCount::Act365F
-        );
-    };
-    ($ty:ty, $representation:expr_2021, $notional:expr_2021, $day_count:expr_2021) => {
         impl $crate::__private::finstack_quant_cashflows::CashflowScheduleSource for $ty {
-            fn notional(
-                &self,
-            ) -> finstack_quant_core::Result<Option<finstack_quant_core::money::Money>> {
-                Ok($notional)
-            }
-
             fn raw_cashflow_schedule(
                 &self,
                 _market: &finstack_quant_core::market_data::context::MarketContext,
@@ -192,17 +177,10 @@ macro_rules! impl_empty_cashflow_provider {
             ) -> finstack_quant_core::Result<
                 $crate::__private::finstack_quant_cashflows::builder::CashFlowSchedule,
             > {
-                $crate::__private::finstack_quant_cashflows::schedule_from_classified_flows(
-                    Vec::new(),
-                    $day_count,
-                    $crate::__private::finstack_quant_cashflows::ScheduleBuildOpts {
-                        notional_hint: self.notional()?,
-                        meta: $crate::__private::finstack_quant_cashflows::builder::CashFlowMeta {
-                            representation: $representation,
-                            ..Default::default()
-                        },
-                    },
-                )
+                use $crate::__private::finstack_quant_cashflows::builder::{
+                    CashFlowMeta, CashFlowSchedule,
+                };
+                CashFlowSchedule::from_flows(Vec::new(), None, CashFlowMeta::new($representation))
             }
         }
     };

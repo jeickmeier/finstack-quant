@@ -798,7 +798,7 @@ class OperationSpec(_FactoryOnly):
         >>> from finstack_quant.cashflows.builder import DefaultModelSpec, RecoveryModelSpec
         >>> from finstack_quant.scenarios import OperationSpec
         >>> op = OperationSpec.structured_credit_assumptions(
-        ...     default_spec=DefaultModelSpec.constant_cdr(0.05), recovery_spec=RecoveryModelSpec(0.25, 6)
+        ...     default_spec=DefaultModelSpec.constant_cdr(0.05), recovery_spec=RecoveryModelSpec.constant(0.25, 6)
         ... )
         >>> (op.kind, op.mutates_instruments())
         ('structured_credit_assumptions', True)

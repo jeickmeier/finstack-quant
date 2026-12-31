@@ -207,6 +207,9 @@ fn unscheduled_cash(
     if let Some(cash) = instrument.period_cash_override(curves, start, end, currency)? {
         return Ok(Some(cash));
     }
+    if instrument.has_only_terminal_payment() {
+        return scheduled_cash(instrument, &[], curves, (start, end), currency).map(Some);
+    }
     component_cash(instrument, curves, start, end, currency)
 }
 
@@ -376,6 +379,10 @@ impl DatedCash {
         let curves = std::sync::Arc::clone(&self.curves);
         if let Some(cash) = instrument.period_cash_override(&curves, start, end, self.currency)? {
             self.payments.push((end, weight * cash.total.amount()));
+            return Ok(true);
+        }
+        if instrument.has_only_terminal_payment() {
+            self.add_flows(instrument, weight, &[])?;
             return Ok(true);
         }
         let components = instrument.period_cash_components();

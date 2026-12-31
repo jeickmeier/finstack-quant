@@ -39,7 +39,9 @@ pub(crate) fn fixed_revolver(issue_date: Date, maturity: Date) -> RevolvingCredi
         .drawn(usd(10_000_000.0))
         .issue_date(issue_date)
         .maturity(maturity)
-        .rate(RateSpec::Fixed { rate: 0.06 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -88,7 +90,9 @@ pub(crate) fn deal_with(spec: DealSpec) -> StructuredCredit {
             10.0,
             TrancheSeniority::Equity,
             usd(spec.equity),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             spec.maturity,
         )
         .expect("equity"),
@@ -99,7 +103,8 @@ pub(crate) fn deal_with(spec: DealSpec) -> StructuredCredit {
             TrancheSeniority::Senior,
             usd(spec.senior),
             RateSpec::Fixed {
-                rate: spec.senior_coupon,
+                rate: finstack_quant_core::decimal::f64_to_decimal(spec.senior_coupon)
+                    .expect("exact fixture rate"),
             },
             spec.maturity,
         )

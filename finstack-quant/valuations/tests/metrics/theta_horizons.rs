@@ -12,7 +12,11 @@
 use crate::instruments::pricing_cases::{pricing_case_inputs, pricing_cases};
 use crate::pins::{self, PINS};
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::{
+    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+};
 use finstack_quant_valuations::instruments::PricingOptions;
 use finstack_quant_valuations::pricer::{parse_boxed_instrument_from_json, price_instrument};
 use serde_json::{Map, Value, json};
@@ -28,11 +32,21 @@ type ExpectedFailure = (&'static str, &'static [&'static str], &'static str);
 
 /// Bond futures are physically delivered; horizons reaching `delivery_start`
 /// are intentionally rejected in favor of the typed delivery result.
-const EXPECTED_FAILURES: &[ExpectedFailure] = &[(
-    "pin/bond_future/ust_ty_10y_front_month",
-    &["6M"],
-    "theta horizon reaches physical delivery",
-)];
+const EXPECTED_FAILURES: &[ExpectedFailure] = &[
+    (
+        "pin/bond_future/ust_ty_10y_front_month",
+        &["6M"],
+        "theta horizon reaches physical delivery",
+    ),
+    // CASHFLOWS-013 §6. The October 30 horizon settles November 3,
+    // in the Oct 30–Jan 30 accrual. The coupon pays on Friday Jan 29,
+    // before accrual ends. Its cash quotation is outside the supported profile.
+    (
+        "pin/term_loan/term_loan_b_5y_floating",
+        &["6M"],
+        "cash quotation requires an unsplit original accrual ending by payment on 2027-01-29",
+    ),
+];
 
 struct Case {
     name: String,
@@ -46,9 +60,23 @@ fn pin_cases() -> Vec<Case> {
     PINS.iter()
         .map(|name| {
             let pin = pins::load(name);
+            let mut market = pin.market();
+            if *name == "irs/usd_5y_term_irs_self_test" {
+                // This calibration snapshot starts before the first term reset.
+                market.insert_series_mut(
+                    ScalarTimeSeries::new(
+                        "FIXING:USD-SOFR-3M",
+                        vec![],
+                        Some(Currency::USD),
+                        SeriesInterpolation::Step,
+                        SeriesExtrapolation::Error,
+                    )
+                    .expect("term IRS projection destination"),
+                );
+            }
             Case {
                 name: format!("pin/{name}"),
-                market: pin.market(),
+                market,
                 instrument: pin.instrument.to_string(),
                 as_of: pin.metadata.valuation_date,
                 model: pin.model,
@@ -211,7 +239,43 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
     // office example supplies DCF terms but no acquisition price.
     // Both variance examples have future observations. Neither payment
     // can enter a contractual cash ladder until the last fixing is public.
+    // CASHFLOWS-015. A contingent payoff with no modeled export must fail
+    // explicitly. The independent finite-theta survey still prices every one.
+    const UNMODELED: &str = "unsupported cashflow schedule for unmodeled payoff";
     const SCHEDULE_ERRORS: &[(&str, &str)] = &[
+        ("asian_option", UNMODELED),
+        ("autocallable", UNMODELED),
+        ("barrier_option", UNMODELED),
+        ("basket", UNMODELED),
+        ("bermudan_swaption", UNMODELED),
+        ("callable_range_accrual", UNMODELED),
+        ("cap_floor", UNMODELED),
+        ("cds_option", UNMODELED),
+        ("cliquet_option", UNMODELED),
+        ("cms_option", UNMODELED),
+        ("cms_spread_option", UNMODELED),
+        ("commodity_asian_option", UNMODELED),
+        ("commodity_future_option", UNMODELED),
+        ("commodity_spot_option", UNMODELED),
+        ("commodity_spread_option", UNMODELED),
+        ("commodity_swaption", UNMODELED),
+        ("composite", UNMODELED),
+        ("equity_future_option", UNMODELED),
+        ("equity_option", UNMODELED),
+        ("fx_barrier_option", UNMODELED),
+        ("fx_digital_option", UNMODELED),
+        ("fx_future_option", UNMODELED),
+        ("fx_option", UNMODELED),
+        ("fx_touch_option", UNMODELED),
+        ("inflation_cap_floor", UNMODELED),
+        ("interest_rate_future_option", UNMODELED),
+        ("lookback_option", UNMODELED),
+        ("quanto_option", UNMODELED),
+        ("range_accrual", UNMODELED),
+        ("snowball", UNMODELED),
+        ("swaption", UNMODELED),
+        ("tarn", UNMODELED),
+        ("volatility_index_future_option", UNMODELED),
         ("agency_tba", "has no standalone cashflow schedule"),
         (
             "bond_future",
@@ -227,7 +291,7 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
             "settlement is contingent until all official observations are available",
         ),
     ];
-    const MISSING_RESET: &str = "requires fixings for index 'USD-SOFR-3M' on 2023-12-28";
+    const MISSING_RESET: &str = "Missing fixing for 'USD-SOFR-3M' on 2023-12-28 in series 'FIXING:USD-SOFR-3M': no exact observation";
     type Payment = (&'static str, Result<f64, &'static str>);
     const PAYMENTS: &[(&str, &[Payment])] = &[
         (
@@ -346,11 +410,15 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
                 ("2024-01-03", Ok(1_000_000.0)),
                 (
                     "2024-04-03",
-                    Err("requires fixings for index 'USD-SOFR-3M' on 2024-01-03"),
+                    Err(
+                        "Missing fixing for 'USD-SOFR-3M' on 2024-01-03 in series 'FIXING:USD-SOFR-3M': no exact observation",
+                    ),
                 ),
                 (
                     "2024-07-03",
-                    Err("requires fixings for index 'USD-SOFR-3M' on 2024-04-03"),
+                    Err(
+                        "Missing fixing for 'USD-SOFR-3M' on 2024-04-03 in series 'FIXING:USD-SOFR-3M': no exact observation",
+                    ),
                 ),
             ],
         ),
@@ -479,16 +547,16 @@ fn rolled_one_day_theta_across_cashflow_dates_is_never_notional_sized() {
             parse_boxed_instrument_from_json(&case.instrument, one_day.as_object(), None)
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
         let opening_inst = opening_parsed.as_instrument();
-        let observations = opening_inst
-            .projected_fixing_observations(&case.market, opening_as_of)
-            .unwrap_or_else(|e| panic!("{name} projected fixings: {e}"));
         for &(date, limit) in payments {
             let start = parse_iso_date(date)
                 .expect("payment date")
                 .previous_day()
                 .expect("day before payment");
             let rolled_market = if start > opening_as_of {
-                finstack_quant_cashflows::fixings::project_fixings(
+                let observations = opening_inst
+                    .projected_fixing_observations(&case.market, opening_as_of, start)
+                    .unwrap_or_else(|e| panic!("{name} projected fixings: {e}"));
+                finstack_quant_cashflows::fixings::roll_valuation_fixings(
                     &case.market,
                     &observations,
                     opening_as_of,

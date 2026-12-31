@@ -15,16 +15,19 @@
           "fixed": {
             "coupon_type": "cash",
             "rate": "0.04",
-            "frequency": {
+            "schedule": {
+              "frequency": {
               "count": 6,
               "unit": "months"
             },
-            "day_count": "act_act_isma",
-            "business_day_convention": "unadjusted",
-            "calendar_id": "weekends_only",
-            "stub": "none",
-            "end_of_month": true,
-            "payment_lag_days": 0
+              "day_count": "act_act_isma",
+              "business_day_convention": "unadjusted",
+              "calendar_id": "weekends_only",
+              "stub": "none",
+              "grid": "end_of_month",
+              "payment_lag_days": 0,
+              "adjust_accrual_dates": false
+            }
           }
         },
         "quote_compounding": {

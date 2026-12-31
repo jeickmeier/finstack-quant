@@ -124,20 +124,206 @@
         "principal_date": "2027-01-15"
       }
     ],
-    "notional": {
-      "initial": {
-        "amount": "1000000",
-        "currency": "USD"
-      },
-      "amort": "none"
-    },
-    "day_count": "30_360",
     "meta": {
       "representation": "contractual",
       "calendar_ids": ["weekends_only"],
       "commitment": null,
       "issue_date": "2025-01-15",
-      "maturity": "2027-01-15"
+      "maturity": "2027-01-15",
+      "coupon_calculations": [
+        {
+          "accrual": {
+            "start": "2025-01-15",
+            "end": "2025-07-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-01-15", "2025-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-01-15",
+          "unadjusted_end": "2025-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2025-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-07-15",
+            "end": "2026-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-07-15", "2026-01-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-07-15",
+          "unadjusted_end": "2026-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2026-01-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-01-15",
+            "end": "2026-07-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-01-15", "2026-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-01-15",
+          "unadjusted_end": "2026-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2026-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-07-15",
+            "end": "2027-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-07-15", "2027-01-15"],
+              "end_is_termination_date": true
+            }
+          },
+          "unadjusted_start": "2026-07-15",
+          "unadjusted_end": "2027-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2027-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2027-01-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        }
+      ]
+    },
+    "opening": {
+      "opening_date": "2025-01-15",
+      "balance": {
+        "amount": "1000000",
+        "currency": "USD"
+      },
+      "through_date": "2027-01-15"
     }
   },
   "builder.treasury_first_coupon": {
@@ -232,71 +418,12 @@
         "date": "2026-01-15",
         "reset_date": null,
         "amount": {
-          "amount": "11250",
+          "amount": "24000",
           "currency": "USD"
         },
         "kind": "fixed",
-        "accrual_factor": 0.25,
-        "rate": 0.06,
-        "accrual": {
-          "start": "2025-10-15",
-          "end": "2026-01-15",
-          "day_count": "30_360",
-          "coupon_period": {
-            "start": "2025-07-15",
-            "end": "2026-01-15",
-            "day_count": "30_360",
-            "context": {
-              "calendar_id": "weekends_only",
-              "frequency": null,
-              "bus_basis": null,
-              "coupon_period": ["2025-07-15", "2026-01-15"],
-              "end_is_termination_date": false
-            }
-          },
-          "context": {
-            "calendar_id": "weekends_only",
-            "frequency": null,
-            "bus_basis": null,
-            "coupon_period": ["2025-07-15", "2026-01-15"],
-            "end_is_termination_date": false
-          }
-        }
-      },
-      {
-        "date": "2026-01-15",
-        "reset_date": null,
-        "amount": {
-          "amount": "12750",
-          "currency": "USD"
-        },
-        "kind": "fixed",
-        "accrual_factor": 0.25,
-        "rate": 0.06,
-        "accrual": {
-          "start": "2025-07-15",
-          "end": "2025-10-15",
-          "day_count": "30_360",
-          "coupon_period": {
-            "start": "2025-07-15",
-            "end": "2026-01-15",
-            "day_count": "30_360",
-            "context": {
-              "calendar_id": "weekends_only",
-              "frequency": null,
-              "bus_basis": null,
-              "coupon_period": ["2025-07-15", "2026-01-15"],
-              "end_is_termination_date": false
-            }
-          },
-          "context": {
-            "calendar_id": "weekends_only",
-            "frequency": null,
-            "bus_basis": null,
-            "coupon_period": ["2025-07-15", "2026-01-15"],
-            "end_is_termination_date": false
-          }
-        }
+        "accrual_factor": 0.5,
+        "rate": 0.06
       },
       {
         "date": "2026-01-15",
@@ -405,27 +532,215 @@
         "principal_date": "2027-01-15"
       }
     ],
-    "notional": {
-      "initial": {
-        "amount": "1000000",
-        "currency": "USD"
-      },
-      "amort": {
-        "linear_to": {
-          "final_notional": {
-            "amount": "400000",
-            "currency": "USD"
-          }
-        }
-      }
-    },
-    "day_count": "30_360",
     "meta": {
       "representation": "contractual",
       "calendar_ids": ["weekends_only"],
       "commitment": null,
       "issue_date": "2025-01-15",
-      "maturity": "2027-01-15"
+      "maturity": "2027-01-15",
+      "coupon_calculations": [
+        {
+          "accrual": {
+            "start": "2025-01-15",
+            "end": "2025-07-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-01-15", "2025-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-01-15",
+          "unadjusted_end": "2025-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2025-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-07-15",
+            "end": "2026-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-07-15", "2026-01-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-07-15",
+          "unadjusted_end": "2026-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2025-10-15",
+              "balance": {
+                "amount": "850000",
+                "currency": "USD"
+              },
+              "prefix": "0.25",
+              "unit_growth": "3/200"
+            },
+            {
+              "end": "2026-01-15",
+              "balance": {
+                "amount": "750000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/200"
+            }
+          ],
+          "total": {
+            "amount": "24000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "24000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-01-15",
+            "end": "2026-07-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-01-15", "2026-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-01-15",
+          "unadjusted_end": "2026-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2026-07-15",
+              "balance": {
+                "amount": "600000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "18000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "18000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-07-15",
+            "end": "2027-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-07-15", "2027-01-15"],
+              "end_is_termination_date": true
+            }
+          },
+          "unadjusted_start": "2026-07-15",
+          "unadjusted_end": "2027-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2027-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2027-01-15",
+              "balance": {
+                "amount": "450000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "13500",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "13500",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        }
+      ]
+    },
+    "opening": {
+      "opening_date": "2025-01-15",
+      "balance": {
+        "amount": "1000000",
+        "currency": "USD"
+      },
+      "through_date": "2027-01-15"
     }
   },
   "builder.prepayment_events": [
@@ -559,20 +874,206 @@
         "principal_date": "2027-01-15"
       }
     ],
-    "notional": {
-      "initial": {
-        "amount": "1000000",
-        "currency": "USD"
-      },
-      "amort": "none"
-    },
-    "day_count": "30_360",
     "meta": {
       "representation": "contractual",
       "calendar_ids": ["weekends_only"],
       "commitment": null,
       "issue_date": "2025-01-15",
-      "maturity": "2027-01-15"
+      "maturity": "2027-01-15",
+      "coupon_calculations": [
+        {
+          "accrual": {
+            "start": "2025-01-15",
+            "end": "2025-07-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-01-15", "2025-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-01-15",
+          "unadjusted_end": "2025-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.05",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2025-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "1/40"
+            }
+          ],
+          "total": {
+            "amount": "25000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "25000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-07-15",
+            "end": "2026-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-07-15", "2026-01-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-07-15",
+          "unadjusted_end": "2026-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.05",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2026-01-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "1/40"
+            }
+          ],
+          "total": {
+            "amount": "25000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "25000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-01-15",
+            "end": "2026-07-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-01-15", "2026-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-01-15",
+          "unadjusted_end": "2026-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.07",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2026-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "7/200"
+            }
+          ],
+          "total": {
+            "amount": "35000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "35000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-07-15",
+            "end": "2027-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-07-15", "2027-01-15"],
+              "end_is_termination_date": true
+            }
+          },
+          "unadjusted_start": "2026-07-15",
+          "unadjusted_end": "2027-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2027-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.07",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2027-01-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "7/200"
+            }
+          ],
+          "total": {
+            "amount": "35000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "35000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        }
+      ]
+    },
+    "opening": {
+      "opening_date": "2025-01-15",
+      "balance": {
+        "amount": "1000000",
+        "currency": "USD"
+      },
+      "through_date": "2027-01-15"
     }
   },
   "builder.windows_and_pik_program": {
@@ -766,20 +1267,214 @@
         "principal_date": "2027-01-15"
       }
     ],
-    "notional": {
-      "initial": {
-        "amount": "1000000",
-        "currency": "USD"
-      },
-      "amort": "none"
-    },
-    "day_count": "30_360",
     "meta": {
       "representation": "contractual",
       "calendar_ids": ["weekends_only"],
       "commitment": null,
       "issue_date": "2025-01-15",
-      "maturity": "2027-01-15"
+      "maturity": "2027-01-15",
+      "coupon_calculations": [
+        {
+          "accrual": {
+            "start": "2025-01-15",
+            "end": "2025-07-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-01-15", "2025-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-01-15",
+          "unadjusted_end": "2025-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-07-15",
+          "is_stub": false,
+          "coupon_type": "pik",
+          "rate": "0.04",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2025-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "1/50"
+            }
+          ],
+          "total": {
+            "amount": "20000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "20000",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-07-15",
+            "end": "2026-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-07-15", "2026-01-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-07-15",
+          "unadjusted_end": "2026-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-01-15",
+          "is_stub": false,
+          "coupon_type": "pik",
+          "rate": "0.04",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2026-01-15",
+              "balance": {
+                "amount": "1020000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "1/50"
+            }
+          ],
+          "total": {
+            "amount": "20400",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "20400",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-01-15",
+            "end": "2026-07-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-01-15", "2026-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-01-15",
+          "unadjusted_end": "2026-07-15",
+          "anchor": "2026-01-15",
+          "payment_date": "2026-07-15",
+          "is_stub": false,
+          "coupon_type": {
+            "split": {
+              "cash_fraction": "0.5"
+            }
+          },
+          "rate": "0.08",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2026-07-15",
+              "balance": {
+                "amount": "1040400",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "1/25"
+            }
+          ],
+          "total": {
+            "amount": "41616",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "20808",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "20808",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-07-15",
+            "end": "2027-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-07-15", "2027-01-15"],
+              "end_is_termination_date": true
+            }
+          },
+          "unadjusted_start": "2026-07-15",
+          "unadjusted_end": "2027-01-15",
+          "anchor": "2026-01-15",
+          "payment_date": "2027-01-15",
+          "is_stub": false,
+          "coupon_type": {
+            "split": {
+              "cash_fraction": "0.5"
+            }
+          },
+          "rate": "0.08",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2027-01-15",
+              "balance": {
+                "amount": "1061208",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "1/25"
+            }
+          ],
+          "total": {
+            "amount": "42448.32",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "21224.16",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "21224.16",
+            "currency": "USD"
+          }
+        }
+      ]
+    },
+    "opening": {
+      "opening_date": "2025-01-15",
+      "balance": {
+        "amount": "1000000",
+        "currency": "USD"
+      },
+      "through_date": "2027-01-15"
     }
   },
   "builder.payment_window": {
@@ -917,20 +1612,206 @@
         "principal_date": "2027-01-15"
       }
     ],
-    "notional": {
-      "initial": {
-        "amount": "1000000",
-        "currency": "USD"
-      },
-      "amort": "none"
-    },
-    "day_count": "30_360",
     "meta": {
       "representation": "contractual",
       "calendar_ids": ["weekends_only"],
       "commitment": null,
       "issue_date": "2025-01-15",
-      "maturity": "2027-01-15"
+      "maturity": "2027-01-15",
+      "coupon_calculations": [
+        {
+          "accrual": {
+            "start": "2025-01-15",
+            "end": "2025-07-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-01-15", "2025-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-01-15",
+          "unadjusted_end": "2025-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-07-15",
+          "is_stub": false,
+          "coupon_type": "pik",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2025-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "30000",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-07-15",
+            "end": "2026-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-07-15", "2026-01-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-07-15",
+          "unadjusted_end": "2026-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-01-15",
+          "is_stub": false,
+          "coupon_type": "pik",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2026-01-15",
+              "balance": {
+                "amount": "1030000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "30900",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "0",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "30900",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-01-15",
+            "end": "2026-07-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-01-15", "2026-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-01-15",
+          "unadjusted_end": "2026-07-15",
+          "anchor": "2026-01-15",
+          "payment_date": "2026-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2026-07-15",
+              "balance": {
+                "amount": "1060900",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "31827",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "31827",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-07-15",
+            "end": "2027-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-07-15", "2027-01-15"],
+              "end_is_termination_date": true
+            }
+          },
+          "unadjusted_start": "2026-07-15",
+          "unadjusted_end": "2027-01-15",
+          "anchor": "2026-01-15",
+          "payment_date": "2027-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2027-01-15",
+              "balance": {
+                "amount": "1060900",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "31827",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "31827",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        }
+      ]
+    },
+    "opening": {
+      "opening_date": "2025-01-15",
+      "balance": {
+        "amount": "1000000",
+        "currency": "USD"
+      },
+      "through_date": "2027-01-15"
     }
   },
   "builder.floating_with_market": {
@@ -978,7 +1859,7 @@
         "date": "2025-07-15",
         "reset_date": "2025-04-15",
         "amount": {
-          "amount": "14278.372467708648",
+          "amount": "14278.372467708647849554351421",
           "currency": "USD"
         },
         "kind": "floating",
@@ -1002,7 +1883,7 @@
         "date": "2025-10-15",
         "reset_date": "2025-07-15",
         "amount": {
-          "amount": "14761.70191361091",
+          "amount": "14761.701913610910490350511539",
           "currency": "USD"
         },
         "kind": "floating",
@@ -1026,7 +1907,7 @@
         "date": "2026-01-15",
         "reset_date": "2025-10-15",
         "amount": {
-          "amount": "15098.01551394796",
+          "amount": "15098.015513947958914323693354",
           "currency": "USD"
         },
         "kind": "floating",
@@ -1074,7 +1955,7 @@
         "date": "2026-07-15",
         "reset_date": "2026-04-15",
         "amount": {
-          "amount": "15363.577897162908",
+          "amount": "15363.577897162906555052304019",
           "currency": "USD"
         },
         "kind": "floating",
@@ -1098,12 +1979,12 @@
         "date": "2026-10-15",
         "reset_date": "2026-07-15",
         "amount": {
-          "amount": "15700.002234519909",
+          "amount": "15700.00223451991082212546785",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25555555555555554,
-        "rate": 0.061434791352469216,
+        "rate": 0.06143479135246922,
         "accrual": {
           "start": "2026-07-15",
           "end": "2026-10-15",
@@ -1122,7 +2003,7 @@
         "date": "2027-01-15",
         "reset_date": "2026-10-15",
         "amount": {
-          "amount": "15862.674976005537",
+          "amount": "15862.674976005538034445871026",
           "currency": "USD"
         },
         "kind": "floating",
@@ -1158,62 +2039,656 @@
         "principal_date": "2027-01-15"
       }
     ],
-    "notional": {
-      "initial": {
-        "amount": "1000000",
-        "currency": "USD"
-      },
-      "amort": "none"
-    },
-    "day_count": "act_360",
     "meta": {
       "projected_fixings": [
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-01-15",
-          "value": 0.04022219396081806
+          "value": 0.04022219396081806,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-04-15",
-          "value": 0.041485869103023224
+          "value": 0.041485869103023224,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-07-15",
-          "value": 0.042763181401086175
+          "value": 0.042763181401086175,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-10-15",
-          "value": 0.044079191141535495
+          "value": 0.044079191141535495,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-01-15",
-          "value": 0.0451666572251256
+          "value": 0.0451666572251256,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-04-15",
-          "value": 0.04577898948328183
+          "value": 0.04577898948328183,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-07-15",
-          "value": 0.04643479135246922
+          "value": 0.04643479135246922,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-10-15",
-          "value": 0.04707133686263037
+          "value": 0.04707133686263037,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         }
       ],
-      "representation": "contractual",
+      "representation": "projected",
       "calendar_ids": ["weekends_only"],
       "commitment": null,
       "issue_date": "2025-01-15",
-      "maturity": "2027-01-15"
+      "maturity": "2027-01-15",
+      "coupon_calculations": [
+        {
+          "accrual": {
+            "start": "2025-01-15",
+            "end": "2025-04-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.04022219396081806,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-01-15", "2025-04-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-01-15",
+          "unadjusted_end": "2025-04-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-04-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.05522219396081806",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2025-01-15",
+            "start": "2025-01-17",
+            "end": "2025-04-17",
+            "alpha": 0.25,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.04022219396081806,
+            "rate": "0.05522219396081806"
+          },
+          "contributions": [
+            {
+              "end": "2025-04-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25",
+              "unit_growth": "2761109698040903/200000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "13805.548490204515",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "13805.548490204515",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-04-15",
+            "end": "2025-07-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.041485869103023224,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-04-15", "2025-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-04-15",
+          "unadjusted_end": "2025-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.056485869103023224",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2025-04-15",
+            "start": "2025-04-17",
+            "end": "2025-07-17",
+            "alpha": 0.25277777777777777,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.041485869103023224,
+            "rate": "0.056485869103023224"
+          },
+          "contributions": [
+            {
+              "end": "2025-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25277777777777777",
+              "unit_growth": "178479655846358098119429392761631/12500000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "14278.372467708647849554351421",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "14278.372467708647849554351421",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-07-15",
+            "end": "2025-10-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.042763181401086175,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-07-15", "2025-10-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-07-15",
+          "unadjusted_end": "2025-10-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-10-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.057763181401086175",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2025-07-15",
+            "start": "2025-07-17",
+            "end": "2025-10-17",
+            "alpha": 0.25555555555555554,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.042763181401086175,
+            "rate": "0.057763181401086175"
+          },
+          "contributions": [
+            {
+              "end": "2025-10-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25555555555555554",
+              "unit_growth": "29523403827221820980701023077319/2000000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "14761.701913610910490350511539",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "14761.701913610910490350511539",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-10-15",
+            "end": "2026-01-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.044079191141535495,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-10-15", "2026-01-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-10-15",
+          "unadjusted_end": "2026-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.059079191141535495",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2025-10-15",
+            "start": "2025-10-17",
+            "end": "2026-01-20",
+            "alpha": 0.2638888888888889,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.044079191141535495,
+            "rate": "0.059079191141535495"
+          },
+          "contributions": [
+            {
+              "end": "2026-01-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25555555555555554",
+              "unit_growth": "150980155139479589143236933538923/10000000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "15098.015513947958914323693354",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15098.015513947958914323693354",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-01-15",
+            "end": "2026-04-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.0451666572251256,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-01-15", "2026-04-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-01-15",
+          "unadjusted_end": "2026-04-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-04-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.0601666572251256",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2026-01-15",
+            "start": "2026-01-20",
+            "end": "2026-04-20",
+            "alpha": 0.25,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.0451666572251256,
+            "rate": "0.0601666572251256"
+          },
+          "contributions": [
+            {
+              "end": "2026-04-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25",
+              "unit_growth": "75208321531407/5000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "15041.6643062814",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15041.6643062814",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-04-15",
+            "end": "2026-07-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.04577898948328183,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-04-15", "2026-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-04-15",
+          "unadjusted_end": "2026-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06077898948328183",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2026-04-15",
+            "start": "2026-04-17",
+            "end": "2026-07-17",
+            "alpha": 0.25277777777777777,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.04577898948328183,
+            "rate": "0.06077898948328183"
+          },
+          "contributions": [
+            {
+              "end": "2026-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25277777777777777",
+              "unit_growth": "153635778971629065550523040189191/10000000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "15363.577897162906555052304019",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15363.577897162906555052304019",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-07-15",
+            "end": "2026-10-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.04643479135246922,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-07-15", "2026-10-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-07-15",
+          "unadjusted_end": "2026-10-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-10-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06143479135246922",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2026-07-15",
+            "start": "2026-07-17",
+            "end": "2026-10-19",
+            "alpha": 0.2611111111111111,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.04643479135246922,
+            "rate": "0.06143479135246922"
+          },
+          "contributions": [
+            {
+              "end": "2026-10-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25555555555555554",
+              "unit_growth": "39250005586299777055313669626197/2500000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "15700.00223451991082212546785",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15700.00223451991082212546785",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-10-15",
+            "end": "2027-01-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.04707133686263037,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-10-15", "2027-01-15"],
+              "end_is_termination_date": true
+            }
+          },
+          "unadjusted_start": "2026-10-15",
+          "unadjusted_end": "2027-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2027-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06207133686263037",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2026-10-15",
+            "start": "2026-10-19",
+            "end": "2027-01-19",
+            "alpha": 0.25555555555555554,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.04707133686263037,
+            "rate": "0.06207133686263037"
+          },
+          "contributions": [
+            {
+              "end": "2027-01-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25555555555555554",
+              "unit_growth": "79313374880027690172229355128749/5000000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "15862.674976005538034445871026",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15862.674976005538034445871026",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        }
+      ]
+    },
+    "opening": {
+      "opening_date": "2025-01-15",
+      "balance": {
+        "amount": "1000000",
+        "currency": "USD"
+      },
+      "through_date": "2027-01-15"
     }
   },
   "builder.fixed_to_float": {
@@ -1353,7 +2828,7 @@
         "date": "2026-07-15",
         "reset_date": "2026-04-15",
         "amount": {
-          "amount": "15363.577897162908",
+          "amount": "15363.577897162906555052304019",
           "currency": "USD"
         },
         "kind": "floating",
@@ -1377,12 +2852,12 @@
         "date": "2026-10-15",
         "reset_date": "2026-07-15",
         "amount": {
-          "amount": "15700.002234519909",
+          "amount": "15700.00223451991082212546785",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25555555555555554,
-        "rate": 0.061434791352469216,
+        "rate": 0.06143479135246922,
         "accrual": {
           "start": "2026-07-15",
           "end": "2026-10-15",
@@ -1401,7 +2876,7 @@
         "date": "2027-01-15",
         "reset_date": "2026-10-15",
         "amount": {
-          "amount": "15862.674976005537",
+          "amount": "15862.674976005538034445871026",
           "currency": "USD"
         },
         "kind": "floating",
@@ -1437,42 +2912,524 @@
         "principal_date": "2027-01-15"
       }
     ],
-    "notional": {
-      "initial": {
-        "amount": "1000000",
-        "currency": "USD"
-      },
-      "amort": "none"
-    },
-    "day_count": "30_360",
     "meta": {
       "projected_fixings": [
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-01-15",
-          "value": 0.0451666572251256
+          "value": 0.0451666572251256,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-04-15",
-          "value": 0.04577898948328183
+          "value": 0.04577898948328183,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-07-15",
-          "value": 0.04643479135246922
+          "value": 0.04643479135246922,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-10-15",
-          "value": 0.04707133686263037
+          "value": 0.04707133686263037,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         }
       ],
-      "representation": "contractual",
+      "representation": "projected",
       "calendar_ids": ["weekends_only"],
       "commitment": null,
       "issue_date": "2025-01-15",
-      "maturity": "2027-01-15"
+      "maturity": "2027-01-15",
+      "coupon_calculations": [
+        {
+          "accrual": {
+            "start": "2025-01-15",
+            "end": "2025-04-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-01-15", "2025-04-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-01-15",
+          "unadjusted_end": "2025-04-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-04-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2025-04-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25",
+              "unit_growth": "3/200"
+            }
+          ],
+          "total": {
+            "amount": "15000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-04-15",
+            "end": "2025-07-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-04-15", "2025-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-04-15",
+          "unadjusted_end": "2025-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2025-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25",
+              "unit_growth": "3/200"
+            }
+          ],
+          "total": {
+            "amount": "15000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-07-15",
+            "end": "2025-10-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-07-15", "2025-10-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-07-15",
+          "unadjusted_end": "2025-10-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-10-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2025-10-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25",
+              "unit_growth": "3/200"
+            }
+          ],
+          "total": {
+            "amount": "15000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-10-15",
+            "end": "2026-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-10-15", "2026-01-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-10-15",
+          "unadjusted_end": "2026-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2026-01-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25",
+              "unit_growth": "3/200"
+            }
+          ],
+          "total": {
+            "amount": "15000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-01-15",
+            "end": "2026-04-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.0451666572251256,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-01-15", "2026-04-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-01-15",
+          "unadjusted_end": "2026-04-15",
+          "anchor": "2026-01-15",
+          "payment_date": "2026-04-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.0601666572251256",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2026-01-15",
+            "start": "2026-01-20",
+            "end": "2026-04-20",
+            "alpha": 0.25,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.0451666572251256,
+            "rate": "0.0601666572251256"
+          },
+          "contributions": [
+            {
+              "end": "2026-04-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25",
+              "unit_growth": "75208321531407/5000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "15041.6643062814",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15041.6643062814",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-04-15",
+            "end": "2026-07-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.04577898948328183,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-04-15", "2026-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-04-15",
+          "unadjusted_end": "2026-07-15",
+          "anchor": "2026-01-15",
+          "payment_date": "2026-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06077898948328183",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2026-04-15",
+            "start": "2026-04-17",
+            "end": "2026-07-17",
+            "alpha": 0.25277777777777777,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.04577898948328183,
+            "rate": "0.06077898948328183"
+          },
+          "contributions": [
+            {
+              "end": "2026-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25277777777777777",
+              "unit_growth": "153635778971629065550523040189191/10000000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "15363.577897162906555052304019",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15363.577897162906555052304019",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-07-15",
+            "end": "2026-10-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.04643479135246922,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-07-15", "2026-10-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-07-15",
+          "unadjusted_end": "2026-10-15",
+          "anchor": "2026-01-15",
+          "payment_date": "2026-10-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06143479135246922",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2026-07-15",
+            "start": "2026-07-17",
+            "end": "2026-10-19",
+            "alpha": 0.2611111111111111,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.04643479135246922,
+            "rate": "0.06143479135246922"
+          },
+          "contributions": [
+            {
+              "end": "2026-10-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25555555555555554",
+              "unit_growth": "39250005586299777055313669626197/2500000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "15700.00223451991082212546785",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15700.00223451991082212546785",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-10-15",
+            "end": "2027-01-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.04707133686263037,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-10-15", "2027-01-15"],
+              "end_is_termination_date": true
+            }
+          },
+          "unadjusted_start": "2026-10-15",
+          "unadjusted_end": "2027-01-15",
+          "anchor": "2026-01-15",
+          "payment_date": "2027-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06207133686263037",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2026-10-15",
+            "start": "2026-10-19",
+            "end": "2027-01-19",
+            "alpha": 0.25555555555555554,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.04707133686263037,
+            "rate": "0.06207133686263037"
+          },
+          "contributions": [
+            {
+              "end": "2027-01-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25555555555555554",
+              "unit_growth": "79313374880027690172229355128749/5000000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "15862.674976005538034445871026",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15862.674976005538034445871026",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        }
+      ]
+    },
+    "opening": {
+      "opening_date": "2025-01-15",
+      "balance": {
+        "amount": "1000000",
+        "currency": "USD"
+      },
+      "through_date": "2027-01-15"
     }
   },
   "builder.float_margin_steps_and_floating_window": [
@@ -1521,7 +3478,7 @@
           "date": "2025-07-15",
           "reset_date": "2025-04-15",
           "amount": {
-            "amount": "14278.372467708648",
+            "amount": "14278.372467708647849554351421",
             "currency": "USD"
           },
           "kind": "floating",
@@ -1545,7 +3502,7 @@
           "date": "2025-10-15",
           "reset_date": "2025-07-15",
           "amount": {
-            "amount": "14761.70191361091",
+            "amount": "14761.701913610910490350511539",
             "currency": "USD"
           },
           "kind": "floating",
@@ -1569,7 +3526,7 @@
           "date": "2026-01-15",
           "reset_date": "2025-10-15",
           "amount": {
-            "amount": "15098.01551394796",
+            "amount": "15098.015513947958914323693354",
             "currency": "USD"
           },
           "kind": "floating",
@@ -1617,7 +3574,7 @@
           "date": "2026-07-15",
           "reset_date": "2026-04-15",
           "amount": {
-            "amount": "17891.355674940685",
+            "amount": "17891.355674940684255052304019",
             "currency": "USD"
           },
           "kind": "floating",
@@ -1641,7 +3598,7 @@
           "date": "2026-10-15",
           "reset_date": "2026-07-15",
           "amount": {
-            "amount": "18255.557790075465",
+            "amount": "18255.55779007546622212546785",
             "currency": "USD"
           },
           "kind": "floating",
@@ -1665,7 +3622,7 @@
           "date": "2027-01-15",
           "reset_date": "2026-10-15",
           "amount": {
-            "amount": "18418.230531561094",
+            "amount": "18418.230531561093434445871026",
             "currency": "USD"
           },
           "kind": "floating",
@@ -1701,62 +3658,656 @@
           "principal_date": "2027-01-15"
         }
       ],
-      "notional": {
-        "initial": {
-          "amount": "1000000",
-          "currency": "USD"
-        },
-        "amort": "none"
-      },
-      "day_count": "act_360",
       "meta": {
         "projected_fixings": [
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-01-15",
-            "value": 0.04022219396081806
+            "value": 0.04022219396081806,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           },
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-04-15",
-            "value": 0.041485869103023224
+            "value": 0.041485869103023224,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           },
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-07-15",
-            "value": 0.042763181401086175
+            "value": 0.042763181401086175,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           },
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-10-15",
-            "value": 0.044079191141535495
+            "value": 0.044079191141535495,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           },
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-01-15",
-            "value": 0.0451666572251256
+            "value": 0.0451666572251256,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           },
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-04-15",
-            "value": 0.04577898948328183
+            "value": 0.04577898948328183,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           },
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-07-15",
-            "value": 0.04643479135246922
+            "value": 0.04643479135246922,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           },
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-10-15",
-            "value": 0.04707133686263037
+            "value": 0.04707133686263037,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           }
         ],
-        "representation": "contractual",
+        "representation": "projected",
         "calendar_ids": ["weekends_only"],
         "commitment": null,
         "issue_date": "2025-01-15",
-        "maturity": "2027-01-15"
+        "maturity": "2027-01-15",
+        "coupon_calculations": [
+          {
+            "accrual": {
+              "start": "2025-01-15",
+              "end": "2025-04-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.04022219396081806,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2025-01-15", "2025-04-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2025-01-15",
+            "unadjusted_end": "2025-04-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2025-04-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.05522219396081806",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "150",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2025-01-15",
+              "start": "2025-01-17",
+              "end": "2025-04-17",
+              "alpha": 0.25,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.04022219396081806,
+              "rate": "0.05522219396081806"
+            },
+            "contributions": [
+              {
+                "end": "2025-04-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25",
+                "unit_growth": "2761109698040903/200000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "13805.548490204515",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "13805.548490204515",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2025-04-15",
+              "end": "2025-07-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.041485869103023224,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2025-04-15", "2025-07-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2025-04-15",
+            "unadjusted_end": "2025-07-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2025-07-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.056485869103023224",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "150",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2025-04-15",
+              "start": "2025-04-17",
+              "end": "2025-07-17",
+              "alpha": 0.25277777777777777,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.041485869103023224,
+              "rate": "0.056485869103023224"
+            },
+            "contributions": [
+              {
+                "end": "2025-07-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25277777777777777",
+                "unit_growth": "178479655846358098119429392761631/12500000000000000000000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "14278.372467708647849554351421",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "14278.372467708647849554351421",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2025-07-15",
+              "end": "2025-10-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.042763181401086175,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2025-07-15", "2025-10-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2025-07-15",
+            "unadjusted_end": "2025-10-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2025-10-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.057763181401086175",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "150",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2025-07-15",
+              "start": "2025-07-17",
+              "end": "2025-10-17",
+              "alpha": 0.25555555555555554,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.042763181401086175,
+              "rate": "0.057763181401086175"
+            },
+            "contributions": [
+              {
+                "end": "2025-10-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25555555555555554",
+                "unit_growth": "29523403827221820980701023077319/2000000000000000000000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "14761.701913610910490350511539",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "14761.701913610910490350511539",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2025-10-15",
+              "end": "2026-01-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.044079191141535495,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2025-10-15", "2026-01-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2025-10-15",
+            "unadjusted_end": "2026-01-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2026-01-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.059079191141535495",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "150",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2025-10-15",
+              "start": "2025-10-17",
+              "end": "2026-01-20",
+              "alpha": 0.2638888888888889,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.044079191141535495,
+              "rate": "0.059079191141535495"
+            },
+            "contributions": [
+              {
+                "end": "2026-01-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25555555555555554",
+                "unit_growth": "150980155139479589143236933538923/10000000000000000000000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "15098.015513947958914323693354",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "15098.015513947958914323693354",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2026-01-15",
+              "end": "2026-04-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.0451666572251256,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2026-01-15", "2026-04-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2026-01-15",
+            "unadjusted_end": "2026-04-15",
+            "anchor": "2026-01-15",
+            "payment_date": "2026-04-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.0701666572251256",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "250",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2026-01-15",
+              "start": "2026-01-20",
+              "end": "2026-04-20",
+              "alpha": 0.25,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.0451666572251256,
+              "rate": "0.0701666572251256"
+            },
+            "contributions": [
+              {
+                "end": "2026-04-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25",
+                "unit_growth": "87708321531407/5000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "17541.6643062814",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "17541.6643062814",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2026-04-15",
+              "end": "2026-07-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.04577898948328183,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2026-04-15", "2026-07-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2026-04-15",
+            "unadjusted_end": "2026-07-15",
+            "anchor": "2026-01-15",
+            "payment_date": "2026-07-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.07077898948328183",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "250",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2026-04-15",
+              "start": "2026-04-17",
+              "end": "2026-07-17",
+              "alpha": 0.25277777777777777,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.04577898948328183,
+              "rate": "0.07077898948328183"
+            },
+            "contributions": [
+              {
+                "end": "2026-07-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25277777777777777",
+                "unit_growth": "178913556749406842550523040189191/10000000000000000000000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "17891.355674940684255052304019",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "17891.355674940684255052304019",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2026-07-15",
+              "end": "2026-10-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.04643479135246922,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2026-07-15", "2026-10-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2026-07-15",
+            "unadjusted_end": "2026-10-15",
+            "anchor": "2026-01-15",
+            "payment_date": "2026-10-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.07143479135246922",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "250",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2026-07-15",
+              "start": "2026-07-17",
+              "end": "2026-10-19",
+              "alpha": 0.2611111111111111,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.04643479135246922,
+              "rate": "0.07143479135246922"
+            },
+            "contributions": [
+              {
+                "end": "2026-10-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25555555555555554",
+                "unit_growth": "45638894475188665555313669626197/2500000000000000000000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "18255.55779007546622212546785",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "18255.55779007546622212546785",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2026-10-15",
+              "end": "2027-01-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.04707133686263037,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2026-10-15", "2027-01-15"],
+                "end_is_termination_date": true
+              }
+            },
+            "unadjusted_start": "2026-10-15",
+            "unadjusted_end": "2027-01-15",
+            "anchor": "2026-01-15",
+            "payment_date": "2027-01-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.07207133686263037",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "250",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2026-10-15",
+              "start": "2026-10-19",
+              "end": "2027-01-19",
+              "alpha": 0.25555555555555554,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.04707133686263037,
+              "rate": "0.07207133686263037"
+            },
+            "contributions": [
+              {
+                "end": "2027-01-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25555555555555554",
+                "unit_growth": "92091152657805467172229355128749/5000000000000000000000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "18418.230531561093434445871026",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "18418.230531561093434445871026",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          }
+        ]
+      },
+      "opening": {
+        "opening_date": "2025-01-15",
+        "balance": {
+          "amount": "1000000",
+          "currency": "USD"
+        },
+        "through_date": "2027-01-15"
       }
     },
     {
@@ -1804,7 +4355,7 @@
           "date": "2025-07-15",
           "reset_date": "2025-04-15",
           "amount": {
-            "amount": "14278.372467708648",
+            "amount": "14278.372467708647849554351421",
             "currency": "USD"
           },
           "kind": "floating",
@@ -1828,7 +4379,7 @@
           "date": "2025-10-15",
           "reset_date": "2025-07-15",
           "amount": {
-            "amount": "14761.70191361091",
+            "amount": "14761.701913610910490350511539",
             "currency": "USD"
           },
           "kind": "floating",
@@ -1852,7 +4403,7 @@
           "date": "2026-01-15",
           "reset_date": "2025-10-15",
           "amount": {
-            "amount": "15098.01551394796",
+            "amount": "15098.015513947958914323693354",
             "currency": "USD"
           },
           "kind": "floating",
@@ -1900,7 +4451,7 @@
           "date": "2026-07-15",
           "reset_date": "2026-04-15",
           "amount": {
-            "amount": "15363.577897162908",
+            "amount": "15363.577897162906555052304019",
             "currency": "USD"
           },
           "kind": "floating",
@@ -1924,12 +4475,12 @@
           "date": "2026-10-15",
           "reset_date": "2026-07-15",
           "amount": {
-            "amount": "15700.002234519909",
+            "amount": "15700.00223451991082212546785",
             "currency": "USD"
           },
           "kind": "floating",
           "accrual_factor": 0.25555555555555554,
-          "rate": 0.061434791352469216,
+          "rate": 0.06143479135246922,
           "accrual": {
             "start": "2026-07-15",
             "end": "2026-10-15",
@@ -1948,7 +4499,7 @@
           "date": "2027-01-15",
           "reset_date": "2026-10-15",
           "amount": {
-            "amount": "15862.674976005537",
+            "amount": "15862.674976005538034445871026",
             "currency": "USD"
           },
           "kind": "floating",
@@ -1984,62 +4535,656 @@
           "principal_date": "2027-01-15"
         }
       ],
-      "notional": {
-        "initial": {
-          "amount": "1000000",
-          "currency": "USD"
-        },
-        "amort": "none"
-      },
-      "day_count": "act_360",
       "meta": {
         "projected_fixings": [
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-01-15",
-            "value": 0.04022219396081806
+            "value": 0.04022219396081806,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           },
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-04-15",
-            "value": 0.041485869103023224
+            "value": 0.041485869103023224,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           },
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-07-15",
-            "value": 0.042763181401086175
+            "value": 0.042763181401086175,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           },
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2025-10-15",
-            "value": 0.044079191141535495
+            "value": 0.044079191141535495,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           },
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-01-15",
-            "value": 0.0451666572251256
+            "value": 0.0451666572251256,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           },
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-04-15",
-            "value": 0.04577898948328183
+            "value": 0.04577898948328183,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           },
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-07-15",
-            "value": 0.04643479135246922
+            "value": 0.04643479135246922,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           },
           {
-            "series_id": "FIXING:USD-SOFR-3M",
             "date": "2026-10-15",
-            "value": 0.04707133686263037
+            "value": 0.04707133686263037,
+            "index_id": "USD-SOFR-3M",
+            "source": "USD-SOFR-3M",
+            "as_of": "2025-01-01"
           }
         ],
-        "representation": "contractual",
+        "representation": "projected",
         "calendar_ids": ["weekends_only"],
         "commitment": null,
         "issue_date": "2025-01-15",
-        "maturity": "2027-01-15"
+        "maturity": "2027-01-15",
+        "coupon_calculations": [
+          {
+            "accrual": {
+              "start": "2025-01-15",
+              "end": "2025-04-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.04022219396081806,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2025-01-15", "2025-04-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2025-01-15",
+            "unadjusted_end": "2025-04-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2025-04-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.05522219396081806",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "150",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2025-01-15",
+              "start": "2025-01-17",
+              "end": "2025-04-17",
+              "alpha": 0.25,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.04022219396081806,
+              "rate": "0.05522219396081806"
+            },
+            "contributions": [
+              {
+                "end": "2025-04-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25",
+                "unit_growth": "2761109698040903/200000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "13805.548490204515",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "13805.548490204515",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2025-04-15",
+              "end": "2025-07-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.041485869103023224,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2025-04-15", "2025-07-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2025-04-15",
+            "unadjusted_end": "2025-07-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2025-07-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.056485869103023224",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "150",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2025-04-15",
+              "start": "2025-04-17",
+              "end": "2025-07-17",
+              "alpha": 0.25277777777777777,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.041485869103023224,
+              "rate": "0.056485869103023224"
+            },
+            "contributions": [
+              {
+                "end": "2025-07-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25277777777777777",
+                "unit_growth": "178479655846358098119429392761631/12500000000000000000000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "14278.372467708647849554351421",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "14278.372467708647849554351421",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2025-07-15",
+              "end": "2025-10-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.042763181401086175,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2025-07-15", "2025-10-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2025-07-15",
+            "unadjusted_end": "2025-10-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2025-10-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.057763181401086175",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "150",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2025-07-15",
+              "start": "2025-07-17",
+              "end": "2025-10-17",
+              "alpha": 0.25555555555555554,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.042763181401086175,
+              "rate": "0.057763181401086175"
+            },
+            "contributions": [
+              {
+                "end": "2025-10-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25555555555555554",
+                "unit_growth": "29523403827221820980701023077319/2000000000000000000000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "14761.701913610910490350511539",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "14761.701913610910490350511539",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2025-10-15",
+              "end": "2026-01-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.044079191141535495,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2025-10-15", "2026-01-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2025-10-15",
+            "unadjusted_end": "2026-01-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2026-01-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.059079191141535495",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "150",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2025-10-15",
+              "start": "2025-10-17",
+              "end": "2026-01-20",
+              "alpha": 0.2638888888888889,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.044079191141535495,
+              "rate": "0.059079191141535495"
+            },
+            "contributions": [
+              {
+                "end": "2026-01-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25555555555555554",
+                "unit_growth": "150980155139479589143236933538923/10000000000000000000000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "15098.015513947958914323693354",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "15098.015513947958914323693354",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2026-01-15",
+              "end": "2026-04-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.0451666572251256,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2026-01-15", "2026-04-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2026-01-15",
+            "unadjusted_end": "2026-04-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2026-04-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.0601666572251256",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "150",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2026-01-15",
+              "start": "2026-01-20",
+              "end": "2026-04-20",
+              "alpha": 0.25,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.0451666572251256,
+              "rate": "0.0601666572251256"
+            },
+            "contributions": [
+              {
+                "end": "2026-04-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25",
+                "unit_growth": "75208321531407/5000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "15041.6643062814",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "15041.6643062814",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2026-04-15",
+              "end": "2026-07-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.04577898948328183,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2026-04-15", "2026-07-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2026-04-15",
+            "unadjusted_end": "2026-07-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2026-07-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.06077898948328183",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "150",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2026-04-15",
+              "start": "2026-04-17",
+              "end": "2026-07-17",
+              "alpha": 0.25277777777777777,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.04577898948328183,
+              "rate": "0.06077898948328183"
+            },
+            "contributions": [
+              {
+                "end": "2026-07-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25277777777777777",
+                "unit_growth": "153635778971629065550523040189191/10000000000000000000000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "15363.577897162906555052304019",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "15363.577897162906555052304019",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2026-07-15",
+              "end": "2026-10-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.04643479135246922,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2026-07-15", "2026-10-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2026-07-15",
+            "unadjusted_end": "2026-10-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2026-10-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.06143479135246922",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "150",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2026-07-15",
+              "start": "2026-07-17",
+              "end": "2026-10-19",
+              "alpha": 0.2611111111111111,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.04643479135246922,
+              "rate": "0.06143479135246922"
+            },
+            "contributions": [
+              {
+                "end": "2026-10-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25555555555555554",
+                "unit_growth": "39250005586299777055313669626197/2500000000000000000000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "15700.00223451991082212546785",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "15700.00223451991082212546785",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2026-10-15",
+              "end": "2027-01-15",
+              "day_count": "act_360",
+              "projected_index_rate": 0.04707133686263037,
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2026-10-15", "2027-01-15"],
+                "end_is_termination_date": true
+              }
+            },
+            "unadjusted_start": "2026-10-15",
+            "unadjusted_end": "2027-01-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2027-01-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.06207133686263037",
+            "floating": {
+              "index_id": "USD-SOFR-3M",
+              "forward_curve_id": "USD-SOFR-3M",
+              "spread_bp": "150",
+              "gearing": "1",
+              "gearing_includes_spread": true,
+              "index_floor_bp": null,
+              "all_in_floor_bp": null,
+              "all_in_cap_bp": null,
+              "index_cap_bp": null,
+              "reset_lag_days": 0,
+              "fixing_calendar_id": null,
+              "compounding": "simple"
+            },
+            "term": {
+              "index_id": "USD-SOFR-3M",
+              "currency": "USD",
+              "fixing_date": "2026-10-15",
+              "start": "2026-10-19",
+              "end": "2027-01-19",
+              "alpha": 0.25555555555555554,
+              "as_of": "2025-01-01",
+              "published": false,
+              "source": "USD-SOFR-3M",
+              "raw_rate": 0.04707133686263037,
+              "rate": "0.06207133686263037"
+            },
+            "contributions": [
+              {
+                "end": "2027-01-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.25555555555555554",
+                "unit_growth": "79313374880027690172229355128749/5000000000000000000000000000000000"
+              }
+            ],
+            "total": {
+              "amount": "15862.674976005538034445871026",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "15862.674976005538034445871026",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          }
+        ]
+      },
+      "opening": {
+        "opening_date": "2025-01-15",
+        "balance": {
+          "amount": "1000000",
+          "currency": "USD"
+        },
+        "through_date": "2027-01-15"
       }
     }
   ],
@@ -2263,20 +5408,206 @@
       }
     ],
     "dates": ["2025-01-15", "2025-07-15", "2026-01-15", "2026-07-15", "2027-01-15", "2027-01-15"],
-    "notional": {
-      "initial": {
-        "amount": "1000000",
-        "currency": "USD"
-      },
-      "amort": "none"
-    },
-    "day_count": "30_360",
     "meta": {
       "representation": "contractual",
       "calendar_ids": ["weekends_only"],
       "commitment": null,
       "issue_date": "2025-01-15",
-      "maturity": "2027-01-15"
+      "maturity": "2027-01-15",
+      "coupon_calculations": [
+        {
+          "accrual": {
+            "start": "2025-01-15",
+            "end": "2025-07-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-01-15", "2025-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-01-15",
+          "unadjusted_end": "2025-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2025-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-07-15",
+            "end": "2026-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-07-15", "2026-01-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-07-15",
+          "unadjusted_end": "2026-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2026-01-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-01-15",
+            "end": "2026-07-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-01-15", "2026-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-01-15",
+          "unadjusted_end": "2026-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2026-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-07-15",
+            "end": "2027-01-15",
+            "day_count": "30_360",
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-07-15", "2027-01-15"],
+              "end_is_termination_date": true
+            }
+          },
+          "unadjusted_start": "2026-07-15",
+          "unadjusted_end": "2027-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2027-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06",
+          "floating": null,
+          "term": null,
+          "contributions": [
+            {
+              "end": "2027-01-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.5",
+              "unit_growth": "3/100"
+            }
+          ],
+          "total": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "30000",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        }
+      ]
+    },
+    "opening": {
+      "opening_date": "2025-01-15",
+      "balance": {
+        "amount": "1000000",
+        "currency": "USD"
+      },
+      "through_date": "2027-01-15"
     }
   },
   "schedule.outstanding_by_date": [
@@ -2456,20 +5787,206 @@
           "principal_date": "2027-01-15"
         }
       ],
-      "notional": {
-        "initial": {
-          "amount": "1000000",
-          "currency": "USD"
-        },
-        "amort": "none"
-      },
-      "day_count": "30_360",
       "meta": {
         "representation": "contractual",
         "calendar_ids": ["weekends_only"],
         "commitment": null,
         "issue_date": "2025-01-15",
-        "maturity": "2027-01-15"
+        "maturity": "2027-01-15",
+        "coupon_calculations": [
+          {
+            "accrual": {
+              "start": "2025-01-15",
+              "end": "2025-07-15",
+              "day_count": "30_360",
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2025-01-15", "2025-07-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2025-01-15",
+            "unadjusted_end": "2025-07-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2025-07-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.06",
+            "floating": null,
+            "term": null,
+            "contributions": [
+              {
+                "end": "2025-07-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.5",
+                "unit_growth": "3/100"
+              }
+            ],
+            "total": {
+              "amount": "30000",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "30000",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2025-07-15",
+              "end": "2026-01-15",
+              "day_count": "30_360",
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2025-07-15", "2026-01-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2025-07-15",
+            "unadjusted_end": "2026-01-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2026-01-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.06",
+            "floating": null,
+            "term": null,
+            "contributions": [
+              {
+                "end": "2026-01-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.5",
+                "unit_growth": "3/100"
+              }
+            ],
+            "total": {
+              "amount": "30000",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "30000",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2026-01-15",
+              "end": "2026-07-15",
+              "day_count": "30_360",
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2026-01-15", "2026-07-15"],
+                "end_is_termination_date": false
+              }
+            },
+            "unadjusted_start": "2026-01-15",
+            "unadjusted_end": "2026-07-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2026-07-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.06",
+            "floating": null,
+            "term": null,
+            "contributions": [
+              {
+                "end": "2026-07-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.5",
+                "unit_growth": "3/100"
+              }
+            ],
+            "total": {
+              "amount": "30000",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "30000",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          },
+          {
+            "accrual": {
+              "start": "2026-07-15",
+              "end": "2027-01-15",
+              "day_count": "30_360",
+              "context": {
+                "calendar_id": "weekends_only",
+                "frequency": null,
+                "bus_basis": null,
+                "coupon_period": ["2026-07-15", "2027-01-15"],
+                "end_is_termination_date": true
+              }
+            },
+            "unadjusted_start": "2026-07-15",
+            "unadjusted_end": "2027-01-15",
+            "anchor": "2025-01-15",
+            "payment_date": "2027-01-15",
+            "is_stub": false,
+            "coupon_type": "cash",
+            "rate": "0.06",
+            "floating": null,
+            "term": null,
+            "contributions": [
+              {
+                "end": "2027-01-15",
+                "balance": {
+                  "amount": "1000000",
+                  "currency": "USD"
+                },
+                "prefix": "0.5",
+                "unit_growth": "3/100"
+              }
+            ],
+            "total": {
+              "amount": "30000",
+              "currency": "USD"
+            },
+            "cash": {
+              "amount": "30000",
+              "currency": "USD"
+            },
+            "pik": {
+              "amount": "0",
+              "currency": "USD"
+            }
+          }
+        ]
+      },
+      "opening": {
+        "opening_date": "2025-01-15",
+        "balance": {
+          "amount": "1000000",
+          "currency": "USD"
+        },
+        "through_date": "2027-01-15"
       }
     },
     {
@@ -2521,19 +6038,12 @@
           }
         }
       ],
-      "notional": {
-        "initial": {
-          "amount": "1000",
-          "currency": "USD"
-        },
-        "amort": "none"
-      },
-      "day_count": "act_365f",
       "meta": {
         "representation": "contractual",
         "calendar_ids": [],
         "commitment": null
-      }
+      },
+      "opening": null
     }
   ],
   "build_cashflow_schedule": {
@@ -2581,7 +6091,7 @@
         "date": "2025-07-15",
         "reset_date": "2025-04-15",
         "amount": {
-          "amount": "14278.372467708648",
+          "amount": "14278.372467708647849554351421",
           "currency": "USD"
         },
         "kind": "floating",
@@ -2605,7 +6115,7 @@
         "date": "2025-10-15",
         "reset_date": "2025-07-15",
         "amount": {
-          "amount": "14761.70191361091",
+          "amount": "14761.701913610910490350511539",
           "currency": "USD"
         },
         "kind": "floating",
@@ -2629,7 +6139,7 @@
         "date": "2026-01-15",
         "reset_date": "2025-10-15",
         "amount": {
-          "amount": "15098.01551394796",
+          "amount": "15098.015513947958914323693354",
           "currency": "USD"
         },
         "kind": "floating",
@@ -2677,7 +6187,7 @@
         "date": "2026-07-15",
         "reset_date": "2026-04-15",
         "amount": {
-          "amount": "15363.577897162908",
+          "amount": "15363.577897162906555052304019",
           "currency": "USD"
         },
         "kind": "floating",
@@ -2701,12 +6211,12 @@
         "date": "2026-10-15",
         "reset_date": "2026-07-15",
         "amount": {
-          "amount": "15700.002234519909",
+          "amount": "15700.00223451991082212546785",
           "currency": "USD"
         },
         "kind": "floating",
         "accrual_factor": 0.25555555555555554,
-        "rate": 0.061434791352469216,
+        "rate": 0.06143479135246922,
         "accrual": {
           "start": "2026-07-15",
           "end": "2026-10-15",
@@ -2725,7 +6235,7 @@
         "date": "2027-01-15",
         "reset_date": "2026-10-15",
         "amount": {
-          "amount": "15862.674976005537",
+          "amount": "15862.674976005538034445871026",
           "currency": "USD"
         },
         "kind": "floating",
@@ -2761,65 +6271,659 @@
         "principal_date": "2027-01-15"
       }
     ],
-    "notional": {
-      "initial": {
-        "amount": "1000000",
-        "currency": "USD"
-      },
-      "amort": "none"
-    },
-    "day_count": "act_360",
     "meta": {
       "projected_fixings": [
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-01-15",
-          "value": 0.04022219396081806
+          "value": 0.04022219396081806,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-04-15",
-          "value": 0.041485869103023224
+          "value": 0.041485869103023224,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-07-15",
-          "value": 0.042763181401086175
+          "value": 0.042763181401086175,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2025-10-15",
-          "value": 0.044079191141535495
+          "value": 0.044079191141535495,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-01-15",
-          "value": 0.0451666572251256
+          "value": 0.0451666572251256,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-04-15",
-          "value": 0.04577898948328183
+          "value": 0.04577898948328183,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-07-15",
-          "value": 0.04643479135246922
+          "value": 0.04643479135246922,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         },
         {
-          "series_id": "FIXING:USD-SOFR-3M",
           "date": "2026-10-15",
-          "value": 0.04707133686263037
+          "value": 0.04707133686263037,
+          "index_id": "USD-SOFR-3M",
+          "source": "USD-SOFR-3M",
+          "as_of": "2025-01-01"
         }
       ],
-      "representation": "contractual",
+      "representation": "projected",
       "calendar_ids": ["weekends_only"],
       "commitment": null,
       "issue_date": "2025-01-15",
-      "maturity": "2027-01-15"
+      "maturity": "2027-01-15",
+      "coupon_calculations": [
+        {
+          "accrual": {
+            "start": "2025-01-15",
+            "end": "2025-04-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.04022219396081806,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-01-15", "2025-04-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-01-15",
+          "unadjusted_end": "2025-04-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-04-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.05522219396081806",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2025-01-15",
+            "start": "2025-01-17",
+            "end": "2025-04-17",
+            "alpha": 0.25,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.04022219396081806,
+            "rate": "0.05522219396081806"
+          },
+          "contributions": [
+            {
+              "end": "2025-04-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25",
+              "unit_growth": "2761109698040903/200000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "13805.548490204515",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "13805.548490204515",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-04-15",
+            "end": "2025-07-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.041485869103023224,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-04-15", "2025-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-04-15",
+          "unadjusted_end": "2025-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.056485869103023224",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2025-04-15",
+            "start": "2025-04-17",
+            "end": "2025-07-17",
+            "alpha": 0.25277777777777777,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.041485869103023224,
+            "rate": "0.056485869103023224"
+          },
+          "contributions": [
+            {
+              "end": "2025-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25277777777777777",
+              "unit_growth": "178479655846358098119429392761631/12500000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "14278.372467708647849554351421",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "14278.372467708647849554351421",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-07-15",
+            "end": "2025-10-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.042763181401086175,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-07-15", "2025-10-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-07-15",
+          "unadjusted_end": "2025-10-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2025-10-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.057763181401086175",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2025-07-15",
+            "start": "2025-07-17",
+            "end": "2025-10-17",
+            "alpha": 0.25555555555555554,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.042763181401086175,
+            "rate": "0.057763181401086175"
+          },
+          "contributions": [
+            {
+              "end": "2025-10-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25555555555555554",
+              "unit_growth": "29523403827221820980701023077319/2000000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "14761.701913610910490350511539",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "14761.701913610910490350511539",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2025-10-15",
+            "end": "2026-01-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.044079191141535495,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2025-10-15", "2026-01-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2025-10-15",
+          "unadjusted_end": "2026-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.059079191141535495",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2025-10-15",
+            "start": "2025-10-17",
+            "end": "2026-01-20",
+            "alpha": 0.2638888888888889,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.044079191141535495,
+            "rate": "0.059079191141535495"
+          },
+          "contributions": [
+            {
+              "end": "2026-01-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25555555555555554",
+              "unit_growth": "150980155139479589143236933538923/10000000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "15098.015513947958914323693354",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15098.015513947958914323693354",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-01-15",
+            "end": "2026-04-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.0451666572251256,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-01-15", "2026-04-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-01-15",
+          "unadjusted_end": "2026-04-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-04-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.0601666572251256",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2026-01-15",
+            "start": "2026-01-20",
+            "end": "2026-04-20",
+            "alpha": 0.25,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.0451666572251256,
+            "rate": "0.0601666572251256"
+          },
+          "contributions": [
+            {
+              "end": "2026-04-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25",
+              "unit_growth": "75208321531407/5000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "15041.6643062814",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15041.6643062814",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-04-15",
+            "end": "2026-07-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.04577898948328183,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-04-15", "2026-07-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-04-15",
+          "unadjusted_end": "2026-07-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-07-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06077898948328183",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2026-04-15",
+            "start": "2026-04-17",
+            "end": "2026-07-17",
+            "alpha": 0.25277777777777777,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.04577898948328183,
+            "rate": "0.06077898948328183"
+          },
+          "contributions": [
+            {
+              "end": "2026-07-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25277777777777777",
+              "unit_growth": "153635778971629065550523040189191/10000000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "15363.577897162906555052304019",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15363.577897162906555052304019",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-07-15",
+            "end": "2026-10-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.04643479135246922,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-07-15", "2026-10-15"],
+              "end_is_termination_date": false
+            }
+          },
+          "unadjusted_start": "2026-07-15",
+          "unadjusted_end": "2026-10-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2026-10-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06143479135246922",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2026-07-15",
+            "start": "2026-07-17",
+            "end": "2026-10-19",
+            "alpha": 0.2611111111111111,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.04643479135246922,
+            "rate": "0.06143479135246922"
+          },
+          "contributions": [
+            {
+              "end": "2026-10-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25555555555555554",
+              "unit_growth": "39250005586299777055313669626197/2500000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "15700.00223451991082212546785",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15700.00223451991082212546785",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        },
+        {
+          "accrual": {
+            "start": "2026-10-15",
+            "end": "2027-01-15",
+            "day_count": "act_360",
+            "projected_index_rate": 0.04707133686263037,
+            "context": {
+              "calendar_id": "weekends_only",
+              "frequency": null,
+              "bus_basis": null,
+              "coupon_period": ["2026-10-15", "2027-01-15"],
+              "end_is_termination_date": true
+            }
+          },
+          "unadjusted_start": "2026-10-15",
+          "unadjusted_end": "2027-01-15",
+          "anchor": "2025-01-15",
+          "payment_date": "2027-01-15",
+          "is_stub": false,
+          "coupon_type": "cash",
+          "rate": "0.06207133686263037",
+          "floating": {
+            "index_id": "USD-SOFR-3M",
+            "forward_curve_id": "USD-SOFR-3M",
+            "spread_bp": "150",
+            "gearing": "1",
+            "gearing_includes_spread": true,
+            "index_floor_bp": null,
+            "all_in_floor_bp": null,
+            "all_in_cap_bp": null,
+            "index_cap_bp": null,
+            "reset_lag_days": 0,
+            "fixing_calendar_id": null,
+            "compounding": "simple"
+          },
+          "term": {
+            "index_id": "USD-SOFR-3M",
+            "currency": "USD",
+            "fixing_date": "2026-10-15",
+            "start": "2026-10-19",
+            "end": "2027-01-19",
+            "alpha": 0.25555555555555554,
+            "as_of": "2025-01-01",
+            "published": false,
+            "source": "USD-SOFR-3M",
+            "raw_rate": 0.04707133686263037,
+            "rate": "0.06207133686263037"
+          },
+          "contributions": [
+            {
+              "end": "2027-01-15",
+              "balance": {
+                "amount": "1000000",
+                "currency": "USD"
+              },
+              "prefix": "0.25555555555555554",
+              "unit_growth": "79313374880027690172229355128749/5000000000000000000000000000000000"
+            }
+          ],
+          "total": {
+            "amount": "15862.674976005538034445871026",
+            "currency": "USD"
+          },
+          "cash": {
+            "amount": "15862.674976005538034445871026",
+            "currency": "USD"
+          },
+          "pik": {
+            "amount": "0",
+            "currency": "USD"
+          }
+        }
+      ]
+    },
+    "opening": {
+      "opening_date": "2025-01-15",
+      "balance": {
+        "amount": "1000000",
+        "currency": "USD"
+      },
+      "through_date": "2027-01-15"
     }
   },
-  "dated_flows": [
+  "get_settlements": [
     {
       "date": "2025-01-15",
       "amount": {
@@ -2998,19 +7102,12 @@
         "principal_date": "2027-01-15"
       }
     ],
-    "notional": {
-      "initial": {
-        "amount": "1000000",
-        "currency": "USD"
-      },
-      "amort": "none"
-    },
-    "day_count": "30_360",
     "meta": {
       "representation": "contractual",
-      "calendar_ids": ["weekends_only"],
+      "calendar_ids": [],
       "commitment": null
-    }
+    },
+    "opening": null
   },
   "accrual": {
     "amount": {
@@ -3028,11 +7125,11 @@
         "currency": "USD"
       },
       {
-        "amount": "29166.666666666668",
+        "amount": "29166.666666666666",
         "currency": "USD"
       },
       {
-        "amount": "27666.666666666668",
+        "amount": "27666.6666666666684",
         "currency": "USD"
       }
     ],
@@ -3042,38 +7139,106 @@
         "currency": "USD"
       },
       {
-        "amount": "-833.3333333333337",
+        "amount": "-833.333333333334",
         "currency": "USD"
       }
-    ],
-    "ex_date_calendar_days": "2025-07-08",
-    "ex_date_business_days": "2025-07-03",
-    "is_ex_coupon": [false, true, true, false, false, true, true]
+    ]
   },
   "aggregation": {
     "by_period": {
-      "2025Q1": {
-        "USD": {
-          "amount": "100.25",
-          "currency": "USD"
-        }
+      "plan": {
+        "calendar": "gregorian",
+        "periods": [
+          {
+            "id": "2025Q1",
+            "start": "2025-01-01",
+            "end": "2025-04-01",
+            "is_actual": false
+          },
+          {
+            "id": "2025Q2",
+            "start": "2025-04-01",
+            "end": "2025-07-01",
+            "is_actual": false
+          },
+          {
+            "id": "2025Q3",
+            "start": "2025-07-01",
+            "end": "2025-10-01",
+            "is_actual": false
+          },
+          {
+            "id": "2025Q4",
+            "start": "2025-10-01",
+            "end": "2026-01-01",
+            "is_actual": false
+          },
+          {
+            "id": "2026Q1",
+            "start": "2026-01-01",
+            "end": "2026-04-01",
+            "is_actual": false
+          },
+          {
+            "id": "2026Q2",
+            "start": "2026-04-01",
+            "end": "2026-07-01",
+            "is_actual": false
+          },
+          {
+            "id": "2026Q3",
+            "start": "2026-07-01",
+            "end": "2026-10-01",
+            "is_actual": false
+          },
+          {
+            "id": "2026Q4",
+            "start": "2026-10-01",
+            "end": "2027-01-01",
+            "is_actual": false
+          },
+          {
+            "id": "2027Q1",
+            "start": "2027-01-01",
+            "end": "2027-04-01",
+            "is_actual": false
+          }
+        ]
       },
-      "2025Q3": {
-        "USD": {
-          "amount": "50",
-          "currency": "USD"
-        }
-      },
-      "2026Q1": {
-        "EUR": {
-          "amount": "75",
-          "currency": "EUR"
+      "totals": [
+        {
+          "period": "2025Q1",
+          "currency": "USD",
+          "amount": {
+            "amount": "100.25",
+            "currency": "USD"
+          }
         },
-        "USD": {
-          "amount": "0.1",
-          "currency": "USD"
+        {
+          "period": "2025Q3",
+          "currency": "USD",
+          "amount": {
+            "amount": "50",
+            "currency": "USD"
+          }
+        },
+        {
+          "period": "2026Q1",
+          "currency": "EUR",
+          "amount": {
+            "amount": "75",
+            "currency": "EUR"
+          }
+        },
+        {
+          "period": "2026Q1",
+          "currency": "USD",
+          "amount": {
+            "amount": "0.1",
+            "currency": "USD"
+          }
         }
-      }
+      ]
     },
     "get_amount": [
       {
@@ -3219,8 +7384,7 @@
   "specs.coupon_fee_floating": [
     {
       "split": {
-        "cash_fraction": "0.6",
-        "pik_fraction": "0.4"
+        "cash_fraction": "0.6"
       }
     },
     {
@@ -3258,7 +7422,8 @@
         "day_count": "act_360",
         "business_day_convention": "modified_following",
         "calendar_id": "usny",
-        "stub": "short_front"
+        "stub": "short_front",
+        "accrual_basis": "opening"
       }
     },
     "act_360",
@@ -3284,7 +7449,8 @@
         "amount": "1000000.005",
         "currency": "USD"
       },
-      "amort": "none"
+      "amort": "none",
+      "opening_date": "2025-01-15"
     },
     "JPY"
   ],
@@ -3295,7 +7461,7 @@
         "cdr": 0.03
       },
       {
-        "curve": "sda",
+        "curve": "sda_age",
         "speed_multiplier": 1.5
       },
       {
@@ -3304,7 +7470,7 @@
       },
       {
         "curve": "vector",
-        "monthly_cdr": [0.01, 0.02, 0.04]
+        "annual_cdr": [0.01, 0.02, 0.04]
       },
       {
         "curve": "cumulative_loss",
@@ -3319,11 +7485,13 @@
     ],
     "mdr": [
       [0.002535048613836719, 0.002535048613836719, 0.002535048613836719, 0.002535048613836719],
-      [0.00002500343815899833, 0.0003004961414970152, 0.0007531116566323612, 0.0003946052978783298],
+      [
+        0.000025003438158998322, 0.0003004961414970152, 0.0007531116566323611, 0.0003946052978783298
+      ],
       [0.0016821425527395345, 0.0016821425527395345, 0.0016821425527395345, 0.0016821425527395345],
       [0.0008371773591205596, 0.0033960531989175877, 0.0033960531989175877, 0.0033960531989175877],
       [0.012499999999999999, 0, 0, 0],
-      [0.00125, 0.001267427122940431, 0.0026595744680851068, 0]
+      [0.00125, 0.00125, 0.0025, 0]
     ]
   },
   "specs.prepayment_model": {
@@ -3341,7 +7509,7 @@
         "speed_multiplier": 1
       },
       {
-        "curve": "cmbs_lockout",
+        "curve": "lockout",
         "lockout_months": 60,
         "post_lockout_cpr": 0.1
       },
@@ -3351,12 +7519,12 @@
       },
       {
         "curve": "vector",
-        "monthly_cpr": [0.02, 0.05, 0.08]
+        "annual_cpr": [0.02, 0.05, 0.08]
       }
     ],
     "smm": [
       [0.005143012831822945, 0.005143012831822945, 0.005143012831822945, 0.005143012831822945],
-      [0.0002503444102988054, 0.003050669254042304, 0.007828420342483176, 0.007828420342483176],
+      [0.0002503444102988054, 0.0030506692540423035, 0.007828420342483176, 0.007828420342483176],
       [0.00016681963994563066, 0.0020223433498772077, 0.005143012831822945, 0.005143012831822945],
       [0, 0, 0, 0.008741610954696706],
       [0.015, 0.017964071856287425, 0.027272727272727268, 1],
@@ -3365,9 +7533,9 @@
   },
   "specs.recovery_model": {
     "vector": {
-      "rate": 0.4,
-      "recovery_lag": 6,
-      "severity_vector": [0.7, 0.6, 0.55]
+      "curve": "vector",
+      "severity_by_month": [0.7, 0.6, 0.55],
+      "lag_months": 6
     },
     "recovery_rate": [
       [0.4, 0.4, 0.4, 0.4],
@@ -3378,9 +7546,18 @@
     {
       "id": "FIXING:USD-SOFR",
       "currency": null,
-      "observations": [["2025-01-03", 0.03]],
+      "observations": [],
       "interpolation": "step",
-      "extrapolation": "error"
+      "extrapolation": "error",
+      "model_fixings": [
+        {
+          "index_id": "USD-SOFR",
+          "date": "2025-01-03",
+          "value": 0.03,
+          "as_of": "2025-01-02",
+          "source": "USD-OIS"
+        }
+      ]
     }
   ]
 }

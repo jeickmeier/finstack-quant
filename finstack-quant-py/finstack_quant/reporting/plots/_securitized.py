@@ -72,7 +72,7 @@ class DefaultModelSpecPlots(_ObjectPlots):
         months : int
             Positive number of seasoning months to inspect, starting at month one.
         cumulative : bool
-            False draws monthly default rates (MDR). True draws cumulative defaults
+            False draws monthly rates for conditional curves. True draws cumulative defaults
             as a share of original balance from month zero through months. Only
             cumulative-loss and default-timing curves supply those fractions.
         label : str or None
@@ -99,7 +99,7 @@ class DefaultModelSpecPlots(_ObjectPlots):
         ages = range(0 if cumulative else 1, months + 1)
         values = []
         for month in ages:
-            value = model.cumulative_default_fraction(month) if cumulative else model.mdr(month)
+            value = model.get_target(month) if cumulative else model.mdr(month, None)
             if value is None:
                 raise ValueError("Cumulative defaults require a cumulative-loss or timing curve.")
             values.append(value)

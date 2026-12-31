@@ -505,7 +505,7 @@ fn test_cashflow_provider_emits_contractual_invoice_flow() {
         .expect("should build");
 
     let flows = forward
-        .dated_cashflows(&market, as_of)
+        .get_settlements(&market, as_of, as_of, true)
         .expect("contractual schedule should build");
 
     assert_eq!(
@@ -685,7 +685,7 @@ fn commodity_forward_cash_schedule_reconciles_pv_and_physical_invoice() {
                 CashflowRepresentation::Projected
             );
             let flows = forward
-                .dated_cashflows(&market, valuation_date)
+                .get_settlements(&market, valuation_date, valuation_date, true)
                 .expect("flows");
             assert_eq!(flows.len(), 1);
             assert_eq!(flows[0].0, payment_date);
@@ -698,7 +698,12 @@ fn commodity_forward_cash_schedule_reconciles_pv_and_physical_invoice() {
         }
         assert!(
             forward
-                .dated_cashflows(&market, payment_date + time::Duration::days(1))
+                .get_settlements(
+                    &market,
+                    payment_date + time::Duration::days(1),
+                    payment_date + time::Duration::days(1),
+                    true
+                )
                 .expect("expired")
                 .is_empty()
         );
@@ -711,7 +716,7 @@ fn commodity_forward_cash_schedule_reconciles_pv_and_physical_invoice() {
         );
         forward.settlement = SettlementType::Physical;
         let flows = forward
-            .dated_cashflows(&market, as_of)
+            .get_settlements(&market, as_of, as_of, true)
             .expect("physical flows");
         assert!((flows[0].1.amount() - expected).abs() < 1e-8);
         let representation = forward

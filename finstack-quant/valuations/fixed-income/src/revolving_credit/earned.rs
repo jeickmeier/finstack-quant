@@ -7,11 +7,12 @@ use super::schedule_projection::{
 };
 use finstack_quant_cashflows::builder::{
     CashFlowSchedule, FloatingLegCompounding, FloatingRateSpec,
-    OvernightIndexConstraintApplication, OvernightObservationSchedule, RateSpec, apply_bp_bounds,
-    calculate_floating_rate, overnight_day_count_basis, overnight_index_day_count,
+    OvernightIndexConstraintApplication, OvernightObservationSchedule, OvernightRateConstraints,
+    RateSpec, calculate_floating_rate, overnight_day_count_basis, overnight_index_day_count,
 };
 use finstack_quant_core::cashflow::CashFlowAccrual;
 use finstack_quant_core::dates::{Date, DateExt, calendar_by_id_strict};
+use finstack_quant_core::decimal::decimal_to_f64_nearest;
 use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
@@ -27,7 +28,10 @@ pub(super) fn cash(
         return crate::earned_interest::EarnedCoupons::cash(schedule, cutoff, currency);
     }
     let balances = schedule.outstanding_by_date()?;
-    let initial = schedule.get_notional().initial;
+    let initial = schedule
+        .get_opening()
+        .ok_or_else(|| finstack_quant_core::Error::Validation("tracked principal required".into()))?
+        .balance;
     if initial.currency() != currency {
         return Err(Error::CurrencyMismatch {
             expected: currency,
@@ -38,7 +42,20 @@ pub(super) fn cash(
     splits.extend(balances.iter().map(|(d, _)| *d));
     let mut resets = Vec::new();
     let mut overnight = None;
-    let fixings = crate::earned_interest::resolved_fixings(schedule)?;
+    let mut fixings = crate::earned_interest::resolved_fixings(schedule)?;
+    if let Some(series) = &schedule.get_meta().retained_fixings {
+        let rows = fixings.entry(series.id().as_str().to_owned()).or_default();
+        for (date, rate) in series.observations() {
+            if rows
+                .insert(date, rate)
+                .is_some_and(|old| old.to_bits() != rate.to_bits())
+            {
+                return Err(Error::Validation(
+                    "conflicting revolver fixing history".into(),
+                ));
+            }
+        }
+    }
     let mut observed = None;
     if let RateSpec::Floating(spec) = &facility.rate {
         overnight = resolved_overnight_compounding(spec)?;
@@ -86,7 +103,7 @@ pub(super) fn cash(
                     .day_count
                     .year_fraction(start, through, parent.day_count_context()?)?;
             let per_unit = match &facility.rate {
-                RateSpec::Fixed { rate } => fixed_rate_at(facility, *rate, start) * elapsed,
+                RateSpec::Fixed { rate } => fixed_rate_at(facility, rate.as_f64(), start) * elapsed,
                 RateSpec::Floating(spec) => {
                     let rates = observed.ok_or_else(|| {
                         Error::Validation(format!(
@@ -112,8 +129,10 @@ pub(super) fn cash(
                             .map_or(parent.get_start(), |i| resets[i]);
                         let fixing = floating_fixing_date(spec, reset, facility)?;
                         let index = observation(rates, spec, fixing)?;
-                        calculate_floating_rate(index, &floating_params_at(facility, spec, start)?)
-                            * elapsed
+                        decimal_to_f64_nearest(calculate_floating_rate(
+                            index,
+                            &floating_params_at(facility, spec, start)?,
+                        )?) * elapsed
                     }
                 }
             };
@@ -175,37 +194,39 @@ impl OvernightSegment<'_> {
         // boundary on a closed day counts only its days inside the segment.
         let observations =
             OvernightObservationSchedule::compile(self.start, self.end, grid_method, calendar)?;
-        let daily = spec.overnight_index_constraints == OvernightIndexConstraintApplication::Daily;
-        let (floor, cap) = if daily {
-            (params.index_floor_bp.take(), params.index_cap_bp.take())
-        } else {
-            (None, None)
+        let application = spec.overnight_index_constraints.ok_or_else(|| {
+            Error::Validation("overnight revolver requires index constraint placement".into())
+        })?;
+        let constraints = OvernightRateConstraints {
+            application,
+            index_floor_bp: params.index_floor_bp,
+            index_cap_bp: params.index_cap_bp,
         };
+        if application == OvernightIndexConstraintApplication::Daily {
+            params.index_floor_bp = None;
+            params.index_cap_bp = None;
+        }
         let basis_days = overnight_day_count_basis(basis)?;
-        // The observation window annualizes the product. A shift can give it a
-        // different number of days than the segment.
         let window_days: u32 = observations
-            .observations()
+            .get_observations()
             .iter()
             .map(|slice| slice.weight_days)
             .sum();
         let index_years = f64::from(window_days) / basis_days;
-        let mut factor = 1.0;
-        for slice in observations
-            .observations()
-            .iter()
-            .take_while(|slice| slice.accrual_start < through)
-        {
+        let mut accumulator = observations.accumulator(basis_days, constraints)?;
+        let prefix = observations.advance(&mut accumulator, through, |slice| {
             let fixing = lockout
                 .filter(|(start, _)| slice.accrual_start >= *start)
                 .map_or(slice.observation_date, |(_, reference)| reference);
-            let raw = observation(self.rates, spec, fixing)?;
-            let weight = f64::from(slice.through(through).weight_days) / basis_days;
-            factor *= 1.0 + apply_bp_bounds(raw, floor, cap) * weight;
-        }
+            observation(self.rates, spec, fixing)
+        })?;
+        let growth = decimal_to_f64_nearest(prefix.get_monetary_growth()?);
         if through == self.end {
+            let base = prefix
+                .get_base_rate()
+                .ok_or_else(|| Error::Validation("missing overnight revolver rate".into()))?;
             return Ok(
-                calculate_floating_rate((factor - 1.0) / index_years, &params) * coupon_years,
+                decimal_to_f64_nearest(calculate_floating_rate(base, &params)?) * coupon_years,
             );
         }
         if params.all_in_floor_bp.is_some()
@@ -215,7 +236,9 @@ impl OvernightSegment<'_> {
         {
             return Err(Error::Validation("interior overnight revolver interest requires an earning rule for full-period rate bounds".into()));
         }
-        Ok(params.gearing * (factor - 1.0) * coupon_years / index_years
-            + calculate_floating_rate(0.0, &params) * elapsed)
+        Ok(
+            decimal_to_f64_nearest(params.gearing) * growth * coupon_years / index_years
+                + decimal_to_f64_nearest(calculate_floating_rate(0.0, &params)?) * elapsed,
+        )
     }
 }

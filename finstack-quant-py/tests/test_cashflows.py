@@ -9,7 +9,7 @@ import json
 import pytest
 
 from finstack_quant.cashflows import build_cashflow_schedule
-from finstack_quant.cashflows.accrual import AccrualConfig, accrued_interest_amount
+from finstack_quant.cashflows.accrual import accrued_interest
 from finstack_quant.cashflows.builder import CashFlowSchedule
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.valuations.instruments import Bond, price_instrument
@@ -21,10 +21,9 @@ def _schedule_json(spec_json: str, market_json: str | None = None, as_of: object
     return build_cashflow_schedule(json.loads(spec_json), market, as_of).to_json()
 
 
-def accrued_interest(schedule_json: str, as_of: object, config_json: str | None = None) -> float:
-    """Accrue a schedule JSON payload through the typed accrual engine."""
-    config = AccrualConfig.from_json(config_json) if config_json is not None else None
-    return accrued_interest_amount(CashFlowSchedule.from_json(schedule_json), as_of, config).amount
+def _quote(schedule_json: str, as_of: datetime.date | str) -> float:
+    """Quote a USD schedule from JSON with all coupons held to payment."""
+    return accrued_interest(CashFlowSchedule.from_json(schedule_json), as_of, "USD", []).amount
 
 
 def test_typed_build_runtime_doc_example() -> None:
@@ -40,9 +39,11 @@ def test_typed_build_runtime_doc_example() -> None:
 def _cashflow_spec() -> str:
     return json.dumps({
         "notional": {
+            "opening_date": "2024-08-31",
             "initial": {"amount": "1000000", "currency": "USD"},
             "amort": "none",
         },
+        "principal_exchange": "initial_and_final",
         "issue_date": "2024-08-31",
         "maturity": "2025-08-31",
         "coupon_program": [
@@ -51,13 +52,16 @@ def _cashflow_spec() -> str:
                 "spec": {
                     "coupon_type": "cash",
                     "rate": "0.06",
-                    "frequency": {"count": 12, "unit": "months"},
-                    "day_count": "30_360",
-                    "business_day_convention": "following",
-                    "calendar_id": "weekends_only",
-                    "stub": "none",
-                    "end_of_month": False,
-                    "payment_lag_days": 0,
+                    "schedule": {
+                        "frequency": {"count": 12, "unit": "months"},
+                        "day_count": "30_360",
+                        "business_day_convention": "following",
+                        "calendar_id": "weekends_only",
+                        "stub": "none",
+                        "grid": "natural",
+                        "adjust_accrual_dates": False,
+                        "payment_lag_days": 0,
+                    },
                 },
             }
         ],
@@ -94,9 +98,11 @@ def _market_json() -> str:
 def _floating_cashflow_spec() -> str:
     return json.dumps({
         "notional": {
+            "opening_date": "2025-01-15",
             "initial": {"amount": "1000000", "currency": "USD"},
             "amort": "none",
         },
+        "principal_exchange": "initial_and_final",
         "issue_date": "2025-01-15",
         "maturity": "2026-01-15",
         "coupon_program": [
@@ -113,20 +119,22 @@ def _floating_cashflow_spec() -> str:
                         "all_in_floor_bp": None,
                         "all_in_cap_bp": None,
                         "index_cap_bp": None,
-                        "reset_frequency": {"count": 3, "unit": "months"},
                         "reset_lag_days": 0,
                         "fixing_calendar_id": None,
-                        "compounding": None,
+                        "compounding": "simple",
                         "overnight_basis": None,
                     },
                     "coupon_type": "cash",
-                    "frequency": {"count": 3, "unit": "months"},
-                    "day_count": "act_360",
-                    "business_day_convention": "following",
-                    "calendar_id": "weekends_only",
-                    "stub": "none",
-                    "end_of_month": False,
-                    "payment_lag_days": 0,
+                    "schedule": {
+                        "frequency": {"count": 3, "unit": "months"},
+                        "day_count": "act_360",
+                        "business_day_convention": "following",
+                        "calendar_id": "weekends_only",
+                        "stub": "none",
+                        "grid": "natural",
+                        "adjust_accrual_dates": False,
+                        "payment_lag_days": 0,
+                    },
                 },
             }
         ],
@@ -154,12 +162,14 @@ def test_cashflows_namespace_build_validate_accrual_and_price_bond() -> None:
     assert schedule["meta"]["issue_date"] == "2024-08-31"
 
     assert json.loads(CashFlowSchedule.from_json(schedule_json).to_json()) == schedule
-    flows = CashFlowSchedule.from_json(schedule_json).dated_flows()
+    flows = CashFlowSchedule.from_json(schedule_json).get_settlements("2024-01-01", True)
     assert len(flows) == len(schedule["flows"])
     # QuantLib US 30/360, contractual issue on August 31, 178 days to February 28.
-    assert accrued_interest(schedule_json, "2025-02-28") == pytest.approx(29666.666666666668, abs=1e-8)
+    assert _quote(schedule_json, "2025-02-28") == pytest.approx(29666.666666666668, abs=1e-8)
 
-    bond = Bond.from_cashflows("CUSTOM-CF", CashFlowSchedule.from_json(schedule_json), "quarterly", "USD-OIS", 99.0)
+    bond = Bond.from_cashflows(
+        "CUSTOM-CF", CashFlowSchedule.from_json(schedule_json), "30_360", "quarterly", "USD-OIS", 99.0
+    )
     instrument = json.loads(bond.to_json())
     assert instrument["instrument"]["type"] == "bond"
 
@@ -171,7 +181,9 @@ def test_cashflows_namespace_build_validate_accrual_and_price_bond() -> None:
     assert wire_result.value.amount == pytest.approx(990_500.0, abs=1e-7)
     # Also exercise discounting without a market quote. The full 6% coupon
     # accrues from Aug 31 to Aug 31 and pays Sep 1. ACT/365F linear factors.
-    unquoted = Bond.from_cashflows("UNQUOTED", CashFlowSchedule.from_json(schedule_json), "quarterly", "USD-OIS")
+    unquoted = Bond.from_cashflows(
+        "UNQUOTED", CashFlowSchedule.from_json(schedule_json), "30_360", "quarterly", "USD-OIS"
+    )
     discounted = price_instrument(unquoted, market, "2024-09-03", "discounting")
     assert discounted.value.amount == pytest.approx(1014618.6560816558, abs=1e-7)
     assert result.instrument_id == "CUSTOM-CF"
@@ -196,6 +208,7 @@ def test_cashflows_builds_floating_schedule_with_market_json() -> None:
 def test_cashflows_builds_step_up_with_payment_program() -> None:
     spec = json.loads(_cashflow_spec())
     spec["issue_date"] = "2024-01-01"
+    spec["notional"]["opening_date"] = spec["issue_date"]
     spec["maturity"] = "2026-01-01"
     fixed = spec["coupon_program"][0]["spec"]
     initial_rate = fixed.pop("rate")
@@ -213,8 +226,8 @@ def test_cashflows_builds_step_up_with_payment_program() -> None:
         {
             "kind": "program",
             "steps": [
-                {"date": "2025-01-01", "split": "pik"},
-                {"date": "2026-01-01", "split": "cash"},
+                {"until": "2025-01-01", "split": "pik"},
+                {"until": "2026-01-01", "split": "cash"},
             ],
         }
     ]
@@ -226,23 +239,14 @@ def test_cashflows_builds_step_up_with_payment_program() -> None:
 def test_cashflows_builds_fixed_to_float_and_explicit_windows() -> None:
     floating = json.loads(_floating_cashflow_spec())["coupon_program"][0]["spec"]
     market = _floating_market_json()
-    schedule = {
-        key: floating[key]
-        for key in (
-            "frequency",
-            "day_count",
-            "business_day_convention",
-            "calendar_id",
-            "stub",
-            "end_of_month",
-            "payment_lag_days",
-        )
-    }
+    schedule = floating["schedule"]
     base = {
         "notional": {
+            "opening_date": "2025-01-01",
             "initial": {"amount": "1000000", "currency": "USD"},
             "amort": "none",
         },
+        "principal_exchange": "initial_and_final",
         "issue_date": "2025-01-01",
         "maturity": "2027-01-01",
     }
@@ -253,11 +257,15 @@ def test_cashflows_builds_fixed_to_float_and_explicit_windows() -> None:
             {
                 "kind": "fixed_to_float",
                 "switch": "2026-01-01",
-                "fixed": {"coupon_type": "cash", "rate": "0.04", **schedule},
+                "fixed": {"coupon_type": "cash", "rate": "0.04", "schedule": schedule},
                 "floating": floating,
             }
         ],
     }
+    with pytest.raises(ValueError, match="no publication on 2026-01-01"):
+        _schedule_json(json.dumps(fixed_to_float), market, "2025-01-15")
+    # A separate T-2 contract observes Term SOFR on the second preceding publication day.
+    floating["rate_spec"]["reset_lag_days"] = 2
     built = json.loads(_schedule_json(json.dumps(fixed_to_float), market, "2025-01-15"))
     assert {flow["kind"] for flow in built["flows"]} >= {"fixed", "floating"}
 
@@ -268,7 +276,7 @@ def test_cashflows_builds_fixed_to_float_and_explicit_windows() -> None:
                 "kind": "fixed_window",
                 "start": "2025-01-01",
                 "end": "2026-01-01",
-                "spec": {"coupon_type": "cash", "rate": "0.04", **schedule},
+                "spec": {"coupon_type": "cash", "rate": "0.04", "schedule": schedule},
             },
             {
                 "kind": "floating_window",
@@ -285,6 +293,7 @@ def test_cashflows_builds_fixed_to_float_and_explicit_windows() -> None:
 def test_cashflows_reports_overlapping_payment_windows() -> None:
     spec = json.loads(_cashflow_spec())
     spec["issue_date"] = "2025-01-01"
+    spec["notional"]["opening_date"] = spec["issue_date"]
     spec["maturity"] = "2027-01-01"
     spec["payment_program"] = [
         {
@@ -305,33 +314,30 @@ def test_cashflows_reports_overlapping_payment_windows() -> None:
         _schedule_json(json.dumps(spec))
 
 
-def test_cashflows_accrued_interest_accepts_config_json() -> None:
-    schedule_json = _schedule_json(_cashflow_spec())
-
-    config_json = json.dumps({"ex_coupon": {"days_before_coupon": 5, "calendar_id": None}})
-
-    assert accrued_interest(schedule_json, "2025-02-28", config_json) > 0.0
-
-
-def test_cashflows_accrued_interest_rejects_unknown_config_json_fields() -> None:
-    schedule_json = _schedule_json(_cashflow_spec())
-    config_json = json.dumps({
-        "strict_issue_date": True,
-    })
-
-    with pytest.raises(ValueError, match="invalid AccrualConfig JSON"):
-        accrued_interest(schedule_json, "2025-02-28", config_json)
+def test_cashflows_accrued_interest_requires_aligned_first_ex_dates() -> None:
+    schedule = CashFlowSchedule.from_json(_schedule_json(_cashflow_spec()))
+    assert accrued_interest(schedule, "2025-02-28", "USD", ["2025-08-27"]).amount == pytest.approx(
+        29666.666666666668, abs=1e-8
+    )
+    with pytest.raises(ValueError, match="first ex date"):
+        accrued_interest(schedule, "2025-02-28", "USD", [None, None])
 
 
 def test_cashflows_bond_from_cashflows_allows_missing_quoted_clean_price_pct() -> None:
+    from finstack_quant.core.dates import DayCount
+
     schedule_json = _schedule_json(_cashflow_spec())
-    bond = Bond.from_cashflows(
-        "CUSTOM-CF-NO-QUOTE", CashFlowSchedule.from_json(schedule_json), "periodic(1)", "USD-OIS"
-    )
+    schedule = CashFlowSchedule.from_json(schedule_json)
+    bond = Bond.from_cashflows("CUSTOM-CF-NO-QUOTE", schedule, DayCount.ACT_365F, "periodic(1)", "USD-OIS")
     instrument = json.loads(bond.to_json())
 
     assert instrument["instrument"]["type"] == "bond"
-    assert instrument["instrument"]["spec"]["id"] == "CUSTOM-CF-NO-QUOTE"
+    spec = instrument["instrument"]["spec"]
+    assert spec["id"] == "CUSTOM-CF-NO-QUOTE"
+    assert spec["cashflow_spec"]["fixed"]["schedule"]["day_count"] == "act_365f"
+    assert spec["custom_cashflows"] == json.loads(schedule_json)
+    with pytest.raises(ValueError, match="unknown_day_count"):
+        Bond.from_cashflows("BAD-QUOTE", schedule, "unknown_day_count", "periodic(1)", "USD-OIS")
 
 
 def test_cashflows_reject_malformed_json_and_invalid_dates() -> None:
@@ -355,12 +361,10 @@ def test_cashflows_reject_malformed_json_and_invalid_dates() -> None:
     # crate. Same `ValueError`, but the message names the offending value and
     # the reason, and is identical across every date-taking entry point.
     with pytest.raises(ValueError, match=r"Invalid date '2025-02-30'"):
-        accrued_interest(schedule_json, "2025-02-30")
+        _quote(schedule_json, "2025-02-30")
 
     # The date-object spelling must reach the same computation as the string.
-    assert accrued_interest(schedule_json, datetime.date(2025, 6, 30)) == (
-        accrued_interest(schedule_json, "2025-06-30")
-    )
+    assert _quote(schedule_json, datetime.date(2025, 6, 30)) == (_quote(schedule_json, "2025-06-30"))
 
 
 def test_cashflows_reject_malformed_market_json() -> None:
@@ -382,7 +386,7 @@ def test_cashflows_build_is_deterministic_and_accrual_is_finite() -> None:
     second = _schedule_json(_cashflow_spec())
     assert first == second  # byte-identical canonical JSON
 
-    accrued = accrued_interest(first, "2025-02-28")
+    accrued = _quote(first, "2025-02-28")
     assert isinstance(accrued, float)
     assert accrued == pytest.approx(29666.666666666668, abs=1e-8)
 
@@ -416,22 +420,24 @@ def test_accrual_retains_contractual_day_count_context(
 ) -> None:
     spec = json.loads(_cashflow_spec())
     spec.update(issue_date=issue_date, maturity=maturity)
-    spec["coupon_program"][0]["spec"].update(
-        rate="0.1",
+    spec["notional"]["opening_date"] = spec["issue_date"]
+    spec["coupon_program"][0]["spec"]["rate"] = "0.1"
+    spec["coupon_program"][0]["spec"]["schedule"].update(
         frequency={"count": 6, "unit": "months"},
         day_count=day_count,
         business_day_convention="unadjusted",
         stub="long_back",
     )
     raw = CashFlowSchedule.from_json(_schedule_json(json.dumps(spec))).to_json()
-    assert accrued_interest(raw, as_of) == pytest.approx(expected, abs=1e-8)
+    assert _quote(raw, as_of) == pytest.approx(expected, abs=1e-8)
 
 
 def test_icma_long_back_stub_preserves_february_roll_day_accrual() -> None:
     spec = json.loads(_cashflow_spec())
     spec.update(issue_date="2025-01-30", maturity="2025-03-15")
-    spec["coupon_program"][0]["spec"].update(
-        rate="0.12",
+    spec["notional"]["opening_date"] = spec["issue_date"]
+    spec["coupon_program"][0]["spec"]["rate"] = "0.12"
+    spec["coupon_program"][0]["spec"]["schedule"].update(
         frequency={"count": 1, "unit": "months"},
         day_count="act_act_isma",
         business_day_convention="unadjusted",
@@ -440,7 +446,7 @@ def test_icma_long_back_stub_preserves_february_roll_day_accrual() -> None:
     raw = CashFlowSchedule.from_json(_schedule_json(json.dumps(spec))).to_json()
     # [2025-01-30, 2025-02-28) = 1/12 year -> 10,000; [2025-02-28, 2025-03-15) inside
     # [2025-02-28, 2025-03-30) = 15/(12*30) = 1/24 year -> 5,000 (total coupon 15,000).
-    assert accrued_interest(raw, "2025-02-28") == pytest.approx(10_000.0, abs=1e-8)
+    assert _quote(raw, "2025-02-28") == pytest.approx(10_000.0, abs=1e-8)
 
 
 def test_typed_accrual_reference_metadata_roundtrips() -> None:

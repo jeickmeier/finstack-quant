@@ -85,7 +85,9 @@ mod to_currency_units_tests {
             100.0,
             crate::structured_credit::types::TrancheSeniority::Senior,
             Money::from((100_i64, Currency::USD)),
-            finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.0 },
+            finstack_quant_cashflows::builder::RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             date,
         )
         .expect("tranche");
@@ -208,7 +210,10 @@ mod coverage_position_tests {
             d,
             sen,
             usd(bal),
-            RateSpec::Fixed { rate: cpn },
+            RateSpec::Fixed {
+                rate: finstack_quant_core::decimal::f64_to_decimal(cpn)
+                    .expect("exact fixture rate"),
+            },
             maturity(),
         )
         .expect("tranche")
@@ -835,7 +840,9 @@ mod water_fill_tests {
             100.0,
             TrancheSeniority::Senior,
             Money::from((1_000_000_i64, ccy)),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             Date::from_calendar_date(2030, Month::January, 1).expect("date"),
         )
         .expect("tranche");
@@ -975,7 +982,9 @@ mod water_fill_tests {
             100.0,
             TrancheSeniority::Senior,
             Money::from((1_000_000_i64, ccy)),
-            RateSpec::Fixed { rate: 0.04 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(4, 2),
+            },
             maturity,
         )
         .expect("tranche A");
@@ -985,7 +994,9 @@ mod water_fill_tests {
             20.0,
             TrancheSeniority::Mezzanine,
             Money::from((250_000_i64, ccy)),
-            RateSpec::Fixed { rate: 0.08 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(8, 2),
+            },
             maturity,
         )
         .expect("tranche B");

@@ -63,7 +63,7 @@ fn floating(spread_bp: f64) -> FloatingRateSpec {
     let dec = |value: f64| rust_decimal::Decimal::try_from(value).expect("decimal");
     FloatingRateSpec {
         index_id: INDEX.into(),
-        forward_curve_id: CurveId::new(INDEX),
+        forward_curve_id: Some(CurveId::new(INDEX)),
         spread_bp: dec(spread_bp),
         gearing: dec(1.0),
         gearing_includes_spread: true,
@@ -71,12 +71,10 @@ fn floating(spread_bp: f64) -> FloatingRateSpec {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 0,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     }
@@ -112,7 +110,9 @@ fn abs(hedged: bool) -> StructuredCredit {
             100.0,
             TrancheSeniority::Equity,
             usd(20_000_000.0),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             MATURITY,
         )
         .expect("equity"),
@@ -135,7 +135,7 @@ fn abs(hedged: bool) -> StructuredCredit {
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.4, 0).expect("valid model");
     if hedged {
         // Pay 4% fixed, receive SOFR, monthly on both legs (the ABS pays
         // monthly), on the senior par.

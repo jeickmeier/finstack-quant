@@ -114,9 +114,9 @@ def test_default_curve_keeps_original_balance_and_conditional_rates_separate() -
     model.plot(6, ax=left)
     loss.plot(6, cumulative=True, label="2024", ax=right)
     np.testing.assert_array_equal(left.lines[0].get_xdata(), np.arange(1, 7))
-    np.testing.assert_array_equal(left.lines[0].get_ydata(), [model.mdr(i) for i in range(1, 7)])
+    np.testing.assert_array_equal(left.lines[0].get_ydata(), [model.mdr(i, None) for i in range(1, 7)])
     np.testing.assert_array_equal(right.lines[0].get_xdata(), np.arange(7))
-    np.testing.assert_array_equal(right.lines[0].get_ydata(), [loss.cumulative_default_fraction(i) for i in range(7)])
+    np.testing.assert_array_equal(right.lines[0].get_ydata(), [loss.get_target(i) for i in range(7)])
     assert right.get_legend_handles_labels()[1] == ["2024"]
     with pytest.raises(ValueError, match="Cumulative"):
         model.plot(12, cumulative=True, ax=right)

@@ -32,7 +32,7 @@ pub(super) fn loan(quote: f64) -> TermLoan {
         .maturity(date!(2026 - 01 - 01))
         .rate(RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-3M"),
+            forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
             spread_bp: Decimal::from(900),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -40,12 +40,10 @@ pub(super) fn loan(quote: f64) -> TermLoan {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         }))
@@ -179,7 +177,9 @@ fn an_optimal_call_lowers_the_oas() {
 fn rate_risk_of_a_quoted_loan_keeps_its_default_losses() {
     let mut fixed = loan(95.0);
     fixed.call_schedule = None;
-    fixed.rate = RateSpec::Fixed { rate: 0.09 };
+    fixed.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(9, 2),
+    };
     let dv01 = metrics_on(
         &fixed,
         &[MetricId::Dv01],

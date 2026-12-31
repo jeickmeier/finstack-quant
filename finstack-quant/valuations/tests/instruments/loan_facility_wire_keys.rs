@@ -80,7 +80,7 @@ fn checks() -> Vec<Check> {
         (
             "tl_fixed_333",
             "term_loan",
-            vec![(s("rate"), json!({"fixed": {"rate": 0.0333}}))],
+            vec![(s("rate"), json!({"fixed": {"rate": "0.0333"}}))],
             PvReference::Usd(128_039.185_672_075_56),
         ),
         (
@@ -177,7 +177,7 @@ fn checks() -> Vec<Check> {
         (
             "rc_fixed",
             "revolving_credit",
-            vec![(s("rate"), json!({"fixed": {"rate": 0.0575}}))],
+            vec![(s("rate"), json!({"fixed": {"rate": "0.0575"}}))],
             PvReference::Usd(1_426_733.859_893_98),
         ),
         (
@@ -485,13 +485,12 @@ fn revolver_with_act_360_projection_clock() {
 fn floating_facility_wire_rate_matches_canonical_rate_spec() {
     use finstack_quant_cashflows::builder::FloatingRateSpec;
     use finstack_quant_cashflows::builder::RateSpec;
-    use finstack_quant_core::dates::Tenor;
     use rust_decimal::Decimal;
     use serde_json::json;
 
     let canonical = RateSpec::Floating(FloatingRateSpec {
         index_id: "USD-SOFR-3M".into(),
-        forward_curve_id: "USD-SOFR-3M".into(),
+        forward_curve_id: Some("USD-SOFR-3M".into()),
         spread_bp: Decimal::from(275),
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -499,12 +498,10 @@ fn floating_facility_wire_rate_matches_canonical_rate_spec() {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 0,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     });
@@ -515,7 +512,7 @@ fn floating_facility_wire_rate_matches_canonical_rate_spec() {
             "spread_bp": "275",
             "gearing": "1",
             "gearing_includes_spread": true,
-            "reset_frequency": {"count": 3, "unit": "months"},
+            "compounding": "simple",
             "reset_lag_days": 0
         }
     });
@@ -565,7 +562,12 @@ fn retired_revolver_keys_are_rejected() {
     let usd = json!({"amount": "1", "currency": "USD"});
     assert_rejects_at(&rc, "", "commitment_amount", usd.clone());
     assert_rejects_at(&rc, "", "drawn_amount", usd);
-    assert_rejects_at(&rc, "", "base_rate_spec", json!({"fixed": {"rate": 0.05}}));
+    assert_rejects_at(
+        &rc,
+        "",
+        "base_rate_spec",
+        json!({"fixed": {"rate": "0.05"}}),
+    );
 }
 
 #[test]
@@ -593,7 +595,7 @@ fn retired_facility_limit_keys_are_rejected() {
     use finstack_quant_cashflows::builder::{CashFlowMeta, FeeBase};
     use serde_json::json;
     assert_rejects_at(
-        &CashFlowMeta::default(),
+        &CashFlowMeta::new(finstack_quant_cashflows::builder::CashflowRepresentation::Contractual),
         "",
         "facility_limit",
         json!({"amount": "1", "currency": "USD"}),

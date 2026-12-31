@@ -9,31 +9,31 @@ use finstack_quant_cashflows::aggregation::{
     calendar_year_ladder as rust_calendar_year_ladder, cash_total as rust_cash_total,
 };
 use finstack_quant_core::cashflow::CashFlow;
-use finstack_quant_core::dates::{Period, PeriodId};
+use finstack_quant_core::dates::{PeriodId, PeriodPlan};
 use wasm_bindgen::prelude::*;
 
 /// Sum dated amounts into reporting periods, keeping currencies separate.
 ///
 /// @param flows - `{ date, amount }` entries: ISO-8601 date and `Money` amount of each flow. A flow falls in the period whose `[start, end)` contains its date; flows outside every period are dropped.
-/// @param periods - `Period` wire objects (`{ id, start, end, is_actual }`) with Gregorian ids whose `start`/`end` are the id's canonical bounds, sorted by date and non-overlapping.
-/// @returns `PeriodAggregation`: `{ periodId: { currency: Money } }`, with only periods that received a flow.
-/// @throws If an argument does not match its wire type, a period has a fiscal id or non-canonical bounds, the periods are unsorted, overlapping or repeat an id, or a period total is non-finite or out of range (kind `validation`).
+/// @param periods - Contiguous Gregorian or fiscal reporting plan containing 1 to 100,000 periods.
+/// @returns `PeriodAggregation`: the retained plan and sparse ordered totals, each with period, currency and Money amount.
+/// @throws If an argument does not match its wire type, the plan has a gap or invalid calendar bounds, or a period total is non-finite or out of range (kind `validation`).
 #[wasm_bindgen(js_name = aggregateByPeriod, unchecked_return_type = "generated.cashflows.PeriodAggregation")]
 pub fn aggregate_by_period(
     #[wasm_bindgen(unchecked_param_type = "readonly DatedFlowJson[]")] flows: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "readonly generated.core.Period[]")] periods: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.core.PeriodPlan")] periods: JsValue,
 ) -> Result<JsValue, JsValue> {
     let flows = dated_flows_arg(&flows, "flows")?;
-    let periods = js_wire::<Vec<Period>>(&periods, "periods")?;
+    let periods = js_wire::<PeriodPlan>(&periods, "periods")?;
     to_js_value(&rust_aggregate_by_period(&flows, &periods).map_err(to_js_err)?)
 }
 
 /// Read one period's currency totals.
 ///
-/// @param aggregation - Period-to-currency map with currency-tagged Money values; currency keys must agree with their amounts.
+/// @param aggregation - Retained reporting plan and ordered native Money totals.
 /// @param period - Period label, such as `"2025Q1"`.
-/// @returns An independent currency map, including an empty map for a stored empty bucket, or null for a period with no flow. No FX conversion is performed.
-/// @throws If aggregation has an invalid wire shape or mismatched currencies, or period is not a period label (kind `validation`), or period is not a string (kind `invalid_type`).
+/// @returns An independent currency map, or null for an in-plan period with no flow. No FX conversion is performed.
+/// @throws If aggregation has an invalid wire shape or mismatched currencies, or period is outside the plan or malformed (kind `validation`), or period is not a string (kind `invalid_type`).
 #[wasm_bindgen(js_name = periodAggregationGetPeriod, unchecked_return_type = "Record<string, MoneyValue> | null")]
 pub fn period_aggregation_get_period(
     #[wasm_bindgen(unchecked_param_type = "generated.cashflows.PeriodAggregation")]
@@ -42,16 +42,16 @@ pub fn period_aggregation_get_period(
 ) -> Result<JsValue, JsValue> {
     let aggregation = js_wire::<PeriodAggregation>(&aggregation, "aggregation")?;
     let period = parse_period(&period)?;
-    to_js_value(&aggregation.get_period(period))
+    to_js_value(&aggregation.get_period(period).map_err(to_js_err)?)
 }
 
 /// Read one period's total in one currency.
 ///
-/// @param aggregation - Period-to-currency map with currency-tagged Money values; currency keys must agree with their amounts.
+/// @param aggregation - Retained reporting plan and ordered native Money totals.
 /// @param period - Period label, such as `"2025Q1"`.
 /// @param currency - ISO-4217 currency code of the requested total; no FX conversion is performed.
 /// @returns The Money value, or null when the period has no flow in the currency.
-/// @throws If aggregation or currency has an invalid wire shape, currency keys disagree with amounts, or period is not a period label (kind `validation`), or period is not a string (kind `invalid_type`).
+/// @throws If aggregation or currency has an invalid wire shape, currency keys disagree with amounts, or period is outside the plan or malformed (kind `validation`), or period is not a string (kind `invalid_type`).
 #[wasm_bindgen(js_name = periodAggregationGetAmount, unchecked_return_type = "MoneyValue | null")]
 pub fn period_aggregation_get_amount(
     #[wasm_bindgen(unchecked_param_type = "generated.cashflows.PeriodAggregation")]
@@ -65,7 +65,11 @@ pub fn period_aggregation_get_amount(
     let aggregation = js_wire::<PeriodAggregation>(&aggregation, "aggregation")?;
     let period = parse_period(&period)?;
     let currency = js_currency(&currency, "currency")?;
-    to_js_value(&aggregation.get_amount(period, currency))
+    to_js_value(
+        &aggregation
+            .get_amount(period, currency)
+            .map_err(to_js_err)?,
+    )
 }
 
 fn parse_period(period: &JsValue) -> Result<PeriodId, JsValue> {

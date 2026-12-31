@@ -182,6 +182,9 @@ from finstack_quant._wire._common import (
     CorporateBorrowingBaseSpec as CorporateBorrowingBaseSpec,
     CorrelationStructure as CorrelationStructure,
     CorrelationWire as CorrelationWire,
+    CouponCalculation as CouponCalculation,
+    CouponContribution as CouponContribution,
+    CouponDeferral as CouponDeferral,
     CouponType as CouponType,
     CoveragePlacement as CoveragePlacement,
     CoverageRules as CoverageRules,
@@ -204,6 +207,7 @@ from finstack_quant._wire._common import (
     DealFees as DealFees,
     DealType as DealType,
     DecimalWire as DecimalWire,
+    DefaultCurve as DefaultCurve,
     DefaultModelSpec as DefaultModelSpec,
     DefaultedValuation as DefaultedValuation,
     DeflationProtection as DeflationProtection,
@@ -287,6 +291,7 @@ from finstack_quant._wire._common import (
     FxTouchOption as FxTouchOption,
     FxValuationDetails as FxValuationDetails,
     FxVarianceSwap as FxVarianceSwap,
+    GridMode as GridMode,
     HedgeSwap as HedgeSwap,
     Id as Id,
     ImMethodology as ImMethodology,
@@ -363,15 +368,16 @@ from finstack_quant._wire._common import (
     Ndf as Ndf,
     NdfFixingSource as NdfFixingSource,
     NdfQuoteConvention as NdfQuoteConvention,
-    Notional as Notional,
     NotionalExchange as NotionalExchange,
     OidEirSpec as OidEirSpec,
     OidPolicy as OidPolicy,
+    Opening as Opening,
     OptionType as OptionType,
     OtcMarginSpec as OtcMarginSpec,
     OveradvancePolicy as OveradvancePolicy,
     OvernightCoupon as OvernightCoupon,
     OvernightCouponConvention as OvernightCouponConvention,
+    OvernightFixing as OvernightFixing,
     OvernightIndexConstraintApplication as OvernightIndexConstraintApplication,
     OvernightSpreadCompounding as OvernightSpreadCompounding,
     PacCollar as PacCollar,
@@ -398,6 +404,7 @@ from finstack_quant._wire._common import (
     PositiveF64Wire as PositiveF64Wire,
     PremiumLegSpec as PremiumLegSpec,
     PrepaymentApplicationOrder as PrepaymentApplicationOrder,
+    PrepaymentCurve as PrepaymentCurve,
     PrepaymentModelSpec as PrepaymentModelSpec,
     PrepaymentPenalty as PrepaymentPenalty,
     PriceTrigger as PriceTrigger,
@@ -428,6 +435,7 @@ from finstack_quant._wire._common import (
     RebalanceRule as RebalanceRule,
     Recipient as Recipient,
     RecipientType as RecipientType,
+    RecoveryCurve as RecoveryCurve,
     RecoveryModelSpec as RecoveryModelSpec,
     RecoverySpec as RecoverySpec,
     ReinvestmentAssumptions as ReinvestmentAssumptions,
@@ -448,7 +456,6 @@ from finstack_quant._wire._common import (
     RevolvingCredit as RevolvingCredit,
     RevolvingCreditFees as RevolvingCreditFees,
     RevolvingCreditValuationDetails as RevolvingCreditValuationDetails,
-    RollRule as RollRule,
     RoughHestonControls as RoughHestonControls,
     RoundingContext as RoundingContext,
     RoundingConvention as RoundingConvention,
@@ -456,6 +463,7 @@ from finstack_quant._wire._common import (
     RunMetadata as RunMetadata,
     SabrParameters as SabrParameters,
     Sampling as Sampling,
+    ScalarTimeSeries as ScalarTimeSeries,
     ScenarioPricingOverrides as ScenarioPricingOverrides,
     ScheduleParams as ScheduleParams,
     ScheduledFee as ScheduledFee,
@@ -463,6 +471,7 @@ from finstack_quant._wire._common import (
     SeedWire as SeedWire,
     SensitivityBumps as SensitivityBumps,
     SeriesAuthority as SeriesAuthority,
+    SeriesExtrapolation as SeriesExtrapolation,
     SeriesInterpolation as SeriesInterpolation,
     SettlementSource as SettlementSource,
     SettlementType as SettlementType,
@@ -503,6 +512,7 @@ from finstack_quant._wire._common import (
     TenorUnit as TenorUnit,
     TermLoan as TermLoan,
     TermLoanCovenantEvents as TermLoanCovenantEvents,
+    TermObservation as TermObservation,
     TermOutSpec as TermOutSpec,
     TerminalValueSpec as TerminalValueSpec,
     ThetaDayBasis as ThetaDayBasis,
@@ -845,9 +855,9 @@ class CapFloorParams(TypedDict):
     """
     frequency: NotRequired[Tenor | None]
     """
-    Payment frequency generating the period schedule. `None` infers a
-    single period spanning `[start_date, maturity]` (the caplet/floorlet
-    convention).
+    Payment frequency generating the period schedule. `None` requests one
+    period with the exact calendar-day span from start to maturity. Supply
+    the contractual tenor for accrual conventions requiring a nominal frequency.
     """
     id: Id
     """
@@ -906,8 +916,7 @@ class CashflowRow(TypedDict):
     principal effective on that date. This is the opening balance, not an
     average: a draw or repayment later in the period does not change it, and
     the coupon then differs from `accrual_notional * rate * accrual_factor`.
-    Absent when the flow has no accrual period or the schedule has no issue
-    date to replay balances from.
+    Absent without an accrual period or a tracked close covering its start.
     """
     accrual_start: NotRequired[DateWire | None]
     """
@@ -916,16 +925,16 @@ class CashflowRow(TypedDict):
     """
     amount: float
     """
-    Signed cashflow amount in row currency.
+    Floating-point display of the original signed cashflow in row currency.
     """
     beginning_balance: NotRequired[float | None]
     """
-    Outstanding principal before this row, in row currency, for bonds, term
-    loans and revolving credit facilities: a coupon row keeps it, a principal
-    row (amortization, PIK, sweep, draw, repayment) moves it, and an issue
-    funding row starts from zero. For agency MBS it is the pool balance at the
-    start of the period, shared by every row of that period. Absent for other
-    instruments and for a schedule with no issue date.
+    Producer-supplied pool balance at the start of an agency MBS period.
+    """
+    closing_outstanding: NotRequired[Money | None]
+    """
+    Tracked closing principal at `principal_date` or, without a principal
+    movement, at the payment date. Absent outside the stock coverage interval.
     """
     currency: Currency
     """
@@ -942,12 +951,11 @@ class CashflowRow(TypedDict):
     discount_factor: float
     """
     `df(as_of, date)`.
+    One for excluded rows and cash due on the valuation date.
     """
     ending_balance: NotRequired[float | None]
     """
-    Outstanding principal after this row, in row currency, on the same basis
-    as `beginning_balance`. For agency MBS it is the pool balance at the end
-    of the period.
+    Producer-supplied pool balance at the end of an agency MBS period.
     """
     fx_rate: NotRequired[float | None]
     """
@@ -967,6 +975,10 @@ class CashflowRow(TypedDict):
     """
     `CFKind` discriminator (serde rename: `fixed`, `notional`, …).
     """
+    native_amount: Money
+    """
+    Exact signed amount from the source row, before any model attribution.
+    """
     native_pv: NotRequired[Money | None]
     """
     Present value in row currency, before FX conversion and before any
@@ -982,11 +994,10 @@ class CashflowRow(TypedDict):
     may differ from the payment `date`. Absent for a row that moves no
     principal (record CORE-CONVENTIONS-015 #6, #11).
     """
-    principal_delta: NotRequired[float | None]
+    principal_delta: NotRequired[Money | None]
     """
-    Change in outstanding principal carried by this flow, in row currency
-    (positive increases the balance). Absent for a row that moves no
-    principal.
+    Exact signed principal change in row currency. An explicit zero
+    differs from the absence of a principal instruction.
     """
     pv: float
     """
@@ -1007,11 +1018,12 @@ class CashflowRow(TypedDict):
     """
     survival_probability: NotRequired[float | None]
     """
-    Cumulative survival probability (hazard mode only).
+    Owner-supplied survival conditional on the effective valuation date.
     """
     year_fraction: float
     """
     Year fraction from `as_of` to `date` under the discount curve's day count.
+    Zero for excluded rows with no discount horizon.
     """
 
 class CdsConventionSpecDict(TypedDict):
@@ -1465,7 +1477,7 @@ class CreditModelConfig(TypedDict):
     Optional stochastic recovery model for `price_stochastic`:
     `MarketCorrelated` recoveries move with the systematic factor (and
     disperse per name), so a path with heavy defaults also recovers
-    less. `None` keeps recoveries constant at `recovery_spec.rate`.
+    less. `None` keeps recoveries constant at the supplied flat recovery.
     """
 
 class CurrencyLadder(TypedDict):
@@ -2667,9 +2679,9 @@ class ScenarioCell(TypedDict):
     """
     Loss severity (decimal) for this cell.
     """
-    wal: float
+    wal: NotRequired[float | None]
     """
-    Weighted-average life in years.
+    ACT/365F years to payment weighted by retired par, absent without qualifying repayments.
     """
     writedown: float
     """
@@ -3037,9 +3049,9 @@ class TrancheMetricsDict(TypedDict):
     """
     Identifier of the tranche.
     """
-    wal: float
+    wal: NotRequired[float | None]
     """
-    Weighted-average life (years).
+    ACT/365F years to payment weighted by retired par, absent without qualifying repayments.
     """
     wal_to_call: NotRequired[float | None]
     """
@@ -3590,6 +3602,11 @@ class InstrumentCashflowEnvelopeDict(TypedDict):
     """
     Model key used (`"discounting"` or `"hazard_rate"`).
     """
+    opening: NotRequired[Opening | None]
+    """
+    Owner-declared pre-event principal, opening date and inclusive
+    coverage for a tracked schedule. Absent for untracked native events.
+    """
     reconciles_with_base_value: bool
     """
     `true` when `total_pv` agrees with the instrument's canonical
@@ -3603,7 +3620,7 @@ class InstrumentCashflowEnvelopeDict(TypedDict):
     """
     recovery_rate: NotRequired[float | None]
     """
-    Recovery rate from the hazard curve (omitted for `discounting` model).
+    Recovery fraction declared by the credit valuation owner, when applicable.
     """
     scenario_price_shock_decimal: NotRequired[float | None]
     """
@@ -4531,6 +4548,9 @@ __all__ = [
     "CorporateBorrowingBaseSpec",
     "CorrelationStructure",
     "CorrelationWire",
+    "CouponCalculation",
+    "CouponContribution",
+    "CouponDeferral",
     "CouponType",
     "CoveragePlacement",
     "CoverageRules",
@@ -4557,6 +4577,7 @@ __all__ = [
     "DealFees",
     "DealType",
     "DecimalWire",
+    "DefaultCurve",
     "DefaultModelSpec",
     "DefaultedValuation",
     "DeflationProtection",
@@ -4650,6 +4671,7 @@ __all__ = [
     "FxTouchOption",
     "FxValuationDetails",
     "FxVarianceSwap",
+    "GridMode",
     "HedgeSwap",
     "Id",
     "ImMethodology",
@@ -4745,17 +4767,18 @@ __all__ = [
     "NdfTradeDateParams",
     "NonWaterfallPayment",
     "NonWaterfallSource",
-    "Notional",
     "NotionalExchange",
     "OasConfig",
     "OasResult",
     "OidEirSpec",
     "OidPolicy",
+    "Opening",
     "OptionType",
     "OtcMarginSpec",
     "OveradvancePolicy",
     "OvernightCoupon",
     "OvernightCouponConvention",
+    "OvernightFixing",
     "OvernightIndexConstraintApplication",
     "OvernightSpreadCompounding",
     "PacCollar",
@@ -4792,6 +4815,7 @@ __all__ = [
     "PositiveF64Wire",
     "PremiumLegSpec",
     "PrepaymentApplicationOrder",
+    "PrepaymentCurve",
     "PrepaymentModelSpec",
     "PrepaymentPenalty",
     "PriceExtras",
@@ -4826,6 +4850,7 @@ __all__ = [
     "Recipient",
     "RecipientType",
     "RecoveryContribution",
+    "RecoveryCurve",
     "RecoveryModelSpec",
     "RecoverySpec",
     "ReinvestmentAssumptions",
@@ -4849,7 +4874,6 @@ __all__ = [
     "RiskFactorShift",
     "RiskFactorType",
     "RiskLadder",
-    "RollRule",
     "RoughHestonControls",
     "RoundingContext",
     "RoundingConvention",
@@ -4857,6 +4881,7 @@ __all__ = [
     "RunMetadata",
     "SabrParameters",
     "Sampling",
+    "ScalarTimeSeries",
     "ScenarioCell",
     "ScenarioGrid",
     "ScenarioPricingOverrides",
@@ -4868,6 +4893,7 @@ __all__ = [
     "SeedWire",
     "SensitivityBumps",
     "SeriesAuthority",
+    "SeriesExtrapolation",
     "SeriesInterpolation",
     "SettlementSource",
     "SettlementType",
@@ -4914,6 +4940,7 @@ __all__ = [
     "TenorUnit",
     "TermLoan",
     "TermLoanCovenantEvents",
+    "TermObservation",
     "TermOutSpec",
     "TerminalValueSpec",
     "ThetaDayBasis",

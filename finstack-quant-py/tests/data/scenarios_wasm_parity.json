@@ -522,8 +522,9 @@
      "cdr": 0.05
     },
     "recovery_spec": {
+     "curve": "constant",
      "rate": 0.25,
-     "recovery_lag": 6
+     "lag_months": 6
     }
    },
    "expected": {
@@ -533,8 +534,9 @@
      "cdr": 0.05
     },
     "recovery_spec": {
+     "curve": "constant",
      "rate": 0.25,
-     "recovery_lag": 6
+     "lag_months": 6
     }
    },
    "requires_instruments": true,

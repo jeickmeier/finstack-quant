@@ -84,7 +84,7 @@ def test_ineligible_reinvestment_conserves_cash(max_price: float, min_yield: flo
     spec["maturity"] = spec["pool"]["assets"][0]["maturity"] = end_date
     spec["prepayment_spec"] = {"cpr": 0.36, "curve": "constant"}
     spec["default_spec"] = {"cdr": 0.0, "curve": "constant"}
-    spec["tranches"]["tranches"][0].update(seniority="equity", coupon={"fixed": {"rate": 0.0}}, maturity=end_date)
+    spec["tranches"]["tranches"][0].update(seniority="equity", coupon={"fixed": {"rate": "0"}}, maturity=end_date)
     spec["pool"]["reinvestment_period"] = {
         "end": end_date,
         "is_active": True,
@@ -104,7 +104,7 @@ def test_zero_rate_bond_dv01_crosses_into_negative_rates() -> None:
     bond = Bond.fixed("ZERO-RATE-RISK", Money(100.0, "USD"), 0.0, as_of, dt.date(2026, 1, 2), "none", "FLAT")
     payload = json.loads(bond.to_json())
     payload["instrument"]["spec"]["settlement_days"] = 0
-    payload["instrument"]["spec"]["cashflow_spec"]["fixed"]["business_day_convention"] = "unadjusted"
+    payload["instrument"]["spec"]["cashflow_spec"]["fixed"]["schedule"]["business_day_convention"] = "unadjusted"
     market = MarketContext().insert(DiscountCurve.flat("FLAT", as_of, 0.0, "act_365f"))
     result = price_instrument(payload, market, as_of, metrics=["dv01"])
     assert result.get_metric("dv01") == pytest.approx(REFERENCE["bond"]["dv01"], abs=1e-9)

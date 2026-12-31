@@ -1,13 +1,12 @@
 //! Spec-type bindings for `finstack_quant_cashflows::builder`.
 
-use crate::bindings::dataframe_utils::{optional_integer, real, reals};
+use crate::bindings::dataframe_utils::{optional_integer, reals};
 use crate::bindings::extract::{DateMoneyRows, date_money_to_py, extract_dated_flows, tag};
 use crate::bindings::macros::{py_getters, py_py_getters, serde_repr, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::{AmortizationSpec, LevelPaymentResetPolicy, Notional};
 use pyo3::prelude::*;
 
-use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::money::{PyMoney, decimal_to_py, extract_exact_decimal};
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::parse_label;
@@ -248,26 +247,19 @@ wire_methods!(
 impl PyNotional {
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional.__init__")]
     #[new]
-    #[pyo3(signature = (initial, amort=None), text_signature = "(initial, amort=None)")]
-    fn new(initial: PyMoney, amort: Option<PyRef<'_, PyAmortizationSpec>>) -> PyResult<Self> {
+    #[pyo3(text_signature = "(initial, opening_date, amort)")]
+    fn new(
+        initial: PyMoney,
+        opening_date: &Bound<'_, PyAny>,
+        amort: PyRef<'_, PyAmortizationSpec>,
+    ) -> PyResult<Self> {
         Notional::new(
             initial.inner,
-            amort.map(|a| a.inner.clone()).unwrap_or_default(),
+            py_to_date(opening_date)?,
+            amort.inner.clone(),
         )
         .map(Self::from_inner)
         .map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional.par")]
-    #[staticmethod]
-    #[pyo3(text_signature = "(amount, currency)")]
-    fn par(
-        #[pyo3(from_py_with = real)] amount: f64,
-        currency: &Bound<'_, PyAny>,
-    ) -> PyResult<Self> {
-        Notional::par(amount, extract_currency(currency)?)
-            .map(Self::from_inner)
-            .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional.currency")]
@@ -284,9 +276,10 @@ impl PyNotional {
 
     fn __repr__(&self) -> String {
         format!(
-            "Notional(initial={} {}, amort={})",
+            "Notional(initial={} {}, opening_date={}, amort={})",
             self.inner.initial.amount(),
             self.inner.initial.currency(),
+            self.inner.opening_date,
             enum_repr("AmortizationSpec", &self.inner.amort)
         )
     }
@@ -298,4 +291,8 @@ py_getters!(PyNotional("Notional", module = "finstack_quant.cashflows.builder._s
     amort -> PyAmortizationSpec = PyAmortizationSpec {
         inner: s.inner.amort.clone(),
     };
+});
+
+py_py_getters!(PyNotional("Notional", module = "finstack_quant.cashflows.builder._specs.amortization") |s, py, 'py| {
+    opening_date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.opening_date);
 });

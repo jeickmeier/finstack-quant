@@ -167,11 +167,10 @@ resolve the stated scope question explicitly.
 - **Monetary precision and rounding:** classify and resolve the existing
   `f64` paths under
   [ADR 0020](financial/conventions/0020-numerical-representation-and-rounding.md) and the
-  detailed rules in [INVARIANTS.md section 1](../../INVARIANTS.md#1-money-and-model-numerics):
-  cashflow schedule splitting and aggregation after the Decimal accrual
-  product; portfolio and margin totals aggregating `Money::amount()` in `f64`
+  detailed rules in [INVARIANTS.md section 1](../../INVARIANTS.md#1-money-and-model-numerics).
+  Review portfolio and margin totals aggregating `Money::amount()` in `f64`
   and re-wrapping with `Money::new` (including portfolio valuation and schedule
-  IM); and statement evaluator arithmetic on `f64` even when node values are
+  IM) and statement evaluator arithmetic on `f64` even when node values are
   `AmountOrScalar::Amount(Money)`. Identify the affected functions and either
   carry Decimal through finalization or document an explicitly justified model
   boundary with its conversion and rounding policy. Verify contractual
@@ -636,84 +635,11 @@ The [68 accepted core records](financial/README.md#methodology-records)
 contain implementation notes, regression cases and evidence limits.
 No core items remain in the financial register.
 
-[Cashflows record001](financial/cashflows/01-schedule-periods.md#accepted-decision-contractual-periods-calendars-and-day-count-context)
-has complete scoped acceptance as of2026-11-08 for explicit contractual schedule
-choices, original nominal references, ICMA/365L/termination context, coincident
-events and checked immutable period queries. Its narrow core015 clarification
-was applied in place: metadata endpoints describe actual calculation dates,
-including explicit adjustment, separately from nominal references.
-[Cashflows record002](financial/cashflows/02-program-compilation.md#accepted-decision-coupon-and-payment-program-compilation)
-has complete scoped acceptance as of 2026-11-08 for independent atomic windows,
-explicit settlement/exchange/cutoff, globally valid overrides, atomic fallible
-configuration and exact shared build paths.
-[Cashflows record003](financial/cashflows/03-principal-and-emission-order.md#accepted-decision-dated-opening-principal-signed-cash-and-atomic-event-phases)
-has complete scoped acceptance as of 2026-11-08 for explicit dated opening
-stock, signed settlement cash, atomic same-date principal batches, covered
-history, paired terminal dates and exact explicit exchanges.
-[Cashflows record004](financial/cashflows/04-amortization.md#accepted-decision-explicit-amortization-laws-live-balance-installments-and-monetary-boundaries)
-has complete scoped acceptance as of 2026-11-08 for explicit amortization laws,
-exact fractions, protected final targets, stateless live-balance installments,
-par effects and monetary/payment boundaries. Its removal of the obsolete owner
-installment-update slot was clarified in accepted003 without changing the relative
-economic phase order.
-[Cashflows record005](financial/cashflows/05-coupon-cash-and-pik.md#accepted-decision-parent-coupon-accrual-exact-splits-and-capitalization)
-has complete scoped acceptance as of 2026-11-08 for original-parent prefix
-weights, once-rounded parent amounts, one exact split share and conserved
-cash/PIK allocation, truthful component metadata and capitalization. Accepted003
-now explicitly points to005's generated-parent PIK unit/profile, retaining signed
-internal contributions and separate explicit events.
-[Cashflows record006](financial/cashflows/06-floating-rate-projection.md#accepted-decision-resolved-term-observations-exact-rate-controls-and-strict-failures)
-has complete scoped acceptance as of 2026-11-08 for resolved term observations,
-publication-qualified exact fixing/projection, explicit exact rate controls and
-one shared strict rate path without generic failure substitutes. It inherits
-accepted market02/12 and cashflows005;005 now explicitly names006's admitted
-Decimal-rate handoff before its separate parent-Money stage.
-[Cashflows record007](financial/cashflows/07-overnight-compounding.md#accepted-decision-resolved-overnight-blocks-cumulative-growth-and-parent-allocation)
-has complete scoped acceptance as of 2026-11-09 for actual overnight quote
-intervals, paired carry/shift blocks, stable frozen-quote growth replay and an
-explicit fixed-bridge compound-rate amount allocation with reference-cap limits.
-005 now names that overnight contribution/admission authority explicitly.
-[Cashflows record008](financial/cashflows/08-floating-replay.md#accepted-decision-parent-bound-replay-exact-full-settlement-and-explicit-timing-ownership)
-has complete scoped acceptance as of2026-11-09 for immutable parent-bound state,
-independent qualified observation/exact principal capture, shared full-parent
-settlement, removal of generic partial/segment monetary paths and explicit
-information/event timing ownership.
-[Cashflows record009](financial/cashflows/09-fees.md#accepted-decision-explicit-fee-parents-exact-amounts-and-literal-tier-selection)
-has complete scoped acceptance as of2026-11-09 for explicit limited fee grids,
-opening/integrated original-parent bases, exact whole-parent amounts, literal
-fixed cash and strict nullable tier selection.
-[Cashflows record010](financial/cashflows/10-prepayment-and-mortality.md#accepted-decision-checked-monthly-mortality-explicit-model-clocks-and-benchmark-boundaries)
-has complete scoped acceptance as of2026-11-09 for checked survival conversion,
-whole-model admission, one-based monthly assumptions and explicit PSA/ABS/
-lockout/vector boundaries, with actual consumer clocks and host reconciliation.
-[Cashflows record011](financial/cashflows/11-default-and-recovery-assumptions.md#accepted-decision-explicit-default-targets-strict-capacity-and-one-recovery-authority)
-has complete scoped acceptance as of2026-11-09 for explicit conditional/target
-interfaces, direct original-reference demand, strict represented capacity,
-normalized timing and one recovery authority with truthful source/vintage limits.
-[Cashflows record012](financial/cashflows/12-schedule-lifecycle.md#accepted-decision-validated-complete-schedules-explicit-balances-and-separate-cash-views)
-has complete scoped acceptance as of2026-11-09 for complete immutable source
-schedules, explicit opening/through principal scope, exact closing replay and
-separate native cash views without implicit residual normalization. Restricted
-composition and actual product/export/host reconstruction retain their owners.
-[Cashflows record013](financial/cashflows/13-accrued-interest.md#accepted-decision-original-parent-cash-quotation-and-inclusive-first-ex-dates)
-has complete scoped acceptance as of2026-11-09 for original-parent linear cash
-quotation, explicit native Money/currency, inclusive first-ex boundaries and one
-final restoration, removing generic compounding/PIK/configuration and inference.
-[Cashflows record014](financial/cashflows/14-aggregation-and-life.md#accepted-decision-exact-nominal-reporting-and-explicit-repayment-life)
-has complete scoped acceptance as of2026-11-09 for exact native Money/PeriodPlan
-reporting, typed cash-year ladders with separately owned qualified PV, and an
-explicit ACT/365F repayment-stream statistic with owner-selected weights/dates.
-Its correction of universal SIFMA WAL attribution does not adopt product WAL.
-[Cashflows record015](financial/cashflows/15-credit-adjusted-pv.md#accepted-decision-product-owned-credit-valuation-and-qualified-pv-reporting)
-has complete scoped acceptance as of2026-11-09 removing generic credit-kind/FIFO
-recovery valuation and schedule PV shortcuts. Actual product owners supply
-qualified value attribution; existing core016 discounting/014 aggregation,
-explicit unsupported outcomes and canonical-price reconciliation remain.
-[Cashflows record016](financial/cashflows/16-fixing-materialization.md#accepted-decision-qualified-hypothetical-fixing-materialization)
-has complete scoped acceptance as of2026-11-09 for explicit required observations,
-qualified frozen-forward candidates, exact conflicts and persistent hypothetical
-source/role state, replacing date-window and unqualified history insertion.
-All16 cashflow records are Accepted; the whole-file cashflow review is complete.
+The [16 accepted cashflow records](financial/cashflows/README.md#methodology-inventory)
+document the implementation and its verification. The two shifted SOFR
+paydowns retain the full coupon's conversion factor.
+No cashflow items remain in the financial register.
+
 [Analytic-model record01](financial/models-analytic/spot-vanilla-and-greeks.md#accepted-decision-checked-spot-prices-native-derivatives-and-explicit-composite-results)
 has complete scoped acceptance as of2026-11-09 for checked spot BSM pricing,
 raw derivative units, explicit singular Greek availability and composite
@@ -1696,10 +1622,6 @@ requiring reproduction, adoption choices and missing validation are distinct.
 
 ### Scoped algorithm reconciliation
 
-- **Cashflows:** verify contract rounding, event ordering, index
-  association and publication cutoffs where [cashflows](financial/FOLLOW_UPS.md#cashflows)
-  consume [core conventions](financial/FOLLOW_UPS.md#core-conventions) and
-  [market data](financial/FOLLOW_UPS.md#core-market-data).
 - **Models:** resolve process-parameter usage, tree/PDE exercise boundaries,
   Monte Carlo stepping and regression choices, error-estimation conventions,
   and unsupported combinations. Establish independent convergence and

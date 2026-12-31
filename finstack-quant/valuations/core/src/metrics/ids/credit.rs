@@ -106,7 +106,10 @@ impl MetricId {
 
     // Structured Credit Metrics
 
-    /// Weighted Average Life (WAL), the expected principal repayment life.
+    /// Weighted average life (WAL) of eligible repayments, in years.
+    /// Bonds use scheduled payment dates and retired par on ACT/365F.
+    /// Tranches apply ACT/365F to repaid par, with stochastic life averaged
+    /// over paths with eligible repayments. Unavailable life is distinct from zero.
     ///
     /// Units: years.
     pub const WAL: Self = Self(Cow::Borrowed("wal"));

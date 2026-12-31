@@ -92,7 +92,7 @@ fn test_negative_notional() {
         "Negative notional (short)",
     );
     let schedule = fx.cashflow_schedule(&market, test_date()).unwrap();
-    assert_eq!(schedule.get_notional().initial, fx.notional.abs());
+    assert!(schedule.get_opening().is_none());
     assert_eq!(schedule.get_flows()[0].get_amount(), pv);
     assert_eq!(
         schedule.get_flows()[0].get_principal_delta(),
@@ -107,7 +107,7 @@ fn test_negative_notional() {
         .cashflow_schedule(&market, test_date().next_day().unwrap())
         .unwrap();
     assert!(no_residual.get_flows().is_empty());
-    assert_eq!(no_residual.get_notional().initial, settled.notional.abs());
+    assert!(no_residual.get_opening().is_none());
 }
 
 #[test]
@@ -118,7 +118,9 @@ fn test_settlement_far_future() {
     }; // 25 years out
     let market = MarketContext::new();
 
-    let cashflows = fx.dated_cashflows(&market, test_date()).unwrap();
+    let cashflows = fx
+        .get_settlements(&market, test_date(), test_date(), true)
+        .unwrap();
 
     assert_eq!(cashflows.len(), 1);
     assert_eq!(cashflows[0].0, d(2050, 1, 15));
@@ -132,7 +134,9 @@ fn test_settlement_far_past() {
     }; // 25 years ago
     let market = MarketContext::new();
 
-    let cashflows = fx.dated_cashflows(&market, test_date()).unwrap();
+    let cashflows = fx
+        .get_settlements(&market, test_date(), test_date(), true)
+        .unwrap();
 
     assert_eq!(cashflows.len(), 0, "Past settlement => no cashflows");
 }
@@ -155,7 +159,9 @@ fn test_settlement_on_leap_day() {
     };
     let market = MarketContext::new();
 
-    let cashflows = fx.dated_cashflows(&market, d(2024, 2, 28)).unwrap();
+    let cashflows = fx
+        .get_settlements(&market, d(2024, 2, 28), d(2024, 2, 28), true)
+        .unwrap();
 
     assert_eq!(cashflows.len(), 1);
     assert_eq!(cashflows[0].0, d(2024, 2, 29));
@@ -169,7 +175,9 @@ fn test_year_boundary_settlement() {
     };
     let market = MarketContext::new();
 
-    let cashflows = fx.dated_cashflows(&market, d(2025, 12, 30)).unwrap();
+    let cashflows = fx
+        .get_settlements(&market, d(2025, 12, 30), d(2025, 12, 30), true)
+        .unwrap();
 
     assert_eq!(cashflows.len(), 1);
     assert_eq!(cashflows[0].0, d(2025, 12, 31));
@@ -271,7 +279,9 @@ fn test_extreme_settlement_lag() {
         .expect("valid FX spot");
 
     let market = MarketContext::new();
-    let cashflows = fx.dated_cashflows(&market, test_date()).unwrap();
+    let cashflows = fx
+        .get_settlements(&market, test_date(), test_date(), true)
+        .unwrap();
 
     assert_eq!(cashflows.len(), 1);
     assert_eq!(cashflows[0].0, far_future);

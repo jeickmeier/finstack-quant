@@ -23,7 +23,9 @@ const SOFR_RATE = {
   index_id: 'USD-SOFR',
   forward_curve_id: 'USD-SOFR',
   spread_bp: '0',
-  reset_frequency: { count: 3, unit: 'months' },
+  gearing: '1',
+  gearing_includes_spread: true,
+  overnight_index_constraints: 'daily',
   reset_lag_days: 0,
   fixing_calendar_id: 'sofr',
   compounding: { compounded_in_arrears: { lookback_days: 0 } },
@@ -34,6 +36,9 @@ const BOND_SCHEDULE = {
   day_count: '30_360',
   business_day_convention: 'following',
   calendar_id: 'usny',
+  stub: 'short_front',
+  grid: 'natural',
+  adjust_accrual_dates: false,
 };
 const PARITY = new URL('./parity/cashflows_parity.json', import.meta.url);
 const MARKET_JSON = readFileSync(new URL('./parity/parity_market.json', import.meta.url), 'utf8');
@@ -42,39 +47,49 @@ const usd = (amount) => ({ amount, currency: 'USD' });
 const fixedSpec = {
   coupon_type: 'cash',
   rate: '0.06',
-  frequency: { count: 6, unit: 'months' },
-  day_count: '30_360',
-  business_day_convention: 'following',
-  calendar_id: 'weekends_only',
-  stub: 'none',
-  end_of_month: false,
-  payment_lag_days: 0,
+  schedule: {
+    frequency: { count: 6, unit: 'months' },
+    day_count: '30_360',
+    business_day_convention: 'following',
+    calendar_id: 'weekends_only',
+    stub: 'none',
+    grid: 'natural',
+    payment_lag_days: 0,
+    adjust_accrual_dates: false,
+  },
 };
 const floatingSpec = {
   rate_spec: {
     index_id: 'USD-SOFR-3M',
     forward_curve_id: 'USD-SOFR-3M',
     spread_bp: '150',
-    reset_frequency: { count: 3, unit: 'months' },
+    gearing: '1',
+    gearing_includes_spread: true,
+    compounding: 'simple',
     reset_lag_days: 0,
   },
   coupon_type: 'cash',
-  frequency: { count: 3, unit: 'months' },
-  day_count: 'act_360',
-  business_day_convention: 'following',
-  calendar_id: 'weekends_only',
-  stub: 'none',
-  end_of_month: false,
-  payment_lag_days: 0,
+  schedule: {
+    frequency: { count: 3, unit: 'months' },
+    day_count: 'act_360',
+    business_day_convention: 'following',
+    calendar_id: 'weekends_only',
+    stub: 'none',
+    grid: 'natural',
+    payment_lag_days: 0,
+    adjust_accrual_dates: false,
+  },
 };
 const ISSUE = '2025-01-15';
 const CURVE_DATE = '2025-01-01';
 const MATURITY = '2027-01-15';
-const periods = core.buildPeriods('2025Q1..2027Q1').periods;
+const periods = core.buildPeriods('2025Q1..2027Q1');
 
 const bond = () =>
   cashflows.CashFlowSchedule.builder()
-    .principal(usd('1000000'), ISSUE, MATURITY)
+    .principal(usd('1000000'), ISSUE, ISSUE, MATURITY)
+    .principalExchange('initial_and_final')
+    .amortization('none')
     .fixedCf(fixedSpec)
     .build();
 
@@ -104,13 +119,18 @@ const cases = {
   'builder.treasury_first_coupon': () => {
     const schedule = json(
       cashflows.CashFlowSchedule.builder()
-        .principal(usd('100000000'), '2025-02-28', '2027-02-28')
+        .principal(usd('100000000'), '2025-02-28', '2025-02-28', '2027-02-28')
+        .principalExchange('initial_and_final')
+        .amortization('none')
         .fixedCf({
           ...fixedSpec,
           rate: '0.04125',
-          day_count: 'act_act_isma',
-          calendar_id: 'usny',
-          end_of_month: true,
+          schedule: {
+            ...fixedSpec.schedule,
+            day_count: 'act_act_isma',
+            calendar_id: 'usny',
+            grid: 'end_of_month',
+          },
         })
         .build()
     );
@@ -120,7 +140,7 @@ const cases = {
   'builder.amortizing_with_fee_and_event': () =>
     json(
       cashflows.CashFlowSchedule.builder()
-        .principal(usd('1000000'), ISSUE, MATURITY)
+        .principal(usd('1000000'), ISSUE, ISSUE, MATURITY)
         .principalExchange('initial_and_final')
         .amortization({ linear_to: { final_notional: usd('400000') } })
         .fixedCf(fixedSpec)
@@ -129,6 +149,7 @@ const cases = {
           date: '2025-10-15',
           payment_date: '2025-10-17',
           delta: usd('-100000'),
+          cash: usd('100000'),
           kind: 'amortization',
         })
         .build()
@@ -139,22 +160,23 @@ const cases = {
       (builder) => {
         const schedule = json(
           builder
-            .principal(usd('1000000'), ISSUE, MATURITY)
+            .principal(usd('1000000'), ISSUE, ISSUE, MATURITY)
+            .principalExchange('initial_and_final')
             .amortization({ custom_principal: { items: [['2025-07-15', usd('250000')]] } })
             .addPrincipalEvent({
               date: '2025-04-15',
               payment_date: '2025-04-17',
               kind: 'pre_payment',
               delta: usd('-100000'),
+              cash: usd('100000'),
               application_order: 'forward_order',
             })
             .addPrincipalEvent({
               date: '2025-10-15',
               payment_date: '2025-10-17',
               kind: 'pre_payment',
-              delta: usd('-900000'),
-              settlement_cash: usd('900000'),
-              cap_to_outstanding: true,
+              delta: usd('-750000'),
+              cash: usd('750000'),
             })
             .build()
         );
@@ -170,10 +192,12 @@ const cases = {
   'builder.step_up': () =>
     json(
       cashflows.CashFlowSchedule.builder()
-        .principal(usd('1000000'), ISSUE, MATURITY)
+        .principal(usd('1000000'), ISSUE, ISSUE, MATURITY)
+        .principalExchange('initial_and_final')
+        .amortization('none')
         .stepUpCf({
-          ...fixedSpec,
-          rate: undefined,
+          coupon_type: fixedSpec.coupon_type,
+          schedule: fixedSpec.schedule,
           initial_rate: '0.05',
           step_schedule: [['2026-01-15', '0.07']],
         })
@@ -182,19 +206,23 @@ const cases = {
   'builder.windows_and_pik_program': () =>
     json(
       cashflows.CashFlowSchedule.builder()
-        .principal(usd('1000000'), ISSUE, MATURITY)
+        .principal(usd('1000000'), ISSUE, ISSUE, MATURITY)
+        .principalExchange('initial_and_final')
+        .amortization('none')
         .addFixedWindow(ISSUE, '2026-01-15', { ...fixedSpec, rate: '0.04' })
         .addFixedWindow('2026-01-15', MATURITY, { ...fixedSpec, rate: '0.08' })
-        .paymentSplitProgram([
+        .paymentSplitsUntil([
           ['2026-01-15', 'pik'],
-          [MATURITY, { split: { cash_fraction: '0.5', pik_fraction: '0.5' } }],
+          [MATURITY, { split: { cash_fraction: '0.5' } }],
         ])
         .build()
     ),
   'builder.payment_window': () =>
     json(
       cashflows.CashFlowSchedule.builder()
-        .principal(usd('1000000'), ISSUE, MATURITY)
+        .principal(usd('1000000'), ISSUE, ISSUE, MATURITY)
+        .principalExchange('initial_and_final')
+        .amortization('none')
         .fixedCf(fixedSpec)
         .addPaymentWindow(ISSUE, '2026-01-15', 'pik')
         .build()
@@ -203,7 +231,9 @@ const cases = {
     withMarket((market) =>
       json(
         cashflows.CashFlowSchedule.builder()
-          .principal(usd('1000000'), ISSUE, MATURITY)
+          .principal(usd('1000000'), ISSUE, ISSUE, MATURITY)
+          .principalExchange('initial_and_final')
+          .amortization('none')
           .floatingCf(floatingSpec)
           .build(market, CURVE_DATE)
       )
@@ -212,10 +242,15 @@ const cases = {
     withMarket((market) =>
       json(
         cashflows.CashFlowSchedule.builder()
-          .principal(usd('1000000'), ISSUE, MATURITY)
+          .principal(usd('1000000'), ISSUE, ISSUE, MATURITY)
+          .principalExchange('initial_and_final')
+          .amortization('none')
           .fixedToFloat(
             '2026-01-15',
-            { ...fixedSpec, frequency: { count: 3, unit: 'months' } },
+            {
+              ...fixedSpec,
+              schedule: { ...fixedSpec.schedule, frequency: { count: 3, unit: 'months' } },
+            },
             floatingSpec
           )
           .build(market, CURVE_DATE)
@@ -225,13 +260,17 @@ const cases = {
     withMarket((market) => [
       json(
         cashflows.CashFlowSchedule.builder()
-          .principal(usd('1000000'), ISSUE, MATURITY)
+          .principal(usd('1000000'), ISSUE, ISSUE, MATURITY)
+          .principalExchange('initial_and_final')
+          .amortization('none')
           .floatMarginSteps([['2026-01-15', '250']], floatingSpec)
           .build(market, CURVE_DATE)
       ),
       json(
         cashflows.CashFlowSchedule.builder()
-          .principal(usd('1000000'), ISSUE, MATURITY)
+          .principal(usd('1000000'), ISSUE, ISSUE, MATURITY)
+          .principalExchange('initial_and_final')
+          .amortization('none')
           .addFloatingWindow(ISSUE, MATURITY, floatingSpec)
           .build(market, CURVE_DATE)
       ),
@@ -241,8 +280,7 @@ const cases = {
       flows: schedule.getFlows(),
       coupons: schedule.coupons(),
       dates: schedule.dates(),
-      notional: schedule.getNotional(),
-      day_count: schedule.getDayCount(),
+      opening: schedule.getOpening(),
       meta: schedule.getMeta(),
     })),
   'schedule.outstanding_by_date': () => withBond((schedule) => schedule.outstandingByDate()),
@@ -252,51 +290,41 @@ const cases = {
       const flows = schedule.getFlows();
       return [
         json(
-          cashflows.CashFlowSchedule.fromFlows(
-            flows,
-            schedule.getNotional(),
-            '30_360',
-            schedule.getMeta()
-          )
+          cashflows.CashFlowSchedule.fromFlows(flows, schedule.getOpening(), schedule.getMeta())
         ),
         json(
-          cashflows.CashFlowSchedule.fromFlows(
-            flows.slice(1, 3),
-            cashflows.notionalPar(1000, 'USD'),
-            'act_365f'
-          )
+          cashflows.CashFlowSchedule.fromFlows(flows.slice(1, 3), null, {
+            representation: 'contractual',
+          })
         ),
       ];
     }),
   build_cashflow_schedule: () =>
     withMarket((market) => {
       const spec = {
-        notional: { initial: usd('1000000'), amort: 'none' },
+        notional: { initial: usd('1000000'), amort: 'none', opening_date: ISSUE },
+        principal_exchange: 'initial_and_final',
         issue_date: ISSUE,
         maturity: MATURITY,
         coupon_program: [{ kind: 'floating', spec: floatingSpec }],
       };
       return json(cashflows.buildCashflowSchedule(spec, market, CURVE_DATE));
     }),
-  dated_flows: () => withBond((schedule) => schedule.datedFlows()),
+  get_settlements: () => withBond((schedule) => schedule.getSettlements(ISSUE, true)),
   merge_cashflow_schedules: () =>
-    withBond((first) =>
+    withBond((schedule) =>
       withHandles(
         () => [
+          cashflows.CashFlowSchedule.fromFlows(schedule.getFlows(), null, {
+            representation: 'contractual',
+          }),
           cashflows.CashFlowSchedule.fromFlows(
             [{ date: '2025-06-30', amount: usd('1500'), kind: 'fee', accrual_factor: 0.0 }],
-            cashflows.notionalPar(1_000_000, 'USD'),
-            'act_360'
+            null,
+            { representation: 'contractual' }
           ),
         ],
-        (second) =>
-          json(
-            cashflows.mergeCashflowSchedules(
-              [first, second.toJson()],
-              cashflows.notionalPar(1_000_000, 'USD'),
-              '30_360'
-            )
-          )
+        (first, second) => json(cashflows.mergeCashflowSchedules([first, second.toJson()]))
       )
     ),
   // --- accrual -----------------------------------------------------------------
@@ -304,41 +332,17 @@ const cases = {
     withBond((schedule) =>
       withHandles(
         () => [
-          cashflows.AccrualIndex.build(schedule),
-          cashflows.AccrualIndex.build(schedule, {
-            ex_coupon: { days_before_coupon: 7, calendar_id: null },
-          }),
+          cashflows.AccrualIndex.build(schedule, 'USD', []),
+          cashflows.AccrualIndex.build(schedule, 'USD', ['2025-07-08', null, null, null]),
         ],
         (linear, withExCoupon) => ({
-          amount: cashflows.accruedInterestAmount(schedule, '2025-04-15'),
+          amount: cashflows.accruedInterest(schedule, '2025-04-15', 'USD', []),
           index_currency: linear.getCurrency(),
           index: ['2025-01-15', '2025-04-15', '2025-07-10', '2026-12-31'].map((date) =>
-            linear.accruedAt(date)
+            linear.getAccrued(date)
           ),
-          index_ex_coupon: ['2025-04-15', '2025-07-10'].map((date) => withExCoupon.accruedAt(date)),
-          ex_date_calendar_days: cashflows.exCouponRuleExDate(
-            { days_before_coupon: 7, calendar_id: null },
-            '2025-07-15'
-          ),
-          ex_date_business_days: cashflows.exCouponRuleExDate(
-            { days_before_coupon: 7, calendar_id: 'usny' },
-            '2025-07-15'
-          ),
-          // Ex-coupon date 2025-07-08 (calendar) / 2025-07-03 (USNY business days), inclusive.
-          is_ex_coupon: [
-            ['2025-07-07', null],
-            ['2025-07-08', null],
-            ['2025-07-09', null],
-            ['2025-07-15', null],
-            ['2025-07-02', 'usny'],
-            ['2025-07-03', 'usny'],
-            ['2025-07-07', 'usny'],
-          ].map(([settlement, calendar]) =>
-            cashflows.exCouponRuleIsExCoupon(
-              { days_before_coupon: 7, calendar_id: calendar },
-              '2025-07-15',
-              settlement
-            )
+          index_ex_coupon: ['2025-04-15', '2025-07-10'].map((date) =>
+            withExCoupon.getAccrued(date)
           ),
         })
       )
@@ -454,7 +458,7 @@ const cases = {
       cashflows.amortizationSpecPercentOfRemainingPerPeriod('0.1'),
       { linear_between: { start: '2025-07-15', end: '2027-01-15' } },
       { custom_principal: { items: [['2026-01-15', usd('250000')]] } },
-    ].map((amort) => cashflows.notionalNew(usd('1000000'), amort).amort),
+    ].map((amort) => cashflows.notionalNew(usd('1000000'), ISSUE, amort).amort),
   'specs.coupon_fee_floating': () => {
     // These wire-only coupon and fee variants have no constructor handles.
     // Decode the complete documents against the published bundled schemas.
@@ -465,7 +469,7 @@ const cases = {
     const fees = createWireCodec(cashflows.schema.get('fee_specs.schema.json', 'bundled'));
     const split = fixed.validator.parse({
       ...fixedSpec,
-      coupon_type: { split: { cash_fraction: '0.6', pik_fraction: '0.4' } },
+      coupon_type: { split: { cash_fraction: '0.6' } },
     }).coupon_type;
     const fixedFee = fees.validator.parse({ fixed: { date: '2025-03-01', amount: usd('25000') } });
     const periodicFee = fees.validator.parse({
@@ -477,8 +481,13 @@ const cases = {
         business_day_convention: 'modified_following',
         calendar_id: 'usny',
         stub: 'short_front',
+        accrual_basis: 'opening',
       },
     });
+    const term = floating.validator.parse({
+      ...floatingSpec,
+      rate_spec: { ...floatingSpec.rate_spec, index_day_count: 'act_360' },
+    }).rate_spec;
     const conventions = [
       { compounded_in_arrears: { lookback_days: 5 } },
       { compounded_with_observation_shift: { shift_days: 2 } },
@@ -489,7 +498,6 @@ const cases = {
           ...floatingSpec,
           rate_spec: {
             ...SOFR_RATE,
-            index_day_count: 'act_360',
             compounding,
           },
         }).rate_spec
@@ -499,18 +507,18 @@ const cases = {
       periodicFee.periodic_bp.base,
       fixedFee,
       periodicFee,
-      conventions[0].index_day_count,
+      term.index_day_count,
       ...conventions.map((rate) => rate.compounding),
     ];
   },
   'specs.notional': () => [
-    cashflows.notionalPar(1_000_000.005, 'USD'),
-    cashflows.notionalPar(5, 'JPY').initial.currency,
+    cashflows.notionalNew(usd('1000000.005'), ISSUE, 'none'),
+    cashflows.notionalNew({ amount: '5', currency: 'JPY' }, ISSUE, 'none').initial.currency,
   ],
   'specs.default_model': () => {
     const models = [
       cashflows.defaultModelSpecConstantCdr(0.03),
-      cashflows.defaultModelSpecSda(1.5),
+      cashflows.defaultModelSpecSdaAge(1.5),
       cashflows.defaultModelSpecConstantCdr(0.02),
       cashflows.defaultModelSpecVector(new Float64Array([0.01, 0.02, 0.04])),
       cashflows.defaultModelSpecCumulativeLoss([0.5, 1.5, 2.0], 0.4),
@@ -518,8 +526,10 @@ const cases = {
     ];
     return {
       models,
-      mdr: models.map((model) =>
-        [1, 12, 31, 90].map((month) => cashflows.defaultModelSpecMdr(model, month))
+      mdr: models.map((model, i) =>
+        [1, 12, 31, 90].map((month) =>
+          cashflows.defaultModelSpecMdr(model, month, [null, null, null, null, 1, 1][i])
+        )
       ),
     };
   },
@@ -528,7 +538,7 @@ const cases = {
       cashflows.prepaymentModelSpecConstantCpr(0.06),
       cashflows.prepaymentModelSpecPsa(1.5),
       cashflows.prepaymentModelSpecPsa(1.0),
-      cashflows.prepaymentModelSpecCmbsWithLockout(60, 0.1),
+      cashflows.prepaymentModelSpecLockout(60, 0.1),
       cashflows.prepaymentModelSpecAbs(0.015),
       cashflows.prepaymentModelSpecVector([0.02, 0.05, 0.08]),
     ];
@@ -540,34 +550,28 @@ const cases = {
     };
   },
   'specs.recovery_model': () => {
-    const flat = cashflows.recoveryModelSpecWithLag(0.4, 6);
-    const vector = cashflows.recoveryModelSpecWithSeverityVector(flat, [0.7, 0.6, 0.55]);
+    const flat = cashflows.recoveryModelSpecConstant(0.4, 6);
+    const vector = cashflows.recoveryModelSpecVector([0.7, 0.6, 0.55], 6);
     return {
       vector,
       recovery_rate: [flat, vector].map((model) =>
-        [1, 2, 3, 12].map((month) => cashflows.recoveryModelSpecRecoveryRate(model, month))
+        [1, 2, 3, 12].map((month) => cashflows.recoveryModelSpecGetRate(model, month))
       ),
     };
   },
   // --- fixings -----------------------------------------------------------------
   materialize_fixings: () =>
-    withMarket((market) =>
-      withHandles(
-        () => [
-          market.withPublishedFixings('2025-01-02', ['USD-SOFR']),
-          cashflows.CashFlowSchedule.fromFlows([], cashflows.notionalPar(1, 'USD'), 'act_360', {
-            projected_fixings: [{ series_id: 'FIXING:USD-SOFR', date: '2025-01-03', value: 0.03 }],
-            representation: 'contractual',
-            calendar_ids: [],
-            commitment: null,
-          }),
-        ],
-        (postReleaseMarket, schedule) =>
-          json(
-            cashflows.materializeFixings(postReleaseMarket, [schedule], '2025-01-02', '2025-01-06')
-          ).series
-      )
-    ),
+    withMarket((market) => {
+      market.insertSeries(new core.ScalarTimeSeries('FIXING:USD-SOFR', [], 'step', 'error'));
+      const row = {
+        index_id: 'USD-SOFR',
+        date: '2025-01-03',
+        value: 0.03,
+        as_of: '2025-01-02',
+        source: 'USD-OIS',
+      };
+      return json(cashflows.materializeFixings(market, [['USD-SOFR', '2025-01-03']], [row])).series;
+    }),
 };
 
 const parity = JSON.parse(readFileSync(PARITY, 'utf8'));
@@ -580,6 +584,16 @@ for (const [name, compute] of Object.entries(cases)) {
   });
 }
 
+test('prepayment benchmarks retain small positive survival at exact boundaries', () => {
+  // CASHFLOWS-010 exact binary64 survival and loan-count references.
+  const psa = cashflows.prepaymentModelSpecPsa(45.45454545454545);
+  assert.ok(Math.abs(cashflows.prepaymentModelSpecSmm(psa, 11) - 0.9582037309389736) <= 2e-15);
+  assert.equal(cashflows.absToSmm(2.3283064370807974e-10, 4294967295), 0.9999999997671694);
+  assert.throws(() => cashflows.prepaymentModelSpecSmm(psa, 0), kind('validation', /month/));
+  const tiny = cashflows.prepaymentModelSpecConstantCpr(Number.MIN_VALUE);
+  assert.throws(() => cashflows.prepaymentModelSpecSmm(tiny, 1), kind('computation', /mortality/));
+});
+
 test('balances, fixings and aggregation totals of the fixed bond', () => {
   assert.deepEqual(cases['schedule.outstanding_by_date'](), [
     { date: ISSUE, amount: usd('1000000') },
@@ -590,7 +604,16 @@ test('balances, fixings and aggregation totals of the fixed bond', () => {
     payment: '2025-09-02',
     amount: usd('2062500'),
   });
-  assert.deepEqual(cases.materialize_fixings()[0].observations, [['2025-01-03', 0.03]]);
+  assert.deepEqual(cases.materialize_fixings()[0].observations, []);
+  assert.deepEqual(cases.materialize_fixings()[0].model_fixings, [
+    {
+      index_id: 'USD-SOFR',
+      date: '2025-01-03',
+      value: 0.03,
+      as_of: '2025-01-02',
+      source: 'USD-OIS',
+    },
+  ]);
   const aggregation = cases.aggregation();
   assert.deepEqual(aggregation.checked, usd('150.25'));
   assert.deepEqual(aggregation.get_amount, [{ amount: '75', currency: 'EUR' }, null]);
@@ -619,9 +642,32 @@ test('accrual index uses contractual 30/360 day counts and seven-day ex-coupon p
       assert.ok(Math.abs(Number(rows[index].amount) - expected) < 1e-8);
     }
   }
-  assert.equal(result.ex_date_calendar_days, '2025-07-08');
-  assert.equal(result.ex_date_business_days, '2025-07-03');
-  assert.deepEqual(result.is_ex_coupon, [false, true, true, false, false, true, true]);
+});
+
+test('payment steps reject duplicates atomically and retain the base split', () => {
+  const program = cashflows.CashFlowSchedule.builder()
+    .principal(usd('1000000'), ISSUE, ISSUE, MATURITY)
+    .principalExchange('initial_and_final')
+    .amortization('none')
+    .fixedCf({ ...fixedSpec, coupon_type: 'pik' });
+  try {
+    const cut = '2026-01-15';
+    assert.throws(
+      () =>
+        program.paymentSplitsUntil([
+          [cut, 'cash'],
+          [cut, 'pik'],
+        ]),
+      kind('validation', /dates must be strictly increasing/)
+    );
+    const rows = json(program.paymentSplitsUntil([[cut, 'cash']]).build()).flows;
+    assert.deepEqual(
+      rows.map((flow) => flow.kind),
+      ['notional', 'fixed', 'fixed', 'pik', 'pik', 'notional']
+    );
+  } finally {
+    program.free();
+  }
 });
 
 test('projected coupons match independent USD-SOFR-3M amounts through both builders', () => {
@@ -675,18 +721,14 @@ const kind = (expected, pattern) => (error) => {
   return true;
 };
 
-test('split coupons take exact shares that sum to one', () => {
-  assert.deepEqual(cashflows.couponTypeSplit('0.6', '0.4'), {
-    split: { cash_fraction: '0.6', pik_fraction: '0.4' },
+test('split coupons take one exact cash share', () => {
+  assert.deepEqual(cashflows.couponTypeSplit('0.6'), {
+    split: { cash_fraction: '0.6' },
   });
-  for (const [cash, pik] of [
-    ['0.6', '0.5'],
-    ['1.25', '-0.25'],
-    ['0.5', '0.4999999999999999999999999999'],
-  ]) {
-    assert.throws(() => cashflows.couponTypeSplit(cash, pik), kind('validation', /cash and PIK/));
+  for (const cash of ['1.25', '-0.5', '1.0000000000000000000000000001']) {
+    assert.throws(() => cashflows.couponTypeSplit(cash), { kind: 'validation' });
   }
-  assert.throws(() => cashflows.couponTypeSplit(0.5, '0.5'), kind('invalid_type', /cashFraction/));
+  assert.throws(() => cashflows.couponTypeSplit(0.5), kind('invalid_type', /cashFraction/));
 });
 
 test('per-period amortization uses exact fractions on both input paths', () => {
@@ -713,12 +755,17 @@ test('per-period amortization uses exact fractions on both input paths', () => {
 });
 
 test('standalone validation and funded balloons use exact principal', () => {
-  assert.throws(() => cashflows.notionalPar(-1, 'USD'), kind('validation', /non-negative/));
-  assert.deepEqual(cashflows.notionalNew(usd('100')), cashflows.notionalPar(100, 'USD'));
-  const exact = cashflows.notionalNew(usd('9007199254740992'), {
-    linear_to: { final_notional: usd('9007199254740993') },
-  });
-  assert.throws(() => cashflows.notionalValidate(exact), kind('validation', /cannot exceed/));
+  assert.throws(
+    () => cashflows.notionalNew(usd('-1'), ISSUE, 'none'),
+    kind('validation', /non-negative/)
+  );
+  assert.throws(
+    () =>
+      cashflows.notionalNew(usd('9007199254740992'), ISSUE, {
+        linear_to: { final_notional: usd('9007199254740993') },
+      }),
+    kind('validation', /cannot exceed/)
+  );
 
   const funded = (target) =>
     withHandles(
@@ -726,11 +773,13 @@ test('standalone validation and funded balloons use exact principal', () => {
       (builder) =>
         json(
           builder
-            .principal(usd('100'), ISSUE, '2025-07-15')
+            .principal(usd('100'), ISSUE, ISSUE, '2025-07-15')
+            .principalExchange('initial_and_final')
             .addPrincipalEvent({
               date: '2025-03-15',
               payment_date: '2025-03-17',
               delta: usd('1'),
+              cash: usd('-1'),
               kind: 'notional',
             })
             .fixedCf(fixedSpec)
@@ -743,13 +792,13 @@ test('standalone validation and funded balloons use exact principal', () => {
   assert.throws(() => funded('200'), kind('validation', /final_notional/));
 });
 
-test('capped revolving settlement is signed', () => {
+test('revolving settlement is literal and overdrafts fail', () => {
   const event = {
     date: '2025-06-15',
     payment_date: '2025-06-17',
     kind: 'revolving_repayment',
-    delta: usd('-150'),
-    cap_to_outstanding: true,
+    delta: usd('-100'),
+    cash: usd('102'),
   };
   const schedule = (overrides) =>
     withHandles(
@@ -757,14 +806,17 @@ test('capped revolving settlement is signed', () => {
       (builder) =>
         json(
           builder
-            .principal(usd('100'), ISSUE, MATURITY)
+            .principal(usd('100'), ISSUE, ISSUE, MATURITY)
+            .principalExchange('initial_and_final')
+            .amortization('none')
             .addPrincipalEvent({ ...event, ...overrides })
             .build()
         )
     );
   for (const [override, expected] of [
-    [{}, '100'],
-    [{ settlement_cash: usd('90') }, '90'],
+    [{}, '102'],
+    [{ cash: usd('90') }, '90'],
+    [{ cash: usd('-150') }, '-150'],
   ]) {
     const row = schedule(override).flows.find((f) => f.kind === event.kind);
     assert.equal(row.principal_date, event.date);
@@ -772,20 +824,68 @@ test('capped revolving settlement is signed', () => {
     assert.deepEqual(row.principal_delta, usd('-100'));
     assert.deepEqual(row.amount, usd(expected));
   }
-  assert.throws(() => schedule({ cash: usd('-150') }), kind('validation', /unknown field/));
   assert.throws(
     () => schedule({ settlement_cash: usd('-150') }),
-    kind('validation', /settlement_cash/)
+    kind('validation', /unknown field/)
   );
-  assert.throws(
-    () => schedule({ kind: 'pre_payment', delta: usd('50') }),
-    kind('validation', /delta <= 0/)
+  assert.throws(() => schedule({ delta: usd('-150') }), kind('validation', /negative/));
+  assert.deepEqual(
+    schedule({ kind: 'pre_payment', delta: usd('50') }).flows.at(-1).amount,
+    usd('150')
   );
+});
+
+test('same-day movements close together and preserve each settlement', () => {
+  const repayment = {
+    date: '2025-06-15',
+    payment_date: '2025-06-18',
+    kind: 'revolving_repayment',
+    delta: usd('-75'),
+    cash: usd('77'),
+  };
+  const draw = {
+    date: '2025-06-15',
+    payment_date: '2025-06-16',
+    kind: 'revolving_draw',
+    delta: usd('50'),
+    cash: usd('-49'),
+  };
+  for (const [first, second] of [
+    [repayment, draw],
+    [draw, repayment],
+  ]) {
+    withHandles(
+      () => [cashflows.CashFlowSchedule.builder()],
+      (builder) => {
+        builder
+          .principal(usd('50'), ISSUE, ISSUE, MATURITY)
+          .principalExchange('initial_and_final')
+          .amortization('none');
+        const invalid = { ...first };
+        delete invalid.cash;
+        assert.throws(
+          () => builder.addPrincipalEvent(invalid),
+          kind('validation', /missing field .*cash/)
+        );
+        const rows = json(builder.addPrincipalEvent(first).addPrincipalEvent(second).build()).flows;
+        assert.deepEqual(
+          rows.map((f) => [f.kind, f.amount.amount, f.principal_delta.amount]),
+          [
+            ['notional', '-50', '0'],
+            ['revolving_draw', '-49', '50'],
+            ['revolving_repayment', '77', '-75'],
+            ['notional', '25', '-25'],
+          ]
+        );
+      }
+    );
+  }
 });
 
 test('typed and spec schedule builders agree', () => {
   const spec = {
-    notional: { initial: usd('1000000'), amort: 'none' },
+    notional: { initial: usd('1000000'), amort: 'none', opening_date: ISSUE },
+    principal_exchange: 'initial_and_final',
     issue_date: ISSUE,
     maturity: MATURITY,
     coupon_program: [{ kind: 'fixed', spec: fixedSpec }],
@@ -796,14 +896,20 @@ test('typed and spec schedule builders agree', () => {
   withBond((schedule) => {
     assert.deepEqual(json(cashflows.CashFlowSchedule.fromJson(schedule.toJson())), built);
     assert.deepEqual(json(cashflows.CashFlowSchedule.fromJson(built)), built);
-    assert.equal(schedule.datedFlows().length, built.flows.length);
+    assert.equal(schedule.getSettlements(ISSUE, true).length, built.flows.length);
     assert.equal(schedule.validate(), undefined);
   });
 });
 
 test('builder setters update the receiver in place; build does not consume it', () => {
   const builder = cashflows.CashFlowSchedule.builder();
-  assert.equal(builder.principal(usd('1000'), ISSUE, MATURITY), builder);
+  assert.equal(
+    builder
+      .principal(usd('1000'), ISSUE, ISSUE, MATURITY)
+      .principalExchange('initial_and_final')
+      .amortization('none'),
+    builder
+  );
   // A rejected argument throws and leaves the builder usable.
   assert.throws(
     () =>
@@ -811,6 +917,7 @@ test('builder setters update the receiver in place; build does not consume it', 
         date: '2025-04-15',
         payment_date: '2025-04-17',
         delta: usd('-100'),
+        cash: usd('100'),
       }),
     kind('validation', /missing field `kind`/)
   );
@@ -827,16 +934,21 @@ test('builder and schedule errors are structured and Rust-owned', () => {
   assert.throws(() => empty.build(), kind('not_found', /call principal\(\) first/));
   empty.free();
   assert.throws(
-    () => cashflows.CashFlowSchedule.builder().principal(usd('1'), 'not-a-date', MATURITY),
+    () =>
+      cashflows.CashFlowSchedule.builder().principal(
+        usd('1'),
+        'not-a-date',
+        'not-a-date',
+        MATURITY
+      ),
     kind('validation', /date/i)
   );
   assert.throws(
     () =>
-      cashflows.CashFlowSchedule.builder().principal(
-        { amount: 1, currency: 'USD' },
-        ISSUE,
-        MATURITY
-      ),
+      cashflows.CashFlowSchedule.builder()
+        .principal({ amount: 1, currency: 'USD' }, ISSUE, ISSUE, MATURITY)
+        .principalExchange('initial_and_final')
+        .amortization('none'),
     kind('validation', /initial: invalid type/)
   );
   assert.throws(
@@ -848,7 +960,9 @@ test('builder and schedule errors are structured and Rust-owned', () => {
   assert.throws(
     () =>
       cashflows.CashFlowSchedule.builder()
-        .principal(usd('1000000'), ISSUE, MATURITY)
+        .principal(usd('1000000'), ISSUE, ISSUE, MATURITY)
+        .principalExchange('initial_and_final')
+        .amortization('none')
         .floatingCf(floatingSpec)
         .build(),
     kind('validation', /USD-SOFR-3M needs a market and an as_of date/)
@@ -858,7 +972,7 @@ test('builder and schedule errors are structured and Rust-owned', () => {
 test('spec functions validate through Rust and reject wrong host types', () => {
   // A wire value is a plain object or bare wire string; the same document as JSON text also works.
   assert.equal(
-    cashflows.notionalValidate(JSON.stringify(cashflows.notionalPar(100, 'USD'))),
+    cashflows.notionalValidate(JSON.stringify(cashflows.notionalNew(usd('100'), ISSUE, 'none'))),
     undefined
   );
   assert.equal(core.cfKindIsCoupon('"fixed"'), true);
@@ -890,17 +1004,21 @@ test('spec functions validate through Rust and reject wrong host types', () => {
       kind('validation', message)
     );
   }
-  assert.equal(cashflows.notionalValidate(cashflows.notionalPar(100, 'USD')), undefined);
+  assert.equal(
+    cashflows.notionalValidate(cashflows.notionalNew(usd('100'), ISSUE, 'none')),
+    undefined
+  );
   assert.throws(
     () =>
       cashflows.notionalValidate({
         initial: usd('100'),
+        opening_date: ISSUE,
         amort: { linear_to: { final_notional: usd('200') } },
       }),
     kind('validation', /cannot exceed initial notional/)
   );
   assert.equal(
-    cashflows.defaultModelSpecValidate({ curve: 'sda', speed_multiplier: 1 }),
+    cashflows.defaultModelSpecValidate({ curve: 'sda_age', speed_multiplier: 1 }),
     undefined
   );
   assert.throws(
@@ -915,9 +1033,12 @@ test('spec functions validate through Rust and reject wrong host types', () => {
     () => cashflows.prepaymentModelSpecValidate({ curve: 'abs', speed: 1.5 }),
     kind('validation', /abs|speed/i)
   );
-  assert.equal(cashflows.recoveryModelSpecValidate({ rate: 0.4, recovery_lag: 0 }), undefined);
+  assert.equal(
+    cashflows.recoveryModelSpecValidate({ curve: 'constant', rate: 0.4, lag_months: 0 }),
+    undefined
+  );
   assert.throws(
-    () => cashflows.recoveryModelSpecValidate({ rate: 1.4, recovery_lag: 0 }),
+    () => cashflows.recoveryModelSpecValidate({ curve: 'constant', rate: 1.4, lag_months: 0 }),
     kind('validation', /rate/)
   );
   assert.equal(
@@ -953,28 +1074,37 @@ test('spec functions validate through Rust and reject wrong host types', () => {
     kind('validation', /kind: unknown variant `coupon-ish`/)
   );
   assert.throws(
-    () => cashflows.defaultModelSpecMdr({ curve: 'constant', cdr: 0.02 }, 1.5),
-    kind('invalid_type', /^seasoningMonths: /)
+    () => cashflows.defaultModelSpecMdr({ curve: 'constant', cdr: 0.02 }, 1.5, null),
+    kind('invalid_type', /^month: /)
   );
   assert.throws(
     () => cashflows.CashFlowSchedule.builder().fee({ periodic_bp: { bp: '10' } }),
     kind('validation', /missing field `base`/)
   );
   assert.throws(
-    () => cashflows.notionalPar(100, 'usd!'),
-    kind('validation', /Invalid currency code "usd!"/)
+    () => cashflows.notionalNew({ amount: '100', currency: 'usd!' }, ISSUE, 'none'),
+    kind('validation', /currency|usd!/i)
   );
-  assert.throws(
-    () =>
-      cashflows.exCouponRuleExDate({ days_before_coupon: 400, calendar_id: null }, '2025-07-15'),
-    kind('validation', /366|days/)
-  );
+  withBond((schedule) => {
+    assert.throws(
+      () => cashflows.AccrualIndex.build(schedule, 'USD', ['2025-07-16', null, null, null]),
+      kind('validation', /first ex date/)
+    );
+    assert.throws(
+      () => cashflows.accruedInterest(schedule, '2025-04-15', 'EUR', []),
+      kind('validation', /currency/i)
+    );
+  });
   assert.throws(
     () => cashflows.cashTotal([{ date: '2025-01-01', amount: usd('1') }], 'EUR'),
     kind('validation', /currency/i)
   );
   assert.throws(
-    () => cashflows.aggregateByPeriod([], [periods[1], periods[0]]),
+    () =>
+      cashflows.aggregateByPeriod([], {
+        ...periods,
+        periods: [periods.periods[1], periods.periods[0]],
+      }),
     kind('validation', /sorted|order|overlap/i)
   );
   assert.throws(
@@ -992,13 +1122,13 @@ test('spec functions validate through Rust and reject wrong host types', () => {
     kind('validation', /takes cash rows/)
   );
   assert.throws(
-    () => cashflows.mergeCashflowSchedules('nope', cashflows.notionalPar(1, 'USD'), 'act_360'),
+    () => cashflows.mergeCashflowSchedules('nope'),
     kind('invalid_type', /^schedules: /)
   );
   withMarket((market) => {
     assert.throws(
-      () => cashflows.materializeFixings(market, [], '2025-01-06', '2025-01-02'),
-      kind('validation', /forward date window/)
+      () => cashflows.materializeFixings(market, [['UNCONFIGURED', '2025-01-03']], []),
+      kind('validation', /No fixing series/)
     );
   });
 });
@@ -1013,13 +1143,14 @@ test('CFCC-008: fromFlows validates every row in Rust', () => {
     rate: null,
     ...overrides,
   });
-  const notional = cashflows.notionalPar(1000, 'USD');
+  const opening = { opening_date: ISSUE, balance: usd('1000'), through_date: MATURITY };
+  const meta = { representation: 'contractual' };
   for (const [bad, pattern] of [
     [row({ accrual_factor: -1 }), /accrual_factor must be non-negative/],
     [row({ reset_date: '2025-08-01' }), /reset_date must not be after payment date/],
   ]) {
     assert.throws(
-      () => cashflows.CashFlowSchedule.fromFlows([bad], notional, 'act_360'),
+      () => cashflows.CashFlowSchedule.fromFlows([bad], opening, meta),
       kind('validation', pattern)
     );
   }
@@ -1032,74 +1163,66 @@ test('CFCC-008: fromFlows validates every row in Rust', () => {
   });
   const tracked = {
     flows: [repayment],
-    notional,
-    day_count: 'act_360',
-    meta: { calendar_ids: [] },
+    opening,
+    meta,
   };
   assert.throws(
-    () => cashflows.CashFlowSchedule.fromFlows([repayment], notional, 'act_360'),
+    () => cashflows.CashFlowSchedule.fromFlows([repayment], opening, meta),
     /repayments exceed/
   );
   assert.throws(() => cashflows.CashFlowSchedule.fromJson(tracked), /repayments exceed/);
   const untracked = cashflows.CashFlowSchedule.fromJson({
     ...tracked,
-    meta: { calendar_ids: [], untracked_principal: true },
+    opening: null,
   });
-  assert.equal(untracked.datedFlows().length, 1);
+  assert.equal(untracked.getSettlements('2025-07-15', true).length, 1);
   assert.throws(() => untracked.outstandingByDate(), /no tracked principal/);
   untracked.free();
-  assert.equal(
-    cashflows.CashFlowSchedule.fromFlows([row({})], notional, 'act_360').getFlows().length,
-    1
-  );
+  assert.equal(cashflows.CashFlowSchedule.fromFlows([row({})], opening, meta).getFlows().length, 1);
 });
 
 test('credit factories and raw wire queries reject invalid rates even beyond the query month', () => {
-  const lockout = { curve: 'cmbs_lockout', lockout_months: 60, post_lockout_cpr: 1.2 };
-  assert.throws(
-    () => cashflows.prepaymentModelSpecCmbsWithLockout(60, 1.2),
-    kind('validation', /annual/)
-  );
+  const lockout = { curve: 'lockout', lockout_months: 60, post_lockout_cpr: 1.2 };
+  assert.throws(() => cashflows.prepaymentModelSpecLockout(60, 1.2), kind('validation', /annual/));
   assert.throws(() => cashflows.prepaymentModelSpecSmm(lockout, 1), kind('validation', /annual/));
   for (const rates of [[], [0.1, -0.1]]) {
-    const prepay = { curve: 'vector', monthly_cpr: rates };
-    const defaults = { curve: 'vector', monthly_cdr: rates };
+    const prepay = { curve: 'vector', annual_cpr: rates };
+    const defaults = { curve: 'vector', annual_cdr: rates };
     assert.throws(
       () => cashflows.prepaymentModelSpecVector(rates),
-      kind('validation', /monthly_cpr/)
+      kind('validation', /annual_cpr/)
     );
     assert.throws(
       () => cashflows.prepaymentModelSpecSmm(prepay, 1),
-      kind('validation', /monthly_cpr/)
+      kind('validation', /annual_cpr/)
     );
-    assert.throws(() => cashflows.defaultModelSpecVector(rates), kind('validation', /monthly_cdr/));
+    assert.throws(() => cashflows.defaultModelSpecVector(rates), kind('validation', /annual_cdr/));
     assert.throws(
       () => cashflows.defaultModelSpecValidate(defaults),
-      kind('validation', /monthly_cdr/)
+      kind('validation', /annual_cdr/)
     );
     assert.throws(
-      () => cashflows.defaultModelSpecMdr(defaults, 1),
-      kind('validation', /monthly_cdr/)
+      () => cashflows.defaultModelSpecMdr(defaults, 1, null),
+      kind('validation', /annual_cdr/)
     );
     assert.throws(
-      () => cashflows.defaultModelSpecCumulativeDefaultFraction(defaults, 1),
-      kind('validation', /monthly_cdr/)
+      () => cashflows.defaultModelSpecGetTarget(defaults, 1),
+      kind('validation', /annual_cdr/)
     );
-    const flat = cashflows.recoveryModelSpecWithLag(0.4, 6);
     assert.throws(
-      () => cashflows.recoveryModelSpecWithSeverityVector(flat, rates),
-      kind('validation', /severity_vector/)
+      () => cashflows.recoveryModelSpecVector(rates, 6),
+      kind('validation', /severity_by_month/)
     );
   }
-  assert.throws(() => cashflows.defaultModelSpecSda(167), kind('validation', /CDR/));
+  assert.throws(() => cashflows.defaultModelSpecSdaAge(167), kind('validation', /CDR/));
   assert.throws(() => cashflows.defaultModelSpecConstantCdr(true), kind('invalid_type', /cdr/));
   assert.throws(
-    () => cashflows.recoveryModelSpecWithLag(0.4, -1),
-    kind('invalid_type', /recoveryLag/)
+    () => cashflows.recoveryModelSpecConstant(0.4, -1),
+    kind('invalid_type', /lagMonths/)
   );
   assert.throws(
     () => cashflows.prepaymentModelSpecVector(['0.5']),
-    kind('invalid_type', /monthlyCpr/)
+    kind('invalid_type', /annualCpr/)
   );
 });
 
@@ -1113,27 +1236,25 @@ test('CFCC-010: overnight classification and default-model survival helpers come
   assert.throws(() =>
     cashflows.defaultModelSpecMdr(
       { curve: 'timing', cumulative_default_rate: 0.1, annual_pct: [100] },
+      1,
       1
     )
   );
   assert.throws(
-    () => cashflows.defaultModelSpecMdr({ ...timing, annual_pct: [100] }, 1),
+    () => cashflows.defaultModelSpecMdr({ ...timing, annual_pct: [100] }, 1, 1),
     /annual_pct/
   );
-  assert.ok(
-    Math.abs(cashflows.defaultModelSpecCumulativeDefaultFraction(timing, 12) - 0.05) < 1e-12
-  );
+  assert.ok(Math.abs(cashflows.defaultModelSpecGetTarget(timing, 12) - 0.05) < 1e-12);
   assert.equal(
-    cashflows.defaultModelSpecCumulativeDefaultFraction({ curve: 'constant', cdr: 0.02 }, 12),
+    cashflows.defaultModelSpecGetTarget({ curve: 'constant', cdr: 0.02 }, 12),
     undefined
   );
   assert.ok(
-    cashflows.defaultModelSpecMdrWithSurvival(timing, 6, 0.5) >
-      cashflows.defaultModelSpecMdr(timing, 6)
+    cashflows.defaultModelSpecMdr(timing, 6, 0.5) > cashflows.defaultModelSpecMdr(timing, 6, 1)
   );
   assert.throws(
-    () => cashflows.defaultModelSpecMdrWithSurvival(timing, 6, -1),
-    kind('validation', /surviving_balance_fraction/)
+    () => cashflows.defaultModelSpecMdr(timing, 6, -1),
+    kind('validation', /available_fraction/)
   );
 });
 
@@ -1143,7 +1264,9 @@ test('explicit observation cutoff requires and consumes post-anchor fixings', ()
   spec.rate_spec.spread_bp = '0';
   const builder = () =>
     cashflows.CashFlowSchedule.builder()
-      .principal(usd('1000000'), ISSUE, '2026-01-15')
+      .principal(usd('1000000'), ISSUE, ISSUE, '2026-01-15')
+      .principalExchange('initial_and_final')
+      .amortization('none')
       .floatingCf(spec);
   assert.throws(() => builder().build(market, '2025-02-01'), /fixing|FIXING/);
   market.insertSeries(
@@ -1169,20 +1292,28 @@ test('annual ICMA stub respects the contractual February roll', () => {
     [true, '2024-02-29', 8328767.123287671],
   ]) {
     const schedule = cashflows.CashFlowSchedule.builder()
-      .principal(usd('100000000'), '2024-06-30', '2027-02-28')
+      .principal(usd('100000000'), '2024-06-30', '2024-06-30', '2027-02-28')
+      .principalExchange('initial_and_final')
+      .amortization('none')
       .fixedCf({
         ...fixedSpec,
         rate: '0.05',
-        frequency: { count: 1, unit: 'years' },
-        day_count: 'act_act_isma',
-        business_day_convention: 'unadjusted',
-        stub: 'long_front',
-        end_of_month: endOfMonth,
+        coupon_type: 'cash',
+        schedule: {
+          frequency: { count: 1, unit: 'years' },
+          day_count: 'act_act_isma',
+          business_day_convention: 'unadjusted',
+          stub: 'long_front',
+          grid: endOfMonth ? 'end_of_month' : 'natural',
+          adjust_accrual_dates: false,
+        },
       })
       .build();
-    const stub = json(schedule).flows.find((flow) => flow.kind === 'stub');
-    assert.deepEqual(stub.accrual.nominal_dates, [nominalStart, '2025-02-28', '2026-02-28']);
-    assert.equal(stub.accrual.context.coupon_period, null);
+    const { flows, meta } = json(schedule);
+    const stub = flows.find((flow) => flow.kind === 'stub');
+    const parent = meta.coupon_calculations.find((coupon) => coupon.is_stub);
+    assert.deepEqual(parent.accrual.nominal_dates, [nominalStart, '2025-02-28', '2026-02-28']);
+    assert.equal(parent.accrual.context.coupon_period, null);
     assert.ok(Math.abs(Number(stub.amount.amount) - expectedAmount) < 0.005);
   }
 });
@@ -1194,19 +1325,18 @@ test('accrual nets signed components before proration', () => {
     [['-0.30', '0.10', '0.20'], 0],
   ]) {
     const flows = amounts.map((amount) => ({ ...coupon, amount: usd(amount) }));
-    const schedule = cashflows.CashFlowSchedule.fromFlows(
-      flows,
-      cashflows.notionalPar(1000, 'USD'),
-      '30_360'
-    );
+    const schedule = cashflows.CashFlowSchedule.fromFlows(flows, null, {
+      representation: 'contractual',
+    });
     withHandles(
-      () => [schedule, cashflows.AccrualIndex.build(schedule)],
+      () => [schedule, cashflows.AccrualIndex.build(schedule, 'USD', [])],
       (_, index) => {
         assert.equal(
-          Number(cashflows.accruedInterestAmount(schedule, '2025-04-15').amount),
+          Number(cashflows.accruedInterest(schedule, '2025-04-15', 'USD', []).amount),
           expected
         );
-        assert.equal(Number(index.accruedAt('2025-04-15').amount), expected);
+        assert.equal(Number(index.getAccrued('2025-04-15').amount), expected);
+        assert.deepEqual(index.getAccruedAfterPayments('2025-04-15', '2025-07-15'), usd('0'));
       }
     );
   }
@@ -1224,11 +1354,14 @@ test('historical coupons retain the contractual index across projection curves',
     const terms = structuredClone(floatingSpec);
     Object.assign(terms.rate_spec, {
       index_id: 'CONTRACT',
+      index_day_count: 'act_360',
       forward_curve_id: projection,
       spread_bp: '0',
     });
     const schedule = cashflows.CashFlowSchedule.builder()
-      .principal(usd('100000000'), ISSUE, '2025-04-15')
+      .principal(usd('100000000'), ISSUE, ISSUE, '2025-04-15')
+      .principalExchange('initial_and_final')
+      .amortization('none')
       .floatingCf(terms)
       .build(market, '2025-02-01');
     return json(schedule).flows.find((row) => row.kind === 'floating');
@@ -1236,4 +1369,21 @@ test('historical coupons retain the contractual index across projection curves',
   assert.throws(() => coupon('PROXY'), /CONTRACT/);
   market.insertSeries(fixing('CONTRACT', 0.04));
   for (const id of [curve.id, 'PROXY']) assert.equal(Number(coupon(id).amount.amount), 1000000);
+});
+
+test('default targets require explicit capacity and primary severity survives rounding', () => {
+  const target = cashflows.defaultModelSpecTiming(1, [Number.MIN_VALUE, 1]);
+  assert.throws(() => cashflows.defaultModelSpecMdr(target, 1, null));
+  assert.throws(() => cashflows.defaultModelSpecMdr(target, 1, 0));
+  assert.throws(() => cashflows.defaultModelSpecGetTarget(target, 1));
+  assert.equal(cashflows.defaultModelSpecMdr(target, 1, Number.MIN_VALUE), 0.08333333333333333);
+  const flat = cashflows.defaultModelSpecConstantCdr(0.04);
+  assert.throws(() => cashflows.defaultModelSpecMdr(flat, 1));
+  assert.throws(() => cashflows.defaultModelSpecMdr(flat, 1, 1));
+  const spec = cashflows.recoveryModelSpecVector([1e-17, 0.75], 4294967295);
+  assert.equal(cashflows.recoveryModelSpecGetRate(spec, 1), 1);
+  assert.equal(cashflows.recoveryModelSpecGetSeverity(spec, 1), 1e-17);
+  assert.equal(cashflows.recoveryModelSpecGetRate(spec, 12), 0.25);
+  assert.equal(cashflows.recoveryModelSpecGetLagMonths(spec), 4294967295);
+  assert.throws(() => cashflows.recoveryModelSpecGetRate({ ...spec, rate: 0.5 }, 1));
 });

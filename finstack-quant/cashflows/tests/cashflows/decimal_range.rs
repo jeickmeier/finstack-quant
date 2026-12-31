@@ -5,9 +5,9 @@
 //! Expected values come from an offline exact-rational worksheet: divide or
 //! multiply, round half-even to 12 places, and carry the balance forward.
 use finstack_quant_cashflows::CashflowScheduleBuildSpec;
-use finstack_quant_cashflows::accrual::{AccrualConfig, accrued_interest_amount};
+use finstack_quant_cashflows::accrual::accrued_interest;
 use finstack_quant_cashflows::aggregation::{aggregate_by_period, cash_total};
-use finstack_quant_cashflows::builder::{CashFlowSchedule, Notional, merge_cashflow_schedules};
+use finstack_quant_cashflows::builder::{CashFlowSchedule, merge_cashflow_schedules};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, build_periods};
@@ -44,17 +44,23 @@ fn linear_loan() -> Loan {
 
 fn build(loan: Loan, coupon_type: Value) -> CashFlowSchedule {
     serde_json::from_value::<CashflowScheduleBuildSpec>(json!({
-        "notional": {"initial": {"amount": loan.amount, "currency": "USD"}, "amort": loan.amort},
+        "notional": {"initial": {"amount": loan.amount, "currency": "USD"}, "amort": loan.amort, "opening_date": "2025-01-15"},
+        "principal_exchange": "initial_and_final",
         "issue_date": "2025-01-15",
         "maturity": loan.maturity,
         "principal_events": loan.events,
         "coupon_program": [{"kind": "fixed", "spec": {
             "coupon_type": coupon_type,
             "rate": loan.rate,
-            "frequency": {"count": loan.months, "unit": "months"},
-            "day_count": loan.day_count,
-            "business_day_convention": "unadjusted",
-            "calendar_id": "weekends_only",
+            "schedule": {
+              "frequency": {"count": loan.months, "unit": "months"},
+              "day_count": loan.day_count,
+              "business_day_convention": "unadjusted",
+              "calendar_id": "weekends_only",
+              "stub": "short_front",
+              "grid": "natural",
+              "adjust_accrual_dates": false
+            },
         }}],
     }))
     .expect("valid spec")
@@ -199,7 +205,7 @@ fn a_draw_between_linear_installments_replays_to_zero() {
         events: json!([{
             "date": "2025-05-01",
             "payment_date": "2025-05-01",
-            "delta": {"amount": "422817", "currency": "USD"},
+            "cash": {"amount": "-422817", "currency": "USD"}, "delta": {"amount": "422817", "currency": "USD"},
             "kind": "notional",
         }]),
         ..linear_loan()
@@ -220,7 +226,7 @@ fn a_draw_between_linear_installments_replays_to_zero() {
 }
 
 #[test]
-fn merged_linear_loans_replay_to_zero() {
+fn linear_loans_replay_separately_to_zero() {
     let quarterly = |amount| {
         cash_loan(Loan {
             amount,
@@ -228,27 +234,23 @@ fn merged_linear_loans_replay_to_zero() {
             ..linear_loan()
         })
     };
-    let merged = merge_cashflow_schedules(
-        [quarterly("1000000"), quarterly("2000000")],
-        Notional::par(3_000_000.0, Currency::USD).expect("combined notional"),
-        DayCount::Thirty360,
-    )
-    .expect("schedules merge");
-    let principal = repayments(&merged);
-    assert_eq!(principal.len(), 24);
-    let mut last_date = principal[22..].to_vec();
-    last_date.sort();
-    assert_eq!(
-        last_date,
-        [dec!(83333.333333333337), dec!(166666.666666666663)]
-    );
-    assert_eq!(final_balance(&merged), Money::zero(Currency::USD));
+    let loans = [quarterly("1000000"), quarterly("2000000")];
+    for (loan, final_principal) in loans
+        .iter()
+        .zip([dec!(83333.333333333337), dec!(166666.666666666663)])
+    {
+        let principal = repayments(loan);
+        assert_eq!(principal.len(), 12);
+        assert_eq!(principal.last(), Some(&final_principal));
+        assert_eq!(final_balance(loan), Money::zero(Currency::USD));
+    }
+    assert!(merge_cashflow_schedules(loans).is_err());
 }
 
 #[test]
-fn accrued_interest_sums_split_coupon_rows_with_one_rounding() {
+fn accrued_interest_uses_one_parent_amount_after_a_prepayment() {
     // Level-pay loan at 6%, 100,000 prepaid on 2026-02-02. The coupon paid on
-    // 2026-04-15 is two 30/360 rows (17 and 73 days); 16 of 90 days have run.
+    // 2026-04-15 covers two 30/360 balance intervals (17 and 73 days); 16 of 90 days have run.
     let schedule = cash_loan(Loan {
         amort: json!({"level_payment": {}}),
         rate: "0.06",
@@ -257,14 +259,18 @@ fn accrued_interest_sums_split_coupon_rows_with_one_rounding() {
         events: json!([{
             "date": "2026-02-02",
             "payment_date": "2026-02-02",
-            "delta": {"amount": "-100000", "currency": "USD"},
+            "cash": {"amount": "100000", "currency": "USD"}, "delta": {"amount": "-100000", "currency": "USD"},
             "kind": "pre_payment",
         }]),
         ..linear_loan()
     });
-    let accrued =
-        accrued_interest_amount(&schedule, date!(2026 - 01 - 31), &AccrualConfig::default())
-            .expect("accrued interest");
+    let accrued = accrued_interest(
+        &schedule,
+        date!(2026 - 01 - 31),
+        finstack_quant_core::currency::Currency::USD,
+        &[],
+    )
+    .expect("accrued interest");
     assert!(
         (accrued.amount() - 1_978.599_365_455_136_4).abs() < 1e-8,
         "{accrued}"
@@ -283,7 +289,7 @@ fn period_totals_round_once_when_the_exact_sum_needs_more_digits() {
             maturity: "2030-01-15",
             ..linear_loan()
         },
-        json!({"split": {"cash_fraction": "0.5", "pik_fraction": "0.5"}}),
+        json!({"split": {"cash_fraction": "0.5"}}),
     );
     let flows: Vec<(Date, Money)> = schedule
         .get_flows()
@@ -308,7 +314,7 @@ fn period_totals_round_once_when_the_exact_sum_needs_more_digits() {
     let by_year = aggregate_by_period(&flows, &years).expect("yearly totals");
     let yearly = years
         .iter()
-        .filter_map(|year| by_year.get_period(year.get_id()))
+        .filter_map(|year| by_year.get_period(year.get_id()).expect("in plan"))
         .map(|totals| totals[&Currency::USD]);
     let recombined = Money::zero(Currency::USD).checked_sum(yearly).expect("sum");
     assert!(
@@ -318,14 +324,14 @@ fn period_totals_round_once_when_the_exact_sum_needs_more_digits() {
 }
 
 fn half_pik() -> Value {
-    json!({"split": {"cash_fraction": "0.5", "pik_fraction": "0.5"}})
+    json!({"split": {"cash_fraction": "0.5"}})
 }
 
 fn draw(day: &str, amount: &str) -> Value {
     json!([{
         "date": day,
         "payment_date": day,
-        "delta": {"amount": amount, "currency": "USD"},
+        "cash": {"amount": "0", "currency": "USD"}, "delta": {"amount": amount, "currency": "USD"},
         "kind": "notional",
     }])
 }
@@ -475,14 +481,14 @@ fn a_draw_after_capitalized_interest_replays_to_zero() {
         );
         let posted = capitalized(&schedule);
         // Twelve quarters; the draw splits one coupon into two balance intervals.
-        assert_eq!(posted.len(), 13);
+        assert_eq!(posted.len(), 12);
         assert!(posted.iter().all(|pik| pik.scale() <= 12), "{posted:?}");
         assert_eq!(final_balance(&schedule), Money::zero(Currency::USD));
     }
 }
 
 #[test]
-fn merged_loans_that_capitalize_interest_replay_to_zero() {
+fn loans_that_capitalize_interest_replay_separately_to_zero() {
     let quarterly = |amount, rate| {
         build(
             Loan {
@@ -512,14 +518,11 @@ fn merged_loans_that_capitalize_interest_replay_to_zero() {
             .amount_decimal();
         assert!((redeemed - expected).abs() < dec!(0.00000001), "{redeemed}");
     }
-    let merged = merge_cashflow_schedules(
-        loans,
-        Notional::par(8_000_000.0, Currency::USD).expect("combined notional"),
-        DayCount::Act360,
-    )
-    .expect("schedules merge");
-    assert_eq!(capitalized(&merged).len(), 48);
-    assert_eq!(final_balance(&merged), Money::zero(Currency::USD));
+    for loan in &loans {
+        assert_eq!(capitalized(loan).len(), 24);
+        assert_eq!(final_balance(loan), Money::zero(Currency::USD));
+    }
+    assert!(merge_cashflow_schedules(loans).is_err());
 }
 
 #[test]
@@ -551,8 +554,10 @@ fn a_supplied_deferral_of_the_whole_rounded_coupon_leaves_no_cash() {
 fn floating_loan(curve: ForwardCurve, compounding: &Value, coupon_type: Value) -> CashFlowSchedule {
     let index = curve.id().to_string();
     let market = MarketContext::new().insert(curve).expect("market");
+    let application = (compounding != "simple").then_some("daily");
     serde_json::from_value::<CashflowScheduleBuildSpec>(json!({
-        "notional": {"initial": {"amount": "1000000", "currency": "USD"}, "amort": "none"},
+        "notional": {"initial": {"amount": "1000000", "currency": "USD"}, "amort": "none", "opening_date": "2025-01-15"},
+        "principal_exchange": "initial_and_final",
         "issue_date": "2025-01-15",
         "maturity": "2028-01-15",
         "principal_events": draw("2027-02-20", "25000000"),
@@ -562,14 +567,18 @@ fn floating_loan(curve: ForwardCurve, compounding: &Value, coupon_type: Value) -
                 "index_id": index,
                 "forward_curve_id": index,
                 "spread_bp": "375",
-                "reset_frequency": {"count": 3, "unit": "months"},
+                "gearing": "1", "gearing_includes_spread": true, "overnight_index_constraints": application,
                 "reset_lag_days": 0,
-                "compounding": compounding,
+                "compounding": compounding},
+            "schedule": {
+              "frequency": {"count": 3, "unit": "months"},
+              "day_count": "act_360",
+              "business_day_convention": "unadjusted",
+              "calendar_id": "weekends_only",
+              "stub": "short_front",
+              "grid": "natural",
+              "adjust_accrual_dates": false
             },
-            "frequency": {"count": 3, "unit": "months"},
-            "day_count": "act_360",
-            "business_day_convention": "unadjusted",
-            "calendar_id": "weekends_only",
         }}],
     }))
     .expect("valid spec")
@@ -580,7 +589,7 @@ fn floating_loan(curve: ForwardCurve, compounding: &Value, coupon_type: Value) -
 #[test]
 fn floating_capitalized_interest_keeps_twelve_places() {
     for (index, compounding) in [
-        ("USD-SOFR-3M", Value::Null),
+        ("USD-SOFR-3M", json!("simple")),
         (
             "USD-SOFR",
             json!({"compounded_in_arrears": {"lookback_days": 0}}),
@@ -595,13 +604,15 @@ fn floating_capitalized_interest_keeps_twelve_places() {
         for schedule in [&split, &loan(json!("pik"))] {
             let posted = capitalized(schedule);
             // The draw splits the ninth coupon into two balance intervals.
-            assert_eq!(posted.len(), 13, "{index}");
+            assert_eq!(posted.len(), 12, "{index}");
             assert!(posted.iter().all(|pik| pik.scale() <= 12), "{posted:?}");
             assert_eq!(final_balance(schedule), Money::zero(Currency::USD));
         }
         // The first coupon has the same balance whatever its settlement.
         assert_eq!(
-            cash_coupons(&split)[0] + capitalized(&split)[0],
+            split.get_meta().coupon_calculations[0]
+                .total
+                .amount_decimal(),
             cash_coupons(&loan(json!("cash")))[0],
             "{index}"
         );
@@ -614,7 +625,9 @@ fn a_fixed_payment_capitalizes_its_shortfall_to_twelve_places() {
     // applies in 2026. 25,000,000 is drawn in 2027.
     let loan = |policy: &str| {
         serde_json::from_value::<CashflowScheduleBuildSpec>(json!({
+            "principal_exchange": "initial_and_final",
             "notional": {
+                "opening_date": "2025-01-15",
                 "initial": {"amount": "1000000", "currency": "USD"},
                 "amort": {"level_payment": {"amortization_periods": 120, "reset_policy": policy}},
             },
@@ -625,10 +638,15 @@ fn a_fixed_payment_capitalizes_its_shortfall_to_twelve_places() {
                 "coupon_type": "cash",
                 "initial_rate": "0.03",
                 "step_schedule": [["2026-01-15", "0.11"], ["2027-01-15", "0.03"]],
-                "frequency": {"count": 3, "unit": "months"},
-                "day_count": "act_360",
-                "business_day_convention": "unadjusted",
-                "calendar_id": "weekends_only",
+                "schedule": {
+                  "frequency": {"count": 3, "unit": "months"},
+                  "day_count": "act_360",
+                  "business_day_convention": "unadjusted",
+                  "calendar_id": "weekends_only",
+                  "stub": "short_front",
+                  "grid": "natural",
+                  "adjust_accrual_dates": false
+                },
             }}],
         }))
         .expect("valid spec")
@@ -654,7 +672,9 @@ fn a_fixed_payment_capitalizes_its_shortfall_to_twelve_places() {
 fn an_undrawn_fee_needs_a_nonnegative_commitment() {
     let build = |commitment: &str| {
         serde_json::from_value::<CashflowScheduleBuildSpec>(json!({
+            "principal_exchange": "initial_and_final",
             "notional": {
+                "opening_date": "2025-01-15",
                 "initial": {"amount": "1000000", "currency": "USD"},
                 "amort": "none",
             },
@@ -667,10 +687,10 @@ fn an_undrawn_fee_needs_a_nonnegative_commitment() {
                 "day_count": "30_360",
                 "business_day_convention": "unadjusted",
                 "calendar_id": "weekends_only",
+                "stub": "none",
+                "accrual_basis": "opening",
             }}],
         }))
-        .expect("valid spec")
-        .build(None, None)
     };
     let fees = |schedule: CashFlowSchedule| {
         schedule
@@ -681,8 +701,14 @@ fn an_undrawn_fee_needs_a_nonnegative_commitment() {
             .collect::<Vec<_>>()
     };
     // 50bp for half a year on the undrawn 500,000.
-    assert_eq!(fees(build("1500000").expect("built")), [dec!(1250); 2]);
-    assert!(fees(build("0").expect("built")).is_empty());
+    assert_eq!(
+        fees(build("1500000").unwrap().build(None, None).expect("built")),
+        [dec!(1250); 2]
+    );
+    assert_eq!(
+        fees(build("0").unwrap().build(None, None).expect("built")),
+        [Decimal::ZERO; 2]
+    );
     for negative in ["-2000000", "-79228162514264337593543950335"] {
         let error = build(negative)
             .expect_err("negative commitment")

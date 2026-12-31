@@ -189,7 +189,11 @@ pub(crate) fn price_with_components(
     // it includes historical and future amortization, PIK, draws, and
     // repayments in schedule order.
     let outstanding_path = crate::bond::pricing::settlement::recovery_principal_path(&schedule)?;
-    let mut outstanding = schedule.get_notional().initial.amount();
+    let mut outstanding = schedule
+        .get_opening()
+        .ok_or_else(|| finstack_quant_core::Error::Validation("tracked principal required".into()))?
+        .balance
+        .amount();
     let mut balance_cursor = 0;
     while balance_cursor < outstanding_path.len() && outstanding_path[balance_cursor].0 <= as_of {
         outstanding = outstanding_path[balance_cursor].1.amount();
@@ -367,8 +371,8 @@ impl PreparedHazardBond {
         let _ = require_hazard_curve(bond, market)?;
         let floating_forward_snapshot = if let Some(spec) = bond.cashflow_spec.floating_rate_spec()
         {
-            let fwd = market.get_forward(&spec.forward_curve_id)?;
-            Some((spec.forward_curve_id.clone(), fwd))
+            let fwd = market.get_forward(spec.get_forward_curve_id()?)?;
+            Some((fwd.id().clone(), fwd))
         } else {
             None
         };
@@ -432,7 +436,13 @@ impl PreparedHazardBond {
 
         let outstanding_path =
             crate::bond::pricing::settlement::recovery_principal_path(&schedule)?;
-        let mut outstanding = schedule.get_notional().initial.amount();
+        let mut outstanding = schedule
+            .get_opening()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("tracked principal required".into())
+            })?
+            .balance
+            .amount();
         let mut balance_cursor = 0;
         while balance_cursor < outstanding_path.len() && outstanding_path[balance_cursor].0 <= as_of
         {

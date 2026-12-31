@@ -101,8 +101,9 @@
           "cpr": 0.0
         },
         "recovery_spec": {
+          "curve": "constant",
           "rate": 0.7,
-          "recovery_lag": 9
+          "lag_months": 9
         },
         "tranches": {
           "tranches": [
@@ -111,7 +112,7 @@
               "attributes": {},
               "coupon": {
                 "fixed": {
-                  "rate": 0.06
+                  "rate": "0.06"
                 }
               },
               "current_balance": {

@@ -17,10 +17,8 @@ use crate::cds::pricing::{
 use crate::cds_index::{CdsIndex, IndexPricing};
 use crate::constants::credit;
 use crate::per_name::PerName;
+use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
-use finstack_quant_cashflows::{
-    CashflowProvider, ScheduleBuildOpts, schedule_from_classified_flows,
-};
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -254,16 +252,10 @@ impl CdsIndex {
                 .build()?,
             );
         }
-        schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            index.premium_leg.day_count,
-            ScheduleBuildOpts {
-                notional_hint: Some(index.notional),
-                meta: CashFlowMeta {
-                    representation: CashflowRepresentation::Projected,
-                    ..Default::default()
-                },
-            },
+            None,
+            CashFlowMeta::new(CashflowRepresentation::Projected),
         )
     }
 
@@ -795,7 +787,9 @@ mod tests {
         index.premium_leg.start = date(2026, 9, 21);
 
         // Replace the earned coupon with its contractual payment on a new trade.
-        let flows = index.to_synthetic_cds()?.dated_cashflows(&market, close)?;
+        let flows = index
+            .to_synthetic_cds()?
+            .get_settlements(&market, close, close, true)?;
         let &(due, coupon) = flows.first().expect("earned coupon");
         assert_eq!(due, payment);
         // 91 ACT/360 days at 60 bp on USD 10m.
@@ -996,9 +990,12 @@ mod tests {
         let ladder = schedule.calendar_year_ladder().expect("ladder");
         assert_eq!(ladder.len(), expected.len());
         for (row, (year, amount)) in ladder.iter().zip(expected) {
-            assert_eq!(row.year, year);
-            assert_eq!(row.principal_cash.amount(), 0.0);
-            assert!((row.other_cash.amount() - amount).abs() < 1e-6, "{row:?}");
+            assert_eq!(row.get_year(), year);
+            assert_eq!(row.get_principal_cash().amount(), 0.0);
+            assert!(
+                (row.get_other_cash().amount() - amount).abs() < 1e-6,
+                "{row:?}"
+            );
         }
     }
 

@@ -663,18 +663,15 @@ import type {
   StepUpCouponSpec,
 } from '../../types/generated/cashflows/cashflows.js';
 const defaultModel: DefaultModelSpec = cashflows.defaultModelSpecVector(new Float64Array([0.02]));
-const prepaymentModel: PrepaymentModelSpec = cashflows.prepaymentModelSpecCmbsWithLockout(12, 0.1);
-const recoveryModel: RecoveryModelSpec = cashflows.recoveryModelSpecWithSeverityVector(
-  cashflows.recoveryModelSpecWithLag(0.4, 6),
-  [0.6]
-);
-cashflows.defaultModelSpecMdr(defaultModel, 1);
+const prepaymentModel: PrepaymentModelSpec = cashflows.prepaymentModelSpecLockout(12, 0.1);
+const recoveryModel: RecoveryModelSpec = cashflows.recoveryModelSpecVector([0.6], 6);
+cashflows.defaultModelSpecMdr(defaultModel, 1, null);
 cashflows.prepaymentModelSpecSmm(prepaymentModel, 1);
-cashflows.recoveryModelSpecRecoveryRate(recoveryModel, 1);
+cashflows.recoveryModelSpecGetRate(recoveryModel, 1);
 // @ts-expect-error rate vectors require numbers
 cashflows.prepaymentModelSpecVector(['0.02']);
 // @ts-expect-error a default curve cannot replace the base recovery specification
-cashflows.recoveryModelSpecWithSeverityVector(defaultModel, [0.6]);
+cashflows.recoveryModelSpecGetSeverity(defaultModel, 1);
 
 type PrincipalDates = Extract<
   AmortizationSpec,

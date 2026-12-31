@@ -45,7 +45,9 @@ fn mortgage_deal(pool: AssetPool, maturity: Date, senior: f64, equity: f64) -> S
             90.0,
             TrancheSeniority::Senior,
             usd(senior),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity,
         )
         .expect("A"),
@@ -55,7 +57,9 @@ fn mortgage_deal(pool: AssetPool, maturity: Date, senior: f64, equity: f64) -> S
             100.0,
             TrancheSeniority::Equity,
             usd(equity),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity,
         )
         .expect("E"),
@@ -78,7 +82,7 @@ fn mortgage_deal(pool: AssetPool, maturity: Date, senior: f64, equity: f64) -> S
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.0, 0).expect("valid model");
     deal
 }
 

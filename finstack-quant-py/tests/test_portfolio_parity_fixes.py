@@ -216,7 +216,7 @@ class TestScenarioInputs:
 
 class TestCashflows:
     def test_typed_accessors_and_collapse_frame(self) -> None:
-        cfs = aggregate_full_cashflows(_portfolio(), _market())
+        cfs = aggregate_full_cashflows(_portfolio(), _market(), AS_OF, True)
         assert isinstance(cfs, PortfolioCashflows)
         assert len(cfs.by_position) == 1
         assert cfs.events
@@ -260,9 +260,17 @@ class TestCashflows:
         assert frame["kind"].tolist() == ["fixed"] * 19 + ["notional"]
         assert frame["currency"].tolist() == ["USD"] * 20
 
+    def test_cashflow_cutoff_is_independent_of_the_portfolio_date(self) -> None:
+        cutoff = dt.date(2034, 1, 17)
+        due = aggregate_full_cashflows(_portfolio(), _market(), cutoff, True)
+        assert due.net_in_currency_by_date("USD") == [("2034-01-17", 1_025_000.0)]
+        later = aggregate_full_cashflows(_portfolio(), _market(), cutoff, False)
+        assert later.by_position["P1"] == []
+        assert later.issues == []
+
     @pytest.mark.parametrize("payment_date", ["wrong-date", "2025-02-30"])
     def test_cashflow_wire_loader_rejects_invalid_payment_dates(self, payment_date: str) -> None:
-        report = json.loads(aggregate_full_cashflows(_portfolio(), _market()).to_json())
+        report = json.loads(aggregate_full_cashflows(_portfolio(), _market(), AS_OF, True).to_json())
         report["by_date"] = {
             payment_date: {"USD": {"fixed": {"amount": "100", "currency": "USD"}}},
         }
@@ -271,14 +279,14 @@ class TestCashflows:
 
     @pytest.mark.parametrize("amount", ["oops", "NaN", "inf", 100])
     def test_cashflow_wire_loader_rejects_invalid_money(self, amount: str | int) -> None:
-        report = json.loads(aggregate_full_cashflows(_portfolio(), _market()).to_json())
+        report = json.loads(aggregate_full_cashflows(_portfolio(), _market(), AS_OF, True).to_json())
         buckets = next(iter(report["by_date"].values()))
         buckets["EUR"] = {"fixed": {"amount": amount, "currency": "EUR"}}
         with pytest.raises(ValueError, match=r"invalid decimal|expected an exact decimal string"):
             PortfolioCashflows.from_json(json.dumps(report))
 
     def test_typed_netting_rejects_a_mislabeled_amount_in_another_currency_bucket(self) -> None:
-        report = json.loads(aggregate_full_cashflows(_portfolio(), _market()).to_json())
+        report = json.loads(aggregate_full_cashflows(_portfolio(), _market(), AS_OF, True).to_json())
         buckets = next(iter(report["by_date"].values()))
         buckets["EUR"] = {"fixed": {"amount": "7", "currency": "GBP"}}
         cashflows = PortfolioCashflows.from_json(json.dumps(report))

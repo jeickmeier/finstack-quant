@@ -2,13 +2,13 @@
 
 use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams, SettlementSource};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
 use rust_decimal::Decimal;
 
-use crate::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+use crate::builder::{CashFlowMeta, CashFlowSchedule, Opening};
 
 /// One row of a tabular cashflow schedule input.
 ///
@@ -53,8 +53,7 @@ impl CashFlowSchedule {
     ///
     /// * `rows` - Row-oriented cashflow records in any order; sorted into canonical
     ///   schedule order during construction.
-    /// * `notional` - Representative notional schedule stamped on the schedule.
-    /// * `day_count` - Representative day-count convention for the schedule.
+    /// * `opening` - Optional exact balance and inclusive economic coverage.
     /// * `meta` - Schedule-level metadata (representation, calendars, issue/maturity dates).
     ///
     /// # Errors
@@ -63,8 +62,7 @@ impl CashFlowSchedule {
     /// the resulting schedule fails [`Self::validate`].
     pub fn from_rows(
         rows: &[CashFlowRow],
-        notional: Notional,
-        day_count: DayCount,
+        opening: Option<Opening>,
         meta: CashFlowMeta,
     ) -> Result<Self> {
         let mut flows = Vec::with_capacity(rows.len());
@@ -85,7 +83,7 @@ impl CashFlowSchedule {
             };
             flows.push(params.build()?);
         }
-        Self::from_flows(flows, notional, day_count, meta)
+        Self::from_flows(flows, opening, meta)
     }
 
     /// Export the schedule flows as a columnar [`TableEnvelope`].
@@ -97,8 +95,8 @@ impl CashFlowSchedule {
     ///
     /// # Arguments
     ///
-    /// * `include_outstanding` - When `true`, appends an `outstanding` column
-    ///   containing the replayed principal balance at each flow date in the
+    /// * `include_outstanding` - When `true`, appends a `closing_outstanding` column
+    ///   containing the economic closing principal balance at each flow date in the
     ///   notional currency via [`Self::outstanding_at_dates`].
     ///
     /// # Errors
@@ -205,7 +203,7 @@ impl CashFlowSchedule {
         ));
         if let Some(balances) = outstanding {
             columns.push(TableColumn::new(
-                "outstanding",
+                "closing_outstanding",
                 TableColumnData::Float64(balances),
             ));
         }

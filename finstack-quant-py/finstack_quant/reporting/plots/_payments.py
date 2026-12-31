@@ -2,11 +2,19 @@
 
 Examples:
 --------
+>>> import finstack_quant.cashflows.builder as cfb
 >>> from finstack_quant.cashflows.accrual import AccrualIndex
 >>> from finstack_quant.cashflows.builder import CashFlowSchedule
 >>> from finstack_quant.core.money import Money
->>> schedule = CashFlowSchedule.builder().principal(Money(1000, "USD"), "2025-01-15", "2026-01-15").build()
->>> callable(AccrualIndex.build(schedule).plot)
+>>> schedule = (
+...     CashFlowSchedule
+...     .builder()
+...     .principal(Money(1000, "USD"), "2025-01-15", "2025-01-15", "2026-01-15")
+...     .principal_exchange(cfb.PrincipalExchange.INITIAL_AND_FINAL)
+...     .amortization(cfb.AmortizationSpec.NONE)
+...     .build()
+... )
+>>> callable(AccrualIndex.build(schedule, "USD", []).plot)
 True
 """
 
@@ -34,6 +42,7 @@ class AccrualIndexPlots(_ObjectPlots):
 
     Examples:
     --------
+    >>> import finstack_quant.cashflows.builder as cfb
     >>> from datetime import date
     >>> from decimal import Decimal
     >>> from matplotlib.figure import Figure
@@ -42,14 +51,24 @@ class AccrualIndexPlots(_ObjectPlots):
     >>> from finstack_quant.core.money import Money
     >>> from finstack_quant.core.dates import Tenor
     >>> params = ScheduleParams(
+    ...     stub="short_front",
+    ...     grid="natural",
+    ...     adjust_accrual_dates=False,
     ...     frequency=Tenor.parse("6M"),
     ...     day_count="30_360",
     ...     calendar_id="weekends_only",
     ...     business_day_convention="modified_following",
     ... )
-    >>> coupon = FixedCouponSpec(rate=Decimal("0.05"), schedule=params)
-    >>> builder = CashFlowSchedule.builder().principal(Money(1000, "USD"), "2025-01-15", "2026-01-15")
-    >>> index = AccrualIndex.build(builder.fixed_cf(coupon).build())
+    >>> from finstack_quant.cashflows.builder import CouponType
+    >>> coupon = FixedCouponSpec(rate=Decimal("0.05"), schedule=params, coupon_type=CouponType.CASH)
+    >>> builder = (
+    ...     CashFlowSchedule
+    ...     .builder()
+    ...     .principal(Money(1000, "USD"), "2025-01-15", "2025-01-15", "2026-01-15")
+    ...     .principal_exchange(cfb.PrincipalExchange.INITIAL_AND_FINAL)
+    ...     .amortization(cfb.AmortizationSpec.NONE)
+    ... )
+    >>> index = AccrualIndex.build(builder.fixed_cf(coupon).build(), "USD", [])
     >>> ax = index.plot([date(2025, 4, 15)], ax=Figure().subplots())
     >>> float(ax.lines[0].get_ydata()[0])
     12.5
@@ -61,7 +80,7 @@ class AccrualIndexPlots(_ObjectPlots):
     def __call__(self, dates: Sequence[date], *, label: str | None = None, ax: Axes | None = None) -> Axes:
         """Trace signed accrued interest across settlement dates and ex-coupon windows.
 
-        The index carries the contractual day count and ex-coupon rule. A negative
+        The index carries the contractual day count and explicit first-ex dates. A negative
         accrual is a rebate to the buyer.
 
         Parameters
@@ -91,7 +110,7 @@ class AccrualIndexPlots(_ObjectPlots):
         index = self._obj
         if len(dates) == 0 or any(day >= following for day, following in pairwise(dates)):
             raise ValueError("Provide strictly increasing settlement dates.")
-        amounts = [index.accrued_at(day).amount for day in dates]
+        amounts = [index.get_accrued(day).amount for day in dates]
         factor, suffix = _scale(amounts)
         ylabel = f"Interest ({index.get_currency()}{suffix})"
         ax = _axes(ax, title="Accrued interest", xlabel="Settlement date", ylabel=ylabel)

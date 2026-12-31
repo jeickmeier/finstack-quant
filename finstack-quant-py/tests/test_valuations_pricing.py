@@ -38,7 +38,7 @@ def _tranche(
     detachment: float,
     seniority: str,
     balance: str,
-    rate: float,
+    rate: str,
 ) -> dict[str, object]:
     return {
         "id": tranche_id,
@@ -102,8 +102,8 @@ def _structured_credit_json() -> dict:
         "pool": pool,
         "tranches": {
             "tranches": [
-                _tranche("SR", 0.0, 80.0, "senior", "800000", 0.05),
-                _tranche("EQ", 80.0, 100.0, "equity", "200000", 0.0),
+                _tranche("SR", 0.0, 80.0, "senior", "800000", "0.05"),
+                _tranche("EQ", 80.0, 100.0, "equity", "200000", "0"),
             ],
         },
         "closing_date": "2024-01-01",
@@ -116,7 +116,7 @@ def _structured_credit_json() -> dict:
         "attributes": {},
         "prepayment_spec": {"cpr": 0.0, "curve": "constant"},
         "default_spec": {"cdr": 0.0, "curve": "constant"},
-        "recovery_spec": {"rate": 0.4, "recovery_lag": 0},
+        "recovery_spec": {"curve": "constant", "rate": 0.4, "lag_months": 0},
         "stochastic_prepay_spec": {"model": "deterministic", "cpr": 0.0, "curve": "constant"},
         "stochastic_default_spec": {"model": "deterministic", "cdr": 0.0, "curve": "constant"},
         "market_conditions": {

@@ -3,15 +3,16 @@
 //! 2. Repayment Life (`repayment_life`)
 
 use finstack_quant_cashflows::aggregation::{
-    PeriodAggregation, aggregate_by_period, calendar_year_ladder, cash_total, repayment_life,
+    aggregate_by_period, calendar_year_ladder, cash_total, repayment_life,
 };
-use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, FiscalConfig, Period, PeriodCalendar, PeriodId};
+use finstack_quant_core::dates::{
+    Date, FiscalConfig, Period, PeriodCalendar, PeriodId, PeriodPlan,
+};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, InputError};
-use indexmap::IndexMap;
 use proptest::prelude::*;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
@@ -34,6 +35,8 @@ fn tier2_aggregate_by_period_wide_canceling_decimals_and_overflow() {
         false,
     )
     .expect("canonical period")];
+    let periods =
+        PeriodPlan::new(PeriodCalendar::Gregorian, periods.into()).expect("quarterly plan");
     let dt = d(2025, Month::February, 1);
 
     // 1. Wide canceling precision-loss trap: [+1e20, +0.0000000001, -1e20] == 0.0000000001.
@@ -51,6 +54,7 @@ fn tier2_aggregate_by_period_wide_canceling_decimals_and_overflow() {
     assert_eq!(
         agg_wide
             .get_amount("2025Q1".parse().expect("period id"), Currency::USD)
+            .expect("in plan")
             .expect("Q1 USD")
             .amount_decimal(),
         dec!(0.0000000001)
@@ -70,6 +74,7 @@ fn tier2_aggregate_by_period_wide_canceling_decimals_and_overflow() {
     assert_eq!(
         agg_max
             .get_amount("2025Q1".parse().expect("period id"), Currency::USD)
+            .expect("in plan")
             .expect("Q1 MAX")
             .amount_decimal(),
         dec!(1)
@@ -97,6 +102,7 @@ fn tier2_aggregate_by_period_wide_canceling_decimals_and_overflow() {
         aggregate_by_period(&dbl_cancel, &periods)
             .expect("double overflow cancel period")
             .get_amount("2025Q1".parse().expect("period id"), Currency::USD)
+            .expect("in plan")
             .expect("Q1")
             .amount_decimal(),
         dec!(0.01)
@@ -122,7 +128,6 @@ fn tier2_aggregate_by_period_wide_canceling_decimals_and_overflow() {
 
 #[test]
 fn tier2_period_aggregation_get_period_by_parsed_label() {
-    let mut map: IndexMap<PeriodId, IndexMap<Currency, Money>> = IndexMap::new();
     let canonical_ids = [
         PeriodId::quarter(2025, 1).expect("Q1"),
         PeriodId::month(2025, 1).expect("M01"),
@@ -139,31 +144,23 @@ fn tier2_period_aggregation_get_period_by_parsed_label() {
         "FY2025D366".parse::<PeriodId>().expect("FY2025D366"),
     ];
     for id in canonical_ids {
-        let mut inner = IndexMap::new();
-        inner.insert(Currency::USD, usd_i(10));
-        map.insert(id, inner);
-    }
-    let agg = PeriodAggregation::try_from(map).expect("PeriodAggregation");
-
-    // Every canonical Display string parses back to its bucket (including fiscal annual & symbolic FY D366).
-    for exact in [
-        "2025Q1",
-        "2025M01",
-        "2025W01",
-        "2025D001",
-        "2025H1",
-        "2025",
-        "FY2025",
-        "FY2025H1",
-        "FY2025Q1",
-        "FY2025M01",
-        "FY2025W01",
-        "FY2025D001",
-        "FY2025D366",
-    ] {
-        assert!(
-            agg.get_period(exact.parse().expect("period id")).is_some(),
-            "exact key {exact} must hit"
+        let calendar = if id.is_fiscal() {
+            PeriodCalendar::Fiscal(FiscalConfig::new(1, 1).expect("fiscal"))
+        } else {
+            PeriodCalendar::Gregorian
+        };
+        if id.to_string() == "FY2025D366" {
+            assert!(Period::new(id, calendar, false).is_err());
+            continue;
+        }
+        let period = Period::new(id, calendar, false).expect("canonical period");
+        let flow = (period.get_start(), usd_i(10));
+        let plan = PeriodPlan::new(calendar, vec![period]).expect("single period");
+        let agg = aggregate_by_period(&[flow], &plan).expect("report");
+        let parsed = id.to_string().parse().expect("period id");
+        assert_eq!(
+            agg.get_amount(parsed, Currency::USD).expect("valid id"),
+            Some(usd_i(10))
         );
     }
 }
@@ -188,20 +185,29 @@ fn tier2_aggregate_by_period_validation_even_on_empty_flows() {
         .expect("canonical fiscal period")
     };
 
-    let bad_plans = [
-        // unsorted starts
-        (vec![quarter(q2), quarter(q1)], "sorted by start date"),
-        // overlapping [start, end): 2025M03 starts inside 2025Q1
-        (
-            vec![quarter(q1), quarter(PeriodId::month(2025, 3).expect("M3"))],
-            "overlap",
-        ),
-        // duplicate PeriodId
-        (vec![fiscal(4), fiscal(1)], "duplicate"),
-    ];
-
-    for (plan, needle) in bad_plans {
-        assert_validation_err_contains(aggregate_by_period(&[], &plan), needle);
+    for invalid in [
+        vec![quarter(q2), quarter(q1)],
+        vec![quarter(q1), quarter(PeriodId::month(2025, 3).expect("M3"))],
+        vec![quarter(q1), quarter(q1)],
+    ] {
+        assert!(PeriodPlan::new(PeriodCalendar::Gregorian, invalid).is_err());
+    }
+    assert!(
+        PeriodPlan::new(
+            PeriodCalendar::Fiscal(FiscalConfig::new(4, 1).expect("calendar")),
+            vec![fiscal(4), fiscal(1)]
+        )
+        .is_err()
+    );
+    for rows in [
+        vec![],
+        vec![
+            quarter(q1),
+            quarter(PeriodId::quarter(2025, 3).expect("Q3")),
+        ],
+    ] {
+        let plan = PeriodPlan::new(PeriodCalendar::Gregorian, rows).expect("noncanonical plan");
+        assert!(aggregate_by_period(&[], &plan).is_err());
     }
 }
 
@@ -265,8 +271,8 @@ fn tier2_calendar_year_ladder_cancellation_order_and_zero_years() {
     ])
     .expect("cancelling rows");
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].principal_cash, usd_i(1));
-    assert_eq!(rows[0].other_cash, usd_i(1));
+    assert_eq!(rows[0].get_principal_cash(), usd_i(1));
+    assert_eq!(rows[0].get_other_cash(), usd_i(1));
 
     // Unsorted, widely spread years come back in ascending order.
     let interleaved = calendar_year_ladder(&[
@@ -279,7 +285,7 @@ fn tier2_calendar_year_ladder_cancellation_order_and_zero_years() {
     assert_eq!(
         interleaved
             .iter()
-            .map(|r| (r.year, r.principal_cash, r.other_cash))
+            .map(|r| (r.get_year(), r.get_principal_cash(), r.get_other_cash()))
             .collect::<Vec<_>>(),
         [
             (1990, usd_i(100), usd_i(10)),
@@ -296,22 +302,18 @@ fn tier2_calendar_year_ladder_cancellation_order_and_zero_years() {
             row(d(2027, Month::June, 1), 100, CFKind::Fixed),
             row(d(2027, Month::June, 1), -100, CFKind::Fixed),
         ],
-        Notional::par(0.0, Currency::USD).expect("zero"),
-        DayCount::Act365F,
-        CashFlowMeta {
-            untracked_principal: true,
-            ..Default::default()
-        },
+        None,
+        CashFlowMeta::new(finstack_quant_cashflows::builder::CashflowRepresentation::Contractual),
     )
     .expect("zero-sum schedule");
     let zero_years = schedule.calendar_year_ladder().expect("zero-sum ladder");
     assert_eq!(
-        zero_years.iter().map(|r| r.year).collect::<Vec<_>>(),
+        zero_years.iter().map(|r| r.get_year()).collect::<Vec<_>>(),
         [2025, 2027]
     );
-    for row in zero_years {
-        assert_eq!(row.principal_cash, usd_i(0));
-        assert_eq!(row.other_cash, usd_i(0));
+    for row in zero_years.iter() {
+        assert_eq!(row.get_principal_cash(), usd_i(0));
+        assert_eq!(row.get_other_cash(), usd_i(0));
     }
 }
 
@@ -341,18 +343,28 @@ fn quarterly_bucket_boundaries_and_cancellation() {
         (d(2025, Month::June, 30), usd_i(1)),
         (d(2025, Month::July, 1), usd_i(900)),
     ];
+    let periods = PeriodPlan::new(PeriodCalendar::Gregorian, periods.into()).expect("plan");
     let actual = aggregate_by_period(&flows, &periods).expect("quarter buckets");
     assert_eq!(actual.rows().len(), 3);
     assert_eq!(
-        actual.get(&periods[0].get_id()).expect("Q1")[&Currency::USD],
+        actual
+            .get_period(periods[0].get_id())
+            .expect("in plan")
+            .expect("Q1")[&Currency::USD],
         usd_i(20)
     );
     assert_eq!(
-        actual.get(&periods[0].get_id()).expect("Q1")[&Currency::EUR],
+        actual
+            .get_period(periods[0].get_id())
+            .expect("in plan")
+            .expect("Q1")[&Currency::EUR],
         money_dec(dec!(13.5), Currency::EUR)
     );
     assert_eq!(
-        actual.get(&periods[1].get_id()).expect("Q2")[&Currency::USD],
+        actual
+            .get_period(periods[1].get_id())
+            .expect("in plan")
+            .expect("Q2")[&Currency::USD],
         usd_i(51)
     );
 }
@@ -396,13 +408,14 @@ proptest! {
             permuted.reverse();
         }
 
+        let periods=PeriodPlan::new(PeriodCalendar::Gregorian,periods).expect("quarterly plan");
         let agg_orig = aggregate_by_period(&flows, &periods).expect("orig agg");
         let agg_perm = aggregate_by_period(&permuted, &periods).expect("perm agg");
 
         // Exact Decimal equality per (period, currency) regardless of input permutation.
-        prop_assert_eq!(agg_orig.len(), agg_perm.len());
+        prop_assert_eq!(agg_orig.iter().len(), agg_perm.iter().len());
         for (pid, ccy_map) in agg_orig.iter() {
-            let other = agg_perm.get(pid).expect("matching period");
+            let other = agg_perm.get_period(*pid).expect("in plan").expect("matching period");
             prop_assert_eq!(ccy_map.len(), other.len());
             for (ccy, money) in ccy_map {
                 let other_m = other.get(ccy).expect("matching ccy");
@@ -411,7 +424,7 @@ proptest! {
         }
 
         // Cross-check each period bucket against cash_total.
-        for p in &periods {
+        for p in periods.iter() {
             for &ccy in &ccys {
                 let matching: Vec<(Date, Money)> = flows
                     .iter()
@@ -428,7 +441,7 @@ proptest! {
                     )
                 };
                 let got = agg_orig
-                    .get(&p.get_id())
+                    .get_period(p.get_id()).expect("in plan")
                     .and_then(|m| m.get(&ccy))
                     .map(|m| m.amount_decimal());
                 prop_assert_eq!(got, expected);

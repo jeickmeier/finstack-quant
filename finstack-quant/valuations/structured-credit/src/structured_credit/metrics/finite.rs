@@ -30,7 +30,6 @@ pub(crate) fn ensure_tranche_metrics_finite(metrics: &TrancheMetrics) -> Result<
             ("dirty_price_pct", metrics.dirty_price_pct.unwrap_or(0.0)),
             ("accrued", metrics.accrued),
             ("factor", metrics.factor),
-            ("wal", metrics.wal),
             ("ytm", metrics.ytm.unwrap_or(0.0)),
             ("z_spread_bp", metrics.z_spread_bp),
             ("cs01", metrics.cs01),
@@ -42,6 +41,12 @@ pub(crate) fn ensure_tranche_metrics_finite(metrics: &TrancheMetrics) -> Result<
         ],
         "structured-credit tranche metrics",
     )?;
+    if let Some(wal) = metrics.wal {
+        ensure_finite(&[("wal", wal)], "structured-credit tranche metrics")?;
+    }
+    if let Some(wal) = metrics.wal_to_call {
+        ensure_finite(&[("wal_to_call", wal)], "structured-credit tranche metrics")?;
+    }
     for (id, value) in &metrics.metrics {
         finstack_quant_core::validation::validate_f64_finite(
             *value,
@@ -67,13 +72,18 @@ pub(crate) fn ensure_scenario_table_finite(table: &ScenarioTable) -> Result<()> 
 }
 
 fn ensure_scenario_cell_finite(cell: &ScenarioCell, index: usize) -> Result<()> {
+    if let Some(wal) = cell.wal {
+        ensure_finite(
+            &[("wal", wal)],
+            &format!("structured-credit scenario cell {index}"),
+        )?;
+    }
     ensure_finite(
         &[
             ("cpr", cell.cpr),
             ("cdr", cell.cdr),
             ("severity", cell.severity),
             ("price", cell.price),
-            ("wal", cell.wal),
             ("writedown", cell.writedown),
         ],
         &format!("structured-credit scenario cell {index}"),
@@ -122,7 +132,7 @@ mod tests {
                 dirty_price_pct: Some(100.0),
                 accrued: 0.0,
                 factor: 1.0,
-                wal: 3.0,
+                wal: Some(3.0),
                 ytm: None,
                 z_spread_bp: 150.0,
                 cs01: bad,
@@ -154,7 +164,7 @@ mod tests {
             cdr: 0.02,
             severity: 0.4,
             price: 98.0,
-            wal: 3.0,
+            wal: Some(3.0),
             writedown: 0.0,
         };
         let cases = [
@@ -189,7 +199,7 @@ mod tests {
             (
                 "wal",
                 ScenarioCell {
-                    wal: f64::NAN,
+                    wal: Some(f64::NAN),
                     ..finite.clone()
                 },
             ),

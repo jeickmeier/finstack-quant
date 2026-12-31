@@ -270,14 +270,23 @@ impl Bond {
             convention.day_count(),
         )?;
         if let CashflowSpec::Fixed(spec) = &mut cashflow_spec {
-            spec.schedule.stub = convention.stub_convention();
-            spec.schedule.business_day_convention = convention.business_day_convention();
-            spec.schedule.calendar_id = convention
-                .calendar_id()
-                .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
-                .into();
-            spec.schedule.end_of_month =
-                issue_date.end_of_month() == issue_date && maturity.end_of_month() == maturity;
+            spec.schedule.update(|input| {
+                input.stub = convention.stub_convention();
+                input.business_day_convention = convention.business_day_convention();
+                input.calendar_id = Some(
+                    convention
+                        .calendar_id()
+                        .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
+                        .into(),
+                );
+                input.grid = if issue_date.end_of_month() == issue_date
+                    && maturity.end_of_month() == maturity
+                {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                };
+            })?;
         }
         Self::builder()
             .id(id.into())
@@ -306,7 +315,7 @@ impl Bond {
     /// The bond with the fixed coupon schedule configured to use `stub`.
     #[must_use]
     pub fn with_stub(mut self, stub: StubKind) -> Self {
-        self.cashflow_spec.schedule_mut().stub = stub;
+        self.cashflow_spec.schedule_mut().set_stub(stub);
         self
     }
 
@@ -441,13 +450,17 @@ impl Bond {
             discount_curve_id,
         } = params;
         let mut cashflow_spec =
-            CashflowSpec::floating_spec(forward_curve_id, spread_bp, frequency, day_count, None);
+            CashflowSpec::floating_spec(forward_curve_id, spread_bp, frequency, day_count, None)?;
         if let CashflowSpec::Floating(spec) = &mut cashflow_spec {
-            spec.schedule.business_day_convention = convention.business_day_convention();
-            spec.schedule.calendar_id = convention
-                .calendar_id()
-                .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
-                .into();
+            spec.schedule.update(|input| {
+                input.business_day_convention = convention.business_day_convention();
+                input.calendar_id = Some(
+                    convention
+                        .calendar_id()
+                        .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
+                        .into(),
+                );
+            })?;
         }
         Self::builder()
             .id(id)
@@ -531,7 +544,10 @@ impl Bond {
     /// # Arguments
     ///
     /// * `id` - Unique identifier for the bond
-    /// * `schedule` - Pre-built cashflow schedule
+    /// * `schedule` - Validated classified cashflows with an explicit opening principal and
+    ///   inclusive principal coverage. The opening balance supplies the bond face and currency.
+    /// * `quote_day_count` - Day-count convention for bond quotations. Accrual on each
+    ///   contractual coupon retains its own period and day-count convention.
     /// * `quote_compounding` - Compounding of the bond's z-spread quotes
     ///   (O6); required, never derived from the inferred coupon frequency.
     /// * `discount_curve_id` - Discount curve identifier for pricing
@@ -546,7 +562,7 @@ impl Bond {
     /// # Errors
     ///
     /// Returns `Err` when:
-    /// - Schedule has fewer than 2 dates
+    /// - Schedule lacks tracked principal or has fewer than 2 dates
     /// - Bond construction fails
     ///
     /// # Example
@@ -566,24 +582,25 @@ impl Bond {
     /// let fixed_spec = FixedCouponSpec {
     ///     coupon_type: CouponType::Cash,
     ///     rate: dec!(0.06),
-    ///     schedule: ScheduleParams {
+    ///     schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
     ///         frequency: Tenor::semi_annual(),
     ///         day_count: DayCount::Act365F,
     ///         business_day_convention: BusinessDayConvention::Following,
-    ///         calendar_id: "weekends_only".into(),
+    ///         calendar_id: Some("weekends_only".into()),
     ///         stub: StubKind::None,
-    ///         end_of_month: false,
+    ///         grid: finstack_quant_core::dates::GridMode::Natural,
     ///         payment_lag_days: 0,
     ///         adjust_accrual_dates: false,
-    ///         roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-    ///     },
+    ///     }).expect("valid schedule conventions"),
     /// };
     /// let schedule = CashFlowSchedule::builder()
-    ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue_date, maturity)
-    ///     .fixed_cf(fixed_spec)
+    ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue_date, issue_date, maturity)?
+    ///     .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)?
+    ///     .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)?
+    ///     .fixed_cf(fixed_spec)?
     ///     .build(None, None)?;
     ///
-    /// let bond = Bond::from_cashflows("PIK-001", schedule, finstack_quant_core::math::Compounding::SEMI_ANNUAL, "USD-HY", Some(95.0))?;
+    /// let bond = Bond::from_cashflows("PIK-001", schedule, DayCount::Act365F, finstack_quant_core::math::Compounding::SEMI_ANNUAL, "USD-HY", Some(95.0))?;
     /// # let _ = bond;
     /// # Ok(())
     /// # }
@@ -591,12 +608,18 @@ impl Bond {
     pub fn from_cashflows(
         id: impl Into<InstrumentId>,
         schedule: CashFlowSchedule,
+        quote_day_count: DayCount,
         quote_compounding: Compounding,
         discount_curve_id: impl Into<CurveId>,
         quoted_clean_price_pct: Option<f64>,
     ) -> finstack_quant_core::Result<Self> {
         schedule.validate()?;
-        let notional = schedule.get_notional().initial;
+        let notional = schedule
+            .get_opening()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("tracked principal required".into())
+            })?
+            .balance;
 
         let dates = schedule.dates();
         if dates.len() < 2 {
@@ -689,9 +712,7 @@ impl Bond {
             }
         };
 
-        // Use schedule day count and inferred frequency in the spec so that
-        // YTM/YTW/duration/convexity use correct conventions for custom bonds.
-        let cashflow_spec = CashflowSpec::fixed(0.0, inferred_frequency, schedule.get_day_count())?;
+        let cashflow_spec = CashflowSpec::fixed(0.0, inferred_frequency, quote_day_count)?;
 
         let pricing_overrides = if let Some(price) = quoted_clean_price_pct {
             InstrumentPricingOverrides::default().with_quoted_clean_price_pct(price)
@@ -737,7 +758,9 @@ impl Bond {
     ///
     /// # let bond = Bond::example().unwrap();
     /// # let schedule = CashFlowSchedule::builder()
-    /// #     .principal(Money::from((1_000_000_i64, Currency::USD)), Date::from_calendar_date(2024, time::Month::January, 1).unwrap(), Date::from_calendar_date(2034, time::Month::January, 1).unwrap())
+    /// #     .principal(Money::from((1_000_000_i64, Currency::USD)), Date::from_calendar_date(2024, time::Month::January, 1).unwrap(), Date::from_calendar_date(2024, time::Month::January, 1).unwrap(), Date::from_calendar_date(2034, time::Month::January, 1).unwrap()).expect("valid principal")
+    ///     .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal).expect("valid principal exchange")
+    ///     .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None).expect("valid amortization")
     /// #     .build(None, None).unwrap();
     /// let bond_with_custom = bond.with_custom_cashflows(schedule);
     /// ```
@@ -767,35 +790,32 @@ impl Bond {
             .and_then(|c| c.ex_coupon_calendar_id.as_deref())
     }
 
-    /// Resolve the bond's first ex-dividend settlement cutoff.
+    /// Resolve each original bond coupon's first settlement without entitlement.
     ///
-    /// The gilts convention counts back to the last cum-dividend record date.
-    /// Quotation and coupon entitlement both begin the ex period on its next business day.
+    /// # Arguments
     ///
-    /// # Examples
+    /// * `schedule` - Complete payment schedule of this bond. Results follow
+    ///   its cash coupons in payment order, or are empty for an all-cum bond.
     ///
-    /// ```
-    /// use finstack_quant_valuations_fixed_income::bond::Bond;
+    /// # Errors
     ///
-    /// # let bond = Bond::example().unwrap();
-    /// let accrual_config = bond.accrual_config();
-    /// ```
-    pub fn accrual_config(&self) -> finstack_quant_cashflows::accrual::AccrualConfig {
-        finstack_quant_cashflows::accrual::AccrualConfig {
-            ex_coupon: self
-                .settlement_convention
-                .as_ref()
-                .filter(|convention| convention.ex_coupon_days > 0)
-                .map(
-                    |convention| finstack_quant_cashflows::accrual::ExCouponRule {
-                        // The record-date holder receives the payment. On the same
-                        // settlement calendar the first ex-date is one day closer.
-                        days_before_coupon: convention.ex_coupon_days
-                            - u32::from(convention.ex_coupon_after_record),
-                        calendar_id: convention.ex_coupon_calendar_id.clone(),
-                    },
-                ),
-        }
+    /// Returns a validation error for an unknown calendar or out-of-range offset.
+    pub fn first_ex_dates(&self, schedule: &CashFlowSchedule) -> Result<Vec<Option<Date>>> {
+        let Some(rule) = self.ex_terms() else {
+            return Ok(Vec::new());
+        };
+        schedule
+            .get_flows()
+            .iter()
+            .filter(|flow| flow.get_kind().is_coupon())
+            .map(|flow| rule.first_ex_date(flow.get_date()).map(Some))
+            .collect()
+    }
+
+    pub(crate) fn ex_terms(&self) -> Option<&BondSettlementConvention> {
+        self.settlement_convention
+            .as_ref()
+            .filter(|terms| terms.ex_coupon_days > 0)
     }
 
     /// Build the bond's full internal cashflow schedule with kinds.
@@ -837,12 +857,12 @@ impl Bond {
 
     /// Compile the contractual terms of a bond without a schedule override.
     pub(crate) fn compile_cashflow_plan(&self) -> Result<CompiledCashFlowPlan> {
-        let mut builder = CashFlowSchedule::builder();
-        let _ = builder.principal(self.notional, self.issue_date, self.maturity);
-        self.cashflow_spec.add_to_builder(&mut builder)?;
+        let plan =
+            self.cashflow_spec
+                .compile_plan(self.notional, self.issue_date, self.maturity)?;
         #[cfg(test)]
         SCHEDULE_COMPILES.with(|n| n.set(n.get() + 1));
-        builder.compile_plan()
+        Ok(plan)
     }
 
     /// Project amounts for one scenario using the bond's contractual dates.
@@ -878,7 +898,7 @@ impl Bond {
         let cashflow_spec = CashflowSpec::Floating(FloatingCouponSpec {
             rate_spec: FloatingRateSpec {
                 index_id: "USD-SOFR-3M".into(),
-                forward_curve_id: CurveId::new("USD-SOFR-3M"),
+                forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
                 spread_bp: Decimal::new(150, 0),
                 gearing: Decimal::ONE,
                 gearing_includes_spread: true,
@@ -886,27 +906,26 @@ impl Bond {
                 all_in_floor_bp: None,
                 all_in_cap_bp: None,
                 index_cap_bp: None,
-                overnight_index_constraints: Default::default(),
-                reset_frequency: Tenor::quarterly(),
-                index_tenor: None,
+                overnight_index_constraints: None,
                 reset_lag_days: 2,
                 fixing_calendar_id: None,
-                compounding: None,
+                compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
                 overnight_basis: None,
                 index_day_count: None,
             },
             coupon_type: CouponType::Cash,
-            schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                frequency: Tenor::quarterly(),
-                day_count: DayCount::Act360,
-                business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: "weekends_only".into(),
-                stub: StubKind::ShortFront,
-                end_of_month: false,
-                payment_lag_days: 0,
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: Tenor::quarterly(),
+                    day_count: DayCount::Act360,
+                    business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: Some("weekends_only".into()),
+                    stub: StubKind::ShortFront,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?,
         });
 
         Self::builder()
@@ -997,17 +1016,18 @@ impl Bond {
         let base = CashflowSpec::Fixed(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: Decimal::new(4, 2),
-            schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                frequency: Tenor::semi_annual(),
-                day_count: DayCount::Thirty360,
-                business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: "weekends_only".into(),
-                stub: StubKind::ShortFront,
-                end_of_month: false,
-                payment_lag_days: 0,
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: Tenor::semi_annual(),
+                    day_count: DayCount::Thirty360,
+                    business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: Some("weekends_only".into()),
+                    stub: StubKind::ShortFront,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )?,
         });
 
         let cashflow_spec = CashflowSpec::Amortizing {
@@ -1145,6 +1165,37 @@ fn convention_settlement(convention: crate::BondConvention) -> BondSettlementCon
         ex_coupon_days: convention.ex_coupon_days().unwrap_or(0),
         ex_coupon_after_record: convention == crate::BondConvention::UkGilt,
         ex_coupon_calendar_id: convention.calendar_id().map(Into::into),
+    }
+}
+
+impl BondSettlementConvention {
+    pub(crate) fn first_ex_date(&self, payment: Date) -> Result<Date> {
+        let out_of_range = || {
+            finstack_quant_core::Error::Validation(
+                "bond ex-coupon offset is outside the settlement calendar".into(),
+            )
+        };
+        let days = i32::try_from(self.ex_coupon_days).map_err(|_| out_of_range())?;
+        if let Some(id) = self.ex_coupon_calendar_id.as_deref() {
+            let calendar = finstack_quant_core::dates::calendar_by_id_strict(id)?;
+            let cutoff = payment.add_business_days(-days, calendar)?;
+            if self.ex_coupon_after_record {
+                return cutoff.add_business_days(1, calendar);
+            }
+            Ok(cutoff)
+        } else {
+            let cutoff = payment
+                .checked_sub(time::Duration::days(i64::from(days)))
+                .ok_or_else(out_of_range)?;
+            if self.ex_coupon_after_record {
+                return cutoff.next_day().ok_or_else(out_of_range);
+            }
+            Ok(cutoff)
+        }
+    }
+
+    pub(crate) fn is_detached(&self, payment: Date, settlement: Date) -> Result<bool> {
+        Ok(settlement >= self.first_ex_date(payment)? && settlement < payment)
     }
 }
 

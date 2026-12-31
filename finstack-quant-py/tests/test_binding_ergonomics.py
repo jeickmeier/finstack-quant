@@ -282,7 +282,12 @@ class TestDateAcceptanceIsUniform:
         from finstack_quant.cashflows import build_cashflow_schedule
 
         return build_cashflow_schedule({
-            "notional": {"initial": {"amount": "1000000", "currency": "USD"}, "amort": "none"},
+            "notional": {
+                "initial": {"amount": "1000000", "currency": "USD"},
+                "amort": "none",
+                "opening_date": "2024-08-31",
+            },
+            "principal_exchange": "initial_and_final",
             "issue_date": "2024-08-31",
             "maturity": "2025-08-31",
             "coupon_program": [
@@ -291,26 +296,29 @@ class TestDateAcceptanceIsUniform:
                     "spec": {
                         "coupon_type": "cash",
                         "rate": "0.06",
-                        "frequency": {"count": 12, "unit": "months"},
-                        "day_count": "30_360",
-                        "business_day_convention": "following",
-                        "calendar_id": "weekends_only",
-                        "stub": "none",
-                        "end_of_month": False,
-                        "payment_lag_days": 0,
+                        "schedule": {
+                            "frequency": {"count": 12, "unit": "months"},
+                            "day_count": "30_360",
+                            "business_day_convention": "following",
+                            "calendar_id": "weekends_only",
+                            "stub": "none",
+                            "grid": "natural",
+                            "payment_lag_days": 0,
+                            "adjust_accrual_dates": False,
+                        },
                     },
                 }
             ],
         }).to_json()
 
     def test_cashflows_accrued_interest(self) -> None:
-        from finstack_quant.cashflows.accrual import accrued_interest_amount
+        from finstack_quant.cashflows.accrual import accrued_interest
         from finstack_quant.cashflows.builder import CashFlowSchedule
 
         schedule = CashFlowSchedule.from_json(self._schedule())
         assert (
-            accrued_interest_amount(schedule, "2025-02-28").amount
-            == accrued_interest_amount(schedule, datetime.date(2025, 2, 28)).amount
+            accrued_interest(schedule, "2025-02-28", "USD", []).amount
+            == accrued_interest(schedule, datetime.date(2025, 2, 28), "USD", []).amount
         )
 
     def test_covenants_engine_evaluate(self) -> None:
@@ -374,13 +382,13 @@ class TestDateAcceptanceIsUniform:
 
     def test_a_pandas_timestamp_is_also_accepted(self) -> None:
         """`pandas.Timestamp` is what a quant actually holds after a `read_csv`."""
-        from finstack_quant.cashflows.accrual import accrued_interest_amount
+        from finstack_quant.cashflows.accrual import accrued_interest
         from finstack_quant.cashflows.builder import CashFlowSchedule
 
         schedule = CashFlowSchedule.from_json(self._schedule())
         assert (
-            accrued_interest_amount(schedule, pd.Timestamp("2025-02-28")).amount
-            == accrued_interest_amount(schedule, "2025-02-28").amount
+            accrued_interest(schedule, pd.Timestamp("2025-02-28"), "USD", []).amount
+            == accrued_interest(schedule, "2025-02-28", "USD", []).amount
         )
 
     def test_factor_model_decompose_levels(self) -> None:

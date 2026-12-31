@@ -67,7 +67,7 @@ impl MetricCalculator for ImpliedVolCalculator {
                     "Implied vol requires a non-empty caplet/floorlet schedule".to_string(),
                 )
             })?;
-        if period.payment_date <= context.as_of {
+        if period.get_payment_date() <= context.as_of {
             return Ok(0.0);
         }
         let resolved_inputs = resolve_optioned_caplet_inputs(

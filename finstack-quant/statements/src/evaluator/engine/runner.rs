@@ -305,7 +305,7 @@ impl Evaluator {
         }
         if let Some(first_period) = model.periods.first() {
             for (instrument_id, instrument) in &instruments {
-                let opening_balance = instrument_opening_balance(
+                let (opening_balance, hedge) = instrument_opening(
                     instrument.as_ref(),
                     market_ctx,
                     as_of,
@@ -315,6 +315,11 @@ impl Evaluator {
                 opening_state
                     .opening_balances
                     .insert(instrument_id.clone(), opening_balance);
+                if let Some(schedule) = hedge {
+                    opening_state
+                        .residual_schedules
+                        .insert(instrument_id.clone(), schedule);
+                }
             }
         }
         Ok(RunSetup {

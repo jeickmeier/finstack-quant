@@ -1443,7 +1443,10 @@ class TestPortfolioCompoundWorkflow:
             )
             agg = aggregate_metrics(val)
             cf = aggregate_full_cashflows(
-                Portfolio.from_json(_BENCH_SPEC_JSON_500), MarketContext.from_json(_BENCH_MARKET_JSON)
+                Portfolio.from_json(_BENCH_SPEC_JSON_500),
+                MarketContext.from_json(_BENCH_MARKET_JSON),
+                "2025-01-15",
+                True,
             )
             return val, agg, cf
 
@@ -1458,7 +1461,7 @@ class TestPortfolioCompoundWorkflow:
         def _run():
             val = value_portfolio(portfolio, _BENCH_MARKET, strict_risk=True)
             agg = aggregate_metrics(val)
-            cf = aggregate_full_cashflows(portfolio, _BENCH_MARKET)
+            cf = aggregate_full_cashflows(portfolio, _BENCH_MARKET, portfolio.as_of, True)
             return val, agg, cf
 
         _assert_deposit_workflow(_run(), 500)

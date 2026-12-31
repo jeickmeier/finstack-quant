@@ -387,13 +387,14 @@ impl InflationLinkedBond {
             frequency: self.frequency,
             stub: self.stub,
             business_day_convention: self.business_day_convention,
-            calendar_id: self.schedule_calendar_id(),
-            end_of_month: false,
+            calendar_id: Some(self.schedule_calendar_id()),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             day_count: self.day_count,
             payment_lag_days: 0,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: None,
             reset_lag_days: None,
             adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
         }
     }
 
@@ -442,7 +443,6 @@ impl InflationLinkedBond {
     pub(super) fn real_cashflow_schedule(
         &self,
     ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        use finstack_quant_cashflows::builder::{icma_coupon_period, schedule_cashflow_accrual};
         use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 
         let coupon_rate = self.real_coupon_rate()?;
@@ -453,27 +453,11 @@ impl InflationLinkedBond {
             Vec::new()
         };
         let mut flows = Vec::with_capacity(periods.len() + 1);
-        let grid_anchor = match self.stub {
-            StubKind::ShortFront | StubKind::LongFront => self.maturity,
-            _ => self.issue_date,
-        };
         for period in &periods {
-            let accrual_factor = period.accrual_year_fraction.max(0.0);
-            let coupon_period = if self.day_count == DayCount::ActActIsma {
-                Some(icma_coupon_period(
-                    period.unadjusted_start,
-                    period.unadjusted_end,
-                    self.frequency,
-                    self.stub,
-                    false,
-                    Some(grid_anchor),
-                )?)
-            } else {
-                Some((period.accrual_start, period.accrual_end))
-            };
+            let accrual_factor = period.get_accrual_year_fraction();
             flows.push(
                 CashFlowParams::new(
-                    period.payment_date,
+                    period.get_payment_date(),
                     None,
                     Money::from_model_value(
                         self.notional.amount() * coupon_rate * accrual_factor,
@@ -483,20 +467,10 @@ impl InflationLinkedBond {
                     accrual_factor,
                     Some(coupon_rate),
                 )
-                .with_accrual(schedule_cashflow_accrual(
-                    period.accrual_start,
-                    period.accrual_end,
-                    self.day_count,
+                .with_accrual(period.accrual(
+                    period.get_accrual_start(),
+                    period.get_accrual_end(),
                     None,
-                    finstack_quant_core::dates::DayCountContextState::new(
-                        None,
-                        (self.day_count == DayCount::ActActIsma).then_some(self.frequency),
-                        None,
-                        coupon_period,
-                        Some(period.accrual_end == self.maturity),
-                    )?,
-                    grid_anchor,
-                    false,
                 )?)
                 .build()?,
             );
@@ -517,15 +491,18 @@ impl InflationLinkedBond {
                 .build()?
             });
         }
-        finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            self.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(self.notional),
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    issue_date: Some(self.issue_date),
-                    ..Default::default()
-                },
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: self.issue_date,
+                balance: self.notional,
+                through_date: self.principal_payment_date()?.max(self.maturity),
+            }),
+            finstack_quant_cashflows::builder::CashFlowMeta {
+                issue_date: Some(self.issue_date),
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )
     }
@@ -533,13 +510,21 @@ impl InflationLinkedBond {
     /// Real accrued interest at `as_of` on the real schedule, from the shared
     /// schedule accrual engine. ACT/ACT ICMA uses the coupon's own frequency.
     pub(super) fn real_accrued_from(
+        &self,
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
         as_of: Date,
     ) -> Result<f64> {
-        Ok(finstack_quant_cashflows::accrual::accrued_interest_amount(
+        Ok(crate::bond::pricing::settlement::settlement_accrual(
             schedule,
             as_of,
-            &finstack_quant_cashflows::accrual::AccrualConfig::default(),
+            schedule
+                .get_opening()
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation("missing real principal".into())
+                })?
+                .balance
+                .currency(),
+            &[],
         )?
         .amount())
     }
@@ -635,7 +620,7 @@ impl InflationLinkedBond {
 
         // 2. Calculate Real Accrued Interest
         // Needed to convert Clean Real Price -> Dirty Real Price
-        let real_accrued = Self::real_accrued_from(&schedule, as_of)?;
+        let real_accrued = self.real_accrued_from(&schedule, as_of)?;
 
         // 3. Calculate Target Dirty Real Price
         // Price is per 100 notional.
@@ -792,7 +777,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for InflationLinked
         let mut contractual_by_payment: finstack_quant_core::FxHashMap<Date, Date> = self
             .periods()?
             .into_iter()
-            .map(|period| (period.payment_date, period.unadjusted_end))
+            .map(|period| (period.get_payment_date(), period.get_unadjusted_end()))
             .collect();
         contractual_by_payment.insert(self.principal_payment_date()?, self.maturity);
 
@@ -897,43 +882,47 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationLinkedBond {
         as_of: Date,
     ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         if self.issue_date >= self.maturity {
-            return finstack_quant_cashflows::schedule_from_classified_flows(
+            return finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
                 Vec::new(),
-                self.day_count,
-                finstack_quant_cashflows::ScheduleBuildOpts {
-                    notional_hint: Some(self.notional),
-                    ..Default::default()
-                },
+                None,
+                finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                ),
             );
         }
         let periods = self.periods()?;
         let coupon_rate = self.real_coupon_rate()?;
 
         let mut detailed_flows = Vec::with_capacity(periods.len() + 1);
-        for period in periods.iter().filter(|period| period.payment_date > as_of) {
-            let accrual_factor = period.accrual_year_fraction.max(0.0);
+        for period in &periods {
+            let accrual_factor = period.get_accrual_year_fraction().max(0.0);
             let base_amount = self.notional.amount() * coupon_rate * accrual_factor;
             let ratio = self.payment_index_ratio(
-                period.unadjusted_end,
+                period.get_unadjusted_end(),
                 curves,
                 as_of,
                 self.deflation_protection == DeflationProtection::AllPayments,
             )?;
             detailed_flows.push(
                 finstack_quant_core::cashflow::CashFlowParams::new(
-                    period.payment_date,
+                    period.get_payment_date(),
                     None,
                     Money::from_model_value(base_amount * ratio, self.notional.currency())?,
                     finstack_quant_core::cashflow::CFKind::InflationCoupon,
                     accrual_factor,
                     Some(coupon_rate),
                 )
+                .with_accrual(period.accrual(
+                    period.get_accrual_start(),
+                    period.get_accrual_end(),
+                    None,
+                )?)
                 .build()?,
             );
         }
 
         let principal_date = self.principal_payment_date()?;
-        if principal_date > as_of {
+        {
             let principal_ratio = self.payment_index_ratio(
                 self.maturity,
                 curves,
@@ -956,20 +945,21 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationLinkedBond {
             });
         }
 
-        finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             detailed_flows,
-            self.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(if principal_date > as_of {
-                    self.notional
-                } else {
-                    Money::zero(self.notional.currency())
-                }),
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                    ..Default::default()
-                },
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: self.issue_date,
+                balance: self.notional,
+                through_date: principal_date.max(self.maturity),
+            }),
+            finstack_quant_cashflows::builder::CashFlowMeta {
+                issue_date: Some(self.issue_date),
+                maturity: Some(self.maturity),
+                representation:
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )
     }

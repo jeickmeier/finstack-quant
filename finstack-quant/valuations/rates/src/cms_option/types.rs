@@ -217,17 +217,11 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsOption {
     );
     fn last_payment_date(
         &self,
-        curves: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<Option<finstack_quant_core::dates::Date>> {
-        let schedule =
-            finstack_quant_cashflows::CashflowProvider::cashflow_schedule(self, curves, as_of)?;
-        Ok(schedule
-            .get_flows()
-            .iter()
-            .map(|flow| flow.get_date())
-            .chain(self.expiry())
-            .max())
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        self.validate()?;
+        Ok(self.payment_dates.iter().copied().max())
     }
 
     fn includes_valuation_date_cashflows(&self) -> bool {
@@ -288,6 +282,37 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsOption {
             .price_internal_with_convexity_raw(self, market, as_of, 1.0)
     }
 
+    fn projected_fixing_observations(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        horizon: Date,
+    ) -> finstack_quant_core::Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
+        self.validate()?;
+        let mut projections = Vec::new();
+        let closing = market.roll_fixing_publications(as_of, horizon);
+        for (&date, &payment) in self.fixing_dates.iter().zip(&self.payment_dates) {
+            if payment > as_of
+                && crate::cms_common::cms_fixing_published(
+                    &closing,
+                    horizon,
+                    date,
+                    self.cms_fixing_index_id.as_ref(),
+                )
+                && let Some(row) = self.reference_swap().projected_fixing(
+                    market,
+                    as_of,
+                    date,
+                    self.cms_tenor,
+                    self.cms_fixing_index_id.as_ref(),
+                )?
+            {
+                projections.push(row);
+            }
+        }
+        Ok(projections)
+    }
+
     /// Coupons the option pays in `(start_date, end_date]`.
     ///
     /// A coupon pays its intrinsic value on the fixed CMS rate, or on the
@@ -333,10 +358,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsOption {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    CmsOption,
-    finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for CmsOption {}
 
 #[cfg(test)]
 mod validation_tests {

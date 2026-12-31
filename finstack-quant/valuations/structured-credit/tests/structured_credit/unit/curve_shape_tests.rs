@@ -47,6 +47,7 @@ fn market() -> MarketContext {
 /// `level_pay` chooses amortizing auto loans; otherwise the loans are bullets.
 fn auto_abs(level_pay: bool) -> StructuredCredit {
     let mut pool = AssetPool::new("P", DealType::Abs, Currency::USD);
+    pool.original_balance = Some(usd(10_000_000.0));
     for i in 0..10 {
         let mut asset = PoolAsset::fixed_rate_bond(
             format!("L{i}"),
@@ -67,7 +68,9 @@ fn auto_abs(level_pay: bool) -> StructuredCredit {
             90.0,
             TrancheSeniority::Senior,
             usd(9_000_000.0),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity(),
         )
         .expect("A"),
@@ -77,7 +80,9 @@ fn auto_abs(level_pay: bool) -> StructuredCredit {
             100.0,
             TrancheSeniority::Equity,
             usd(1_000_000.0),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity(),
         )
         .expect("E"),
@@ -100,7 +105,7 @@ fn auto_abs(level_pay: bool) -> StructuredCredit {
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.5, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.5, 0).expect("valid model");
     deal
 }
 
@@ -121,8 +126,12 @@ fn abs_speed_shortens_the_senior_wal_versus_a_constant_smm() {
     constant.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.165_868_031_659_123).expect("valid model");
 
-    let abs_wal = calculate_tranche_wal(&simulate(&abs)["A"], close()).expect("wal");
-    let constant_wal = calculate_tranche_wal(&simulate(&constant)["A"], close()).expect("wal");
+    let abs_wal = calculate_tranche_wal(&simulate(&abs)["A"], close())
+        .expect("wal")
+        .expect("positive repayments");
+    let constant_wal = calculate_tranche_wal(&simulate(&constant)["A"], close())
+        .expect("wal")
+        .expect("positive repayments");
 
     // ACT/365F on NYSE payment dates. ABS remits USD 150k each month
     // for 60 months. With a constant SMM, the senior has a final balloon.
@@ -239,10 +248,8 @@ fn stochastic_pricing_rejects_lifetime_curves_and_severity_vectors() {
     );
 
     let mut severity = auto_abs(false);
-    severity.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.5, 0)
-        .expect("valid model")
-        .with_severity_vector(vec![0.6])
-        .expect("valid model");
+    severity.credit_model.recovery_spec =
+        RecoveryModelSpec::vector(vec![0.6], 0).expect("valid model");
     assert!(
         severity
             .price_stochastic_with_mode(&market(), close(), mode, None)
@@ -323,6 +330,7 @@ fn notebook_auto_abs(abs_speed: f64) -> StructuredCredit {
     let close = d(2025, 1, 15);
     let maturity = d(2029, 1, 15);
     let mut pool = AssetPool::new("AUTO-POOL", DealType::Auto, Currency::USD);
+    pool.original_balance = Some(usd(100_000_000.0));
     for i in 1..=4 {
         let mut asset = PoolAsset::fixed_rate_bond(
             format!("AUTO-{i}"),
@@ -341,7 +349,9 @@ fn notebook_auto_abs(abs_speed: f64) -> StructuredCredit {
             90.0,
             TrancheSeniority::Senior,
             usd(90_000_000.0),
-            RateSpec::Fixed { rate: 0.045 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(45, 3),
+            },
             maturity,
         )
         .expect("A"),
@@ -351,7 +361,9 @@ fn notebook_auto_abs(abs_speed: f64) -> StructuredCredit {
             100.0,
             TrancheSeniority::Subordinated,
             usd(10_000_000.0),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity,
         )
         .expect("B"),
@@ -374,7 +386,7 @@ fn notebook_auto_abs(abs_speed: f64) -> StructuredCredit {
     deal.credit_model.default_spec =
         DefaultModelSpec::cumulative_loss((1..=48).map(|m| 0.1 * f64::from(m)).collect(), 0.55)
             .expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.45, 6).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.45, 6).expect("valid model");
     deal
 }
 
@@ -424,4 +436,25 @@ fn notebook_auto_abs_projects_at_every_abs_speed() {
         let value = result.get_measures()[metric];
         assert!(value.is_finite() && value != 0.0, "{metric}: {value}");
     }
+}
+
+#[test]
+fn targets_require_original_par_and_honor_post_replenishment_capacity() {
+    let mut deal = auto_abs(false);
+    deal.credit_model.default_spec = DefaultModelSpec::cumulative_loss(vec![10.0], 0.5).unwrap();
+    deal.pool.original_balance = None;
+    assert!(deal.run_simulation(&market(), close()).is_err());
+    deal.pool.original_balance = Some(usd(5_000_000.0));
+    let run = deal.run_simulation(&market(), close()).unwrap();
+    assert!((run.diagnostics.periods[0].defaults.amount() - 1_000_000.0).abs() < 0.01);
+    deal.credit_model.default_spec = DefaultModelSpec::cumulative_loss(vec![110.0], 0.5).unwrap();
+    assert!(deal.run_simulation(&market(), close()).is_err());
+}
+
+#[test]
+fn recovery_lag_overflow_fails_when_a_claim_is_booked() {
+    let mut deal = auto_abs(false);
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.10).unwrap();
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.4, u32::MAX).unwrap();
+    assert!(deal.run_simulation(&market(), close()).is_err());
 }

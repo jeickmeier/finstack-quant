@@ -97,7 +97,12 @@ fn repo_day_count_is_a_money_market_basis() {
 fn cashflow_provider_rejects_physical_delivery_schedule() {
     let future = future();
     let error = future
-        .dated_cashflows(&MarketContext::new(), future.terms.last_trading_date)
+        .get_settlements(
+            &MarketContext::new(),
+            future.terms.last_trading_date,
+            future.terms.last_trading_date,
+            true,
+        )
         .expect_err("physical delivery requires the typed invoice result");
     assert!(
         error

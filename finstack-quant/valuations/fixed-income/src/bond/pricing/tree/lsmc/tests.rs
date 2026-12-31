@@ -5,7 +5,7 @@ use super::state::*;
 use crate::bond::{Bond, CallPut, CashflowSpec, ReturnFloorKind};
 use crate::rates_credit::CreditFactor;
 use finstack_quant_cashflows::builder::CouponType;
-use finstack_quant_cashflows::builder::FloatingCouponReplayState;
+use finstack_quant_cashflows::builder::{BuildPeriodsParams, TermObservation, build_single_period};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -113,7 +113,7 @@ fn daily_replay_inputs(days: usize, horizon: f64, with_daily_make_whole: bool) -
         static_redemption_pik: 0.0,
         exercise: vec![Vec::new(); states],
         decision_steps: (0..=days).collect(),
-        initial_outstanding: 100.0,
+        initial_outstanding: Money::from((100_i64, Currency::USD)),
         redemption_step: Some(days),
         call_friction_cents: 0.0,
         recovery_rate: 0.4,
@@ -259,11 +259,10 @@ fn overnight_pik_test_bond(as_of: Date, maturity: Date) -> Bond {
         unreachable!("floating constructor returned a non-floating specification");
     };
     spec.coupon_type = CouponType::Pik;
-    spec.rate_spec.compounding = Some(
+    spec.rate_spec.compounding =
         finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
             lookback_days: 0,
-        },
-    );
+        };
     spec.rate_spec.overnight_basis = Some(DayCount::Act360);
     spec.rate_spec.fixing_calendar_id = Some("weekends_only".into());
     spec.rate_spec.index_floor_bp = Some(Decimal::from(100));
@@ -283,7 +282,9 @@ fn overnight_replay_preserves_index_rates_across_curve_clocks() {
     let CashflowSpec::Floating(spec) = &mut registered.cashflow_spec else {
         unreachable!("floating test bond");
     };
-    spec.schedule.day_count = DayCount::Act365F;
+    spec.schedule
+        .update(|input| input.day_count = DayCount::Act365F)
+        .expect("valid schedule update");
     spec.rate_spec.overnight_basis = None;
     for (bond, day_count, curve_rate) in [
         (&explicit, DayCount::Act360, 0.039997777942395354),
@@ -351,16 +352,28 @@ fn overnight_replay_uses_the_selected_sofr_release_on_monday() {
     let replay = |snapshot: &MarketContext| {
         build_overnight_coupon(
             &tree,
-            snapshot,
+            &spec
+                .rate_spec
+                .overnight_fixings(friday, monday, snapshot, monday)?
+                .rows,
             discount.as_ref(),
             monday,
             tree.time_grid().unwrap(),
-            (friday, monday),
+            &finstack_quant_cashflows::builder::OvernightObservationSchedule::compile(
+                friday,
+                monday,
+                spec.rate_spec.compounding,
+                finstack_quant_core::dates::calendar_by_id_strict(
+                    spec.rate_spec.get_fixing_calendar_id().unwrap(),
+                )
+                .unwrap(),
+            )
+            .unwrap(),
             spec,
         )
     };
     let rate = |snapshot: &MarketContext| {
-        let model = replay(snapshot).unwrap().0;
+        let model = replay(snapshot).unwrap();
         let ObservedRateSource::Fixed(rate) = model.sources[&friday] else {
             panic!("the completed Friday–Monday value interval has no future model state");
         };
@@ -414,7 +427,7 @@ fn overnight_replay_keeps_rate_history_through_the_covered_days() {
         let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec else {
             unreachable!("floating test bond");
         };
-        spec.rate_spec.compounding = Some(method);
+        spec.rate_spec.compounding = method;
         let template =
             replay_template(&tree, &bond, &market, as_of).expect("overnight replay template");
         assert_eq!(template.max_rate_history_steps, 10, "{method:?}");
@@ -431,21 +444,27 @@ fn early_overnight_payment_finishes_published_lookback_carry() {
     let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec else {
         unreachable!("floating coupon");
     };
-    spec.rate_spec.compounding = Some(
+    spec.rate_spec.compounding =
         finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
             lookback_days: 2,
-        },
-    );
+        };
     spec.coupon_type = CouponType::Cash;
-    spec.schedule.business_day_convention = BusinessDayConvention::Preceding;
-    spec.schedule.calendar_id = "weekends_only".into();
+    spec.schedule
+        .update(|input| input.business_day_convention = BusinessDayConvention::Preceding)
+        .expect("valid schedule update");
+    spec.schedule
+        .update(|input| input.calendar_id = Some("weekends_only".into()))
+        .expect("valid schedule update");
     let template = replay_template(&tree, &bond, &market, as_of).expect("early-payment template");
     let coupon = &template.floating[0];
     assert_eq!(
-        coupon.compiled.period().payment_date,
+        coupon.compiled.get_period().get_payment_date(),
         time::macros::date!(2024 - 03 - 29)
     );
-    assert!(coupon.compiled.period().payment_date < coupon.compiled.period().accrual_end);
+    assert!(
+        coupon.compiled.get_period().get_payment_date()
+            < coupon.compiled.get_period().get_accrual_end()
+    );
     let mut path = Vec::new();
     tree.sample_path_into(41, 0, false, &mut path)
         .expect("path");
@@ -477,12 +496,13 @@ fn early_overnight_payment_rejects_unknown_fixings_after_payment() {
     // the explicitly weekends-only fixing calendar still requires Friday. A
     // PIK share has no payment: it is dated at its capitalization (record
     // CORE-CONVENTIONS-015 #6), so only the cash payment can precede a fixing.
-    spec.schedule.calendar_id = "target2".into();
-    spec.schedule.business_day_convention = BusinessDayConvention::Preceding;
-    spec.coupon_type = CouponType::Split {
-        cash_fraction: Decimal::new(4, 1),
-        pik_fraction: Decimal::new(6, 1),
-    };
+    spec.schedule
+        .update(|input| input.calendar_id = Some("target2".into()))
+        .expect("valid schedule update");
+    spec.schedule
+        .update(|input| input.business_day_convention = BusinessDayConvention::Preceding)
+        .expect("valid schedule update");
+    spec.coupon_type = CouponType::split(Decimal::new(4, 1)).expect("cash share");
     let schedule = bond
         .full_cashflow_schedule(&market, as_of)
         .expect("preceding payment schedule");
@@ -527,12 +547,13 @@ fn past_overnight_payment_retains_only_fully_determined_pending_pik() {
     // needs a Friday fixing that is unpublished at either the Thursday
     // payment origin or the Friday origin after payment. The PIK share is
     // dated at Sunday's capitalization (record CORE-CONVENTIONS-015 #6).
-    spec.schedule.calendar_id = "target2".into();
-    spec.schedule.business_day_convention = BusinessDayConvention::Preceding;
-    spec.coupon_type = CouponType::Split {
-        cash_fraction: Decimal::new(4, 1),
-        pik_fraction: Decimal::new(6, 1),
-    };
+    spec.schedule
+        .update(|input| input.calendar_id = Some("target2".into()))
+        .expect("valid schedule update");
+    spec.schedule
+        .update(|input| input.business_day_convention = BusinessDayConvention::Preceding)
+        .expect("valid schedule update");
+    spec.coupon_type = CouponType::split(Decimal::new(4, 1)).expect("cash share");
     for as_of in [
         time::macros::date!(2024 - 03 - 28),
         time::macros::date!(2024 - 03 - 29),
@@ -577,7 +598,9 @@ fn past_overnight_payment_retains_only_fully_determined_pending_pik() {
     // Friday payment followed by a Saturday origin has only fully observed
     // Friday carry remaining before Sunday's economic capitalization.
     spec.coupon_type = CouponType::Pik;
-    spec.schedule.calendar_id = "weekends_only".into();
+    spec.schedule
+        .update(|input| input.calendar_id = Some("weekends_only".into()))
+        .expect("valid schedule update");
 
     let as_of = time::macros::date!(2024 - 03 - 30);
     let fixings = (0..29)
@@ -619,7 +642,7 @@ fn past_overnight_payment_retains_only_fully_determined_pending_pik() {
     }
     // Sixteen one-day weekday weights, four full Friday weekends, and the
     // last Friday's two-day carry, daily capped at 3%, plus a 2% spread.
-    assert!((cursor.outstanding - 100.41695993668417).abs() < 1e-10);
+    assert!((cursor.outstanding.amount() - 100.41695993668417).abs() < 1e-10);
 }
 
 #[test]
@@ -637,23 +660,35 @@ fn term_icma_long_stub_replays_its_original_nominal_grid() {
         Some(0),
     )
     .expect("floating specification");
-    bond.cashflow_spec.schedule_mut().stub = finstack_quant_core::dates::StubKind::LongBack;
+    bond.cashflow_spec
+        .schedule_mut()
+        .update(|input| input.stub = finstack_quant_core::dates::StubKind::LongBack)
+        .unwrap();
     let template = replay_template(&tree, &bond, &market, as_of).expect("long stub replay");
     assert_eq!(template.floating.len(), 1);
     let compiled = &template.floating[0].compiled;
-    let mut state = FloatingCouponReplayState::default();
-    compiled.observe_term(&mut state, 0.06).expect("rate");
+    let mut state = compiled.new_state();
+    let obs = TermObservation::from_model(
+        compiled.get_rate_spec(),
+        Currency::USD,
+        compiled.get_period(),
+        as_of,
+        0.06,
+    )
+    .unwrap();
+    compiled.observe_term(&mut state, obs).unwrap();
     compiled
-        .capture_notional(&mut state, 100.0)
-        .expect("notional");
-    let accrued = compiled
-        .accrued_amount(&state, time::macros::date!(2025 - 02 - 22))
-        .expect("partial second period");
+        .capture_notional(&mut state, Money::from((100_i64, Currency::USD)))
+        .unwrap();
+    let accrued = template
+        .accrued_state(time::macros::date!(2025 - 02 - 22), &[state])
+        .unwrap()
+        .0;
     assert!((accrued - 0.625).abs() < 1e-12);
 }
 
 #[test]
-fn term_act365l_balance_segments_replay_the_full_coupon_leap_denominator() {
+fn term_act365l_preserves_the_parent_denominator_and_rejects_segment_replay() {
     use finstack_quant_cashflows::builder::AmortizationSpec;
     let as_of = time::macros::date!(2023 - 12 - 01);
     let maturity = time::macros::date!(2024 - 03 - 01);
@@ -682,35 +717,26 @@ fn term_act365l_balance_segments_replay_the_full_coupon_leap_denominator() {
             ],
         },
     );
-    let template = replay_template(&tree, &bond, &market, as_of)
-        .expect("term segments retain the original ACT/365L denominator");
-    assert_eq!(template.floating.len(), 2);
-    assert!(
-        (template.floating[0].compiled.period().accrual_factor - 0.03825136612021858).abs() < 1e-12
-    );
-    assert!(
-        (template.floating[1].compiled.period().accrual_factor - 0.2103825136612022).abs() < 1e-12
-    );
-    let mut path = Vec::new();
-    tree.sample_path_into(41, 0, false, &mut path)
-        .expect("path");
-    // 91-day SOFR term reset from the 4% continuous forward curve,
-    // plus 200 bp, on USD 100 for 14 days then USD 50 for 77 days.
-    // Both ACT/365L segments use the full period's 366-day denominator.
-    let expected = [0.22816721934143133, 0.6274598531889363];
-    let payment_step = template.floating[0].payment_step;
-    let mut cursor = ReplayCursor::new(&template).expect("cursor");
-    cursor.floating_cash = Some(Vec::new());
-    for step in 0..=payment_step {
-        cursor
-            .advance_step(&template, &bond, &path, step)
-            .expect("replay");
-    }
-    let payments = cursor.floating_cash.expect("floating payments");
-    assert_eq!(payments.len(), 2);
-    for (actual, reference) in payments.iter().zip(expected) {
-        assert!((actual - reference).abs() < 1e-10, "{actual}, {reference}");
-    }
+    let period = build_single_period(BuildPeriodsParams::from_schedule(
+        bond.cashflow_spec.schedule(),
+        as_of,
+        maturity,
+        None,
+        None,
+        Some(true),
+    ))
+    .unwrap();
+    let boundary = time::macros::date!(2023 - 12 - 15);
+    let first = period.slice(as_of, boundary).unwrap();
+    let second = period.slice(boundary, maturity).unwrap();
+    assert!((first.get_accrual_year_fraction() - 0.03825136612021858).abs() < 1e-12);
+    assert!((second.get_accrual_year_fraction() - 0.2103825136612022).abs() < 1e-12);
+    // Both slices share a single reset and parent. Bond replay admits constant
+    // principal only, so these may not be compiled as two independent contracts.
+    let error = replay_template(&tree, &bond, &market, as_of)
+        .err()
+        .expect("unsupported balance change");
+    assert!(error.to_string().contains("constant-principal"));
 }
 
 #[test]
@@ -731,7 +757,7 @@ fn segmented_overnight_templates_reject_loss_of_full_coupon_scope() {
             unreachable!("floating coupon");
         };
         spec.coupon_type = CouponType::Cash;
-        spec.rate_spec.overnight_index_constraints = application;
+        spec.rate_spec.overnight_index_constraints = Some(application);
         bond.cashflow_spec = CashflowSpec::amortizing(
             bond.cashflow_spec,
             AmortizationSpec::StepRemaining {
@@ -781,16 +807,22 @@ fn floating_pik_uses_accrual_boundaries_with_lagged_and_early_cash_dates() {
         let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec else {
             unreachable!("floating coupon");
         };
-        spec.coupon_type = CouponType::Split {
-            cash_fraction: Decimal::new(4, 1),
-            pik_fraction: Decimal::new(6, 1),
-        };
-        spec.schedule.frequency = frequency;
-        spec.rate_spec.reset_frequency = frequency;
-        spec.schedule.calendar_id = "weekends_only".into();
-        spec.schedule.business_day_convention = convention;
-        spec.schedule.adjust_accrual_dates = false;
-        spec.schedule.payment_lag_days = payment_lag_days;
+        spec.coupon_type = CouponType::split(Decimal::new(4, 1)).expect("cash share");
+        spec.schedule
+            .update(|input| input.frequency = frequency)
+            .expect("valid schedule update");
+        spec.schedule
+            .update(|input| input.calendar_id = Some("weekends_only".into()))
+            .expect("valid schedule update");
+        spec.schedule
+            .update(|input| input.business_day_convention = convention)
+            .expect("valid schedule update");
+        spec.schedule
+            .update(|input| input.adjust_accrual_dates = false)
+            .expect("valid schedule update");
+        spec.schedule
+            .update(|input| input.payment_lag_days = payment_lag_days)
+            .expect("valid schedule update");
         let template = replay_template(&tree, &bond, &market, as_of).expect("template");
         let first = &template.floating[0];
         let next = &template.floating[1];
@@ -805,7 +837,7 @@ fn floating_pik_uses_accrual_boundaries_with_lagged_and_early_cash_dates() {
             .find(|flow| {
                 flow.get_kind() == CFKind::Pik
                     && flow.get_balance_date().expect("principal row balance date")
-                        == first.compiled.period().accrual_end
+                        == first.compiled.get_period().get_accrual_end()
             })
             .expect("first PIK")
             .get_principal_delta()
@@ -816,7 +848,7 @@ fn floating_pik_uses_accrual_boundaries_with_lagged_and_early_cash_dates() {
             .iter()
             .find(|flow| {
                 flow.get_kind() == CFKind::Floating
-                    && flow.get_date() == first.compiled.period().payment_date
+                    && flow.get_date() == first.compiled.get_period().get_payment_date()
             })
             .expect("first cash coupon")
             .get_amount()
@@ -833,7 +865,7 @@ fn floating_pik_uses_accrual_boundaries_with_lagged_and_early_cash_dates() {
                 assert!((state.current_cash - first_cash).abs() < 1e-10);
             }
             if step < first.effective_end_step {
-                assert!((cursor.outstanding - 100.0).abs() < 1e-10);
+                assert!((cursor.outstanding.amount() - 100.0).abs() < 1e-10);
             }
             if first.payment_step <= step && step < first.effective_end_step {
                 let date = template.step_dates[step].expect("daily date");
@@ -846,18 +878,24 @@ fn floating_pik_uses_accrual_boundaries_with_lagged_and_early_cash_dates() {
                 );
             }
         }
-        let captured = cursor.floating[1].notional().expect("capture");
+        let captured = cursor.floating[1].get_notional().expect("capture").amount();
         assert!((captured - 100.0 - first_pik).abs() < 1e-10);
         assert_eq!(
             template
-                .accrued_state(first.compiled.period().accrual_end, &cursor.floating)
+                .accrued_state(
+                    first.compiled.get_period().get_accrual_end(),
+                    &cursor.floating
+                )
                 .expect("capitalized PIK")
                 .1,
             0.0
         );
         if first.payment_step > first.effective_end_step {
             let accrued = template
-                .accrued_state(first.compiled.period().accrual_end, &cursor.floating)
+                .accrued_state(
+                    first.compiled.get_period().get_accrual_end(),
+                    &cursor.floating,
+                )
                 .expect("cash pending after PIK capitalization");
             assert!((accrued.0 - first_cash).abs() < 1e-10);
             for step in first.effective_end_step + 1..=first.payment_step {
@@ -882,9 +920,10 @@ fn floating_pik_uses_accrual_boundaries_with_lagged_and_early_cash_dates() {
             assert!(redemption_step < last.effective_end_step);
             let pending = last
                 .compiled
-                .settle(&cursor.floating[last_id])
+                .get_settlement(&cursor.floating[last_id])
                 .expect("locked PIK")
-                .pik_amount;
+                .pik_delta
+                .amount();
             let snapshot = template
                 .decision_snapshot(
                     &bond,
@@ -895,10 +934,15 @@ fn floating_pik_uses_accrual_boundaries_with_lagged_and_early_cash_dates() {
                     None,
                 )
                 .expect("redemption snapshot");
-            assert!((snapshot.hold_redemption - cursor.outstanding - pending).abs() < 1e-10);
+            assert!(
+                (snapshot.hold_redemption - cursor.outstanding.amount() - pending).abs() < 1e-10
+            );
             assert_eq!(
                 template
-                    .accrued_state(last.compiled.period().payment_date, &cursor.floating)
+                    .accrued_state(
+                        last.compiled.get_period().get_payment_date(),
+                        &cursor.floating
+                    )
                     .expect("accrued")
                     .1,
                 0.0
@@ -919,10 +963,18 @@ fn scheduled_amortization_reduces_balance_before_lagged_cash_settlement() {
     let CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec else {
         unreachable!("fixed coupon");
     };
-    spec.schedule.calendar_id = "weekends_only".into();
-    spec.schedule.business_day_convention = BusinessDayConvention::Unadjusted;
-    spec.schedule.adjust_accrual_dates = false;
-    spec.schedule.payment_lag_days = 2;
+    spec.schedule
+        .update(|input| input.calendar_id = Some("weekends_only".into()))
+        .expect("valid schedule update");
+    spec.schedule
+        .update(|input| input.business_day_convention = BusinessDayConvention::Unadjusted)
+        .expect("valid schedule update");
+    spec.schedule
+        .update(|input| input.adjust_accrual_dates = false)
+        .expect("valid schedule update");
+    spec.schedule
+        .update(|input| input.payment_lag_days = 2)
+        .expect("valid schedule update");
     bond.cashflow_spec = CashflowSpec::amortizing(
         bond.cashflow_spec,
         AmortizationSpec::PercentOfOriginalPerPeriod {
@@ -947,7 +999,10 @@ fn scheduled_amortization_reduces_balance_before_lagged_cash_settlement() {
         exact_grid_step(&template.times, as_of, effective).expect("effective step");
     let cash_step =
         exact_grid_step(&template.times, as_of, repayment.get_date()).expect("cash step");
-    assert_eq!(template.balance_events[effective_step][0].delta, -25.0);
+    assert_eq!(
+        template.balance_events[effective_step][0].delta.amount(),
+        -25.0
+    );
     assert!(template.balance_events[cash_step].is_empty());
     let mut path = Vec::new();
     tree.sample_path_into(59, 0, false, &mut path)
@@ -958,7 +1013,7 @@ fn scheduled_amortization_reduces_balance_before_lagged_cash_settlement() {
             .advance_step(&template, &bond, &path, step)
             .expect("replay");
     }
-    assert_eq!(cursor.outstanding, 75.0);
+    assert_eq!(cursor.outstanding.amount(), 75.0);
 }
 
 #[test]
@@ -987,10 +1042,14 @@ fn explicit_principal_delta_preserves_movements_paid_on_redemption_date() {
     };
     assert!(!is_terminal_redemption(&draw, Some(payment)));
     assert!(is_terminal_redemption(&redemption, Some(payment)));
-    assert_eq!(static_balance_delta(&draw, false), Some(25.0));
+    assert_eq!(
+        static_balance_delta(&draw, false),
+        Some(Money::from((25_i64, Currency::USD)))
+    );
     assert_eq!(
         scheduled_outstanding_after(&bond, &[draw.clone(), redemption], effective, Some(payment))
-            .expect("balance"),
+            .expect("balance")
+            .amount(),
         125.0
     );
     let issue_draw = CashFlowParams {
@@ -1002,7 +1061,8 @@ fn explicit_principal_delta_preserves_movements_paid_on_redemption_date() {
     .expect("valid cashflow");
     assert_eq!(
         scheduled_outstanding_after(&bond, &[issue_draw], issue, Some(payment))
-            .expect("issue draw"),
+            .expect("issue draw")
+            .amount(),
         125.0
     );
 }
@@ -1037,7 +1097,6 @@ fn stochastic_floating_pik_with_amortization_rejects_projected_balance_targets()
 
 #[test]
 fn record_015_authored_par_installment_before_premium_redemption_stays_static() {
-    use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows};
     use time::macros::date;
     let issue = date!(2025 - 01 - 01);
     let first = date!(2025 - 01 - 02);
@@ -1066,13 +1125,16 @@ fn record_015_authored_par_installment_before_premium_redemption_stays_static() 
     .build()
     .unwrap();
     bond.custom_cashflows = Some(
-        schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             vec![installment, redemption],
-            DayCount::Act365F,
-            ScheduleBuildOpts {
-                notional_hint: Some(bond.notional),
-                ..Default::default()
-            },
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: issue,
+                balance: bond.notional,
+                through_date: end,
+            }),
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
         )
         .unwrap(),
     );
@@ -1086,9 +1148,9 @@ fn record_015_authored_par_installment_before_premium_redemption_stays_static() 
     // The first installment cannot trigger a second repayment of the full balance.
     assert_eq!(template.redemption_step, None);
     assert_eq!(template.static_cash[1][0].amount_at_step, 20.0);
-    assert_eq!(template.balance_events[1][0].delta, -20.0);
+    assert_eq!(template.balance_events[1][0].delta.amount(), -20.0);
     assert_eq!(template.static_cash[2][0].amount_at_step, 82.0);
-    assert_eq!(template.balance_events[2][0].delta, -80.0);
+    assert_eq!(template.balance_events[2][0].delta.amount(), -80.0);
 }
 
 #[test]
@@ -1578,8 +1640,12 @@ fn captured_bond_coupon_and_redemption_stay_separate_on_the_same_date() {
     let mut floater = term_pik_test_bond(as_of, maturity);
     if let CashflowSpec::Floating(spec) = &mut floater.cashflow_spec {
         spec.coupon_type = CouponType::Cash;
-        spec.schedule.calendar_id = "weekends_only".into();
-        spec.schedule.business_day_convention = BusinessDayConvention::Unadjusted;
+        spec.schedule
+            .update(|input| input.calendar_id = Some("weekends_only".into()))
+            .expect("valid schedule update");
+        spec.schedule
+            .update(|input| input.business_day_convention = BusinessDayConvention::Unadjusted)
+            .expect("valid schedule update");
     }
     for (bond, kind) in [
         (floater, "floating"),
@@ -1618,7 +1684,7 @@ fn issue_date_initial_exchange_does_not_double_replay_outstanding() {
     let tree = stochastic_test_tree(90);
     let bond = stochastic_test_bond(as_of, maturity);
     let template = replay_template(&tree, &bond, &market, as_of).expect("template");
-    assert_eq!(template.initial_outstanding, 100.0);
+    assert_eq!(template.initial_outstanding.amount(), 100.0);
     let config = BondLsmcConfig {
         paths: 1,
         antithetic: false,
@@ -1750,8 +1816,9 @@ fn lagged_term_reset_uses_curve_tenor_and_captures_post_pik_start_balance() {
             .expect("forward replay");
     }
     let captured = cursor.floating[coupon_id]
-        .notional()
-        .expect("second coupon notional");
+        .get_notional()
+        .expect("second coupon notional")
+        .amount();
     assert!(
         (captured - expected_start_balance).abs() < 1.0e-10,
         "the prior PIK coupon must capitalize before the next coupon captures notional: captured={captured}, expected={expected_start_balance}"
@@ -1784,7 +1851,7 @@ fn lagged_term_reset_uses_curve_tenor_and_captures_post_pik_start_balance() {
 }
 
 #[test]
-fn overnight_pik_replays_daily_caps_and_mid_accrual_exercise_state() {
+fn overnight_pik_replays_daily_caps_and_rejects_unresolved_mid_accrual_exercise() {
     let as_of = time::macros::date!(2025 - 01 - 01);
     let maturity = time::macros::date!(2025 - 07 - 01);
     let market = stochastic_test_market(as_of);
@@ -1841,7 +1908,7 @@ fn overnight_pik_replays_daily_caps_and_mid_accrual_exercise_state() {
         "daily index cap must reduce PIK capitalization on the same overnight path"
     );
 
-    let mut callable = capped.clone();
+    let mut callable = capped;
     let exercise = time::macros::date!(2025 - 02 - 14);
     callable.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
@@ -1852,42 +1919,11 @@ fn overnight_pik_replays_daily_caps_and_mid_accrual_exercise_state() {
         }],
         puts: Vec::new(),
     });
-    let callable_template =
-        replay_template(&tree, &callable, &market, as_of).expect("callable template");
-    let callable_path = callable_template
-        .replay(
-            &callable,
-            &sampled,
-            None,
-            &ReplayTerms::new(&callable_template, &tree, &callable, &config).expect("terms"),
-            &mut ReplayBuffers::default(),
-        )
-        .expect("callable overnight replay");
-    let exercise_step =
-        exact_grid_step(tree.time_grid().expect("times"), as_of, exercise).expect("exercise step");
-    let exercise_snapshot = callable_path
-        .snapshots
-        .iter()
-        .find(|snapshot| snapshot.step == exercise_step)
-        .expect("mid-accrual snapshot");
-    assert!(
-        exercise_snapshot.features[5] > 0.0,
-        "overnight PIK must carry partial daily accrual into the exercise state"
-    );
-    let capped_value = price_fixture(&tree, &capped, &market, as_of, &config)
-        .expect("overnight PIK bullet")
-        .estimate
-        .mean
-        .amount();
-    let call_value = price_fixture(&tree, &callable, &market, as_of, &config)
-        .expect("callable overnight PIK")
-        .estimate
-        .mean
-        .amount();
-    assert!(
-        call_value < capped_value,
-        "mid-accrual call must reduce stochastic overnight PIK value: call={call_value}, bullet={capped_value}"
-    );
+    // Bond decision 06 requires the actual termination amount at exercise.
+    // A prefix cannot determine the final adjustment for this overnight parent.
+    let error = price_fixture(&tree, &callable, &market, as_of, &config)
+        .expect_err("unresolved overnight termination amount");
+    assert!(error.to_string().contains("overnight prefix"));
 }
 
 #[test]
@@ -2076,7 +2112,9 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
         amount_at_step: 4.0,
         event_minus_step: 0.0,
     });
-    template.balance_events[2].push(BalanceEvent { delta: -10.0 });
+    template.balance_events[2].push(BalanceEvent {
+        delta: Money::from((-10_i64, Currency::USD)),
+    });
     template.exercise[2].push(ExerciseDate {
         date: time::macros::date!(2025 - 01 - 03),
         calls: vec![ExerciseCall {
@@ -2398,7 +2436,9 @@ fn replay_terms_match_calibrated_interval_references() {
         amount_at_step: 15.0,
         event_minus_step: 0.0,
     });
-    template.balance_events[2].push(BalanceEvent { delta: -10.0 });
+    template.balance_events[2].push(BalanceEvent {
+        delta: Money::from((-10_i64, Currency::USD)),
+    });
     let config = BondLsmcConfig {
         paths: 1,
         antithetic: false,

@@ -10,7 +10,7 @@ use finstack_quant_cashflows::builder::{
 };
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, Tenor};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
@@ -46,7 +46,7 @@ fn floating(spread_bp: f64) -> FloatingRateSpec {
     let dec = |value: f64| rust_decimal::Decimal::try_from(value).expect("decimal");
     FloatingRateSpec {
         index_id: INDEX.into(),
-        forward_curve_id: CurveId::new(INDEX),
+        forward_curve_id: Some(CurveId::new(INDEX)),
         spread_bp: dec(spread_bp),
         gearing: dec(1.0),
         gearing_includes_spread: true,
@@ -54,12 +54,10 @@ fn floating(spread_bp: f64) -> FloatingRateSpec {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 0,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     }
@@ -103,7 +101,9 @@ fn clo(cpr: f64) -> StructuredCredit {
             90.0,
             TrancheSeniority::Mezzanine,
             usd(30_000_000.0),
-            RateSpec::Fixed { rate: 0.07 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(7, 2),
+            },
             maturity(),
         )
         .expect("B"),
@@ -113,7 +113,9 @@ fn clo(cpr: f64) -> StructuredCredit {
             100.0,
             TrancheSeniority::Equity,
             usd(10_000_000.0),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity(),
         )
         .expect("E"),
@@ -136,7 +138,7 @@ fn clo(cpr: f64) -> StructuredCredit {
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.4, 0).expect("valid model");
     deal
 }
 
@@ -217,9 +219,9 @@ fn tranche_metrics_report_to_call_twins_next_to_unchanged_to_maturity_figures() 
     assert_eq!(a_called.z_spread_bp, a_base.z_spread_bp);
     let wal_to_call = a_called.wal_to_call.expect("deal call covers A");
     assert!(
-        wal_to_call < a_called.wal,
+        wal_to_call < a_called.wal.expect("positive repayments"),
         "{wal_to_call} < {}",
-        a_called.wal
+        a_called.wal.expect("positive repayments")
     );
     let z_to_call = a_called.z_spread_to_call_bp.expect("z-spread to call");
     assert_ne!(z_to_call, a_called.z_spread_bp);
@@ -259,7 +261,7 @@ fn tranche_call_truncates_only_the_named_class() {
     let b = metrics(&refinanced, "B");
     let a = metrics(&refinanced, "A");
     let b_wal_to_call = b.wal_to_call.expect("B is priced to its call");
-    assert!(b_wal_to_call < b.wal);
+    assert!(b_wal_to_call < b.wal.expect("positive repayments"));
     // Single principal receipt on January 4, 2027, 1099 ACT/365F days.
     assert!((b_wal_to_call - 3.010_958_904_109_589).abs() < 1e-12);
     assert_eq!(b.wal, metrics(&base, "B").wal);
@@ -417,7 +419,7 @@ fn capture_lagged_recoveries_keep_the_actual_payment_date_and_final_emitting_per
     let mut deal = clo(0.0);
     deal.pool.reinvestment_period = None;
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.2).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 12).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 12).expect("valid model");
     let path = captured(&deal);
     let last = path.times.len() - 1;
     let release = path

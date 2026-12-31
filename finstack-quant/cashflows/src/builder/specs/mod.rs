@@ -46,4 +46,4 @@ pub(crate) use coupon::{
 };
 pub(crate) use fees::{FeeAccrualBasis, FeeBase, FeeSpec};
 pub(crate) use principal::{PrincipalEventSpec, PrincipalExchange};
-pub(crate) use schedule::{RollRule, ScheduleParams};
+pub(crate) use schedule::ScheduleParams;

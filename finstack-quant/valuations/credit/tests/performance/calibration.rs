@@ -74,24 +74,24 @@ fn case_record(case: &CalibrationCase, inputs: &CalibrationInputs, target: &Valu
     assert!(
         periods
             .windows(2)
-            .all(|pair| pair[0].accrual_end <= pair[1].accrual_end)
+            .all(|pair| pair[0].get_accrual_end() <= pair[1].get_accrual_end())
     );
     let pins = target["periods"].as_array().expect("period references");
     assert_eq!(periods.len(), pins.len());
     let limit = target["fraction_limit"].as_f64().expect("EL and WD limit");
     let records: Vec<_> = periods.iter().zip(&el_wd).zip(observed).zip(pins).map(
         |(((period, point), caps), pin)| {
-            assert_eq!(json!(period.accrual_end), pin["accrual_end"]);
-            assert_eq!(json!(period.payment_date), pin["payment_date"]);
-            assert!(period.accrual_end > as_of);
+            assert_eq!(json!(period.get_accrual_end()), pin["accrual_end"]);
+            assert_eq!(json!(period.get_payment_date()), pin["payment_date"]);
+            assert!(period.get_accrual_end() > as_of);
             assert!(point.el_fraction >= 0.0 && point.wd_fraction >= 0.0);
             assert!(point.wd_fraction.abs() <= limit);
-            assert!((point.el_fraction - pin["expected_el"].as_f64().expect("expected EL")).abs() <= limit, "{} {} loss {}", case.id, period.accrual_end, point.el_fraction);
+            assert!((point.el_fraction - pin["expected_el"].as_f64().expect("expected EL")).abs() <= limit, "{} {} loss {}", case.id, period.get_accrual_end(), point.el_fraction);
             for (i,cap) in caps.iter().enumerate() {
                 let reference = pin["raw_caps"][i].as_f64().expect("cap reference");
-                assert!((cap-reference).abs() <= CAP_LIMIT, "{} {} cap {i}: {cap} vs {reference}",case.id,period.accrual_end);
+                assert!((cap-reference).abs() <= CAP_LIMIT, "{} {} cap {i}: {cap} vs {reference}",case.id,period.get_accrual_end());
             }
-            json!({"accrual_start":period.accrual_start, "accrual_end":period.accrual_end, "payment_date":period.payment_date, "raw_caps":caps, "el":point.el_fraction, "wd":point.wd_fraction})
+            json!({"accrual_start":period.get_accrual_start(), "accrual_end":period.get_accrual_end(), "payment_date":period.get_payment_date(), "raw_caps":caps, "el":point.el_fraction, "wd":point.wd_fraction})
         }
     ).collect();
     let actual_pv = pricer

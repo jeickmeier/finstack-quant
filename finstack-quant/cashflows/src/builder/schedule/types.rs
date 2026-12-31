@@ -1,34 +1,40 @@
 //! [`CashFlowSchedule`], [`CashFlowMeta`], and primary schedule operations.
 
 use super::ordering::*;
-use crate::builder::{AmortizationSpec, Notional};
-use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
-use finstack_quant_core::dates::{Date, DateExt, DayCount};
+use finstack_quant_core::cashflow::CashFlow;
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
-use rust_decimal::Decimal;
+use finstack_quant_core::{Error, Result};
+
+/// Principal immediately before all modeled movements on the opening date.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct Opening {
+    /// First day of modeled activity, including movements on this date.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
+    pub opening_date: Date,
+    /// Exact nonnegative opening principal in the tracked currency.
+    pub balance: Money,
+    /// Last economic date covered by the supplied history, inclusive.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
+    pub through_date: Date,
+}
 
 /// Meaning of the emitted schedule relative to pricing and waterfall policy.
 #[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Default,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum CashflowRepresentation {
-    /// Fixed or contractually scheduled future dated cash amounts.
-    #[default]
+    /// Fixed or contractually scheduled dated cash amounts.
     Contractual,
-    /// Current-market or model-projected future dated cash amounts.
+    /// Current-market or model-projected dated cash amounts.
     Projected,
-    /// Intentionally empty because the contingent payoff policy is not modeled yet.
-    Placeholder,
-    /// Intentionally empty because no future dated cashflows remain.
+    /// The owner explicitly asserts an empty represented event scope.
     NoResidual,
 }
 
@@ -45,6 +51,8 @@ pub struct OvernightCoupon {
     pub currency: finstack_quant_core::currency::Currency,
     /// Effective contractual rate, observation conventions and cash/PIK split.
     pub spec: crate::builder::FloatingCouponSpec,
+    /// Frozen observed and projected inputs used by this coupon.
+    pub observations: Vec<crate::builder::OvernightFixing>,
 }
 
 /// Metadata shared by an entire cashflow schedule.
@@ -52,22 +60,24 @@ pub struct OvernightCoupon {
 /// Carries the representation tag, the issue and maturity dates, projected
 /// fixings for time rolls, and two informational fields (`calendar_ids`,
 /// `commitment`) that no Rust engine reads.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CashFlowMeta {
+    /// Owner-resolved coupon parents, preserving source identity across payment splits.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub coupon_calculations: Vec<crate::builder::CouponCalculation>,
     /// Original overnight parents used to replay earned interest at an exercise cutoff.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub overnight_coupons: Vec<OvernightCoupon>,
-    /// Whether this collection contains native cash/events without a tracked principal
-    /// account. Its representative notional supplies display currency only.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub untracked_principal: bool,
     /// Raw index observations used by projected floating coupons, before spread,
     /// gearing, caps and floors; retained for deterministic time-roll fixings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub projected_fixings: Vec<crate::fixings::ProjectedFixing>,
+    /// Exact history used by a single-index schedule that has no ordinary coupon parents.
+    /// Prior hypothetical rows retain their model provenance separately from actual rows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retained_fixings: Option<finstack_quant_core::market_data::scalars::ScalarTimeSeries>,
     /// Meaning of the schedule relative to waterfall policy.
-    #[serde(default)]
     pub representation: CashflowRepresentation,
     /// Holiday calendar IDs used for schedule adjustments.
     ///
@@ -83,9 +93,6 @@ pub struct CashFlowMeta {
     pub commitment: Option<Money>,
     /// Issue date of the instrument.
     ///
-    /// Used to validate that interest-bearing payments fall on or after issue.
-    /// Merging schedules retains the date only when every input agrees. Each
-    /// cash coupon carries its own accrual dates for quotation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub issue_date: Option<Date>,
@@ -95,22 +102,37 @@ pub struct CashFlowMeta {
     pub maturity: Option<Date>,
 }
 
-/// Cashflow schedule output from the composable builder.
+impl CashFlowMeta {
+    /// Declare what the source represents, without additional observations or terms.
+    ///
+    /// # Arguments
+    ///
+    /// * `representation` - Owner assertion about the complete event scope, independent of payment cutoff.
+    pub fn new(representation: CashflowRepresentation) -> Self {
+        Self {
+            coupon_calculations: Vec::new(),
+            representation,
+            calendar_ids: Vec::new(),
+            commitment: None,
+            issue_date: None,
+            maturity: None,
+            projected_fixings: Vec::new(),
+            retained_fixings: None,
+            overnight_coupons: Vec::new(),
+        }
+    }
+}
+
+/// Immutable classified events, their source context and optional principal history.
 ///
-/// Contains ordered cashflows plus notional and a representative `DayCount`.
-/// Methods provide convenient accessors commonly used by pricing and analysis.
+/// Both construction and deserialization go through [`Self::from_flows`].
+/// Keeping the fields private preserves schedule validation for all readers.
 #[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CashFlowSchedule {
-    /// Ordered cashflows (coupons, principal payments, fees)
-    #[schemars(with = "Vec<CashFlow>")]
-    pub(crate) flows: Vec<CashFlow>,
-    /// Notional schedule (constant or amortizing)
-    pub(crate) notional: Notional,
-    /// Day count convention for interest calculations
-    pub(crate) day_count: DayCount,
-    /// Additional metadata (calendars, facility limits)
-    pub(crate) meta: CashFlowMeta,
+    flows: Vec<CashFlow>,
+    opening: Option<Opening>,
+    meta: CashFlowMeta,
 }
 
 impl<'de> serde::Deserialize<'de> for CashFlowSchedule {
@@ -119,7 +141,7 @@ impl<'de> serde::Deserialize<'de> for CashFlowSchedule {
     /// # Arguments
     ///
     /// * `deserializer` - Canonical schedule object containing the complete row set.
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
@@ -127,13 +149,11 @@ impl<'de> serde::Deserialize<'de> for CashFlowSchedule {
         #[serde(deny_unknown_fields)]
         struct ScheduleInput {
             flows: Vec<CashFlow>,
-            notional: Notional,
-            day_count: DayCount,
+            opening: Option<Opening>,
             meta: CashFlowMeta,
         }
         let input = ScheduleInput::deserialize(deserializer)?;
-        Self::from_flows(input.flows, input.notional, input.day_count, input.meta)
-            .map_err(serde::de::Error::custom)
+        Self::from_flows(input.flows, input.opening, input.meta).map_err(serde::de::Error::custom)
     }
 }
 
@@ -157,37 +177,75 @@ impl CashFlowSchedule {
                     .saturating_mul(size_of::<usize>()),
             )
         }
-        let amortization = match &self.notional.amort {
-            AmortizationSpec::StepRemaining { schedule: items }
-            | AmortizationSpec::CustomPrincipal { items }
-            | AmortizationSpec::Sculpted { items } => storage(items),
-            AmortizationSpec::WeightedSchedule { weights, .. } => storage(weights),
-            AmortizationSpec::None
-            | AmortizationSpec::LinearTo { .. }
-            | AmortizationSpec::PercentOfOriginalPerPeriod { .. }
-            | AmortizationSpec::PercentOfRemainingPerPeriod { .. }
-            | AmortizationSpec::LinearBetween { .. }
-            | AmortizationSpec::LevelPayment { .. } => 0,
-        };
         let meta = &self.meta;
         let mut bytes = size_of::<Self>()
             .saturating_add(storage(&self.flows))
-            .saturating_add(amortization)
             .saturating_add(storage(&meta.calendar_ids))
             .saturating_add(storage(&meta.projected_fixings))
-            .saturating_add(storage(&meta.overnight_coupons));
+            .saturating_add(storage(&meta.overnight_coupons))
+            .saturating_add(storage(&meta.coupon_calculations));
+        for parent in &meta.coupon_calculations {
+            bytes = bytes.saturating_add(
+                parent
+                    .retained_bytes()
+                    .saturating_sub(std::mem::size_of_val(parent)),
+            );
+        }
         for value in &meta.calendar_ids {
             bytes = bytes.saturating_add(value.capacity());
         }
         for fixing in &meta.projected_fixings {
-            bytes = bytes.saturating_add(fixing.series_id.capacity());
+            bytes = bytes.saturating_add(fixing.index_id().len() + fixing.source().len());
+        }
+        if let Some(series) = &meta.retained_fixings {
+            // ScalarTimeSeries owns two boxed columns and an Arc of model records.
+            bytes = bytes
+                .saturating_add(shared_id(series.id().as_str()))
+                .saturating_add(
+                    series
+                        .len()
+                        .saturating_mul(size_of::<i32>() + size_of::<f64>()),
+                )
+                .saturating_add(2 * size_of::<usize>())
+                .saturating_add(std::mem::size_of_val(series.model_fixings()));
+            if let Some(authority) = series.authority() {
+                bytes = bytes
+                    .saturating_add(authority.source.capacity())
+                    .saturating_add(authority.version.capacity())
+                    .saturating_add(authority.basis.capacity());
+            }
+            for model in series.model_fixings() {
+                bytes = bytes
+                    .saturating_add(shared_id(model.index_id()))
+                    .saturating_add(model.source().len());
+            }
         }
         for parent in &meta.overnight_coupons {
+            for model in parent
+                .observations
+                .iter()
+                .filter_map(|row| row.model.as_ref())
+            {
+                bytes = bytes
+                    .saturating_add(shared_id(model.index_id()))
+                    .saturating_add(model.source().len());
+            }
             let rate = &parent.spec.rate_spec;
             bytes = bytes
+                .saturating_add(storage(&parent.observations))
                 .saturating_add(shared_id(rate.index_id.as_str()))
-                .saturating_add(shared_id(rate.forward_curve_id.as_str()))
-                .saturating_add(shared_id(parent.spec.schedule.calendar_id.as_str()));
+                .saturating_add(
+                    rate.forward_curve_id
+                        .as_ref()
+                        .map_or(0, |id| shared_id(id.as_str())),
+                )
+                .saturating_add(
+                    parent
+                        .spec
+                        .schedule
+                        .get_calendar_id()
+                        .map_or(0, |id| shared_id(id.as_str())),
+                );
             if let Some(id) = &rate.fixing_calendar_id {
                 bytes = bytes.saturating_add(shared_id(id.as_str()));
             }
@@ -204,57 +262,29 @@ impl CashFlowSchedule {
         bytes
     }
 
-    /// Construct a canonical schedule from classified flow rows.
-    ///
-    /// Every [`CashFlow`] is already valid (record CORE-CONVENTIONS-015 #10),
-    /// so construction sorts the rows and verifies the schedule's economic dates
-    /// and closing principal balances before returning it.
+    /// Publish a complete schedule in deterministic payment order.
     ///
     /// # Arguments
     ///
-    /// * `flows` - Classified cash, PIK, and notional rows in any order, for
-    ///   example rows read from a table or deserialized from a host.
-    /// * `notional` - Representative notional stamped on the schedule.
-    /// * `day_count` - Day-count convention converting date pairs into year fractions.
-    /// * `meta` - Schedule-level calendars, facility limit, issue/maturity
-    ///   dates, and representation tag stamped on the result.
+    /// * `flows` - All classified rows, including past and noncash events. Duplicates are retained.
+    /// * `opening` - Exact pre-movement stock and inclusive economic coverage, or `None`
+    ///   for native events without a principal account.
+    /// * `meta` - Owner-declared representation, contract terms and source context.
     ///
-    /// # Examples
+    /// # Errors
     ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
-    /// use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
-    /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::{Date, DayCount};
-    /// use finstack_quant_core::money::Money;
-    /// use time::Month;
-    ///
-    /// let date = Date::from_calendar_date(2025, Month::June, 15)?;
-    /// let usd = |x| Money::new(x, Currency::USD);
-    /// let coupon = CashFlowParams::new(date, None, usd(25.0)?, CFKind::Fixed, 0.25, Some(0.1));
-    /// let schedule = CashFlowSchedule::from_flows(
-    ///     vec![coupon.clone().build()?],
-    ///     Notional::par(1_000.0, Currency::USD)?,
-    ///     DayCount::Act360,
-    ///     CashFlowMeta::default(),
-    /// )?;
-    /// assert_eq!(schedule.get_flows().len(), 1);
-    ///
-    /// // An invalid row never becomes a `CashFlow`.
-    /// assert!(CashFlowParams { accrual_factor: -1.0, ..coupon }.build().is_err());
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
+    /// Rejects invalid rows, inconsistent metadata or an invalid tracked closing balance.
     pub fn from_flows(
         mut flows: Vec<CashFlow>,
-        notional: Notional,
-        day_count: DayCount,
-        meta: CashFlowMeta,
-    ) -> finstack_quant_core::Result<Self> {
+        opening: Option<Opening>,
+        mut meta: CashFlowMeta,
+    ) -> Result<Self> {
         flows.sort_by(compare_flows);
+        meta.calendar_ids.sort();
+        meta.calendar_ids.dedup();
         let schedule = Self {
             flows,
-            notional,
-            day_count,
+            opening,
             meta,
         };
         schedule.validate()?;
@@ -273,20 +303,10 @@ impl CashFlowSchedule {
         self.flows
     }
 
-    /// Return the schedule notional.
+    /// Return the pre-movement stock and its coverage, if this source tracks principal.
     #[must_use]
-    pub fn get_notional(&self) -> &Notional {
-        &self.notional
-    }
-
-    /// Return the representative day-count convention.
-    ///
-    /// Builder-produced schedules take this from the first fixed coupon leg,
-    /// else the first floating leg; schedules built with no coupon leg
-    /// (principal-only) default to [`DayCount::Act365F`].
-    #[must_use]
-    pub fn get_day_count(&self) -> DayCount {
-        self.day_count
+    pub fn get_opening(&self) -> Option<&Opening> {
+        self.opening.as_ref()
     }
 
     /// Return schedule-level metadata.
@@ -297,11 +317,11 @@ impl CashFlowSchedule {
 
     /// Split the schedule into the inputs of [`Self::from_flows`].
     ///
-    /// Edit any part and pass all four back to `from_flows`, which sorts and
+    /// Edit any part and pass all three back to `from_flows`, which sorts and
     /// validates the replacement.
     #[must_use]
-    pub fn into_parts(self) -> (Vec<CashFlow>, Notional, DayCount, CashFlowMeta) {
-        (self.flows, self.notional, self.day_count, self.meta)
+    pub fn into_parts(self) -> (Vec<CashFlow>, Option<Opening>, CashFlowMeta) {
+        (self.flows, self.opening, self.meta)
     }
 
     /// Start a cashflow builder.
@@ -312,7 +332,7 @@ impl CashFlowSchedule {
     /// use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
     /// use finstack_quant_core::money::Money;
     /// use finstack_quant_cashflows::builder::{
-    ///     CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
+    ///     CashFlowSchedule, CouponType, FixedCouponSpec, ScheduleParams,
     /// };
     /// use rust_decimal_macros::dec;
     /// use time::Month;
@@ -325,22 +345,23 @@ impl CashFlowSchedule {
     /// let spec = FixedCouponSpec {
     ///     coupon_type: CouponType::Cash,
     ///     rate: dec!(0.05),
-    ///     schedule: ScheduleParams {
+    ///     schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
     ///         frequency: Tenor::semi_annual(),
     ///         day_count: DayCount::Thirty360,
     ///         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-    ///         calendar_id: "weekends_only".into(),
+    ///         calendar_id: Some("weekends_only".into()),
     ///         stub: StubKind::ShortFront,
-    ///         end_of_month: false,
+    ///         grid: finstack_quant_core::dates::GridMode::Natural,
     ///         payment_lag_days: 0,
     ///         adjust_accrual_dates: false,
-    ///         roll_rule: RollRule::None,
-    ///     },
+    ///     }).expect("valid schedule conventions"),
     /// };
     ///
     /// let schedule = CashFlowSchedule::builder()
-    ///     .principal(notional, issue, maturity)
-    ///     .fixed_cf(spec)
+    ///     .principal(notional, issue, issue, maturity)?
+    ///     .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)?
+    ///     .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)?
+    ///     .fixed_cf(spec)?
     ///     .build(None, None)?;
     /// # let _ = schedule;
     /// # Ok(())
@@ -356,277 +377,218 @@ impl CashFlowSchedule {
         self.flows.iter().map(|cf| cf.get_date()).collect()
     }
 
-    /// Validate all schedule-level and per-flow invariants.
-    ///
-    /// Checks the representative notional, sorted flow dates, contractual dates
-    /// and the economic closing balance of each tracked principal movement.
-    /// Individual cashflow rows validate when constructed or deserialized.
+    /// Check complete row order, source declarations and exact economic closing stock.
     ///
     /// # Errors
     ///
-    /// Returns the first invalid-notional or invalid-flow error, an error for
-    /// out-of-order dates, or an error when a cross-flow economic invariant is
-    /// violated.
-    pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        validate_parts(&self.flows, &self.notional, &self.meta)
-    }
-
-    pub(crate) fn normalize_public(mut self, as_of: Date) -> finstack_quant_core::Result<Self> {
-        let mut pending_principal = Vec::new();
-        if !self.meta.untracked_principal {
-            self.notional.initial = self.closing_balance_before(as_of)?;
-            for flow in &mut self.flows {
-                let (Some(date), Some(delta)) =
-                    (flow.get_balance_date(), flow.get_principal_delta())
-                else {
-                    continue;
-                };
-                if date < as_of && flow.get_date() >= as_of {
-                    // The future cash remains due; its principal is in the opening balance.
-                    *flow = flow.with_principal(Money::zero(delta.currency()), date)?;
-                } else if date >= as_of
-                    && flow.get_date() < as_of
-                    && !delta.amount_decimal().is_zero()
-                {
-                    // Retain the future principal movement after its cash has settled.
-                    pending_principal.push(
-                        CashFlowParams::new(
-                            date,
-                            None,
-                            Money::zero(delta.currency()),
-                            CFKind::Notional,
-                            0.0,
-                            None,
-                        )
-                        .with_principal(delta, date)
-                        .build()?,
-                    );
+    /// Rejects an invalid row, metadata conflict, uncovered movement, currency mismatch,
+    /// or a negative or unrepresentable closing balance.
+    pub fn validate(&self) -> Result<()> {
+        if !self.flows.is_sorted_by(|a, b| compare_flows(a, b).is_le()) {
+            return Err(Error::Validation("noncanonical cashflow order".into()));
+        }
+        for row in &self.flows {
+            row.validate()?;
+        }
+        if self.meta.representation == CashflowRepresentation::NoResidual
+            && (!self.flows.is_empty()
+                || !self.meta.coupon_calculations.is_empty()
+                || !self.meta.overnight_coupons.is_empty()
+                || self.meta.retained_fixings.is_some()
+                || !self.meta.projected_fixings.is_empty())
+        {
+            return Err(Error::Validation(
+                "NoResidual requires an empty event scope".into(),
+            ));
+        }
+        if self
+            .meta
+            .commitment
+            .is_some_and(|m| m.amount_decimal().is_sign_negative())
+        {
+            return Err(Error::Validation("commitment must be nonnegative".into()));
+        }
+        if self
+            .meta
+            .calendar_ids
+            .iter()
+            .any(|id| id.is_empty() || id.trim() != id)
+        {
+            return Err(Error::Validation(
+                "calendar identifiers must be nonempty and trimmed".into(),
+            ));
+        }
+        if self
+            .meta
+            .issue_date
+            .zip(self.meta.maturity)
+            .is_some_and(|(issue, end)| issue > end)
+        {
+            return Err(Error::Validation(
+                "issue date exceeds contractual maturity".into(),
+            ));
+        }
+        // Independently earned term coupons settling together must cover
+        // their original quotation clock once, in contractual order.
+        let mut pending = None;
+        for parent in &self.meta.coupon_calculations {
+            parent.validate()?;
+            let Some(clock) = parent.accrual.get_coupon_period() else {
+                if pending.is_some() {
+                    return Err(Error::Validation("incomplete term payment period".into()));
                 }
+                continue;
+            };
+            let identity = (clock, parent.payment_date, parent.total.currency());
+            let start = parent.accrual.get_start();
+            if parent.term.is_none()
+                || clock.get_projected_index_rate().is_some()
+                || pending.unwrap_or((identity, clock.get_start())) != (identity, start)
+            {
+                return Err(Error::Validation("inconsistent term payment period".into()));
+            }
+            let end = parent.accrual.get_end();
+            pending = (end != clock.get_end()).then_some((identity, end));
+        }
+        if pending.is_some() {
+            return Err(Error::Validation("incomplete term payment period".into()));
+        }
+        for parent in &self.meta.overnight_coupons {
+            parent.validate()?;
+        }
+        let mut seen = std::collections::BTreeMap::new();
+        for fixing in &self.meta.projected_fixings {
+            if let Some(previous) = seen.insert((fixing.index_id(), fixing.date()), fixing)
+                && previous != fixing
+            {
+                return Err(Error::Validation("conflicting projected fixings".into()));
             }
         }
-        self.flows.retain(|flow| flow.get_date() >= as_of);
-        self.flows.extend(pending_principal);
-        // The remaining rows already resolve the contractual amortization.
-        // An inception recipe cannot be reapplied to the rebased opening balance.
-        self.notional.amort = AmortizationSpec::None;
-        self.flows.sort_by(compare_flows);
-        self.notional.validate()?;
-        validate_dates(&self.flows, self.meta.issue_date)?;
-        Ok(self)
+        if let Some(series) = &self.meta.retained_fixings {
+            use finstack_quant_core::market_data::fixings::{
+                FIXING_PREFIX, validate_fixing_index_id,
+            };
+            let id = series
+                .id()
+                .as_str()
+                .strip_prefix(FIXING_PREFIX)
+                .ok_or_else(|| {
+                    Error::Validation("retained history requires a fixing series".into())
+                })?;
+            validate_fixing_index_id(id)?;
+            if series.is_empty()
+                || series
+                    .observations()
+                    .iter()
+                    .any(|(date, _)| seen.contains_key(&(id, *date)))
+            {
+                return Err(Error::Validation(
+                    "empty or overlapping retained fixing history".into(),
+                ));
+            }
+        }
+        if let Some(opening) = self.opening {
+            super::balances::replay(&self.flows, opening, |_, _| {})?;
+        }
+        Ok(())
     }
 
-    /// Get an iterator over interest-like coupon cashflows.
-    ///
-    /// Filters the schedule via [`CFKind::is_coupon`] — currently
-    /// `Fixed`, `Floating`, `InflationCoupon`, and `Stub`. PIK, fees,
-    /// amortization, recovery, and notional flows are excluded.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
-    /// use finstack_quant_core::cashflow::{CashFlowParams, CFKind};
-    /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::{Date, DayCount};
-    /// use finstack_quant_core::money::Money;
-    /// use time::Month;
-    ///
-    /// let date = Date::from_calendar_date(2025, Month::June, 15).expect("valid date");
-    /// let flows = vec![
-    ///     CashFlowParams::new(date, None, Money::from((50_000_i64, Currency::USD)), CFKind::Fixed, 0.5, Some(0.05))
-    ///         .build()?,
-    ///     CashFlowParams::new(date, None, Money::from((100_000_i64, Currency::USD)), CFKind::Amortization, 0.0, None)
-    ///         .with_principal(Money::from((-100_000_i64, Currency::USD)), date)
-    ///         .build()?,
-    /// ];
-    /// let schedule = CashFlowSchedule::from_flows(
-    ///     flows,
-    ///     Notional::par(1_000_000.0, Currency::USD).expect("valid notional fixture"),
-    ///     DayCount::Act365F,
-    ///     CashFlowMeta::default(),
-    /// )?;
-    ///
-    /// let coupons: Vec<_> = schedule.coupons().collect();
-    /// assert_eq!(coupons.len(), 1);
-    /// assert_eq!(coupons[0].get_kind(), CFKind::Fixed);
-    /// # Ok::<(), finstack_quant_core::Error>(())
-    /// ```
+    /// Iterate the original classified coupon rows in payment order.
     pub fn coupons(&self) -> impl Iterator<Item = &CashFlow> {
         self.flows.iter().filter(|cf| cf.get_kind().is_coupon())
     }
 
-    /// Extract currency-tagged settlement cashflows `(Date, Money)` from this schedule.
+    /// Match each ledger row to its original coupon calculation, in row order.
     ///
-    /// Preserves schedule order and payment dates. PIK capitalizations and
-    /// default write-downs are non-cash state changes and are omitted.
-    ///
-    /// # Returns
-    ///
-    /// Validated `Vec<(Date, Money)>` in schedule order.
+    /// Each entry is the index into the schedule metadata's coupon calculations
+    /// for cash, generated PIK or deferral. Other events, including independently
+    /// supplied principal movements, have no index. Standalone schedules without
+    /// calculation metadata return only absent indices. Identical settlements
+    /// retain their original stable order.
     ///
     /// # Errors
     ///
-    /// Returns the schedule validation error for invalid amounts, accrual
-    /// metadata, currencies within a row, dates, or single-currency principal movements.
+    /// Rejects missing or inconsistent coupon rows when calculations are present.
+    pub fn get_coupon_parent_indices(&self) -> Result<Vec<Option<usize>>> {
+        let mut indices = vec![None; self.flows.len()];
+        if self.meta.coupon_calculations.is_empty() {
+            return Ok(indices);
+        }
+        let mut rows = Vec::new();
+        for (index, parent) in self.meta.coupon_calculations.iter().enumerate() {
+            for row in [
+                parent.cash_row()?,
+                parent.pik_row()?,
+                parent.deferral_row()?,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                rows.push((index, row));
+            }
+        }
+        rows.sort_by(|(_, a), (_, b)| compare_flows(a, b));
+        let mut expected = rows.into_iter().peekable();
+        for (ordinal, flow) in self.flows.iter().enumerate() {
+            if expected
+                .peek()
+                .is_some_and(|(_, row)| compare_flows(flow, row).is_eq())
+            {
+                indices[ordinal] = expected.next().map(|(index, _)| index);
+            } else if flow.get_kind().is_coupon() {
+                return Err(Error::Validation(
+                    "cash settlement disagrees with original coupon".into(),
+                ));
+            }
+        }
+        if expected.next().is_some() {
+            return Err(Error::Validation(
+                "cash coupon ledger is missing original parents or settlements".into(),
+            ));
+        }
+        Ok(indices)
+    }
+
+    /// Select the classified settlement rows, keeping each row's original context.
     ///
-    /// # Examples
+    /// # Arguments
     ///
-    /// ```rust
-    /// use finstack_quant_cashflows::{schedule_from_dated_flows, ScheduleBuildOpts};
-    /// use finstack_quant_core::cashflow::CFKind;
-    /// use finstack_quant_core::{currency::Currency, dates::{Date, DayCount}, money::Money};
-    /// use time::Month;
+    /// * `cutoff` - Earliest payment date, independent of economic and observation dates.
+    /// * `include_cutoff` - Keep payments on `cutoff` when true, otherwise require a later date.
     ///
-    /// let date = Date::from_calendar_date(2025, Month::June, 15).expect("valid date");
-    /// let schedule = schedule_from_dated_flows(
-    ///     vec![(date, Money::from((100_i64, Currency::USD)))],
-    ///     CFKind::Fixed,
-    ///     DayCount::Act360,
-    ///     ScheduleBuildOpts::default(),
-    /// )?;
-    /// assert_eq!(schedule.dated_flows()?[0].1.currency(), Currency::USD);
-    /// # Ok::<(), finstack_quant_core::Error>(())
-    /// ```
-    pub fn dated_flows(&self) -> finstack_quant_core::Result<Vec<(Date, Money)>> {
+    /// # Errors
+    ///
+    /// Validates the complete schedule before selecting any payment rows.
+    pub fn settlement_rows(
+        &self,
+        cutoff: Date,
+        include_cutoff: bool,
+    ) -> Result<impl Iterator<Item = &CashFlow>> {
         self.validate()?;
-        Ok(self.settlement_rows())
+        Ok(self.flows.iter().filter(move |flow| {
+            flow.get_kind().is_cash_settlement()
+                && (flow.get_date() > cutoff || (include_cutoff && flow.get_date() == cutoff))
+        }))
     }
 
-    pub(crate) fn settlement_rows(&self) -> Vec<(Date, Money)> {
-        let mut rows = Vec::with_capacity(self.flows.len());
-        for flow in &self.flows {
-            // A zero-cash row that moves principal is a balance marker, not a
-            // settlement; a zero settlement that moves nothing stays.
-            if flow.get_kind().is_cash_settlement()
-                && (!flow.get_amount().amount_decimal().is_zero()
-                    || flow
-                        .get_principal_delta()
-                        .is_none_or(|delta| delta.amount_decimal().is_zero()))
-            {
-                rows.push((flow.get_date(), flow.get_amount()));
-            }
-        }
-        rows
+    /// Return native settlement cash in schedule order, preserving zeros and duplicates.
+    ///
+    /// # Arguments
+    ///
+    /// * `cutoff` - Lower bound on payment dates, independent of economic and observation dates.
+    /// * `include_cutoff` - Include payments exactly on the cutoff when true.
+    ///
+    /// # Errors
+    ///
+    /// Propagates validation failures for the entire schedule before selecting cash.
+    pub fn get_settlements(
+        &self,
+        cutoff: Date,
+        include_cutoff: bool,
+    ) -> Result<Vec<(Date, Money)>> {
+        Ok(self
+            .settlement_rows(cutoff, include_cutoff)?
+            .map(|flow| (flow.get_date(), flow.get_amount()))
+            .collect())
     }
-}
-
-fn validate_parts(
-    flows: &[CashFlow],
-    notional: &Notional,
-    meta: &CashFlowMeta,
-) -> finstack_quant_core::Result<()> {
-    notional.validate_structure()?;
-
-    if !flows.is_sorted_by_key(CashFlow::get_date) {
-        return Err(finstack_quant_core::Error::Validation(
-            "cashflow schedule flows must be sorted by date".into(),
-        ));
-    }
-    if !meta.untracked_principal {
-        super::balances::validate_balances(flows, notional.initial)?;
-        validate_recorded_funding(flows, notional, meta.maturity)?;
-    }
-    validate_dates(flows, meta.issue_date)
-}
-
-/// Recorded schedules have principal movements but no original prepayment
-/// policy or complete coupon grid. Check necessary funding bounds here and
-/// leave installment-by-installment feasibility to the builder.
-fn validate_recorded_funding(
-    flows: &[CashFlow],
-    notional: &Notional,
-    maturity: Option<Date>,
-) -> finstack_quant_core::Result<()> {
-    // The opening balance is already included. Its cash exchange has zero
-    // delta, while a draw from an initially empty facility has positive delta.
-    let additions = flows.iter().filter_map(|flow| {
-        let delta = flow.get_principal_delta()?;
-        (delta.amount_decimal() > Decimal::ZERO).then_some((
-            flow.get_balance_date()?,
-            flow.get_kind(),
-            delta,
-        ))
-    });
-    if let AmortizationSpec::StepRemaining { schedule } = &notional.amort {
-        // Settlement order may differ from economic order. Consume each
-        // positive movement once, including draws on a step's effective date.
-        let mut funding: Vec<_> = additions.collect();
-        funding.sort_unstable_by_key(|&(date, _, _)| date);
-        let mut remaining = funding.as_slice();
-        let mut prior = notional.initial;
-        for &(date, target) in schedule {
-            let count = remaining.partition_point(|&(effective, _, _)| effective <= date);
-            let (current, later) = remaining.split_at(count);
-            let increases = current.iter().map(|&(_, _, amount)| amount);
-            if target.amount_decimal() > prior.amount_decimal()
-                && target.amount_decimal() > prior.checked_sum_exact(increases)?.amount_decimal()
-            {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "StepRemaining target exceeds recorded funding on {date}"
-                )));
-            }
-            prior = target;
-            remaining = later;
-        }
-        return Ok(());
-    }
-    let Some(target) = notional.amort.final_target() else {
-        return Ok(());
-    };
-    if target.amount_decimal() <= notional.initial.amount_decimal() {
-        return Ok(());
-    }
-    let end = notional.amort.window_bounds().1.or_else(|| {
-        flows
-            .iter()
-            .filter(|flow| flow.get_kind().is_coupon() || flow.get_kind() == CFKind::Pik)
-            .filter_map(|flow| flow.get_accrual().as_ref().map(|a| a.get_end()))
-            .max()
-            .or(maturity)
-    });
-    let funding = additions.filter_map(|(date, kind, delta)| {
-        end.is_none_or(|d| date < d || (date == d && kind == CFKind::Pik))
-            .then_some(delta)
-    });
-    let funded = notional.initial.checked_sum_exact(funding)?;
-    if target.amount_decimal() > funded.amount_decimal() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "final_notional ({}) exceeds recorded funding ({})",
-            target.amount_decimal(),
-            funded.amount_decimal()
-        )));
-    }
-    Ok(())
-}
-
-// Validated schedules are in payment order, so only the outer rows can
-// precede issue or extend beyond the warning horizon.
-fn validate_dates(flows: &[CashFlow], issue_date: Option<Date>) -> finstack_quant_core::Result<()> {
-    let Some(issue) = issue_date else {
-        return Ok(());
-    };
-    let horizon = issue.add_months(1200)?;
-    if let Some(flow) = flows
-        .iter()
-        .take_while(|f| f.get_date() < issue)
-        .find(|f| f.get_kind().is_coupon() || f.get_kind() == CFKind::Pik)
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "interest-bearing cashflow ({:?}) dated {} is before issue date {issue}",
-            flow.get_kind(),
-            flow.get_date()
-        )));
-    }
-    if flows.last().is_some_and(|flow| flow.get_date() > horizon) {
-        let start = flows.partition_point(|flow| flow.get_date() <= horizon);
-        for flow in &flows[start..] {
-            tracing::warn!(
-                flow_date = %flow.get_date(),
-                issue_date = %issue,
-                horizon_date = %horizon,
-                "cashflow schedule contains a flow more than 100 years after issue date"
-            );
-        }
-    }
-    Ok(())
 }

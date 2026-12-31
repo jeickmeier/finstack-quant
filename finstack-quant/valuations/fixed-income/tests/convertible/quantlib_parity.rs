@@ -118,24 +118,26 @@ fn create_quantlib_convertible(
     let fixed_coupon = FixedCouponSpec {
         coupon_type: CouponType::Cash,
         rate: rust_decimal::Decimal::from_f64_retain(coupon_rate).expect("valid coupon"),
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::semi_annual(),
+        schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::semi_annual(),
 
-            day_count: DayCount::Act365F,
+                day_count: DayCount::Act365F,
 
-            business_day_convention: BusinessDayConvention::Following,
+                business_day_convention: BusinessDayConvention::Following,
 
-            calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
 
-            stub: StubKind::None,
+                stub: StubKind::None,
 
-            end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
 
-            payment_lag_days: 0,
+                payment_lag_days: 0,
 
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+                adjust_accrual_dates: false,
+            },
+        )
+        .expect("valid schedule conventions"),
     };
 
     ConvertibleBond {
@@ -551,7 +553,12 @@ fn quantlib_parity_zero_coupon_convertible() {
         call_put: None,
         soft_call_trigger: None,
         resolved_settlement: None,
-        cashflow_spec: finstack_quant_valuations_fixed_income::bond::CashflowSpec::default(), // zero coupon
+        cashflow_spec: finstack_quant_valuations_fixed_income::bond::CashflowSpec::fixed(
+            0.0,
+            finstack_quant_core::dates::Tenor::semi_annual(),
+            finstack_quant_core::dates::DayCount::Thirty360,
+        )
+        .expect("valid zero coupon"), // zero coupon
         instrument_pricing_overrides: Default::default(),
         metric_pricing_overrides: Default::default(),
         scenario_pricing_overrides: Default::default(),
@@ -714,24 +721,26 @@ fn quantlib_parity_mandatory_conversion() {
     let fixed_coupon = FixedCouponSpec {
         coupon_type: CouponType::Cash,
         rate: rust_decimal::Decimal::try_from(0.05).expect("valid"),
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::semi_annual(),
+        schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::semi_annual(),
 
-            day_count: DayCount::Act365F,
+                day_count: DayCount::Act365F,
 
-            business_day_convention: BusinessDayConvention::Following,
+                business_day_convention: BusinessDayConvention::Following,
 
-            calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
 
-            stub: StubKind::None,
+                stub: StubKind::None,
 
-            end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
 
-            payment_lag_days: 0,
+                payment_lag_days: 0,
 
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+                adjust_accrual_dates: false,
+            },
+        )
+        .expect("valid schedule conventions"),
     };
 
     let mandatory_bond = ConvertibleBond {
@@ -798,24 +807,26 @@ fn quantlib_parity_window_conversion() {
     let fixed_coupon = FixedCouponSpec {
         coupon_type: CouponType::Cash,
         rate: rust_decimal::Decimal::try_from(0.05).expect("valid"),
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::semi_annual(),
+        schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::semi_annual(),
 
-            day_count: DayCount::Act365F,
+                day_count: DayCount::Act365F,
 
-            business_day_convention: BusinessDayConvention::Following,
+                business_day_convention: BusinessDayConvention::Following,
 
-            calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
 
-            stub: StubKind::None,
+                stub: StubKind::None,
 
-            end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
 
-            payment_lag_days: 0,
+                payment_lag_days: 0,
 
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+                adjust_accrual_dates: false,
+            },
+        )
+        .expect("valid schedule conventions"),
     };
 
     let window_bond = ConvertibleBond {

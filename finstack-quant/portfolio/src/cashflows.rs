@@ -157,7 +157,7 @@ pub struct PortfolioCashflows {
     )]
     pub by_date: IndexMap<Date, IndexMap<Currency, IndexMap<CFKind, Money>>>,
 
-    /// Per-position schedule metadata, including placeholder/no-residual intent.
+    /// Metadata for represented positions, including explicit no-residual schedules.
     pub position_summaries: IndexMap<PositionId, PortfolioCashflowPositionSummary>,
 
     /// Extraction issues for unsupported instruments and provider failures.
@@ -323,12 +323,18 @@ fn validate_bucket_currency(
 ///   instrument cashflows and whose `as_of` date anchors schedule generation.
 /// * `market` - Market data used by instruments that require it to construct
 ///   contractual schedules, such as floating-rate or indexed cashflows.
+/// * `cutoff` - First payment date to consider in the source schedule, independent of
+///   the portfolio valuation date used for market data and schedule generation.
+/// * `include_cutoff` - Include payments exactly on `cutoff` when true, otherwise
+///   select only later settlements.
 /// * `options` - Fail-closed vs partial-ladder policy. Default
 ///   [`CashflowAggregationOptions::default`] rejects a non-empty `issues`
 ///   list; `allow_partial` keeps those issues on the result.
 pub fn aggregate_full_cashflows(
     portfolio: &Portfolio,
     market: &MarketContext,
+    cutoff: Date,
+    include_cutoff: bool,
     options: &CashflowAggregationOptions,
 ) -> Result<PortfolioCashflows> {
     enum PositionCashflowOutcome {
@@ -356,9 +362,7 @@ pub fn aggregate_full_cashflows(
             {
                 Ok(schedule) => {
                     let events = schedule
-                        .get_flows()
-                        .iter()
-                        .filter(|flow| flow.get_kind().is_cash_settlement())
+                        .settlement_rows(cutoff, include_cutoff)?
                         .map(|flow| {
                             Ok(PortfolioCashflowEvent {
                                 position_id: position.position_id.clone(),

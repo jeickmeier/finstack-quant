@@ -72,7 +72,7 @@ def _retired_senior_clo() -> StructuredCredit:
     spec = envelope["instrument"]["spec"]
     example = spec["tranches"]["tranches"][0]
 
-    def tranche(id_: str, seniority: str, attach: float, detach: float, amount: int, rate: float) -> dict[str, object]:
+    def tranche(id_: str, seniority: str, attach: float, detach: float, amount: int, rate: str) -> dict[str, object]:
         balance = {"amount": str(amount), "currency": "USD"}
         return {
             **example,
@@ -88,12 +88,12 @@ def _retired_senior_clo() -> StructuredCredit:
     spec["maturity"] = "2027-01-01"
     spec["prepayment_spec"] = {"curve": "constant", "cpr": 0.03}
     spec["default_spec"] = {"curve": "constant", "cdr": 0.06}
-    spec["recovery_spec"] = {"rate": 0.5, "recovery_lag": 0}
+    spec["recovery_spec"] = {"curve": "constant", "rate": 0.5, "lag_months": 0}
     spec["tranches"]["tranches"] = [
-        tranche("SENIOR", "senior", 95, 100, 5_000_000, 0.05),
-        tranche("MEZZ", "mezzanine", 15, 95, 80_000_000, 0.08),
+        tranche("SENIOR", "senior", 95, 100, 5_000_000, "0.05"),
+        tranche("MEZZ", "mezzanine", 15, 95, 80_000_000, "0.08"),
         {
-            **tranche("EQUITY", "equity", 0, 15, 15_000_000, 0),
+            **tranche("EQUITY", "equity", 0, 15, 15_000_000, "0"),
             "oc_trigger": {
                 "trigger_level": 0.95,
                 "cure_level": None,
@@ -110,7 +110,7 @@ def _retired_senior_clo() -> StructuredCredit:
     return StructuredCredit.from_json(validate_instrument_json(json.dumps(envelope)))
 
 
-def _tranche(id_: str, attach: float, detach: float, seniority: str, balance: float, coupon: float) -> Tranche:
+def _tranche(id_: str, attach: float, detach: float, seniority: str, balance: float, coupon: str) -> Tranche:
     return (
         Tranche
         .builder()
@@ -137,9 +137,9 @@ def _clo() -> StructuredCredit:
     """A 60/30/10 CLO with an OC test, standard coverage rules and a 2028 call."""
     pool = AssetPool("P", "clo", USD).with_assets(_loans())
     tranches = TrancheStructure([
-        _tranche("A", 40.0, 100.0, "senior", 60_000_000.0, 0.05),
-        _tranche("B", 10.0, 40.0, "mezzanine", 30_000_000.0, 0.07),
-        _tranche("E", 0.0, 10.0, "equity", 10_000_000.0, 0.0),
+        _tranche("A", 40.0, 100.0, "senior", 60_000_000.0, "0.05"),
+        _tranche("B", 10.0, 40.0, "mezzanine", 30_000_000.0, "0.07"),
+        _tranche("E", 0.0, 10.0, "equity", 10_000_000.0, "0"),
     ])
     return (
         StructuredCredit
@@ -157,7 +157,7 @@ def _clo() -> StructuredCredit:
         .discount_curve_id("USD-OIS")
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.10))
         .default_spec(DefaultModelSpec.constant_cdr(0.02))
-        .recovery_spec(RecoveryModelSpec(0.4, 12))
+        .recovery_spec(RecoveryModelSpec.constant(0.4, 12))
         .coverage_triggers([{"id": "OC_A", "tranche_id": "A", "kind": "oc", "trigger_level": 1.2}])
         .coverage_rules(CoverageRules.clo_standard())
         .call_assumption(CallAssumption(datetime.date(2028, 1, 1), 100.0))
@@ -207,7 +207,7 @@ def test_pool_assets_and_hedge_swaps_take_rows_not_a_json_array_string() -> None
         .id("CLO-HEDGED")
         .deal_type("clo")
         .pool(pool)
-        .tranches(TrancheStructure([_tranche("A", 0.0, 100.0, "senior", 100_000_000.0, 0.05)]))
+        .tranches(TrancheStructure([_tranche("A", 0.0, 100.0, "senior", 100_000_000.0, "0.05")]))
         .closing_date(CLOSE)
         .first_payment_date(datetime.date(2024, 4, 1))
         .maturity(MATURITY)
@@ -315,7 +315,7 @@ def test_npl_liquidation_terms_replace_the_default_flag() -> None:
         StandardDealParams(
             id="NPL-1",
             pool=pool,
-            tranches=TrancheStructure.from_balances([_tranche("A", 0.0, 100.0, "senior", 100_000_000.0, 0.05)]),
+            tranches=TrancheStructure.from_balances([_tranche("A", 0.0, 100.0, "senior", 100_000_000.0, "0.05")]),
             closing_date=CLOSE,
             maturity=MATURITY,
             discount_curve_id="USD-OIS",
@@ -337,7 +337,7 @@ def test_npl_liquidation_terms_replace_the_default_flag() -> None:
             StandardDealParams(
                 id="NPL-2",
                 pool=AssetPool("P", "rmbs", USD).with_assets([npl]),
-                tranches=TrancheStructure.from_balances([_tranche("A", 0.0, 100.0, "senior", 100_000_000.0, 0.05)]),
+                tranches=TrancheStructure.from_balances([_tranche("A", 0.0, 100.0, "senior", 100_000_000.0, "0.05")]),
                 closing_date=CLOSE,
                 maturity=MATURITY,
                 discount_curve_id="USD-OIS",
@@ -357,7 +357,7 @@ def test_tranche_builder_sets_every_seasoned_field() -> None:
         .balance(usd(30_000_000.0))
         .current_balance(usd(25_000_000.0))
         .deferred_interest(usd(100_000.0))
-        .coupon({"fixed": {"rate": 0.07}})
+        .coupon({"fixed": {"rate": "0.07"}})
         .maturity(MATURITY)
         .rating("BBB")
         .pik_enabled(True)
@@ -391,7 +391,7 @@ def test_deal_builder_setters_land_in_the_wire_form_and_getters() -> None:
 
     assert json.loads(deal.prepayment_spec.to_json())["cpr"] == 0.1
     assert json.loads(deal.default_spec.to_json())["cdr"] == 0.02
-    assert deal.recovery_spec.recovery_lag == 12
+    assert deal.recovery_spec.get_lag_months() == 12
     assert deal.credit_model["recovery_spec"]["rate"] == 0.4
     assert deal.stochastic_prepay_spec is None
     assert deal.delinquency is None
@@ -419,16 +419,16 @@ def test_credit_model_can_be_replaced_whole_and_then_refined() -> None:
     whole = {
         "prepayment_spec": {"cpr": 0.05, "curve": "constant"},
         "default_spec": {"cdr": 0.01, "curve": "constant"},
-        "recovery_spec": {"rate": 0.5, "recovery_lag": 6},
+        "recovery_spec": {"curve": "constant", "rate": 0.5, "lag_months": 6},
     }
-    pool = AssetPool("P", "abs", USD).with_assets(_loans())
+    pool = AssetPool("P", "abs", USD).with_assets(_loans()).with_accounts(original_balance=Money(100_000_000.0, USD))
     deal = (
         StructuredCredit
         .builder()
         .id("ABS-CM")
         .deal_type("abs")
         .pool(pool)
-        .tranches(TrancheStructure([_tranche("A", 0.0, 100.0, "senior", 100_000_000.0, 0.05)]))
+        .tranches(TrancheStructure([_tranche("A", 0.0, 100.0, "senior", 100_000_000.0, "0.05")]))
         .closing_date(CLOSE)
         .first_payment_date(datetime.date(2024, 2, 1))
         .maturity(MATURITY)
@@ -443,7 +443,7 @@ def test_credit_model_can_be_replaced_whole_and_then_refined() -> None:
     )
     assert json.loads(deal.prepayment_spec.to_json())["cpr"] == 0.05
     assert json.loads(deal.default_spec.to_json())["curve"] == "cumulative_loss"
-    assert deal.recovery_spec.recovery_lag == 6
+    assert deal.recovery_spec.get_lag_months() == 6
     assert deal.delinquency["roll_rates"] == [0.5, 0.6, 1.0]
 
 
@@ -455,12 +455,12 @@ def test_credit_model_setter_takes_the_getters_dict_and_refuses_an_unknown_key()
     with pytest.raises(ValueError, match="missing field `prepayment_spec`"):
         builder.credit_model({})
     with pytest.raises(ValueError, match="missing field `prepayment_spec`"):
-        builder.credit_model({"recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12), "card": None})
+        builder.credit_model({"recovery_spec": RecoveryModelSpec.constant(rate=0.4, lag_months=12), "card": None})
     assert (
         builder.credit_model({
             "prepayment_spec": PrepaymentModelSpec.constant_cpr(0.10),
             "default_spec": DefaultModelSpec.constant_cdr(0.02),
-            "recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12),
+            "recovery_spec": RecoveryModelSpec.constant(rate=0.4, lag_months=12),
             "card": None,
         })
         is builder
@@ -475,7 +475,7 @@ def test_credit_model_rejects_invalid_copula_inputs(base_cdr: float, correlation
         StructuredCredit.builder().credit_model({
             "prepayment_spec": PrepaymentModelSpec.constant_cpr(0.10),
             "default_spec": DefaultModelSpec.constant_cdr(0.02),
-            "recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12),
+            "recovery_spec": RecoveryModelSpec.constant(rate=0.4, lag_months=12),
             "stochastic_default_spec": {
                 "model": "copula",
                 "copula_spec": {"type": "gaussian"},
@@ -574,6 +574,7 @@ def test_tranche_metrics_report_the_to_call_twins() -> None:
     deal = _clo()
     metrics = tranche_metrics(deal, "A", _market(), "2024-01-01")
     assert metrics.wal_to_call is not None
+    assert metrics.wal is not None
     assert metrics.wal_to_call < metrics.wal
     assert metrics.z_spread_to_call_bp is not None
     assert metrics.dm_to_call_bp is None
@@ -625,7 +626,7 @@ def test_typed_constructors_accept_the_payment_calendar() -> None:
         StandardDealParams(
             id="CLO-CAL",
             pool=pool,
-            tranches=TrancheStructure([_tranche("A", 0.0, 100.0, "senior", 100_000_000.0, 0.05)]),
+            tranches=TrancheStructure([_tranche("A", 0.0, 100.0, "senior", 100_000_000.0, "0.05")]),
             closing_date=CLOSE,
             maturity=MATURITY,
             discount_curve_id="USD-OIS",
@@ -643,7 +644,7 @@ def test_typed_constructors_accept_the_payment_calendar() -> None:
 
 
 def test_attachment_points_are_derived_from_balances() -> None:
-    def note(id_: str, seniority: str, balance: float, coupon: float = 0.05) -> Tranche:
+    def note(id_: str, seniority: str, balance: float, coupon: str = "0.05") -> Tranche:
         return (
             Tranche
             .builder()
@@ -660,7 +661,7 @@ def test_attachment_points_are_derived_from_balances() -> None:
     assert alone.detach_pct is None
     with pytest.raises(ValueError, match="together"):
         Tranche.builder().id("X").attach_pct(0.0).seniority("equity").balance(usd(1.0)).coupon({
-            "fixed": {"rate": 0.0}
+            "fixed": {"rate": "0"}
         }).maturity(MATURITY).build()
 
     derived = TrancheStructure([
@@ -675,8 +676,8 @@ def test_attachment_points_are_derived_from_balances() -> None:
     ]
     # Declared points that disagree with the balances are rejected; from_balances discards them.
     declared = [
-        _tranche("A", 50.0, 100.0, "senior", 60_000_000.0, 0.05),
-        _tranche("E", 0.0, 50.0, "equity", 40_000_000.0, 0.0),
+        _tranche("A", 50.0, 100.0, "senior", 60_000_000.0, "0.05"),
+        _tranche("E", 0.0, 50.0, "equity", 40_000_000.0, "0"),
     ]
     with pytest.raises(ValueError, match="balance shares"):
         TrancheStructure(declared)
@@ -699,8 +700,8 @@ def test_attachment_points_are_derived_from_balances() -> None:
         .tranches(
             TrancheStructure([
                 note("A", "senior", 60_000_000.0),
-                note("B", "mezzanine", 30_000_000.0, 0.07),
-                note("E", "equity", 10_000_000.0, 0.0),
+                note("B", "mezzanine", 30_000_000.0, "0.07"),
+                note("E", "equity", 10_000_000.0, "0"),
             ])
         )
         .closing_date(CLOSE)
@@ -712,7 +713,7 @@ def test_attachment_points_are_derived_from_balances() -> None:
         .discount_curve_id("USD-OIS")
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.10))
         .default_spec(DefaultModelSpec.constant_cdr(0.02))
-        .recovery_spec(RecoveryModelSpec(0.4, 12))
+        .recovery_spec(RecoveryModelSpec.constant(0.4, 12))
         .build()
     )
     market = _market()
@@ -730,13 +731,13 @@ def test_curve_shape_constructors_match_their_rust_shapes() -> None:
     assert json.loads(PrepaymentModelSpec.abs(0.015).to_json()) == {"curve": "abs", "speed": 0.015}
     assert json.loads(PrepaymentModelSpec.vector([0.05, 0.1]).to_json()) == {
         "curve": "vector",
-        "monthly_cpr": [0.05, 0.1],
+        "annual_cpr": [0.05, 0.1],
     }
-    assert json.loads(DefaultModelSpec.vector([0.01]).to_json()) == {"curve": "vector", "monthly_cdr": [0.01]}
+    assert json.loads(DefaultModelSpec.vector([0.01]).to_json()) == {"curve": "vector", "annual_cdr": [0.01]}
     timing = DefaultModelSpec.timing(0.1, [20.0, 30.0, 50.0])
     assert json.loads(timing.to_json())["annual_weights"] == [20.0, 30.0, 50.0]
     timing.validate()
-    assert DefaultModelSpec.timing(0.24, [1.0, 3.0]).cumulative_default_fraction(12) == pytest.approx(0.06)
+    assert DefaultModelSpec.timing(0.24, [1.0, 3.0]).get_target(12) == pytest.approx(0.06)
     with pytest.raises(ValueError, match="positive total"):
         DefaultModelSpec.timing(0.1, [0.0, 0.0])
     with pytest.raises(ValueError, match=r"annual_pct|annual_weights"):
@@ -747,13 +748,13 @@ def test_curve_shape_constructors_match_their_rust_shapes() -> None:
         )
     with pytest.raises(ValueError, match="speed"):
         PrepaymentModelSpec.abs(1.5).validate()
-    recovery = RecoveryModelSpec(0.4, 12).with_severity_vector([0.5, 0.7])
-    assert recovery.severity_vector == [0.5, 0.7]
-    with pytest.raises(ValueError, match="seasoning_months"):
-        recovery.recovery_rate(0)
-    assert recovery.recovery_rate(1) == 0.5
-    assert recovery.recovery_rate(5) == pytest.approx(0.3)
-    assert RecoveryModelSpec(0.4, 12).recovery_rate(5) == 0.4
+    recovery = RecoveryModelSpec.vector([0.5, 0.7], 12)
+    assert recovery.get_severity(2) == 0.7
+    with pytest.raises(ValueError, match="month"):
+        recovery.get_rate(0)
+    assert recovery.get_rate(1) == 0.5
+    assert recovery.get_rate(5) == pytest.approx(0.3)
+    assert RecoveryModelSpec.constant(0.4, 12).get_rate(5) == 0.4
 
 
 def _money(value: dict) -> Money:

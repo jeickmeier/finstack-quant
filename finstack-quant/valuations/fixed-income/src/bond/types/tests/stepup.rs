@@ -83,7 +83,7 @@ fn test_bond_dated_cashflows_include_floating_cfkind() {
 
     // Build simplified schedule
     let flows = frn
-        .dated_cashflows(&market, issue)
+        .get_settlements(&market, issue, issue, true)
         .expect("Schedule building should succeed in test");
 
     // Should have multiple flows (quarterly coupons + redemption)
@@ -124,35 +124,49 @@ fn test_bond_serde_allows_missing_issue_date_with_custom_cashflows() {
     let maturity = Date::from_calendar_date(2027, Month::January, 15).expect("valid");
 
     let schedule = CashFlowSchedule::builder()
-        .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+        .principal(
+            Money::from((1_000_000_i64, Currency::USD)),
+            issue,
+            issue,
+            maturity,
+        )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: Decimal::try_from(0.05).expect("valid"),
-            schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                frequency: Tenor::semi_annual(),
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: Tenor::semi_annual(),
 
-                day_count: DayCount::Act365F,
+                    day_count: DayCount::Act365F,
 
-                business_day_convention: BusinessDayConvention::Following,
+                    business_day_convention: BusinessDayConvention::Following,
 
-                calendar_id: "weekends_only".into(),
+                    calendar_id: Some("weekends_only".into()),
 
-                stub: StubKind::None,
+                    stub: StubKind::None,
 
-                end_of_month: false,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
 
-                payment_lag_days: 0,
+                    payment_lag_days: 0,
 
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+                    adjust_accrual_dates: false,
+                },
+            )
+            .expect("valid schedule conventions"),
         })
+        .expect("valid fixed cf")
         .build(None, None)
         .expect("schedule build");
 
     let bond = Bond::from_cashflows(
         "SERDE-NO-ISSUE",
         schedule,
+        finstack_quant_core::dates::DayCount::Act365F,
         finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         "USD-OIS",
         Some(99.0),
@@ -218,29 +232,42 @@ fn test_bond_custom_cashflows_serde_roundtrip() {
     let maturity = Date::from_calendar_date(2027, Month::January, 15).expect("valid");
 
     let schedule = CashFlowSchedule::builder()
-        .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+        .principal(
+            Money::from((1_000_000_i64, Currency::USD)),
+            issue,
+            issue,
+            maturity,
+        )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: Decimal::try_from(0.06).expect("valid"),
-            schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                frequency: Tenor::semi_annual(),
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: Tenor::semi_annual(),
 
-                day_count: DayCount::Act365F,
+                    day_count: DayCount::Act365F,
 
-                business_day_convention: BusinessDayConvention::Following,
+                    business_day_convention: BusinessDayConvention::Following,
 
-                calendar_id: "weekends_only".into(),
+                    calendar_id: Some("weekends_only".into()),
 
-                stub: StubKind::None,
+                    stub: StubKind::None,
 
-                end_of_month: false,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
 
-                payment_lag_days: 0,
+                    payment_lag_days: 0,
 
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+                    adjust_accrual_dates: false,
+                },
+            )
+            .expect("valid schedule conventions"),
         })
+        .expect("valid fixed cf")
         .build(None, None)
         .expect("schedule build");
 
@@ -248,6 +275,7 @@ fn test_bond_custom_cashflows_serde_roundtrip() {
     let bond = Bond::from_cashflows(
         "SERDE-RT",
         schedule,
+        finstack_quant_core::dates::DayCount::Act365F,
         finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         "USD-OIS",
         Some(98.0),

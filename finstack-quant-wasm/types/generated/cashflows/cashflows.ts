@@ -10,36 +10,52 @@ export type {
   CashFlowMeta,
   CashFlowSchedule,
   CashflowRepresentation,
+  CouponCalculation,
+  CouponContribution,
+  CouponDeferral,
   CouponType,
   Currency,
   DateWire,
   DayCount,
   DayCountContextState,
   DecimalWire,
+  DefaultCurve,
   DefaultModelSpec,
+  FiscalConfig,
   FixedCouponSpec,
   FloatingCouponSpec,
   FloatingLegCompounding,
   FloatingRateSpec,
+  GridMode,
   Id,
   LevelPaymentResetPolicy,
   Money,
-  Notional,
+  Opening,
   OvernightCoupon,
+  OvernightFixing,
   OvernightIndexConstraintApplication,
+  Period,
+  PeriodCalendar,
+  PeriodId,
+  PeriodPlan,
   PrepaymentApplicationOrder,
+  PrepaymentCurve,
   PrepaymentModelSpec,
   ProjectedFixing,
   RateSpec,
+  RecoveryCurve,
   RecoveryModelSpec,
-  RollRule,
+  ScalarTimeSeries,
   ScheduleParams,
   SeriesAuthority,
+  SeriesExtrapolation,
+  SeriesInterpolation,
   SettlementSource,
   StepUpCouponSpec,
   StubKind,
   Tenor,
   TenorUnit,
+  TermObservation,
 } from '../_common.js';
 
 /**
@@ -128,7 +144,7 @@ export type CouponLegSpec =
 /**
  * Fee specification for fixed-fee and periodic-basis-point programs.
  *
- * Sign policy: any non-zero fee amount is emitted. Negative fixed amounts and
+ * Every fixed instruction and periodic parent emits a row, including zero. Negative fixed amounts and
  * negative `bp` quotes (rebates) flow through as negative fee cashflows for
  * both variants.
  */
@@ -150,7 +166,7 @@ export type FeeSpec =
         /**
          * How the outstanding balance is sampled for fee calculation.
          */
-        accrual_basis?: FeeAccrualBasis;
+        accrual_basis: FeeAccrualBasis;
         /**
          * Economic balance used as the fee base.
          */
@@ -180,16 +196,15 @@ export type FeeSpec =
          */
         frequency: _common.Tenor;
         /**
-         * Stub-handling rule for irregular first or last fee periods
-         * (`ShortFront` when omitted from the wire form).
+         * Required rule for irregular first or last fee periods.
          */
-        stub?: _common.StubKind;
+        stub: _common.StubKind;
       };
     };
 /**
  * Controls how the outstanding balance is sampled during fee accrual.
  */
-export type FeeAccrualBasis = "point_in_time" | "time_weighted_average";
+export type FeeAccrualBasis = "opening" | "integrated";
 /**
  * Fee base for periodic bp fees.
  */
@@ -231,19 +246,8 @@ export type PaymentProgramSpec =
       steps: PaymentStepSpec[];
     };
 /**
- * Whether the builder emits issue-funding and maturity-redemption notionals.
- *
- * Outstanding still starts at the configured initial principal for coupon
- * math. Scheduled [`AmortizationSpec`](super::AmortizationSpec) payments and
- * explicit principal events still emit. This is not the cross-currency
- * `NotionalExchange` policy (no final-only or MTM-resetting variants).
- *
- * # Variants
- *
- * - **`None`**: track outstanding only; no `CFKind::Notional` issue or
- *   redemption flows. Vanilla IRS and basis swaps use this.
- * - **`InitialAndFinal`** (default): emit issue funding and the maturity
- *   balloon on the lagged redemption date.
+ * Automatic par exchanges. Both choices track the same opening stock and
+ * retain all explicit events, scheduled installments and capitalized interest.
  */
 export type PrincipalExchange = "none" | "initial_and_final";
 /**
@@ -278,36 +282,6 @@ export type TargetDscrSpec =
     };
 
 /**
- * Schedule-driven accrued-interest configuration.
- */
-export interface AccrualConfig {
-  /**
-   * Optional ex-coupon rule applied to coupon dates.
-   */
-  ex_coupon?: ExCouponRule | null;
-}
-/**
- * Ex-coupon rule applied to coupon flows.
- *
- * Settlement on or after the ex-coupon date and strictly before the coupon
- * payment date trades ex-coupon. Product terms resolve the first ex-date.
- */
-export interface ExCouponRule {
-  /**
-   * Optional calendar ID for business day calculation.
-   *
-   * - `Some(id)`: Subtract N business days from payment date.
-   * - `None`: Subtract N calendar days from payment date.
-   */
-  calendar_id?: _common.Id | null;
-  /**
-   * Number of days from the first ex-dividend settlement date to payment.
-   *
-   * Values greater than 366 are rejected by [`ExCouponRule::ex_date`].
-   */
-  days_before_coupon: number;
-}
-/**
  * Cashflow schedule build specification.
  */
 export interface CashflowScheduleBuildSpec {
@@ -335,7 +309,7 @@ export interface CashflowScheduleBuildSpec {
   /**
    * Principal amount and amortization behavior.
    */
-  notional: _common.Notional;
+  notional: Notional;
   /**
    * Payment-split instructions, applied after coupon instructions.
    */
@@ -351,11 +325,8 @@ export interface CashflowScheduleBuildSpec {
   principal_events?: PrincipalEventSpec[];
   /**
    * Whether to emit issue funding and maturity redemption notionals.
-   *
-   * Defaults to [`PrincipalExchange::InitialAndFinal`]. Set to
-   * [`PrincipalExchange::None`] for coupon-only schedules (vanilla IRS).
    */
-  principal_exchange?: PrincipalExchange;
+  principal_exchange: PrincipalExchange;
 }
 /**
  * A dated floating-margin step, effective from its date.
@@ -365,90 +336,88 @@ export interface MarginStepSpec {
    * Effective-from date: the new spread applies to coupon periods from
    * this date until the next step.
    */
-  date: _common.DateWire;
+  from_date: _common.DateWire;
   /**
-   * Floating margin over the index from `date`, in basis points
+   * Floating margin over the index from `from_date`, in basis points
    * (`250` = 2.50%); replaces the base `spread_bp`.
    */
   spread_bp: _common.DecimalWire;
+}
+/**
+ * Dated opening principal with an explicit amortization rule.
+ *
+ * Combines initial principal with amortization behavior for complete
+ * notional lifecycle management.
+ */
+export interface Notional {
+  /**
+   * Amortisation rule applied after each period.
+   */
+  amort: _common.AmortizationSpec;
+  /**
+   * Initial principal amount outstanding at leg inception.
+   */
+  initial: _common.Money;
+  /**
+   * Economic date of the opening balance, before any movements on that date.
+   */
+  opening_date: _common.DateWire;
 }
 /**
  * A dated payment-split step.
  */
 export interface PaymentStepSpec {
   /**
-   * Boundary date for the payment split.
-   */
-  date: _common.DateWire;
-  /**
-   * Settlement behavior active for the step.
+   * Settlement behavior active up to this exclusive date.
    */
   split: _common.CouponType;
+  /**
+   * Exclusive end of the interval receiving this split.
+   */
+  until: _common.DateWire;
 }
 /**
- * JSON representation of an explicit principal event.
+ * An explicit economic movement and its independently dated signed cash.
+ * Both amounts are literal, including zero. The classification never
+ * determines their signs or changes the cash to match the balance.
  */
 export interface PrincipalEventSpec {
   /**
-   * Optional per-event override for how a `CFKind::PrePayment` reduction
-   * adjusts subsequent scheduled amortization (`InverseOrder`, `ProRata`, or
-   * `ForwardOrder`). `None` inherits the builder's `prepayment_application_order`.
+   * Override for a prepayment's effect on future installments.
    */
   application_order?: _common.PrepaymentApplicationOrder | null;
   /**
-   * When `true` and a repayment exceeds the live outstanding balance, reduce
-   * the repayment and its cash leg to that balance. A repayment within the
-   * balance keeps its `settlement_cash`, so a call premium is paid in full.
-   * Uncapped events on the same economic date settle first, followed by
-   * capped repayments in input order. A smaller cash receipt is preserved,
-   * including zero.
+   * Cash received (positive) or paid (negative) in the opening currency.
    */
-  cap_to_outstanding?: boolean;
+  cash: _common.Money;
   /**
-   * Event date.
+   * Date the signed principal change takes effect.
    */
   date: _common.DateWire;
   /**
-   * Outstanding balance delta. Positive increases outstanding, negative repays.
+   * Signed principal change in the opening currency.
    */
   delta: _common.Money;
   /**
-   * Cashflow classification to emit.
+   * Principal classification, including zero-cash PIK and write-downs.
    */
   kind: _common.CFKind;
   /**
-   * Cash settlement date, independently adjusted from the economic event date.
+   * Actual cash settlement date. Noncash changes use the economic date.
    */
   payment_date: _common.DateWire;
-  /**
-   * Signed cash in the principal currency, positive for receipts and
-   * negative for outflows. Defaults to `-delta` for cash settlements and
-   * zero for PIK and write-downs. A zero delta permits cash-only exchanges.
-   */
-  settlement_cash?: _common.Money | null;
 }
 /**
  * Currency-preserving cashflow totals by reporting period.
  */
 export interface PeriodAggregation {
-  [k: string]: {
-    [k: string]: _common.Money;
-  };
+  plan: _common.PeriodPlan;
+  totals: PeriodTotal[];
 }
-/**
- * Schedule-level inputs for building a schedule from existing flows.
- */
-export interface ScheduleBuildOpts {
-  /**
-   * Schedule-level metadata.
-   */
-  meta?: _common.CashFlowMeta;
-  /**
-   * Optional notional amount to stamp on the resulting schedule. When
-   * `None`, the constructor creates an untracked native cash collection with
-   * zero representative notional in the first flow's currency (USD if empty).
-   */
-  notional_hint?: _common.Money | null;
+export interface PeriodTotal {
+  amount: _common.Money;
+  currency: _common.Currency;
+  period: _common.PeriodId;
 }
 /**
  * DSCR-sculpted debt sizing result, amortization schedule, and coverage diagnostics.

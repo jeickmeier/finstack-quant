@@ -3,7 +3,7 @@ use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::BusinessDayConvention;
 use finstack_quant_core::dates::{DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::fixings::fixing_series_id;
+
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use time::macros::date;
 
@@ -199,12 +199,9 @@ fn ois_economics_mode_omits_only_projected_fixings() {
         ] {
             assert_eq!(observed.len(), expected.len());
             for (fixing, (date, expected_rate)) in observed.iter().zip(expected) {
-                assert_eq!(
-                    fixing.series_id,
-                    fixing_series_id(irs.float_leg.index_id.as_str())
-                );
-                assert_eq!(fixing.date, date);
-                assert!((fixing.value.expect("projected fixing") - expected_rate).abs() <= 1e-12);
+                assert_eq!(fixing.index_id(), irs.float_leg.index_id.as_str());
+                assert_eq!(fixing.date(), date);
+                assert!((fixing.value() - expected_rate).abs() <= 1e-12);
             }
         }
         assert_eq!(
@@ -504,7 +501,7 @@ fn overnight_shift_semantics_follow_the_production_schedule() {
         ),
     ] {
         let schedule = OvernightObservationSchedule::compile(start, end, method, calendar).unwrap();
-        let row = &schedule.observations()[0];
+        let row = &schedule.get_observations()[0];
         assert_eq!(row.observation_date, fixing);
         assert_eq!(row.weight_start, weight_start);
         assert_eq!(row.weight_end, weight_end);

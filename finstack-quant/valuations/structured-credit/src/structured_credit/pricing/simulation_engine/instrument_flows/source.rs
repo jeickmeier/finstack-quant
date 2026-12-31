@@ -37,7 +37,11 @@ impl InstrumentScheduleFlowSource {
         prepared: &PreparedDealSimulation,
     ) -> Result<Self> {
         let schedules = PreparedInstrumentSchedules::prepare(instrument, context, prepared)?;
-        let period_dates: Vec<Date> = prepared.periods.iter().map(|p| p.payment_date).collect();
+        let period_dates: Vec<Date> = prepared
+            .periods
+            .iter()
+            .map(|p| p.get_payment_date())
+            .collect();
         schedules.check_deterministic_funding(
             instrument.pool.reserve_account.amount(),
             instrument.pool.reserve_target.map(|m| m.amount()),
@@ -68,13 +72,14 @@ impl PoolFlowSource for InstrumentScheduleFlowSource {
         let (deal_smm, deal_mdr) = pool_period_rates(&request)?;
         let period_pd = period_mortality(deal_mdr.clamp(0.0, 1.0), request.months_per_period);
         let period_smm = period_mortality(deal_smm.clamp(0.0, 1.0), request.months_per_period);
-        let deal_recovery = request.deal_recovery_rate()?;
+        use super::super::recovery::RecoveryFactor;
+        let deal_recovery = request.deal_recovery_factor()?;
 
         self.inputs.clear();
         for (i, schedule) in self.prepared.schedules.iter().enumerate() {
             let alive = !self.names[i].retired && !request.state.pool_state.defaulted[i];
             let (pd, recovery_rate) = if !alive {
-                (0.0, 0.0)
+                (0.0, RecoveryFactor::Rate(0.0))
             } else {
                 match &schedule.default_source {
                     PeriodDefaultSource::HazardCurve(id) => hazard_period_default(
@@ -83,10 +88,15 @@ impl PoolFlowSource for InstrumentScheduleFlowSource {
                         request.prev_date,
                         request.pay_date,
                         schedule.recovery_rate,
-                    )?,
-                    PeriodDefaultSource::DealModel => {
-                        (period_pd, schedule.recovery_rate.unwrap_or(deal_recovery))
-                    }
+                    )
+                    .map(|(pd, rate)| (pd, RecoveryFactor::Rate(rate)))?,
+                    PeriodDefaultSource::DealModel => (
+                        period_pd,
+                        schedule
+                            .recovery_rate
+                            .map(RecoveryFactor::Rate)
+                            .unwrap_or(deal_recovery),
+                    ),
                 }
             };
             self.inputs.push(NamePeriod {

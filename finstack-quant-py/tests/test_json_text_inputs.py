@@ -1657,7 +1657,12 @@ class Replacement:
 
 def _fixed_schedule_spec() -> dict[str, Any]:
     return {
-        "notional": {"initial": {"amount": "1000000", "currency": "USD"}, "amort": "none"},
+        "notional": {
+            "initial": {"amount": "1000000", "currency": "USD"},
+            "amort": "none",
+            "opening_date": "2024-08-31",
+        },
+        "principal_exchange": "initial_and_final",
         "issue_date": "2024-08-31",
         "maturity": "2025-08-31",
         "coupon_program": [
@@ -1666,13 +1671,16 @@ def _fixed_schedule_spec() -> dict[str, Any]:
                 "spec": {
                     "coupon_type": "cash",
                     "rate": "0.06",
-                    "frequency": {"count": 12, "unit": "months"},
-                    "day_count": "30_360",
-                    "business_day_convention": "following",
-                    "calendar_id": "weekends_only",
-                    "stub": "none",
-                    "end_of_month": False,
-                    "payment_lag_days": 0,
+                    "schedule": {
+                        "frequency": {"count": 12, "unit": "months"},
+                        "day_count": "30_360",
+                        "business_day_convention": "following",
+                        "calendar_id": "weekends_only",
+                        "stub": "none",
+                        "grid": "natural",
+                        "payment_lag_days": 0,
+                        "adjust_accrual_dates": False,
+                    },
                 },
             }
         ],
@@ -1682,7 +1690,7 @@ def _fixed_schedule_spec() -> dict[str, Any]:
 def _floating_schedule_spec() -> dict[str, Any]:
     spec = _fixed_schedule_spec()
     spec["issue_date"], spec["maturity"] = "2025-01-15", "2026-01-15"
-    schedule = {key: value for key, value in spec["coupon_program"][0]["spec"].items() if key != "rate"}
+    schedule = spec["coupon_program"][0]["spec"]["schedule"]
     schedule["frequency"], schedule["day_count"] = {"count": 3, "unit": "months"}, "act_360"
     rate_spec = {
         "index_id": "USD-SOFR-3M",
@@ -1694,13 +1702,14 @@ def _floating_schedule_spec() -> dict[str, Any]:
         "all_in_floor_bp": None,
         "all_in_cap_bp": None,
         "index_cap_bp": None,
-        "reset_frequency": {"count": 3, "unit": "months"},
         "reset_lag_days": 0,
         "fixing_calendar_id": None,
-        "compounding": None,
+        "compounding": "simple",
         "overnight_basis": None,
     }
-    spec["coupon_program"] = [{"kind": "floating", "spec": {"rate_spec": rate_spec, **schedule}}]
+    spec["coupon_program"] = [
+        {"kind": "floating", "spec": {"rate_spec": rate_spec, "coupon_type": "cash", "schedule": schedule}}
+    ]
     return spec
 
 
@@ -1813,7 +1822,7 @@ def _calibration_market_text() -> str:
 
 
 def _portfolio_cashflows() -> PortfolioCashflows:
-    return aggregate_full_cashflows(_portfolio(), _market())
+    return aggregate_full_cashflows(_portfolio(), _market(), AS_OF, True)
 
 
 def _portfolio_attribution() -> Any:
@@ -1886,7 +1895,7 @@ REPLACEMENTS = [
         (cashflows, "dated_flows_json"),
         lambda: [
             (date.isoformat(), json.loads(amount.to_json()))
-            for date, amount in CashFlowSchedule.from_json(_fixed_schedule_text()).dated_flows()
+            for date, amount in CashFlowSchedule.from_json(_fixed_schedule_text()).get_settlements("2024-01-01", True)
         ],
         lambda: [
             ("2024-08-31", {"amount": "-1000000", "currency": "USD"}),
@@ -1894,8 +1903,14 @@ REPLACEMENTS = [
             ("2025-09-01", {"amount": "1000000", "currency": "USD"}),
         ],
         bad={
-            "not-json": (lambda: CashFlowSchedule.from_json("{not json").dated_flows(), ValueError),
-            "not-a-schedule": (lambda: CashFlowSchedule.from_json('{"zzz": 1}').dated_flows(), ValueError),
+            "not-json": (
+                lambda: CashFlowSchedule.from_json("{not json").get_settlements("2024-01-01", True),
+                ValueError,
+            ),
+            "not-a-schedule": (
+                lambda: CashFlowSchedule.from_json('{"zzz": 1}').get_settlements("2024-01-01", True),
+                ValueError,
+            ),
         },
     ),
     Replacement(

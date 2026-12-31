@@ -1,5 +1,6 @@
 {
   "source": "CPython 3.14.9 Decimal, 145 digits. ACT/360 times 0.25 and 0.5, 90-day coupon. Zero-space shocks of plus or minus 0.0001 give P(t) exp(-t shock) on active nodes. continuous_float uses the real shocked factors. pv_float and price use the nearest binary64 input factors, valued as exact fractions. Floating PV is 10000000 (start/end - 1) df. Fixed PV is 100000 df. DV01 uses half the difference between up and down net PV from the real shocked factors.",
+  "admission": "The adjacent raw forwards 4*(1/end - 1), with end = 1 - 2^-53 or 1 + 2^-52, have shortest round-trip texts requiring scale above 28. CASHFLOWS-006 sections 11 and 13 require rejection at contractual admission. For the six forward-shocked inputs the reverse one-bp shock leaves a nonzero residual because the input factors were rounded to binary64. residual_rate is 4 × (start/end × exp(−original log shock) − 1) on those exact binary inputs, computed independently at 145 digits. Its shortest representation also exceeds scale 28, requiring risk rejection while the price is admissible. The original values and base_metrics document the mathematical projection before admission. The additional flat control uses equal unit projection factors, hence exactly zero initial floating cash, and the same independent 145-digit Decimal method for all metrics and shocks. For this control ΔPV is half the up-minus-down difference of (10000000 × (exp((0.5 × w2 − 0.25 × w1) × shock) − 1) − 100000) × exp(−0.5 × wd × shock), where weights w1, w2 and wd select the corresponding projection and discount nodes.",
   "as_of": "2024-10-04",
   "swap": {
     "schema": "finstack_quant.instrument/1",
@@ -70,16 +71,55 @@
     "bucketed_dv01::USD-TERM::20y": 0,
     "bucketed_dv01::USD-TERM::30y": 0
   },
+  "flat_metrics": {
+    "dv01": 255.000000184375,
+    "bucketed_dv01": 255.000000184375,
+    "bucketed_dv01::USD-DISC::3m": 0,
+    "bucketed_dv01::USD-DISC::6m": 5.0000000020833335,
+    "bucketed_dv01::USD-DISC::1y": 0,
+    "bucketed_dv01::USD-DISC::2y": 0,
+    "bucketed_dv01::USD-DISC::3y": 0,
+    "bucketed_dv01::USD-DISC::5y": 0,
+    "bucketed_dv01::USD-DISC::7y": 0,
+    "bucketed_dv01::USD-DISC::10y": 0,
+    "bucketed_dv01::USD-DISC::15y": 0,
+    "bucketed_dv01::USD-DISC::20y": 0,
+    "bucketed_dv01::USD-DISC::30y": 0,
+    "bucketed_dv01::USD-TERM::3m": -250.00000002604168,
+    "bucketed_dv01::USD-TERM::6m": 500.00000020833335,
+    "bucketed_dv01::USD-TERM::1y": 0,
+    "bucketed_dv01::USD-TERM::2y": 0,
+    "bucketed_dv01::USD-TERM::3y": 0,
+    "bucketed_dv01::USD-TERM::5y": 0,
+    "bucketed_dv01::USD-TERM::7y": 0,
+    "bucketed_dv01::USD-TERM::10y": 0,
+    "bucketed_dv01::USD-TERM::15y": 0,
+    "bucketed_dv01::USD-TERM::20y": 0,
+    "bucketed_dv01::USD-TERM::30y": 0
+  },
+  "flat_shock_pv_float": {
+    "parallel_up": 249.99062518228922,
+    "parallel_down": -250.00937518229412,
+    "forward_3m_up": -249.9968750260415,
+    "forward_3m_down": 250.00312502604183,
+    "forward_6m_up": 500.01250020833595,
+    "forward_6m_down": -499.98750020833074,
+    "discount_6m_up": 0.0,
+    "discount_6m_down": 0.0
+  },
   "markets": {
-    "base": {"coupon": 1.1102230246251567e-09, "df": 1.0, "start": 1.0, "end": 0.9999999999999999, "pv_float": 1.1102230246251567e-9, "price": -99999.9999999989, "tolerance": 2e-23},
-    "negative": {"coupon": -2.2204460492503127e-09, "df": 1.0, "start": 1.0, "end": 1.0000000000000002, "pv_float": -2.2204460492503127e-9, "price": -100000.00000000223, "tolerance": 2e-23},
-    "parallel_up": {"coupon": 250.00312502780164, "df": 0.9999500012499791, "start": 0.9999750003124974, "end": 0.999950001249979, "pv_float": 249.99062518404892, "price": -99745.00949981387, "continuous_float": 249.99062518339943, "tolerance": 3e-12},
-    "parallel_down": {"coupon": -249.99687502379675, "df": 1.0000500012500209, "start": 1.0000250003125026, "end": 1.0000500012500206, "pv_float": -250.00937518004923, "price": -100255.00950018213, "continuous_float": -250.00937518118386, "tolerance": 3e-12},
-    "forward_3m_up": {"coupon": -249.99687502469394, "df": 1.0, "start": 0.9999750003124974, "end": 0.9999999999999999, "pv_float": -249.99687502469394, "price": -100249.99687502469, "continuous_float": -249.9968750249313, "tolerance": 3e-12},
-    "forward_3m_down": {"coupon": 250.0031250274315, "df": 1.0, "start": 1.0000250003125026, "end": 0.9999999999999999, "pv_float": 250.0031250274315, "price": -99749.99687497257, "continuous_float": 250.00312502715207, "tolerance": 3e-12},
-    "forward_6m_up": {"coupon": 500.0125002098584, "df": 1.0, "start": 1.0, "end": 0.999950001249979, "pv_float": 500.0125002098584, "price": -99499.98749979014, "continuous_float": 500.0125002094462, "tolerance": 3e-12},
-    "forward_6m_down": {"coupon": -499.98750020636544, "df": 1.0, "start": 1.0, "end": 1.0000500012500206, "pv_float": -499.98750020636544, "price": -100499.98750020636, "continuous_float": -499.98750020722053, "tolerance": 3e-12},
-    "discount_6m_up": {"coupon": 1.1102230246251567e-09, "df": 0.9999500012499791, "start": 1.0, "end": 0.9999999999999999, "pv_float": 1.110167514861681e-9, "price": -99995.0001249968, "continuous_float": 1.110167514861681e-9, "tolerance": 2e-23},
-    "discount_6m_down": {"coupon": 1.1102230246251567e-09, "df": 1.0000500012500209, "start": 1.0, "end": 0.9999999999999999, "pv_float": 1.1102785371641899e-9, "price": -100005.00012500098, "continuous_float": 1.1102785371641899e-9, "tolerance": 2e-23}
+    "flat": {"coupon": 0.0, "df": 1.0, "start": 1.0, "end": 1.0, "pv_float": 0.0, "price": -100000.0, "tolerance": 2e-23},
+    "flat_discount_6m_up": {"coupon": 0.0, "df": 0.9999500012499791, "start": 1.0, "end": 1.0, "pv_float": 0.0, "price": -99995.00012499791, "tolerance": 2e-23},
+    "flat_discount_6m_down": {"coupon": 0.0, "df": 1.0000500012500209, "start": 1.0, "end": 1.0, "pv_float": 0.0, "price": -100005.00012500209, "tolerance": 2e-23},
+    "base": {"unadmitted_rate": 4.440892098500627e-16, "coupon": 1.1102230246251567e-09, "df": 1.0, "start": 1.0, "end": 0.9999999999999999, "pv_float": 1.1102230246251567e-9, "price": -99999.9999999989, "tolerance": 2e-23},
+    "negative": {"unadmitted_rate": -8.88178419700125e-16, "coupon": -2.2204460492503127e-09, "df": 1.0, "start": 1.0, "end": 1.0000000000000002, "pv_float": -2.2204460492503127e-9, "price": -100000.00000000223, "tolerance": 2e-23},
+    "parallel_up": {"residual_rate": 7.039063429935918e-16, "coupon": 250.00312502780164, "df": 0.9999500012499791, "start": 0.9999750003124974, "end": 0.999950001249979, "pv_float": 249.99062518404892, "price": -99745.00949981387, "continuous_float": 249.99062518339943, "tolerance": 3e-12},
+    "parallel_down": {"residual_rate": 8.97930766422447e-16, "coupon": -249.99687502379675, "df": 1.0000500012500209, "start": 1.0000250003125026, "end": 1.0000500012500206, "pv_float": -250.00937518004923, "price": -100255.00950018213, "continuous_float": -250.00937518118386, "tolerance": 3e-12},
+    "forward_3m_up": {"residual_rate": 5.39035590982113e-16, "coupon": -249.99687502469394, "df": 1.0, "start": 0.9999750003124974, "end": 0.9999999999999999, "pv_float": -249.99687502469394, "price": -100249.99687502469, "continuous_float": -249.9968750249313, "tolerance": 3e-12},
+    "forward_3m_down": {"residual_rate": 5.558631271293984e-16, "coupon": 250.0031250274315, "df": 1.0, "start": 1.0000250003125026, "end": 0.9999999999999999, "pv_float": 250.0031250274315, "price": -99749.99687497257, "continuous_float": 250.00312502715207, "tolerance": 3e-12},
+    "forward_6m_up": {"residual_rate": 6.089599618615415e-16, "coupon": 500.0125002098584, "df": 1.0, "start": 1.0, "end": 0.999950001249979, "pv_float": 500.0125002098584, "price": -99499.98749979014, "continuous_float": 500.0125002094462, "tolerance": 3e-12},
+    "forward_6m_down": {"residual_rate": 7.861568491431113e-16, "coupon": -499.98750020636544, "df": 1.0, "start": 1.0, "end": 1.0000500012500206, "pv_float": -499.98750020636544, "price": -100499.98750020636, "continuous_float": -499.98750020722053, "tolerance": 3e-12},
+    "discount_6m_up": {"unadmitted_rate": 4.440892098500627e-16, "coupon": 1.1102230246251567e-09, "df": 0.9999500012499791, "start": 1.0, "end": 0.9999999999999999, "pv_float": 1.110167514861681e-9, "price": -99995.0001249968, "continuous_float": 1.110167514861681e-9, "tolerance": 2e-23},
+    "discount_6m_down": {"unadmitted_rate": 4.440892098500627e-16, "coupon": 1.1102230246251567e-09, "df": 1.0000500012500209, "start": 1.0, "end": 0.9999999999999999, "pv_float": 1.1102785371641899e-9, "price": -100005.00012500098, "continuous_float": 1.1102785371641899e-9, "tolerance": 2e-23}
   }
 }

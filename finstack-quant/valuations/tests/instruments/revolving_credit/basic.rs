@@ -46,7 +46,9 @@ fn test_revolving_credit_basic_pricing() {
         .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -101,7 +103,9 @@ fn test_revolving_credit_with_draws_and_repayments() {
         .drawn(Money::new(3_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.04 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(4, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -153,7 +157,9 @@ fn test_revolving_credit_utilization_metrics() {
         .drawn(Money::new(6_000_000.0, Currency::USD).expect("valid money fixture")) // 60% utilization
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -215,7 +221,9 @@ fn test_revolving_credit_standard_metrics() {
         .drawn(Money::new(3_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.06 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -313,7 +321,9 @@ fn test_revolving_credit_cs01_z_spread_fallback_without_credit_curve() {
         .drawn(Money::new(15_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(val_date)
         .maturity(date!(2030 - 01 - 01)) // 5y
-        .rate(RateSpec::Fixed { rate: 0.06 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -372,7 +382,9 @@ fn test_revolving_credit_cs01_stochastic_without_credit_curve_errors() {
         .drawn(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(val_date)
         .maturity(date!(2028 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.06 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -426,7 +438,9 @@ fn test_revolving_credit_bucketed_dv01() {
         .drawn(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.055 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(55, 3),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -473,7 +487,9 @@ fn test_revolving_credit_helpers() {
         .drawn(Money::new(7_500_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(val_date)
         .maturity(date!(2026 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -548,7 +564,7 @@ fn test_term_forward_with_floor() {
         .rate(RateSpec::Floating(
             finstack_quant_cashflows::builder::FloatingRateSpec {
                 index_id: "USD-SOFR-3M".into(),
-                forward_curve_id: "USD-SOFR-3M".into(),
+                forward_curve_id: Some("USD-SOFR-3M".into()),
                 spread_bp: rust_decimal::Decimal::try_from(500.0).expect("valid"), // +500 bp margin = +5%
                 gearing: rust_decimal::Decimal::try_from(1.0).expect("valid"),
                 gearing_includes_spread: true,
@@ -556,12 +572,10 @@ fn test_term_forward_with_floor() {
                 all_in_floor_bp: None,
                 all_in_cap_bp: None,
                 index_cap_bp: None,
-                overnight_index_constraints: Default::default(),
-                reset_frequency: Tenor::quarterly(),
-                index_tenor: None,
+                overnight_index_constraints: None,
                 reset_lag_days: 2,
                 fixing_calendar_id: None,
-                compounding: None,
+                compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
                 overnight_basis: None,
                 index_day_count: None,
             },
@@ -587,7 +601,7 @@ fn test_term_forward_with_floor() {
         .rate(RateSpec::Floating(
             finstack_quant_cashflows::builder::FloatingRateSpec {
                 index_id: "USD-SOFR-3M".into(),
-                forward_curve_id: "USD-SOFR-3M".into(),
+                forward_curve_id: Some("USD-SOFR-3M".into()),
                 spread_bp: rust_decimal::Decimal::try_from(500.0).expect("valid"), // +500 bp margin = +5%
                 gearing: rust_decimal::Decimal::try_from(1.0).expect("valid"),
                 gearing_includes_spread: true,
@@ -595,12 +609,10 @@ fn test_term_forward_with_floor() {
                 all_in_floor_bp: None,
                 all_in_cap_bp: None,
                 index_cap_bp: None,
-                overnight_index_constraints: Default::default(),
-                reset_frequency: Tenor::quarterly(),
-                index_tenor: None,
+                overnight_index_constraints: None,
                 reset_lag_days: 2,
                 fixing_calendar_id: None,
-                compounding: None,
+                compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
                 overnight_basis: None,
                 index_day_count: None,
             },
@@ -642,7 +654,9 @@ fn test_overdraw_validation() {
         .drawn(Money::new(500_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -679,7 +693,9 @@ fn test_deterministic_with_credit_risk() {
         .drawn(Money::new(3_000_000.0, Currency::USD).expect("valid money fixture")) // 30% utilization
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act365F)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
         .frequency(Tenor::quarterly())
@@ -699,7 +715,9 @@ fn test_deterministic_with_credit_risk() {
         .drawn(Money::new(3_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act365F)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
         .frequency(Tenor::quarterly())
@@ -771,7 +789,9 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
         .drawn(drawn)
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.055 }) // 5.5% fixed
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(55, 3),
+        }) // 5.5% fixed
         .day_count(DayCount::Act365F)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
         .frequency(Tenor::quarterly())
@@ -816,7 +836,9 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
         .drawn(drawn)
         .issue_date(issue_date)
         .maturity(maturity_date)
-        .rate(RateSpec::Fixed { rate: 0.055 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(55, 3),
+        })
         .day_count(DayCount::Act365F)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
         .frequency(Tenor::quarterly())
@@ -882,7 +904,9 @@ fn subcent_interest_and_commitment_fee_are_cash() {
         .drawn(Money::from_decimal_str("0.40", Currency::USD).unwrap())
         .issue_date(start)
         .maturity(date!(2025 - 04 - 02))
-        .rate(RateSpec::Fixed { rate: 0.04 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(4, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())

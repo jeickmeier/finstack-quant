@@ -381,7 +381,9 @@ impl AssetBackedFacility {
             })
             .commitment(Money::from((80_000_000_i64, Currency::USD)))
             .drawn(Money::from((70_000_000_i64, Currency::USD)))
-            .rate(RateSpec::Fixed { rate: 0.06 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(6, 2),
+            })
             .commitment_fee_bp(Decimal::from(50))
             .closing_date(closing)
             .revolving_end(closing.add_months(24)?)
@@ -490,7 +492,7 @@ impl AssetBackedFacility {
         }
         match &self.rate {
             RateSpec::Fixed { rate } => {
-                if !rate.is_finite() || *rate < 0.0 {
+                if *rate < Decimal::ZERO {
                     return Err(invalid(format!(
                         "rate.fixed.rate ({rate}) must be finite and non-negative"
                     )));

@@ -1,8 +1,6 @@
 //! Fixed and floating swap leg specifications shared across rate derivatives.
 
-use finstack_quant_cashflows::builder::{
-    CashFlowMeta, CashFlowSchedule, CashflowRepresentation, Notional, merge_cashflow_schedules,
-};
+use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
 use finstack_quant_core::cashflow::CashFlowParams;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -27,7 +25,12 @@ use std::sync::Arc;
 /// * `leg` - Receive-oriented leg with its contractual notional, economic
 ///   principal changes, and signed cash in the settlement currency.
 pub(crate) fn pay_leg_schedule(leg: CashFlowSchedule) -> Result<CashFlowSchedule> {
-    let (flows, notional, day_count, meta) = leg.into_parts();
+    let (flows, opening, mut meta) = leg.into_parts();
+    meta.coupon_calculations = meta
+        .coupon_calculations
+        .into_iter()
+        .map(finstack_quant_cashflows::builder::CouponCalculation::negate_cash)
+        .collect::<Result<_>>()?;
     let flows = flows
         .iter()
         .map(|flow| {
@@ -36,32 +39,31 @@ pub(crate) fn pay_leg_schedule(leg: CashFlowSchedule) -> Result<CashFlowSchedule
             row.build()
         })
         .collect::<Result<_>>()?;
-    CashFlowSchedule::from_flows(flows, notional, day_count, meta)
+    CashFlowSchedule::from_flows(flows, opening, meta)
 }
 
-/// Merge the signed legs of a swap into one projected schedule.
-///
-/// # Arguments
-///
-/// * `legs` - Signed leg schedules.
-/// * `notional` - Contractual notional reported on the merged schedule.
-/// * `day_count` - Day count reported on the merged schedule.
-pub(crate) fn projected_swap_schedule(
-    legs: [CashFlowSchedule; 2],
-    notional: Notional,
-    day_count: DayCount,
+/// Publish a projected swap as its component cash and original coupon contexts.
+/// Each leg owns its stock. There is no scalar swap balance across legs.
+pub(crate) fn projected_swap_schedule<const N: usize>(
+    legs: [CashFlowSchedule; N],
 ) -> Result<CashFlowSchedule> {
-    let (flows, notional, day_count, meta) =
-        merge_cashflow_schedules(legs, notional, day_count)?.into_parts();
-    CashFlowSchedule::from_flows(
-        flows,
-        notional,
-        day_count,
-        CashFlowMeta {
-            representation: CashflowRepresentation::Projected,
-            ..meta
-        },
-    )
+    let mut flows = Vec::new();
+    let mut meta = CashFlowMeta::new(CashflowRepresentation::Projected);
+    for leg in legs {
+        let (rows, _, context) = leg.into_parts();
+        if context.retained_fixings.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "swap composition cannot combine specialized fixing histories".into(),
+            ));
+        }
+        flows.extend(rows);
+        meta.calendar_ids.extend(context.calendar_ids);
+        meta.projected_fixings.extend(context.projected_fixings);
+        meta.overnight_coupons.extend(context.overnight_coupons);
+        meta.coupon_calculations.extend(context.coupon_calculations);
+    }
+    finstack_quant_cashflows::fixings::normalize_projected_fixings(&mut meta.projected_fixings);
+    CashFlowSchedule::from_flows(flows, None, meta)
 }
 
 /// Projection curve resolved from [`MarketContext`]: either an explicit
@@ -175,9 +177,9 @@ pub(crate) fn term_index_interval(
         None,
         fixing,
         (
-            period.accrual_start,
-            period.accrual_end,
-            period.accrual_year_fraction,
+            period.get_accrual_start(),
+            period.get_accrual_end(),
+            period.get_accrual_year_fraction(),
         ),
         finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?,
     )
@@ -192,7 +194,7 @@ pub(crate) struct OvernightPeriodParams<'a> {
     pub(crate) accrual_calendar: &'a dyn finstack_quant_core::dates::HolidayCalendar,
     /// Holiday calendar used to step overnight fixing observations.
     pub(crate) fixing_calendar: &'a dyn finstack_quant_core::dates::HolidayCalendar,
-    /// Whether `period.accrual_end` coincides with the leg's termination date.
+    /// Whether `period.get_accrual_end()` coincides with the leg's termination date.
     pub(crate) end_is_termination_date: bool,
     /// Whether per-observation forward sensitivities/fixings must be emitted.
     pub(crate) need_observation_exposures: bool,
@@ -212,8 +214,8 @@ pub(crate) fn project_float_leg_overnight(
     params: OvernightPeriodParams<'_>,
 ) -> Result<Option<OvernightCouponProjection>> {
     let (accrual_start, accrual_end) = adjust_overnight_accrual_boundaries(
-        period.accrual_start,
-        period.accrual_end,
+        period.get_accrual_start(),
+        period.get_accrual_end(),
         leg.business_day_convention,
         params.accrual_calendar,
     )?;
@@ -221,7 +223,7 @@ pub(crate) fn project_float_leg_overnight(
         return Ok(None);
     }
     let coupon_period = if leg.day_count == DayCount::Act365L {
-        (period.unadjusted_start, period.unadjusted_end)
+        (period.get_unadjusted_start(), period.get_unadjusted_end())
     } else {
         (accrual_start, accrual_end)
     };
@@ -338,16 +340,22 @@ impl FixedLegSpec {
             frequency: self.frequency,
             stub: self.stub,
             business_day_convention: self.business_day_convention,
-            calendar_id: self
-                .calendar_id
-                .as_deref()
-                .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID),
-            end_of_month: self.end_of_month,
+            calendar_id: Some(
+                self.calendar_id
+                    .as_deref()
+                    .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID),
+            ),
+            grid: if self.end_of_month {
+                finstack_quant_core::dates::GridMode::EndOfMonth
+            } else {
+                finstack_quant_core::dates::GridMode::Natural
+            },
             day_count: self.day_count,
             payment_lag_days: self.payment_lag_days,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: None,
             reset_lag_days: None,
             adjust_accrual_dates,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
         }
     }
 
@@ -380,9 +388,12 @@ pub struct FloatLegSpec {
     pub spread_bp: Decimal,
     /// Payment frequency.
     pub frequency: Tenor,
-    /// Day count convention for accrual.
+    /// Coupon accrual basis. For a custom term index this also defines
+    /// the quote basis over the leg's own dates. Registered indices retain
+    /// their published deposit conventions.
     pub day_count: DayCount,
-    /// Business day convention for payment dates.
+    /// Adjustment for payments and for term fixings after the reset lag.
+    /// A fixing uses the joint fixing and publication calendar.
     #[serde(default = "finstack_quant_valuations_core::serde_defaults::bdc_modified_following")]
     pub business_day_convention: BusinessDayConvention,
     /// Optional calendar for business day adjustments.
@@ -438,12 +449,13 @@ impl FloatLegSpec {
     ///   weekends-only fallback.
     /// * `reset_lag_days` - Business days between reset and accrual start
     ///   emitted on each period (`Some(n)`), or `None` when the caller
-    ///   computes resets itself and the periods carry no reset date.
+    ///   computes resets itself and the periods carry no reset date. The
+    ///   leg's named fixing calendar takes precedence over `calendar_id`.
     /// * `adjust_accrual_dates` - When `true`, accrual boundaries are moved
     ///   to business days with the leg's business-day convention; when
     ///   `false`, accrual uses the unadjusted roll dates.
     pub fn schedule_params<'a>(
-        &self,
+        &'a self,
         calendar_id: &'a str,
         reset_lag_days: Option<i32>,
         adjust_accrual_dates: bool,
@@ -454,13 +466,18 @@ impl FloatLegSpec {
             frequency: self.frequency,
             stub: self.stub,
             business_day_convention: self.business_day_convention,
-            calendar_id,
-            end_of_month: self.end_of_month,
+            calendar_id: Some(calendar_id),
+            grid: if self.end_of_month {
+                finstack_quant_core::dates::GridMode::EndOfMonth
+            } else {
+                finstack_quant_core::dates::GridMode::Natural
+            },
             day_count: self.day_count,
             payment_lag_days: self.payment_lag_days,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: Some(self.fixing_calendar_id.as_deref().unwrap_or(calendar_id)),
             reset_lag_days,
             adjust_accrual_dates,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
         }
     }
 
@@ -500,26 +517,62 @@ mod tests {
 
     #[test]
     fn paying_cash_keeps_the_contractual_redemption_and_outstanding() {
+        use finstack_quant_cashflows::builder::{
+            CouponType, FixedCouponSpec, ScheduleParams, ScheduleParamsInput,
+        };
         use finstack_quant_core::{currency::Currency, money::Money};
 
         let issue = date!(2025 - 01 - 15);
         let maturity = date!(2026 - 01 - 15);
         let principal = Money::from((100_000_000_i64, Currency::USD));
         let receive = CashFlowSchedule::builder()
-            .principal(principal, issue, maturity)
+            .principal(principal, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .fixed_cf(FixedCouponSpec {
+                coupon_type: CouponType::Cash,
+                rate: Decimal::new(5, 2),
+                schedule: ScheduleParams::new(ScheduleParamsInput {
+                    frequency: Tenor::annual(),
+                    day_count: DayCount::Act365F,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
+                    business_day_convention: BusinessDayConvention::Unadjusted,
+                    calendar_id: None,
+                    stub: StubKind::None,
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                })
+                .expect("annual ACT/365F"),
+            })
+            .expect("fixed coupon")
             .build(None, None)
             .expect("funded bullet");
         let pay = pay_leg_schedule(receive.clone()).expect("pay the leg");
-        assert_eq!(pay.get_notional(), receive.get_notional());
+        assert_eq!(pay.get_opening(), receive.get_opening());
         assert_eq!(
             pay.outstanding_by_date().unwrap(),
             receive.outstanding_by_date().unwrap()
         );
-        for (paid, received) in pay.get_flows().iter().zip(receive.get_flows()) {
-            assert_eq!(paid.get_amount(), received.get_amount().checked_neg());
-            assert_eq!(paid.get_principal_delta(), received.get_principal_delta());
-            assert_eq!(paid.get_balance_date(), received.get_balance_date());
-        }
+        let coupon = Money::from((-5_000_000_i64, Currency::USD));
+        let repayment = Money::from((-100_000_000_i64, Currency::USD));
+        assert_eq!(
+            pay.get_settlements(issue, true).unwrap(),
+            [
+                (issue, principal),
+                (maturity, coupon),
+                (maturity, repayment)
+            ]
+        );
+        let parents = &pay.get_meta().coupon_calculations;
+        assert_eq!(parents.len(), 1);
+        assert_eq!(parents[0].cash, coupon);
+        assert_eq!(parents[0].total, coupon);
+        assert_eq!(pay.get_flows()[2].get_principal_delta(), Some(repayment));
         assert_eq!(
             pay.outstanding_at_dates(&[maturity]).unwrap(),
             vec![Money::zero(Currency::USD)]
@@ -595,6 +648,21 @@ mod tests {
 
         assert!(float_leg(end, start).validate().is_err());
         assert!(float_leg(start, end).validate().is_ok());
+    }
+
+    #[test]
+    fn floating_period_uses_the_explicit_fixing_calendar() {
+        let mut leg = float_leg(date!(2025 - 01 - 02), date!(2025 - 04 - 02));
+        leg.fixing_calendar_id = Some("usny".into());
+        let period = finstack_quant_cashflows::builder::build_single_period(leg.schedule_params(
+            "weekends_only",
+            Some(1),
+            false,
+        ))
+        .expect("quarterly period with separate calendars");
+        // The New York fixing calendar closes on Wednesday 1 January.
+        assert_eq!(period.get_reset_date(), Some(date!(2024 - 12 - 31)));
+        assert_eq!(period.get_payment_date(), date!(2025 - 04 - 02));
     }
 
     #[test]

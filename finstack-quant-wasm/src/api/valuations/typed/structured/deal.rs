@@ -292,12 +292,12 @@ setters!(JsStructuredCreditBuilder, "StructuredCreditBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it omits a required deterministic spec, has a key `CreditModelConfig` does not have, a key's value cannot be converted or the builder was already consumed by `build()`.
         credit_model as creditModel: "CreditModelConfig" => from_js_json,
         /// Set the deterministic prepayment model.
-        /// @param value - Typed spec (`PrepaymentModelSpec.constant_cpr` / `psa` / `abs` / `vector` / `cmbs_with_lockout`) or its serde form.
+        /// @param value - Typed spec (`PrepaymentModelSpec.constant_cpr` / `psa` / `abs` / `vector` / `lockout`) or its serde form.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         prepayment_spec as prepaymentSpec: "NonNullable<generated.valuations.StructuredCredit['prepayment_spec']>" => from_js_json,
         /// Set the deterministic default model.
-        /// @param value - Typed spec (`DefaultModelSpec.constant_cdr` / `sda` / `vector` / `cumulative_loss` / `timing`) or its serde form.
+        /// @param value - Typed spec (`DefaultModelSpec.constant_cdr` / `sda_age` / `vector` / `cumulative_loss` / `timing`) or its serde form.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         default_spec as defaultSpec: "NonNullable<generated.valuations.StructuredCredit['default_spec']>" => from_js_json,

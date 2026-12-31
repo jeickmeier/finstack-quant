@@ -8,7 +8,7 @@
 use finstack_quant_cashflows::builder::{
     FloatingLegCompounding, FloatingRateSpec, OvernightIndexConstraintApplication,
 };
-use finstack_quant_core::dates::{DayCount, Tenor};
+use finstack_quant_core::dates::DayCount;
 use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex;
 use finstack_quant_valuations::instruments::equity::equity_trs::EquityTotalReturnSwap;
@@ -115,7 +115,7 @@ fn trs_bare_financing_key_and_retired_compounding_are_rejected() {
 fn floating_rate_spec_overnight_compounding_is_rejected() {
     let spec = FloatingRateSpec {
         index_id: "USD-SOFR".into(),
-        forward_curve_id: "USD-SOFR".into(),
+        forward_curve_id: Some("USD-SOFR".into()),
         spread_bp: rust_decimal::Decimal::ZERO,
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -123,12 +123,10 @@ fn floating_rate_spec_overnight_compounding_is_rejected() {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: Some(OvernightIndexConstraintApplication::Daily),
         reset_lag_days: 0,
         fixing_calendar_id: Some("sofr".into()),
-        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
         overnight_basis: Some(DayCount::Act360),
         index_day_count: None,
     };

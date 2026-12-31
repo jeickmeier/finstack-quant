@@ -49,8 +49,8 @@ pub struct ScenarioCell {
     /// buyer settlement less accrued, the same figure as
     /// `TrancheMetrics::clean_price_pct`.
     pub price: f64,
-    /// Weighted-average life in years.
-    pub wal: f64,
+    /// ACT/365F years to payment weighted by retired par, absent without qualifying repayments.
+    pub wal: Option<f64>,
     /// Total principal writedown, in units of [`ScenarioTable::currency`].
     pub writedown: f64,
 }
@@ -111,7 +111,12 @@ impl ScenarioTable {
                 ),
                 TableColumn::new(
                     "wal",
-                    TableColumnData::NullableFloat64(values(|cell| cell.wal)),
+                    TableColumnData::NullableFloat64(
+                        self.cells
+                            .iter()
+                            .map(|cell| cell.wal.filter(|v| v.is_finite()))
+                            .collect(),
+                    ),
                 ),
                 TableColumn::new(
                     "writedown",
@@ -199,9 +204,9 @@ pub fn tranche_scenario_table(
                 // Inherit the deal's recovery lag unless the grid overrides it.
                 let lag = grid
                     .recovery_lag
-                    .unwrap_or(deal.credit_model.recovery_spec.recovery_lag);
+                    .unwrap_or(deal.credit_model.recovery_spec.get_lag_months());
                 scenario.credit_model.recovery_spec =
-                    RecoveryModelSpec::with_lag(1.0 - severity, lag)?;
+                    RecoveryModelSpec::constant(1.0 - severity, lag)?;
 
                 let cashflows = (scenario).tranche_cashflows(tranche_id, market, as_of)?;
                 let quote = super::quote::SettlementQuote::for_tranche(

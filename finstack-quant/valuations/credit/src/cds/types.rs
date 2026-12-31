@@ -817,16 +817,10 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CreditDefaultSwap {
             );
         }
 
-        finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            self.premium_leg.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(self.notional),
-                meta: CashFlowMeta {
-                    representation: CashflowRepresentation::Projected,
-                    ..Default::default()
-                },
-            },
+            None,
+            CashFlowMeta::new(CashflowRepresentation::Projected),
         )
     }
 }

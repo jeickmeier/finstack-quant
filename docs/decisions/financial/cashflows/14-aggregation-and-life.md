@@ -1,13 +1,16 @@
 # CASHFLOWS-014 — Currency-preserving reporting, calendar ladders and weighted life
 
 - Decision status: **Accepted — complete nominal reporting and repayment-life package, 2026-11-09; clause 1's exact-or-error final sum superseded by the owner decision of 2026-12-21 ([amendment](#amendment-2026-12-21-totals-rounded-once))**.
-- Implementation status: **Observed; reconciliation pending**, scoped to `aggregation.rs`, schedule wrappers and actual reporting/product/host consumers.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact/date examples and read-only source/primary/consumer reviews are reported below; they do not qualify complete product WAL or valuation methods.
+- Implementation status: **Implemented** for nominal aggregation, the payment-year ladder, the Rust repayment-life kernel and their reporting consumers. Valuation exports own the association between cash and PV.
+- Validation status: **Rust aggregation unit and boundary tests passed**. These checks cover reporting and the stream statistic. They do not certify product pricing, host parity or external market accuracy.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice and scope
 
-The observed implementation preserves native currencies in period reports but converts Money to binary64 before summation. It accepts context-free period slices, exposes a currency-free cash/PV ladder and offers an ACT/365F life helper plus an economic-date schedule wrapper. The accepted replacement below separates exact nominal reporting from qualified valuation outputs and owner-selected product life conventions. No runtime changes are authorized here.
+The nominal reports preserve Money, the reporting calendar and native currency.
+Product owners select eligible repayment par and payment dates. The Rust kernel
+returns ACT/365F years, or no value if the selected weights are empty.
+Qualified PV remains with the valuation owner.
 
 ## Amendment 2026-12-21: totals rounded once
 
@@ -37,8 +40,7 @@ kept whenever they fit.
 
 ## Accepted decision: exact nominal reporting and explicit repayment life
 
-Accepted on **2026-11-09** after complete whole-record review. Runtime/caller/host
-reconciliation and independent complete-path qualification remain pending. Inherit accepted
+Accepted on **2026-11-09** after complete whole-record review. Inherit accepted
 [core012's exact monetary addition and admission](../core-conventions/012-money-decimal-precision.md#accepted-decision-monetary-precision-rounding-and-currency-identity),
 [core014's retained reporting-calendar authority](../core-conventions/014-fiscal-periods-ltm.md#accepted-decision-reporting-periods-fiscal-context-and-ltm-windows),
 [core015's exhaustive cash/event semantics](../core-conventions/015-cashflow-semantics.md)
@@ -239,8 +241,7 @@ distinct quantities.
     qualified PV association, same-day/empty life, invalid ignored weights,
     large transient sums and product/MC convention differences. Bounded reference
     examples and read-only reviews below support the selected definitions;
-    production/host execution, numerical-domain accuracy and complete product
-    qualification remain pending.
+    the implementation evidence below identifies the checks exercised.
 
 ## Independent bounded reference checks
 
@@ -270,38 +271,39 @@ importing production code, checked these definitions:
 These are reference calculations and counterexamples, not executions of the
 current implementation, property-suite coverage or product-price certification.
 
-## Observed period aggregation algorithm
+## Implementation and evidence
 
-1. Validate each period has start before end, periods are sorted and nonoverlapping, and PeriodIds are unique. Gaps are permitted. Validation runs even with no input flows.
-2. Sort unsorted input flows by date (stable same-date order) or borrow an already sorted slice.
-3. Scan once through periods and flows. Skip dates before a period's start, accumulate while `date < period.end`, and advance the shared flow cursor. A flow exactly at end is available to the next period; flows in gaps or outside all periods are omitted.
-4. Accumulate each currency independently using a Neumaier f64 accumulator. Construct Money only from the final total. Empty periods are absent; a period containing flows whose amounts net to zero remains present. IndexMap preserves period/currency encounter order.
-
-`aggregate_cashflows_checked` instead returns one total in a requested currency and errors on any differing input currency; dates do not affect its sum. `PeriodAggregation::try_from` and deserialization require each currency key to match its Money value. Lookup by period string compares exact rendered PeriodId strings. Money conversion rejects nonfinite/unrepresentable totals.
-
-## Observed calendar-year ladder
-
-Require equal lengths for date/kind/amount/PV input arrays; parse trimmed CFKind labels; require finite amounts and PVs. Group by cash date's calendar year in ascending order, with separate compensated totals for principal-like amounts, all other amounts and supplied PVs. The low-level array API has no currency field and does not filter historical or noncash rows. The schedule wrapper requires all native amounts to have one currency and one PV per canonical row; it passes all rows through unchanged. Callers must select an economically suitable row set and supply their own PV calculation.
-
-## Observed weighted average life
-
-For future strictly positive repayments, `WAL=Σ amount_i × ACT/365F(as_of,date_i) / Σ amount_i`; return zero when no positive future principal remains. Ignore dates on/before as_of and nonpositive amounts before checking currency, and require all included positive amounts have one currency. Neumaier sums are used in numerator and denominator.
-
-`CashFlowSchedule::wal` selects `is_principal_repayment` kinds. It uses `−principal_delta` when present, otherwise cash amount, and dates each item at `get_balance_date()`. Thus discounted/premium principal cash does not change par weighting and settlement lag does not postpone economic life. The free kernel uses exactly the dates and Money supplied by its caller. It does not infer principal classification.
-
-## Rationale, alternatives and limitations
-
-Source comments give currency preservation, deterministic sorted accumulation and numerical cancellation protection as rationale. The accepted package removes nominal Money's binary64 detour, context-free period maps and currency-free cash/PV arrays. It replaces generic WAL with an explicitly timed stream statistic while leaving actual product WAL conventions with their owners. SIFMA's verified clauses do not support the old universal ACT/365F/economic-date attribution. No automatic repair, inferred principal or financial rounding is selected.
-
-## Evidence
-
-- [aggregation.rs](../../../../finstack-quant/cashflows/src/aggregation.rs), [schedule WAL/ladder wrappers](../../../../finstack-quant/cashflows/src/builder/schedule.rs).
-- Located boundary/currency/validation tests: `boundary_flow_buckets_into_next_period_half_open`, `aggregate_by_period_preserves_currency_separation`, duplicate-period rejection, currency-key serde checks and ladder kind/length checks. Schedule tests locate `wal_uses_act365f_regardless_of_schedule_day_count`, `wal_uses_par_principal_delta_and_balance_date`, and revolving repayment inclusion. These are deterministic formula/invariant evidence.
+- [Reporting kernels and validated state](../../../../finstack-quant/cashflows/src/aggregation/periods.rs)
+  retain the complete PeriodPlan and encode sparse totals as ordered rows.
+  Each amount is restored from a wide sum once under the December amendment.
+  Re-adding rounded totals can differ from a single sum of all original contributions.
+  [Schedule reporting](../../../../finstack-quant/cashflows/src/builder/schedule/merge.rs)
+  validates the schedule before selecting settlements for the nominal ladder.
+  The [valuation export](../../../../finstack-quant/valuations/core/src/instruments/cashflow_export.rs)
+  owns the separate native PV report.
+- [Repayment life](../../../../finstack-quant/cashflows/src/aggregation/life.rs)
+  sums exact decimal weights and actual days before one rational conversion.
+  [Bond WAL](../../../../finstack-quant/valuations/fixed-income/src/bond/metrics/wal.rs)
+  uses the scheduled holder payment cut and retired par under
+  [Bonds 19](../valuations-bonds/19-carry-and-life.md).
+  [Tranche WAL](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/metrics/pricing/wal.rs)
+  uses classified par and eligible payment dates under
+  [Structured Credit 22](../valuations-structured-credit/22-diagnostics-and-reporting.md).
+  The [path collector](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/stochastic/pricer/engine/collector.rs)
+  applies [Structured Credit 15](../valuations-structured-credit/15-stochastic-waterfall.md)
+  to future repayments, reporting the conditional mean, count and physical-path fraction.
+  A scalar metric request without eligible par fails explicitly. Nullable reports
+  distinguish missing life from a same-day life of zero.
+- [Python](../../../../finstack-quant-py/src/bindings/cashflows/aggregation.rs)
+  and [WASM](../../../../finstack-quant-wasm/src/api/cashflows/aggregation.rs)
+  accept whole plans. Money remains exact on the wire and tabular nominal
+  amounts use decimal strings. The [schema](../../../../finstack-quant/cashflows/src/schema.rs)
+  exposes retained calendar context.
+- [Unit tests](../../../../finstack-quant/cashflows/src/aggregation/tests.rs),
+  [boundary cases](../../../../finstack-quant/cashflows/tests/e2e_invariants/tier2_boundaries/agg_life.rs)
+  and [adversarial checks](../../../../finstack-quant/cashflows/tests/e2e_invariants/tier5_adversarial/m2_agg_life.rs)
+  exercise fiscal flags, sparse zero, malformed restoration, half-open dates,
+  cancellation, representability, mixed currencies, large repayment weights
+  and binary64 rounding. [Tranche examples](../../../../finstack-quant/valuations/structured-credit/tests/structured_credit/unit/metrics/pricing_tests.rs)
+  include same-day par, premium cash and missing classification.
 - [SIFMA-hosted chapter SF](https://www.sifma.org/wp-content/uploads/2017/08/chsf.pdf), E.2/G.1(a),(c)/H.1, printedSF44/48–49/56–57, was checked for cash delay,30/360 receipt-time average life and product-specific principal treatment; see the corrected [reference entry](../../../REFERENCES.md#sifma-mbs-standard-formulas). [Fabozzi](../../../REFERENCES.md#fabozzi-fixed-income-handbook) remains a practitioner pointer, not verified clause-level support for the house clock. No independent dataset accuracy comparison was executed.
-- Actual consumer evidence: [schema helper](../../../../finstack-quant/cashflows/src/schema.rs), [valuation cash/PV export](../../../../finstack-quant/valuations/core/src/instruments/cashflow_export.rs) and [structured-credit WAL](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/metrics/pricing/wal.rs). Read-only independent source, calendar/Money, consumer and primary-reference reviews challenged the whole proposal; they did not execute production.
-- No algorithm inspection is outstanding for this source scope.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).

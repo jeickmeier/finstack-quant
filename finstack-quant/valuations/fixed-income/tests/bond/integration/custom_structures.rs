@@ -36,36 +36,46 @@ fn test_pik_bond() {
         .principal(
             Money::new(1000.0, Currency::USD).expect("valid money fixture"),
             issue,
+            issue,
             maturity,
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Pik,
             rate: rust_decimal::Decimal::try_from(0.08).expect("valid"),
-            schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                frequency: Tenor::semi_annual(),
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: Tenor::semi_annual(),
 
-                day_count: DayCount::Act365F,
+                    day_count: DayCount::Act365F,
 
-                business_day_convention: BusinessDayConvention::Following,
+                    business_day_convention: BusinessDayConvention::Following,
 
-                calendar_id: "weekends_only".into(),
+                    calendar_id: Some("weekends_only".into()),
 
-                stub: StubKind::None,
+                    stub: StubKind::None,
 
-                end_of_month: false,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
 
-                payment_lag_days: 0,
+                    payment_lag_days: 0,
 
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+                    adjust_accrual_dates: false,
+                },
+            )
+            .expect("valid schedule conventions"),
         })
+        .expect("valid fixed cf")
         .build(None, None)
         .unwrap();
 
     let bond = Bond::from_cashflows(
         "PIK",
         schedule,
+        finstack_quant_core::dates::DayCount::Act365F,
         finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         "USD-OIS",
         None,
@@ -84,36 +94,44 @@ fn test_step_up_bond() {
     let step1 = date!(2026 - 01 - 01);
     let step2 = date!(2027 - 01 - 01);
 
-    let params = ScheduleParams {
+    let params = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::semi_annual(),
         day_count: DayCount::Act365F,
         business_day_convention: BusinessDayConvention::Following,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::None,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-    };
+    })
+    .expect("valid schedule conventions");
 
     let schedule = CashFlowSchedule::builder()
         .principal(
             Money::new(1000.0, Currency::USD).expect("valid money fixture"),
             issue,
+            issue,
             maturity,
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .step_up_cf(finstack_quant_cashflows::builder::StepUpCouponSpec {
             coupon_type: CouponType::Cash,
             initial_rate: Decimal::new(4, 2),
             step_schedule: vec![(step1, Decimal::new(5, 2)), (step2, Decimal::new(6, 2))],
             schedule: params,
         })
+        .expect("valid step up cf")
         .build(None, None)
         .unwrap();
 
     let bond = Bond::from_cashflows(
         "STEPUP",
         schedule,
+        finstack_quant_core::dates::DayCount::Act365F,
         finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         "USD-OIS",
         None,

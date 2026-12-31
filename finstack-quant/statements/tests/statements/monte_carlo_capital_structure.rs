@@ -100,7 +100,12 @@ fn levered_model(
              cs.debt_balance.total / cs.interest_expense.total, 0)",
         )
         .expect("valid formula");
-    builder.add_debt("TL-001", term_loan(RateSpec::Fixed { rate: 0.05 }));
+    builder.add_debt(
+        "TL-001",
+        term_loan(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        }),
+    );
     builder.waterfall(WaterfallSpec {
         priority_of_payments: vec![
             PaymentPriority::Fees,
@@ -345,7 +350,7 @@ fn monte_carlo_evaluates_floating_debt_on_the_supplied_market() {
     use rust_decimal::Decimal;
     let loan = term_loan(RateSpec::Floating(FloatingRateSpec {
         index_id: "USD-SOFR-3M".into(),
-        forward_curve_id: CurveId::new("USD-SOFR-3M"),
+        forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
         spread_bp: Decimal::from(400),
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -353,12 +358,10 @@ fn monte_carlo_evaluates_floating_debt_on_the_supplied_market() {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 2,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     }));
@@ -486,7 +489,12 @@ fn monte_carlo_covenant_consequences_are_independent_per_path() {
         .periods("2025Q1..Q4", Some("2025Q1"))
         .expect("periods");
     builder.currency(Currency::USD);
-    builder.add_debt("TL-001", term_loan(RateSpec::Fixed { rate: 0.05 }));
+    builder.add_debt(
+        "TL-001",
+        term_loan(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        }),
+    );
 
     let mut ebitda = builder.mixed("ebitda");
     ebitda.values(&[(
@@ -557,7 +565,12 @@ fn monte_carlo_covenant_consequences_are_independent_per_path() {
         let mut b = ModelBuilder::new("mc-cov-base");
         b.periods("2025Q1..Q4", Some("2025Q1")).expect("periods");
         b.currency(Currency::USD);
-        b.add_debt("TL-001", term_loan(RateSpec::Fixed { rate: 0.05 }));
+        b.add_debt(
+            "TL-001",
+            term_loan(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            }),
+        );
         b.constant(
             "ebitda",
             AmountOrScalar::Amount(Money::new(10_000_000.0, Currency::USD).expect("money")),

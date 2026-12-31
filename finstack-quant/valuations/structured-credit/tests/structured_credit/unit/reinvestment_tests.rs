@@ -77,7 +77,10 @@ fn clo(
             b,
             sen,
             usd(bal),
-            RateSpec::Fixed { rate: cpn },
+            RateSpec::Fixed {
+                rate: finstack_quant_core::decimal::f64_to_decimal(cpn)
+                    .expect("exact fixture rate"),
+            },
             maturity,
         )
         .expect("tranche")
@@ -138,7 +141,7 @@ fn clo(
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.20).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.4, 0).expect("valid model");
     (deal, close)
 }
 
@@ -408,7 +411,9 @@ fn instrument_collateral_pools_cannot_reinvest() {
             100.0,
             TrancheSeniority::Senior,
             usd(1_000_000.0),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity,
         )
         .expect("tranche"),

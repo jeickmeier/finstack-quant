@@ -65,7 +65,9 @@ fn make_term_loan(
     loan.notional_limit = usd(notional);
     loan.issue_date = issue;
     loan.maturity = maturity;
-    loan.rate = RateSpec::Fixed { rate };
+    loan.rate = RateSpec::Fixed {
+        rate: finstack_quant_core::decimal::f64_to_decimal(rate).expect("exact fixture rate"),
+    };
     loan.frequency = Tenor::quarterly();
     loan.day_count = DayCount::Act360;
     loan.business_day_convention = BusinessDayConvention::Following;
@@ -89,7 +91,9 @@ fn make_revolver(
     rcf.drawn = usd(drawn);
     rcf.issue_date = issue;
     rcf.maturity = maturity;
-    rcf.rate = RateSpec::Fixed { rate: 0.08 };
+    rcf.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(8, 2),
+    };
     rcf.frequency = Tenor::quarterly();
     rcf.day_count = DayCount::Act360;
     rcf.fees = RevolvingCreditFees::flat(50.0, 0.0, 0.0).expect("flat commitment fee");

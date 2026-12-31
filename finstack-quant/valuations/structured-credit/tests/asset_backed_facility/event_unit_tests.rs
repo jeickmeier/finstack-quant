@@ -84,16 +84,15 @@ fn term_out_redeems_the_exact_outstanding_principal() {
     let projected = facility
         .project(&mkt, facility.closing_date)
         .expect("projection");
-    let mut owed = facility.drawn;
-    for (_, receipt) in projected.facility.principal_flows {
-        owed = owed
-            .checked_sum_exact([receipt.checked_neg()])
-            .expect("drawn stock");
-    }
-    assert_eq!(owed, Money::zero(facility.drawn.currency()));
+    let zero = Money::zero(facility.drawn.currency());
+    assert_eq!(projected.facility.final_balance, zero);
+    assert_eq!(projected.facility.total_principal, facility.drawn);
     let schedule = facility
         .raw_cashflow_schedule(&mkt, facility.closing_date)
         .expect("raw cashflow schedule");
+    let opening = schedule.get_opening().expect("tracked facility");
+    assert_eq!(opening.balance, facility.drawn);
+    assert_eq!(opening.opening_date, facility.closing_date);
     assert_eq!(
         schedule
             .outstanding_by_date()
@@ -101,7 +100,7 @@ fn term_out_redeems_the_exact_outstanding_principal() {
             .last()
             .expect("maturity")
             .1,
-        owed
+        zero
     );
 }
 

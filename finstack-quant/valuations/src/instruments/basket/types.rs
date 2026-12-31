@@ -296,6 +296,13 @@ impl Instrument for Basket {
         Money::from_model_value(scaled, self.notional.currency())
     }
 
+    /// An all-market basket has no intermediate coupon or rate reset.
+    fn has_only_terminal_payment(&self) -> bool {
+        self.constituents
+            .iter()
+            .all(|row| matches!(&row.reference, ConstituentReference::MarketData { .. }))
+    }
+
     /// Held instruments with the number each position owns. A constituent
     /// priced from market data pays no cash the basket can see.
     fn period_cash_components(&self) -> Vec<(&dyn Instrument, f64)> {
@@ -317,10 +324,7 @@ impl Instrument for Basket {
     crate::impl_focused_pricing_overrides!();
 }
 
-crate::impl_empty_cashflow_provider!(
-    Basket,
-    finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for Basket {}
 
 #[cfg(test)]
 mod tests {

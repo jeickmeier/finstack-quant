@@ -1,9 +1,9 @@
 {
   "examples": {
-    "Bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
-    "TermLoan": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"term_loan\",\"spec\":{\"id\":\"TERM-LOAN-USD-5Y\",\"currency\":\"USD\",\"notional_limit\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-01\",\"maturity\":\"2029-01-01\",\"rate\":{\"fixed\":{\"rate\":0.06}},\"frequency\":{\"count\":3,\"unit\":\"months\"},\"quote_compounding\":{\"periodic\":4},\"day_count\":\"act_360\",\"yield_basis\":\"act_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":null,\"stub\":\"none\",\"discount_curve_id\":\"USD-OIS\",\"credit_curve_id\":null,\"amortization\":{\"percent_of_remaining_per_period\":{\"fraction\":\"0.025\"}},\"coupon_type\":\"cash\",\"upfront_fee\":null,\"ddtl\":null,\"covenants\":null,\"oid_eir\":null,\"call_schedule\":null,\"settlement_days\":2,\"attributes\":{}}}}",
-    "RevolvingCredit": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"revolving_credit\",\"spec\":{\"id\":\"RCF-USD-3Y\",\"commitment\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"commitment_steps\":[],\"margin_steps\":[],\"lc\":null,\"scheduled_fees\":[],\"oid_eir\":null,\"drawn\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-01\",\"maturity\":\"2027-01-01\",\"rate\":{\"floating\":{\"index_id\":\"USD-SOFR-3M\",\"forward_curve_id\":\"USD-SOFR-3M\",\"spread_bp\":\"250\",\"gearing\":\"1\",\"gearing_includes_spread\":true,\"index_floor_bp\":\"0\",\"all_in_floor_bp\":null,\"all_in_cap_bp\":null,\"index_cap_bp\":null,\"reset_frequency\":{\"count\":3,\"unit\":\"months\"},\"reset_lag_days\":2,\"fixing_calendar_id\":null}},\"day_count\":\"act_360\",\"yield_basis\":\"act_360\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"quote_compounding\":{\"periodic\":4},\"fees\":{\"upfront_fee\":null,\"commitment_fee_tiers\":[{\"threshold\":\"0\",\"bp\":\"25\"}],\"usage_fee_tiers\":[{\"threshold\":\"0\",\"bp\":\"10\"}],\"facility_fee_bp\":5.0,\"steps\":[]},\"draw_repay_spec\":{\"deterministic\":[{\"date\":\"2024-03-01\",\"amount\":{\"amount\":\"5000000\",\"currency\":\"USD\"},\"is_draw\":true},{\"date\":\"2025-06-01\",\"amount\":{\"amount\":\"3000000\",\"currency\":\"USD\"},\"is_draw\":false}]},\"discount_curve_id\":\"USD-OIS\",\"credit_curve_id\":null,\"recovery_rate\":0.0,\"leq\":0.0,\"stub\":\"short_front\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"payment_lag_days\":0,\"settlement_days\":0,\"attributes\":{}}}}",
-    "AssetBackedFacility": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"asset_backed_facility\",\"spec\":{\"id\":\"ABF-EXAMPLE\",\"collateral\":{\"id\":\"POOL-1\",\"deal_type\":\"clo\",\"currency\":\"USD\",\"assets\":[{\"id\":\"COLLATERAL-1\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"100000000\",\"currency\":\"USD\"},\"rate\":0.07,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2034-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null}],\"cumulative_defaults\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_recoveries\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_prepayments\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_scheduled_amortization\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reinvestment_period\":null,\"collection_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reserve_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"excess_spread_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"rep_lines\":null},\"borrowing_base_rules\":{\"advance_rates\":[{\"asset_class\":\"*\",\"rate\":0.8,\"eligibility\":{\"exclude_defaulted\":true,\"max_maturity\":null,\"exclude_non_performing\":true}}],\"concentration_limits\":[{\"scope\":\"obligor\",\"max_pct\":20.0}]},\"commitment\":{\"amount\":\"80000000\",\"currency\":\"USD\"},\"drawn\":{\"amount\":\"70000000\",\"currency\":\"USD\"},\"rate\":{\"fixed\":{\"rate\":0.06}},\"commitment_fee_bp\":\"50\",\"closing_date\":\"2024-01-15\",\"revolving_end\":\"2026-01-15\",\"maturity\":\"2030-01-15\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"quote_compounding\":{\"periodic\":4},\"day_count\":\"act_360\",\"calendar_id\":\"nyse\",\"term_out\":{\"months\":24},\"readvance_to_borrowing_base\":false,\"discount_curve_id\":\"USD-OIS\",\"prepayment_spec\":{\"curve\":\"constant\",\"cpr\":0.2},\"default_spec\":{\"curve\":\"constant\",\"cdr\":0.02},\"recovery_spec\":{\"rate\":0.6,\"recovery_lag\":12},\"attributes\":{}}}}",
+    "Bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+    "TermLoan": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"term_loan\",\"spec\":{\"id\":\"TERM-LOAN-USD-5Y\",\"currency\":\"USD\",\"notional_limit\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-01\",\"maturity\":\"2029-01-01\",\"rate\":{\"fixed\":{\"rate\":\"0.06\"}},\"frequency\":{\"count\":3,\"unit\":\"months\"},\"quote_compounding\":{\"periodic\":4},\"day_count\":\"act_360\",\"yield_basis\":\"act_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":null,\"stub\":\"none\",\"discount_curve_id\":\"USD-OIS\",\"credit_curve_id\":null,\"amortization\":{\"percent_of_remaining_per_period\":{\"fraction\":\"0.025\"}},\"coupon_type\":\"cash\",\"upfront_fee\":null,\"ddtl\":null,\"covenants\":null,\"oid_eir\":null,\"call_schedule\":null,\"settlement_days\":2,\"attributes\":{}}}}",
+    "RevolvingCredit": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"revolving_credit\",\"spec\":{\"id\":\"RCF-USD-3Y\",\"commitment\":{\"amount\":\"50000000\",\"currency\":\"USD\"},\"commitment_steps\":[],\"margin_steps\":[],\"lc\":null,\"scheduled_fees\":[],\"oid_eir\":null,\"drawn\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-01\",\"maturity\":\"2027-01-01\",\"rate\":{\"floating\":{\"index_id\":\"USD-SOFR-3M\",\"forward_curve_id\":\"USD-SOFR-3M\",\"spread_bp\":\"250\",\"gearing\":\"1\",\"gearing_includes_spread\":true,\"index_floor_bp\":\"0\",\"all_in_floor_bp\":null,\"all_in_cap_bp\":null,\"index_cap_bp\":null,\"reset_lag_days\":2,\"fixing_calendar_id\":null,\"compounding\":\"simple\"}},\"day_count\":\"act_360\",\"yield_basis\":\"act_360\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"quote_compounding\":{\"periodic\":4},\"fees\":{\"upfront_fee\":null,\"commitment_fee_tiers\":[{\"threshold\":\"0\",\"bp\":\"25\"}],\"usage_fee_tiers\":[{\"threshold\":\"0\",\"bp\":\"10\"}],\"facility_fee_bp\":5.0,\"steps\":[]},\"draw_repay_spec\":{\"deterministic\":[{\"date\":\"2024-03-01\",\"amount\":{\"amount\":\"5000000\",\"currency\":\"USD\"},\"is_draw\":true},{\"date\":\"2025-06-01\",\"amount\":{\"amount\":\"3000000\",\"currency\":\"USD\"},\"is_draw\":false}]},\"discount_curve_id\":\"USD-OIS\",\"credit_curve_id\":null,\"recovery_rate\":0.0,\"leq\":0.0,\"stub\":\"short_front\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"payment_lag_days\":0,\"settlement_days\":0,\"attributes\":{}}}}",
+    "AssetBackedFacility": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"asset_backed_facility\",\"spec\":{\"id\":\"ABF-EXAMPLE\",\"collateral\":{\"id\":\"POOL-1\",\"deal_type\":\"clo\",\"currency\":\"USD\",\"assets\":[{\"id\":\"COLLATERAL-1\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"100000000\",\"currency\":\"USD\"},\"rate\":0.07,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2034-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null}],\"cumulative_defaults\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_recoveries\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_prepayments\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_scheduled_amortization\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reinvestment_period\":null,\"collection_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reserve_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"excess_spread_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"rep_lines\":null},\"borrowing_base_rules\":{\"advance_rates\":[{\"asset_class\":\"*\",\"rate\":0.8,\"eligibility\":{\"exclude_defaulted\":true,\"max_maturity\":null,\"exclude_non_performing\":true}}],\"concentration_limits\":[{\"scope\":\"obligor\",\"max_pct\":20.0}]},\"commitment\":{\"amount\":\"80000000\",\"currency\":\"USD\"},\"drawn\":{\"amount\":\"70000000\",\"currency\":\"USD\"},\"rate\":{\"fixed\":{\"rate\":\"0.06\"}},\"commitment_fee_bp\":\"50\",\"closing_date\":\"2024-01-15\",\"revolving_end\":\"2026-01-15\",\"maturity\":\"2030-01-15\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"quote_compounding\":{\"periodic\":4},\"day_count\":\"act_360\",\"calendar_id\":\"nyse\",\"term_out\":{\"months\":24},\"readvance_to_borrowing_base\":false,\"discount_curve_id\":\"USD-OIS\",\"prepayment_spec\":{\"curve\":\"constant\",\"cpr\":0.2},\"default_spec\":{\"curve\":\"constant\",\"cdr\":0.02},\"recovery_spec\":{\"curve\":\"constant\",\"rate\":0.6,\"lag_months\":12},\"attributes\":{}}}}",
     "FxForward": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"fx_forward\",\"spec\":{\"spot_basis\":{\"type\":\"cash\"},\"id\":\"EURUSD-FWD-6M\",\"base_currency\":\"EUR\",\"quote_currency\":\"USD\",\"maturity\":\"2025-06-15\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"EUR\"},\"contract_rate\":1.12,\"domestic_discount_curve_id\":\"USD-OIS\",\"foreign_discount_curve_id\":\"EUR-OIS\",\"attributes\":{\"tags\":[\"fx\"],\"meta\":{\"pair\":\"EURUSD\"}}}}}",
     "FxOption": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"fx_option\",\"spec\":{\"spot_basis\":{\"type\":\"cash\"},\"delivery\":{\"type\":\"cash_at_expiry\"},\"id\":\"FXOPT-EURUSD-CALL\",\"base_currency\":\"EUR\",\"quote_currency\":\"USD\",\"strike\":1.12,\"option_type\":\"call\",\"delta_convention\":{\"premium_currency\":\"USD\"},\"expiry\":\"2030-06-21\",\"day_count\":\"act_365f\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"EUR\"},\"domestic_discount_curve_id\":\"USD-OIS\",\"foreign_discount_curve_id\":\"EUR-OIS\",\"vol_surface_id\":\"EURUSD-VOL\",\"attributes\":{}}}}",
     "InterestRateSwap": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"interest_rate_swap\",\"spec\":{\"id\":\"IRS-5Y-USD-STD\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"fixed_leg\":{\"discount_curve_id\":\"USD-OIS\",\"rate\":\"0.04\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"30_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"start\":\"2024-01-02\",\"end\":\"2029-01-02\",\"payment_lag_days\":0,\"end_of_month\":false},\"float_leg\":{\"index_id\":\"USD-SOFR-3M\",\"discount_curve_id\":\"USD-OIS\",\"forward_curve_id\":\"USD-SOFR-3M\",\"spread_bp\":\"0\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"reset_lag_days\":2,\"fixing_calendar_id\":\"usny\",\"start\":\"2024-01-02\",\"end\":\"2029-01-02\",\"compounding\":\"simple\",\"payment_lag_days\":0,\"end_of_month\":false},\"adjust_fixed_accrual_dates\":false,\"adjust_float_accrual_dates\":false,\"attributes\":{}}}}",
@@ -12,9 +12,9 @@
     "CreditDefaultSwap": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"credit_default_swap\",\"spec\":{\"include_valuation_date_cashflows\":false,\"id\":\"CDS-CORP-5Y\",\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"side\":\"pay\",\"convention\":\"isda_na\",\"premium_leg\":{\"date_regime\":\"standard\",\"start\":\"2024-03-20\",\"end\":\"2029-03-20\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"stub\":\"short_front\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"day_count\":\"act_360\",\"coupon_bp\":\"100\",\"discount_curve_id\":\"USD-OIS\"},\"protection_leg\":{\"credit_curve_id\":\"CORP-HAZARD\",\"recovery_rate\":0.4,\"settlement_delay\":0},\"valuation_convention\":\"bloomberg_cdsw_clean\",\"attributes\":{}}}}",
     "CdsIndex": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"cds_index\",\"spec\":{\"include_valuation_date_cashflows\":false,\"id\":\"CDX-IG-42\",\"index_name\":\"CDX.NA.IG\",\"series\":42,\"version\":1,\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"index_factor\":1.0,\"side\":\"pay\",\"convention\":\"isda_na\",\"premium_leg\":{\"date_regime\":\"standard\",\"start\":\"2024-03-20\",\"end\":\"2029-12-20\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"stub\":\"short_front\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"day_count\":\"act_360\",\"coupon_bp\":\"60\",\"discount_curve_id\":\"USD-OIS\"},\"protection_leg\":{\"credit_curve_id\":\"CDX.NA.IG.HAZARD\",\"recovery_rate\":0.4,\"settlement_delay\":0},\"pricing\":\"single_curve\",\"constituents\":[],\"num_constituents\":125,\"valuation_convention\":\"bloomberg_cdsw_clean\",\"attributes\":{}}}}",
     "CdsTranche": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"cds_tranche\",\"spec\":{\"id\":\"CDXIG-42-0X3\",\"index_name\":\"CDX.NA.IG\",\"series\":42,\"index_version\":1,\"attach_pct\":0.0,\"detach_pct\":3.0,\"notional\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"maturity\":\"2029-12-20\",\"coupon_bp\":100.0,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"business_day_convention\":\"following\",\"calendar_id\":null,\"discount_curve_id\":\"USD-OIS\",\"credit_index_id\":\"CDX.NA.IG.HAZARD\",\"side\":\"pay\",\"start_date\":null,\"credit_events\":[],\"copula\":{\"type\":\"explicit\",\"spec\":{\"type\":\"gaussian\"}},\"date_regime\":\"standard\",\"stub\":\"short_front\",\"upfront\":null,\"attributes\":{}}}}",
-    "ConvertibleBond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"convertible_bond\",\"spec\":{\"id\":\"CB-TECH-5Y\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2029-01-15\",\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-IG\",\"credit_curve_id\":\"USD-CREDIT-BBB\",\"conversion\":{\"ratio\":25.0,\"price\":null,\"policy\":\"voluntary\",\"anti_dilution\":\"none\",\"dividend_adjustment\":\"none\",\"dilution_events\":[]},\"spot_id\":\"TECH\",\"vol_surface_id\":\"TECH-VOL\",\"div_yield_id\":null,\"call_put\":null,\"recovery_rate\":0.0,\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.02\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"30_360\",\"business_day_convention\":\"following\",\"calendar_id\":\"weekends_only\",\"stub\":\"none\",\"end_of_month\":false,\"payment_lag_days\":0}},\"attributes\":{}}}}",
+    "ConvertibleBond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"convertible_bond\",\"spec\":{\"id\":\"CB-TECH-5Y\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2029-01-15\",\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-IG\",\"credit_curve_id\":\"USD-CREDIT-BBB\",\"conversion\":{\"ratio\":25.0,\"price\":null,\"policy\":\"voluntary\",\"anti_dilution\":\"none\",\"dividend_adjustment\":\"none\",\"dilution_events\":[]},\"spot_id\":\"TECH\",\"vol_surface_id\":\"TECH-VOL\",\"div_yield_id\":null,\"call_put\":null,\"recovery_rate\":0.0,\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.02\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"30_360\",\"business_day_convention\":\"following\",\"calendar_id\":\"weekends_only\",\"stub\":\"none\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"attributes\":{}}}}",
     "EquityOption": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"equity_option\",\"spec\":{\"id\":\"SPX-CALL-4500\",\"underlying_ticker\":\"SPX\",\"strike\":4500.0,\"option_type\":\"call\",\"exercise_style\":\"european\",\"expiry\":\"2024-06-21\",\"quantity\":100.0,\"currency\":\"USD\",\"day_count\":\"act_365f\",\"settlement\":\"cash\",\"discount_curve_id\":\"USD-OIS\",\"spot_id\":\"EQUITY-SPOT\",\"vol_surface_id\":\"EQUITY-VOL\",\"div_yield_id\":\"EQUITY-DIVYIELD\",\"discrete_dividends\":[],\"attributes\":{}}}}",
-    "StructuredCredit": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"structured_credit\",\"spec\":{\"id\":\"CLO-EXAMPLE\",\"deal_type\":\"clo\",\"pool\":{\"id\":\"POOL-1\",\"deal_type\":\"clo\",\"currency\":\"USD\",\"assets\":[{\"id\":\"COLLATERAL-1\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"100000000\",\"currency\":\"USD\"},\"rate\":0.07,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2034-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null}],\"cumulative_defaults\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_recoveries\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_prepayments\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_scheduled_amortization\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reinvestment_period\":null,\"collection_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reserve_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"excess_spread_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"rep_lines\":null},\"tranches\":{\"tranches\":[{\"id\":\"CLONOTES-A\",\"attach_pct\":0.0,\"detach_pct\":100.0,\"seniority\":\"senior\",\"rating\":null,\"original_balance\":{\"amount\":\"100000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"100000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":0.06}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2034-01-01\",\"attributes\":{}}]},\"closing_date\":\"2024-01-01\",\"first_payment_date\":\"2024-04-01\",\"maturity\":\"2034-01-01\",\"quote_compounding\":{\"periodic\":4},\"frequency\":{\"count\":3,\"unit\":\"months\"},\"calendar_id\":\"nyse\",\"discount_curve_id\":\"USD-OIS\",\"attributes\":{},\"prepayment_spec\":{\"curve\":\"constant\",\"cpr\":0.2},\"default_spec\":{\"curve\":\"constant\",\"cdr\":0.02},\"recovery_spec\":{\"rate\":0.6,\"recovery_lag\":12},\"deal_metadata\":{\"manager_id\":null,\"servicer_id\":null,\"master_servicer_id\":null,\"special_servicer_id\":null,\"trustee_id\":null},\"hedge_swaps\":[]}}}"
+    "StructuredCredit": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"structured_credit\",\"spec\":{\"id\":\"CLO-EXAMPLE\",\"deal_type\":\"clo\",\"pool\":{\"id\":\"POOL-1\",\"deal_type\":\"clo\",\"currency\":\"USD\",\"assets\":[{\"id\":\"COLLATERAL-1\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"100000000\",\"currency\":\"USD\"},\"rate\":0.07,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2034-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null}],\"cumulative_defaults\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_recoveries\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_prepayments\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_scheduled_amortization\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reinvestment_period\":null,\"collection_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reserve_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"excess_spread_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"rep_lines\":null},\"tranches\":{\"tranches\":[{\"id\":\"CLONOTES-A\",\"attach_pct\":0.0,\"detach_pct\":100.0,\"seniority\":\"senior\",\"rating\":null,\"original_balance\":{\"amount\":\"100000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"100000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":\"0.06\"}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2034-01-01\",\"attributes\":{}}]},\"closing_date\":\"2024-01-01\",\"first_payment_date\":\"2024-04-01\",\"maturity\":\"2034-01-01\",\"quote_compounding\":{\"periodic\":4},\"frequency\":{\"count\":3,\"unit\":\"months\"},\"calendar_id\":\"nyse\",\"discount_curve_id\":\"USD-OIS\",\"attributes\":{},\"prepayment_spec\":{\"curve\":\"constant\",\"cpr\":0.2},\"default_spec\":{\"curve\":\"constant\",\"cdr\":0.02},\"recovery_spec\":{\"curve\":\"constant\",\"rate\":0.6,\"lag_months\":12},\"deal_metadata\":{\"manager_id\":null,\"servicer_id\":null,\"master_servicer_id\":null,\"special_servicer_id\":null,\"trustee_id\":null},\"hedge_swaps\":[]}}}"
   },
   "to_dict": {
     "Bond": {
@@ -29,16 +29,19 @@
         "fixed": {
           "coupon_type": "cash",
           "rate": "0.0425",
-          "frequency": {
-            "count": 6,
-            "unit": "months"
-          },
-          "day_count": "act_act_isma",
-          "business_day_convention": "following",
-          "calendar_id": "usny",
-          "stub": "short_front",
-          "end_of_month": false,
-          "payment_lag_days": 0
+          "schedule": {
+            "frequency": {
+              "count": 6,
+              "unit": "months"
+            },
+            "day_count": "act_act_isma",
+            "business_day_convention": "following",
+            "calendar_id": "usny",
+            "stub": "short_front",
+            "payment_lag_days": 0,
+            "grid": "natural",
+            "adjust_accrual_dates": false
+          }
         }
       },
       "quote_compounding": {
@@ -64,7 +67,7 @@
       "maturity": "2029-01-01",
       "rate": {
         "fixed": {
-          "rate": 0.06
+          "rate": "0.06"
         }
       },
       "frequency": {
@@ -123,12 +126,9 @@
           "all_in_floor_bp": null,
           "all_in_cap_bp": null,
           "index_cap_bp": null,
-          "reset_frequency": {
-            "count": 3,
-            "unit": "months"
-          },
           "reset_lag_days": 2,
-          "fixing_calendar_id": null
+          "fixing_calendar_id": null,
+          "compounding": "simple"
         }
       },
       "day_count": "act_360",
@@ -284,7 +284,7 @@
       },
       "rate": {
         "fixed": {
-          "rate": 0.06
+          "rate": "0.06"
         }
       },
       "commitment_fee_bp": "50",
@@ -314,8 +314,9 @@
         "cdr": 0.02
       },
       "recovery_spec": {
+        "curve": "constant",
         "rate": 0.6,
-        "recovery_lag": 12
+        "lag_months": 12
       },
       "attributes": {}
     },
@@ -633,16 +634,19 @@
         "fixed": {
           "coupon_type": "cash",
           "rate": "0.02",
-          "frequency": {
-            "count": 6,
-            "unit": "months"
-          },
-          "day_count": "30_360",
-          "business_day_convention": "following",
-          "calendar_id": "weekends_only",
-          "stub": "none",
-          "end_of_month": false,
-          "payment_lag_days": 0
+          "schedule": {
+            "frequency": {
+              "count": 6,
+              "unit": "months"
+            },
+            "day_count": "30_360",
+            "business_day_convention": "following",
+            "calendar_id": "weekends_only",
+            "stub": "none",
+            "payment_lag_days": 0,
+            "grid": "natural",
+            "adjust_accrual_dates": false
+          }
         }
       },
       "attributes": {}
@@ -751,7 +755,7 @@
             },
             "coupon": {
               "fixed": {
-                "rate": 0.06
+                "rate": "0.06"
               }
             },
             "oc_trigger": null,
@@ -793,8 +797,9 @@
         "cdr": 0.02
       },
       "recovery_spec": {
+        "curve": "constant",
         "rate": 0.6,
-        "recovery_lag": 12
+        "lag_months": 12
       },
       "deal_metadata": {
         "manager_id": null,
@@ -1122,7 +1127,7 @@
   "structured": {
     "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"discount\",\"id\":\"USD-OIS\",\"base\":\"2024-01-01\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"fx\":null,\"surfaces\":[],\"prices\":{},\"series\":[],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
     "as_of": "2024-01-01",
-    "deal": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"structured_credit\",\"spec\":{\"id\":\"CLO-TYPED\",\"deal_type\":\"clo\",\"pool\":{\"id\":\"P\",\"deal_type\":\"clo\",\"currency\":\"USD\",\"assets\":[{\"id\":\"L0\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L1\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L2\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L3\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L4\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L5\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L6\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L7\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L8\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L9\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null}],\"cumulative_defaults\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_recoveries\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_prepayments\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_scheduled_amortization\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reinvestment_period\":null,\"collection_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reserve_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"excess_spread_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"rep_lines\":null},\"tranches\":{\"tranches\":[{\"id\":\"A\",\"attach_pct\":40.0,\"detach_pct\":100.0,\"seniority\":\"senior\",\"rating\":null,\"original_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":0.05}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"B\",\"attach_pct\":10.0,\"detach_pct\":40.0,\"seniority\":\"mezzanine\",\"rating\":null,\"original_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":0.07}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"E\",\"attach_pct\":0.0,\"detach_pct\":10.0,\"seniority\":\"equity\",\"rating\":null,\"original_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":0.0}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}}]},\"closing_date\":\"2024-01-01\",\"first_payment_date\":\"2024-04-01\",\"maturity\":\"2032-01-01\",\"quote_compounding\":{\"periodic\":2},\"frequency\":{\"count\":3,\"unit\":\"months\"},\"calendar_id\":\"nyse\",\"discount_curve_id\":\"USD-OIS\",\"attributes\":{\"meta\":{\"desk\":\"abs\"}},\"prepayment_spec\":{\"curve\":\"constant\",\"cpr\":0.1},\"default_spec\":{\"curve\":\"constant\",\"cdr\":0.02},\"recovery_spec\":{\"rate\":0.4,\"recovery_lag\":12},\"deal_metadata\":{\"manager_id\":null,\"servicer_id\":null,\"master_servicer_id\":null,\"special_servicer_id\":null,\"trustee_id\":null},\"hedge_swaps\":[],\"coverage_triggers\":[{\"id\":\"OC_A\",\"tranche_id\":\"A\",\"kind\":\"oc\",\"trigger_level\":1.2,\"action\":\"pay_down_senior\"}],\"cleanup_call_decimal\":0.1,\"call_assumption\":{\"date\":\"2028-01-01\",\"price_pct\":100.0,\"scope\":\"deal\"},\"liquidation_price_pct\":99.0,\"loss_allocation\":\"par_preserving\",\"principal_covers_senior_interest\":true,\"coverage_rules\":{\"rating_haircuts\":{},\"defaulted_valuation\":\"recovery\",\"ccc_bucket\":{\"threshold_pct\":7.5,\"carry_at_market_value\":true},\"discount_obligation\":{\"price_threshold_pct\":80.0}}}}}",
+    "deal": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"structured_credit\",\"spec\":{\"id\":\"CLO-TYPED\",\"deal_type\":\"clo\",\"pool\":{\"id\":\"P\",\"deal_type\":\"clo\",\"currency\":\"USD\",\"assets\":[{\"id\":\"L0\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L1\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L2\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L3\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L4\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L5\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L6\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L7\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L8\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L9\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null}],\"cumulative_defaults\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_recoveries\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_prepayments\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_scheduled_amortization\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reinvestment_period\":null,\"collection_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reserve_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"excess_spread_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"rep_lines\":null},\"tranches\":{\"tranches\":[{\"id\":\"A\",\"attach_pct\":40.0,\"detach_pct\":100.0,\"seniority\":\"senior\",\"rating\":null,\"original_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":\"0.05\"}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"B\",\"attach_pct\":10.0,\"detach_pct\":40.0,\"seniority\":\"mezzanine\",\"rating\":null,\"original_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":\"0.07\"}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"E\",\"attach_pct\":0.0,\"detach_pct\":10.0,\"seniority\":\"equity\",\"rating\":null,\"original_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":\"0\"}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}}]},\"closing_date\":\"2024-01-01\",\"first_payment_date\":\"2024-04-01\",\"maturity\":\"2032-01-01\",\"quote_compounding\":{\"periodic\":2},\"frequency\":{\"count\":3,\"unit\":\"months\"},\"calendar_id\":\"nyse\",\"discount_curve_id\":\"USD-OIS\",\"attributes\":{\"meta\":{\"desk\":\"abs\"}},\"prepayment_spec\":{\"curve\":\"constant\",\"cpr\":0.1},\"default_spec\":{\"curve\":\"constant\",\"cdr\":0.02},\"recovery_spec\":{\"curve\":\"constant\",\"rate\":0.4,\"lag_months\":12},\"deal_metadata\":{\"manager_id\":null,\"servicer_id\":null,\"master_servicer_id\":null,\"special_servicer_id\":null,\"trustee_id\":null},\"hedge_swaps\":[],\"coverage_triggers\":[{\"id\":\"OC_A\",\"tranche_id\":\"A\",\"kind\":\"oc\",\"trigger_level\":1.2,\"action\":\"pay_down_senior\"}],\"cleanup_call_decimal\":0.1,\"call_assumption\":{\"date\":\"2028-01-01\",\"price_pct\":100.0,\"scope\":\"deal\"},\"liquidation_price_pct\":99.0,\"loss_allocation\":\"par_preserving\",\"principal_covers_senior_interest\":true,\"coverage_rules\":{\"rating_haircuts\":{},\"defaulted_valuation\":\"recovery\",\"ccc_bucket\":{\"threshold_pct\":7.5,\"carry_at_market_value\":true},\"discount_obligation\":{\"price_threshold_pct\":80.0}}}}}",
     "to_dict": {
       "id": "CLO-TYPED",
       "deal_type": "clo",
@@ -1461,7 +1466,7 @@
             },
             "coupon": {
               "fixed": {
-                "rate": 0.05
+                "rate": "0.05"
               }
             },
             "oc_trigger": null,
@@ -1495,7 +1500,7 @@
             },
             "coupon": {
               "fixed": {
-                "rate": 0.07
+                "rate": "0.07"
               }
             },
             "oc_trigger": null,
@@ -1529,7 +1534,7 @@
             },
             "coupon": {
               "fixed": {
-                "rate": 0.0
+                "rate": "0"
               }
             },
             "oc_trigger": null,
@@ -1575,8 +1580,9 @@
         "cdr": 0.02
       },
       "recovery_spec": {
+        "curve": "constant",
         "rate": 0.4,
-        "recovery_lag": 12
+        "lag_months": 12
       },
       "deal_metadata": {
         "manager_id": null,
@@ -1650,7 +1656,7 @@
         [
           "2025-04-01",
           {
-            "amount": "3109381.88515902416",
+            "amount": "3109381.88515902414",
             "currency": "USD"
           }
         ],
@@ -1664,28 +1670,28 @@
         [
           "2025-10-01",
           {
-            "amount": "2909751.11735381427",
+            "amount": "2909751.11735381428",
             "currency": "USD"
           }
         ],
         [
           "2026-01-02",
           {
-            "amount": "2807897.85017496754",
+            "amount": "2807897.850174967544",
             "currency": "USD"
           }
         ],
         [
           "2026-04-01",
           {
-            "amount": "2697902.37659818133",
+            "amount": "2697902.37659818129",
             "currency": "USD"
           }
         ],
         [
           "2026-07-01",
           {
-            "amount": "2608196.07640932856",
+            "amount": "2608196.076409328564",
             "currency": "USD"
           }
         ],
@@ -1699,7 +1705,7 @@
         [
           "2027-01-04",
           {
-            "amount": "2431002.95893976226",
+            "amount": "2431002.95893976224",
             "currency": "USD"
           }
         ],
@@ -1713,14 +1719,14 @@
         [
           "2027-07-01",
           {
-            "amount": "2255361.24387972066",
+            "amount": "2255361.243879720664",
             "currency": "USD"
           }
         ],
         [
           "2027-10-01",
           {
-            "amount": "2177815.76588714569",
+            "amount": "2177815.765887145676",
             "currency": "USD"
           }
         ],
@@ -1734,7 +1740,7 @@
         [
           "2028-01-03",
           {
-            "amount": "25049235.4010978994",
+            "amount": "25049235.401097899472",
             "currency": "USD"
           }
         ]
@@ -1854,13 +1860,13 @@
           "date": "2025-04-01",
           "reset_date": null,
           "amount": {
-            "amount": "2482835.96201246846",
+            "amount": "2482835.96201246844",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2482835.96201246846",
+            "amount": "-2482835.96201246844",
             "currency": "USD"
           },
           "principal_date": "2025-04-01"
@@ -1904,13 +1910,13 @@
           "date": "2025-10-01",
           "reset_date": null,
           "amount": {
-            "amount": "2331751.79497719887",
+            "amount": "2331751.79497719888",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2331751.79497719887",
+            "amount": "-2331751.79497719888",
             "currency": "USD"
           },
           "principal_date": "2025-10-01"
@@ -1929,13 +1935,13 @@
           "date": "2026-01-02",
           "reset_date": null,
           "amount": {
-            "amount": "2259693.13406750534",
+            "amount": "2259693.134067505344",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2259693.13406750534",
+            "amount": "-2259693.134067505344",
             "currency": "USD"
           },
           "principal_date": "2026-01-02"
@@ -1954,13 +1960,13 @@
           "date": "2026-04-01",
           "reset_date": null,
           "amount": {
-            "amount": "2189861.318494986",
+            "amount": "2189861.31849498596",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2189861.318494986",
+            "amount": "-2189861.31849498596",
             "currency": "USD"
           },
           "principal_date": "2026-04-01"
@@ -1979,13 +1985,13 @@
           "date": "2026-07-01",
           "reset_date": null,
           "amount": {
-            "amount": "2122187.53154707602",
+            "amount": "2122187.531547076024",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-2122187.53154707602",
+            "amount": "-2122187.531547076024",
             "currency": "USD"
           },
           "principal_date": "2026-07-01"
@@ -2029,13 +2035,13 @@
           "date": "2027-01-04",
           "reset_date": null,
           "amount": {
-            "amount": "1993049.34424753746",
+            "amount": "1993049.34424753744",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-1993049.34424753746",
+            "amount": "-1993049.34424753744",
             "currency": "USD"
           },
           "principal_date": "2027-01-04"
@@ -2079,13 +2085,13 @@
           "date": "2027-07-01",
           "reset_date": null,
           "amount": {
-            "amount": "1871769.4028245257",
+            "amount": "1871769.402824525704",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-1871769.4028245257",
+            "amount": "-1871769.402824525704",
             "currency": "USD"
           },
           "principal_date": "2027-07-01"
@@ -2104,13 +2110,13 @@
           "date": "2027-10-01",
           "reset_date": null,
           "amount": {
-            "amount": "1813925.68335583583",
+            "amount": "1813925.683355835816",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-1813925.68335583583",
+            "amount": "-1813925.683355835816",
             "currency": "USD"
           },
           "principal_date": "2027-10-01"
@@ -2144,13 +2150,13 @@
           "date": "2028-01-03",
           "reset_date": null,
           "amount": {
-            "amount": "25049235.4010978994",
+            "amount": "25049235.401097899472",
             "currency": "USD"
           },
           "kind": "amortization",
           "accrual_factor": 0.0,
           "principal_delta": {
-            "amount": "-25049235.4010978994",
+            "amount": "-25049235.401097899472",
             "currency": "USD"
           },
           "principal_date": "2028-01-03"
@@ -2217,7 +2223,7 @@
           "end": "2025-07-01",
           "payment_date": "2025-07-01",
           "opening_balance": {
-            "amount": "47640837.88971198154",
+            "amount": "47640837.88971198156",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2228,7 +2234,7 @@
           "end": "2025-10-01",
           "payment_date": "2025-10-01",
           "opening_balance": {
-            "amount": "45234729.57730033094",
+            "amount": "45234729.57730033096",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2239,7 +2245,7 @@
           "end": "2026-01-01",
           "payment_date": "2026-01-02",
           "opening_balance": {
-            "amount": "42902977.78232313207",
+            "amount": "42902977.78232313208",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2250,7 +2256,7 @@
           "end": "2026-04-01",
           "payment_date": "2026-04-01",
           "opening_balance": {
-            "amount": "40643284.64825562673",
+            "amount": "40643284.648255626736",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2261,7 +2267,7 @@
           "end": "2026-07-01",
           "payment_date": "2026-07-01",
           "opening_balance": {
-            "amount": "38453423.32976064073",
+            "amount": "38453423.329760640776",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2272,7 +2278,7 @@
           "end": "2026-10-01",
           "payment_date": "2026-10-01",
           "opening_balance": {
-            "amount": "36331235.79821356471",
+            "amount": "36331235.798213564752",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2283,7 +2289,7 @@
           "end": "2027-01-01",
           "payment_date": "2027-01-04",
           "opening_balance": {
-            "amount": "34274630.71504367539",
+            "amount": "34274630.715043675432",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2294,7 +2300,7 @@
           "end": "2027-04-01",
           "payment_date": "2027-04-01",
           "opening_balance": {
-            "amount": "32281581.37079613793",
+            "amount": "32281581.370796137992",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2305,7 +2311,7 @@
           "end": "2027-07-01",
           "payment_date": "2027-07-01",
           "opening_balance": {
-            "amount": "30350123.68788356093",
+            "amount": "30350123.687883560992",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2316,7 +2322,7 @@
           "end": "2027-10-01",
           "payment_date": "2027-10-01",
           "opening_balance": {
-            "amount": "28478354.28505903523",
+            "amount": "28478354.285059035288",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2327,7 +2333,7 @@
           "end": "2028-01-01",
           "payment_date": "2028-01-03",
           "opening_balance": {
-            "amount": "26664428.6017031994",
+            "amount": "26664428.601703199472",
             "currency": "USD"
           },
           "coupon_rate": 0.05,
@@ -2480,7 +2486,7 @@
         [
           "2025-04-01",
           {
-            "amount": "2482835.96201246846",
+            "amount": "2482835.96201246844",
             "currency": "USD"
           }
         ],
@@ -2494,28 +2500,28 @@
         [
           "2025-10-01",
           {
-            "amount": "2331751.79497719887",
+            "amount": "2331751.79497719888",
             "currency": "USD"
           }
         ],
         [
           "2026-01-02",
           {
-            "amount": "2259693.13406750534",
+            "amount": "2259693.134067505344",
             "currency": "USD"
           }
         ],
         [
           "2026-04-01",
           {
-            "amount": "2189861.318494986",
+            "amount": "2189861.31849498596",
             "currency": "USD"
           }
         ],
         [
           "2026-07-01",
           {
-            "amount": "2122187.53154707602",
+            "amount": "2122187.531547076024",
             "currency": "USD"
           }
         ],
@@ -2529,7 +2535,7 @@
         [
           "2027-01-04",
           {
-            "amount": "1993049.34424753746",
+            "amount": "1993049.34424753744",
             "currency": "USD"
           }
         ],
@@ -2543,14 +2549,14 @@
         [
           "2027-07-01",
           {
-            "amount": "1871769.4028245257",
+            "amount": "1871769.402824525704",
             "currency": "USD"
           }
         ],
         [
           "2027-10-01",
           {
-            "amount": "1813925.68335583583",
+            "amount": "1813925.683355835816",
             "currency": "USD"
           }
         ],
@@ -2564,7 +2570,7 @@
         [
           "2028-01-03",
           {
-            "amount": "25049235.4010978994",
+            "amount": "25049235.401097899472",
             "currency": "USD"
           }
         ]
@@ -3645,7 +3651,7 @@
             "currency": "USD"
           },
           "recoveries": {
-            "amount": "201517.74429247846",
+            "amount": "201517.74429247844",
             "currency": "USD"
           },
           "reinvested_par": {
@@ -3689,7 +3695,7 @@
           "waterfall": {
             "payment_date": "2025-04-01",
             "total_available": {
-              "amount": "4242392.49575081926",
+              "amount": "4242392.49575081924",
               "currency": "USD"
             },
             "tier_allocations": [
@@ -3717,7 +3723,7 @@
               [
                 "principal",
                 {
-                  "amount": "2482835.96201246846",
+                  "amount": "2482835.96201246844",
                   "currency": "USD"
                 }
               ],
@@ -3786,11 +3792,11 @@
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2482835.96201246846",
+                  "amount": "2482835.96201246844",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "47640837.88971198154",
+                  "amount": "47640837.88971198156",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -3841,7 +3847,7 @@
             "had_diversions": false,
             "diverted_amounts": [],
             "recovery_proceeds": {
-              "amount": "201517.74429247846",
+              "amount": "201517.74429247844",
               "currency": "USD"
             }
           },
@@ -4021,7 +4027,7 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "47640837.88971198154",
+                  "amount": "47640837.88971198156",
                   "currency": "USD"
                 },
                 "paid_amount": {
@@ -4029,7 +4035,7 @@
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "45234729.57730033094",
+                  "amount": "45234729.57730033096",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -4123,7 +4129,7 @@
             "currency": "USD"
           },
           "recoveries": {
-            "amount": "189255.09746236887",
+            "amount": "189255.09746236888",
             "currency": "USD"
           },
           "reinvested_par": {
@@ -4167,7 +4173,7 @@
           "waterfall": {
             "payment_date": "2025-10-01",
             "total_available": {
-              "amount": "4020958.65143199767",
+              "amount": "4020958.65143199768",
               "currency": "USD"
             },
             "tier_allocations": [
@@ -4195,7 +4201,7 @@
               [
                 "principal",
                 {
-                  "amount": "2331751.79497719887",
+                  "amount": "2331751.79497719888",
                   "currency": "USD"
                 }
               ],
@@ -4260,15 +4266,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "45234729.57730033094",
+                  "amount": "45234729.57730033096",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2331751.79497719887",
+                  "amount": "2331751.79497719888",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "42902977.78232313207",
+                  "amount": "42902977.78232313208",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -4319,7 +4325,7 @@
             "had_diversions": false,
             "diverted_amounts": [],
             "recovery_proceeds": {
-              "amount": "189255.09746236887",
+              "amount": "189255.09746236888",
               "currency": "USD"
             }
           },
@@ -4362,7 +4368,7 @@
             "currency": "USD"
           },
           "recoveries": {
-            "amount": "183406.50374718534",
+            "amount": "183406.503747185344",
             "currency": "USD"
           },
           "reinvested_par": {
@@ -4406,7 +4412,7 @@
           "waterfall": {
             "payment_date": "2026-01-02",
             "total_available": {
-              "amount": "3896698.04332629314",
+              "amount": "3896698.043326293144",
               "currency": "USD"
             },
             "tier_allocations": [
@@ -4434,7 +4440,7 @@
               [
                 "principal",
                 {
-                  "amount": "2259693.13406750534",
+                  "amount": "2259693.134067505344",
                   "currency": "USD"
                 }
               ],
@@ -4499,15 +4505,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "42902977.78232313207",
+                  "amount": "42902977.78232313208",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2259693.13406750534",
+                  "amount": "2259693.134067505344",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "40643284.64825562673",
+                  "amount": "40643284.648255626736",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -4558,7 +4564,7 @@
             "had_diversions": false,
             "diverted_amounts": [],
             "recovery_proceeds": {
-              "amount": "183406.50374718534",
+              "amount": "183406.503747185344",
               "currency": "USD"
             }
           },
@@ -4601,7 +4607,7 @@
             "currency": "USD"
           },
           "recoveries": {
-            "amount": "177738.650465966",
+            "amount": "177738.65046596596",
             "currency": "USD"
           },
           "reinvested_par": {
@@ -4645,7 +4651,7 @@
           "waterfall": {
             "payment_date": "2026-04-01",
             "total_available": {
-              "amount": "3741790.1812522116",
+              "amount": "3741790.18125221156",
               "currency": "USD"
             },
             "tier_allocations": [
@@ -4673,7 +4679,7 @@
               [
                 "principal",
                 {
-                  "amount": "2189861.318494986",
+                  "amount": "2189861.31849498596",
                   "currency": "USD"
                 }
               ],
@@ -4738,15 +4744,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "40643284.64825562673",
+                  "amount": "40643284.648255626736",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2189861.318494986",
+                  "amount": "2189861.31849498596",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "38453423.32976064073",
+                  "amount": "38453423.329760640776",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -4797,7 +4803,7 @@
             "had_diversions": false,
             "diverted_amounts": [],
             "recovery_proceeds": {
-              "amount": "177738.650465966",
+              "amount": "177738.65046596596",
               "currency": "USD"
             }
           },
@@ -4840,7 +4846,7 @@
             "currency": "USD"
           },
           "recoveries": {
-            "amount": "172245.95215559602",
+            "amount": "172245.952155596024",
             "currency": "USD"
           },
           "reinvested_par": {
@@ -4884,7 +4890,7 @@
           "waterfall": {
             "payment_date": "2026-07-01",
             "total_available": {
-              "amount": "3642867.54988823602",
+              "amount": "3642867.549888236024",
               "currency": "USD"
             },
             "tier_allocations": [
@@ -4912,7 +4918,7 @@
               [
                 "principal",
                 {
-                  "amount": "2122187.53154707602",
+                  "amount": "2122187.531547076024",
                   "currency": "USD"
                 }
               ],
@@ -4977,15 +4983,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "38453423.32976064073",
+                  "amount": "38453423.329760640776",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "2122187.53154707602",
+                  "amount": "2122187.531547076024",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "36331235.79821356471",
+                  "amount": "36331235.798213564752",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -5036,7 +5042,7 @@
             "had_diversions": false,
             "diverted_amounts": [],
             "recovery_proceeds": {
-              "amount": "172245.95215559602",
+              "amount": "172245.952155596024",
               "currency": "USD"
             }
           },
@@ -5216,7 +5222,7 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "36331235.79821356471",
+                  "amount": "36331235.798213564752",
                   "currency": "USD"
                 },
                 "paid_amount": {
@@ -5224,7 +5230,7 @@
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "34274630.71504367539",
+                  "amount": "34274630.715043675432",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -5318,7 +5324,7 @@
             "currency": "USD"
           },
           "recoveries": {
-            "amount": "161764.53630501746",
+            "amount": "161764.53630501744",
             "currency": "USD"
           },
           "reinvested_par": {
@@ -5362,7 +5368,7 @@
           "waterfall": {
             "payment_date": "2027-01-04",
             "total_available": {
-              "amount": "3436887.67421378816",
+              "amount": "3436887.67421378814",
               "currency": "USD"
             },
             "tier_allocations": [
@@ -5390,7 +5396,7 @@
               [
                 "principal",
                 {
-                  "amount": "1993049.34424753746",
+                  "amount": "1993049.34424753744",
                   "currency": "USD"
                 }
               ],
@@ -5455,15 +5461,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "34274630.71504367539",
+                  "amount": "34274630.715043675432",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "1993049.34424753746",
+                  "amount": "1993049.34424753744",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "32281581.37079613793",
+                  "amount": "32281581.370796137992",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -5514,7 +5520,7 @@
             "had_diversions": false,
             "diverted_amounts": [],
             "recovery_proceeds": {
-              "amount": "161764.53630501746",
+              "amount": "161764.53630501744",
               "currency": "USD"
             }
           },
@@ -5694,7 +5700,7 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "32281581.37079613793",
+                  "amount": "32281581.370796137992",
                   "currency": "USD"
                 },
                 "paid_amount": {
@@ -5702,7 +5708,7 @@
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "30350123.68788356093",
+                  "amount": "30350123.687883560992",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -5796,7 +5802,7 @@
             "currency": "USD"
           },
           "recoveries": {
-            "amount": "151920.9298012357",
+            "amount": "151920.929801235704",
             "currency": "USD"
           },
           "reinvested_par": {
@@ -5840,7 +5846,7 @@
           "waterfall": {
             "payment_date": "2027-07-01",
             "total_available": {
-              "amount": "3213009.1790014287",
+              "amount": "3213009.179001428704",
               "currency": "USD"
             },
             "tier_allocations": [
@@ -5868,7 +5874,7 @@
               [
                 "principal",
                 {
-                  "amount": "1871769.4028245257",
+                  "amount": "1871769.402824525704",
                   "currency": "USD"
                 }
               ],
@@ -5933,15 +5939,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "30350123.68788356093",
+                  "amount": "30350123.687883560992",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "1871769.4028245257",
+                  "amount": "1871769.402824525704",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "28478354.28505903523",
+                  "amount": "28478354.285059035288",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -5992,7 +5998,7 @@
             "had_diversions": false,
             "diverted_amounts": [],
             "recovery_proceeds": {
-              "amount": "151920.9298012357",
+              "amount": "151920.929801235704",
               "currency": "USD"
             }
           },
@@ -6035,7 +6041,7 @@
             "currency": "USD"
           },
           "recoveries": {
-            "amount": "147226.08243831583",
+            "amount": "147226.082438315816",
             "currency": "USD"
           },
           "reinvested_par": {
@@ -6079,7 +6085,7 @@
           "waterfall": {
             "payment_date": "2027-10-01",
             "total_available": {
-              "amount": "3128000.23795657883",
+              "amount": "3128000.237956578816",
               "currency": "USD"
             },
             "tier_allocations": [
@@ -6107,7 +6113,7 @@
               [
                 "principal",
                 {
-                  "amount": "1813925.68335583583",
+                  "amount": "1813925.683355835816",
                   "currency": "USD"
                 }
               ],
@@ -6172,15 +6178,15 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "28478354.28505903523",
+                  "amount": "28478354.285059035288",
                   "currency": "USD"
                 },
                 "paid_amount": {
-                  "amount": "1813925.68335583583",
+                  "amount": "1813925.683355835816",
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "26664428.6017031994",
+                  "amount": "26664428.601703199472",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -6231,7 +6237,7 @@
             "had_diversions": false,
             "diverted_amounts": [],
             "recovery_proceeds": {
-              "amount": "147226.08243831583",
+              "amount": "147226.082438315816",
               "currency": "USD"
             }
           },
@@ -6404,7 +6410,7 @@
                   "tranche": "A"
                 },
                 "requested_amount": {
-                  "amount": "26664428.6017031994",
+                  "amount": "26664428.601703199472",
                   "currency": "USD"
                 },
                 "paid_amount": {
@@ -6412,7 +6418,7 @@
                   "currency": "USD"
                 },
                 "shortfall": {
-                  "amount": "25049235.4010978994",
+                  "amount": "25049235.401097899472",
                   "currency": "USD"
                 },
                 "diverted": false,
@@ -6457,7 +6463,7 @@
                 "currency": "USD"
               },
               "principal": {
-                "amount": "25049235.4010978994",
+                "amount": "25049235.401097899472",
                 "currency": "USD"
               },
               "incentive_fee": {
@@ -6491,7 +6497,7 @@
                 "currency": "USD"
               },
               "principal": {
-                "amount": "5928892.0867276206",
+                "amount": "5928892.086727620528",
                 "currency": "USD"
               },
               "incentive_fee": {
@@ -6787,7 +6793,7 @@
         }
       }
     },
-    "with_standard_fees": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"structured_credit\",\"spec\":{\"id\":\"CLO-TYPED\",\"deal_type\":\"clo\",\"pool\":{\"id\":\"P\",\"deal_type\":\"clo\",\"currency\":\"USD\",\"assets\":[{\"id\":\"L0\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L1\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L2\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L3\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L4\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L5\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L6\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L7\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L8\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L9\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null}],\"cumulative_defaults\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_recoveries\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_prepayments\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_scheduled_amortization\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reinvestment_period\":null,\"collection_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reserve_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"excess_spread_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"rep_lines\":null},\"tranches\":{\"tranches\":[{\"id\":\"A\",\"attach_pct\":40.0,\"detach_pct\":100.0,\"seniority\":\"senior\",\"rating\":null,\"original_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":0.05}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"B\",\"attach_pct\":10.0,\"detach_pct\":40.0,\"seniority\":\"mezzanine\",\"rating\":null,\"original_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":0.07}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"E\",\"attach_pct\":0.0,\"detach_pct\":10.0,\"seniority\":\"equity\",\"rating\":null,\"original_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":0.0}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}}]},\"closing_date\":\"2024-01-01\",\"first_payment_date\":\"2024-04-01\",\"maturity\":\"2032-01-01\",\"quote_compounding\":{\"periodic\":2},\"frequency\":{\"count\":3,\"unit\":\"months\"},\"calendar_id\":\"nyse\",\"discount_curve_id\":\"USD-OIS\",\"attributes\":{\"meta\":{\"desk\":\"abs\"}},\"prepayment_spec\":{\"curve\":\"constant\",\"cpr\":0.1},\"default_spec\":{\"curve\":\"constant\",\"cdr\":0.02},\"recovery_spec\":{\"rate\":0.4,\"recovery_lag\":12},\"deal_metadata\":{\"manager_id\":null,\"servicer_id\":null,\"master_servicer_id\":null,\"special_servicer_id\":null,\"trustee_id\":null},\"hedge_swaps\":[],\"fees\":{\"trustee_fee\":{\"amount\":\"50000\",\"currency\":\"USD\"},\"senior_mgmt_fee_bp\":15.0,\"subordinated_mgmt_fee_bp\":35.0,\"servicing_fee_bp\":0.0,\"master_servicer_fee_bp\":null,\"special_servicer_fee_bp\":null,\"incentive_fee\":{\"hurdle_irr\":0.12,\"share\":0.2}},\"coverage_triggers\":[{\"id\":\"OC_A\",\"tranche_id\":\"A\",\"kind\":\"oc\",\"trigger_level\":1.2,\"action\":\"pay_down_senior\"}],\"cleanup_call_decimal\":0.1,\"call_assumption\":{\"date\":\"2028-01-01\",\"price_pct\":100.0,\"scope\":\"deal\"},\"liquidation_price_pct\":99.0,\"loss_allocation\":\"par_preserving\",\"principal_covers_senior_interest\":true,\"coverage_rules\":{\"rating_haircuts\":{},\"defaulted_valuation\":\"recovery\",\"ccc_bucket\":{\"threshold_pct\":7.5,\"carry_at_market_value\":true},\"discount_obligation\":{\"price_threshold_pct\":80.0}}}}}",
+    "with_standard_fees": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"structured_credit\",\"spec\":{\"id\":\"CLO-TYPED\",\"deal_type\":\"clo\",\"pool\":{\"id\":\"P\",\"deal_type\":\"clo\",\"currency\":\"USD\",\"assets\":[{\"id\":\"L0\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L1\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L2\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L3\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L4\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L5\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L6\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L7\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L8\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L9\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null}],\"cumulative_defaults\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_recoveries\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_prepayments\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_scheduled_amortization\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reinvestment_period\":null,\"collection_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reserve_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"excess_spread_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"rep_lines\":null},\"tranches\":{\"tranches\":[{\"id\":\"A\",\"attach_pct\":40.0,\"detach_pct\":100.0,\"seniority\":\"senior\",\"rating\":null,\"original_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":\"0.05\"}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"B\",\"attach_pct\":10.0,\"detach_pct\":40.0,\"seniority\":\"mezzanine\",\"rating\":null,\"original_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":\"0.07\"}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"E\",\"attach_pct\":0.0,\"detach_pct\":10.0,\"seniority\":\"equity\",\"rating\":null,\"original_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":\"0\"}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}}]},\"closing_date\":\"2024-01-01\",\"first_payment_date\":\"2024-04-01\",\"maturity\":\"2032-01-01\",\"quote_compounding\":{\"periodic\":2},\"frequency\":{\"count\":3,\"unit\":\"months\"},\"calendar_id\":\"nyse\",\"discount_curve_id\":\"USD-OIS\",\"attributes\":{\"meta\":{\"desk\":\"abs\"}},\"prepayment_spec\":{\"curve\":\"constant\",\"cpr\":0.1},\"default_spec\":{\"curve\":\"constant\",\"cdr\":0.02},\"recovery_spec\":{\"curve\":\"constant\",\"rate\":0.4,\"lag_months\":12},\"deal_metadata\":{\"manager_id\":null,\"servicer_id\":null,\"master_servicer_id\":null,\"special_servicer_id\":null,\"trustee_id\":null},\"hedge_swaps\":[],\"fees\":{\"trustee_fee\":{\"amount\":\"50000\",\"currency\":\"USD\"},\"senior_mgmt_fee_bp\":15.0,\"subordinated_mgmt_fee_bp\":35.0,\"servicing_fee_bp\":0.0,\"master_servicer_fee_bp\":null,\"special_servicer_fee_bp\":null,\"incentive_fee\":{\"hurdle_irr\":0.12,\"share\":0.2}},\"coverage_triggers\":[{\"id\":\"OC_A\",\"tranche_id\":\"A\",\"kind\":\"oc\",\"trigger_level\":1.2,\"action\":\"pay_down_senior\"}],\"cleanup_call_decimal\":0.1,\"call_assumption\":{\"date\":\"2028-01-01\",\"price_pct\":100.0,\"scope\":\"deal\"},\"liquidation_price_pct\":99.0,\"loss_allocation\":\"par_preserving\",\"principal_covers_senior_interest\":true,\"coverage_rules\":{\"rating_haircuts\":{},\"defaulted_valuation\":\"recovery\",\"ccc_bucket\":{\"threshold_pct\":7.5,\"carry_at_market_value\":true},\"discount_obligation\":{\"price_threshold_pct\":80.0}}}}}",
     "stochastic_npv": 108577382.69090861,
     "stochastic_paths": 16,
     "coverage_tests": [
@@ -6807,7 +6813,7 @@
       "principal_covers_senior_interest": true,
       "is_stochastic": [false, true]
     },
-    "disable_stochastic": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"structured_credit\",\"spec\":{\"id\":\"CLO-TYPED\",\"deal_type\":\"clo\",\"pool\":{\"id\":\"P\",\"deal_type\":\"clo\",\"currency\":\"USD\",\"assets\":[{\"id\":\"L0\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L1\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L2\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L3\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L4\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L5\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L6\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L7\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L8\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L9\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null}],\"cumulative_defaults\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_recoveries\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_prepayments\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_scheduled_amortization\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reinvestment_period\":null,\"collection_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reserve_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"excess_spread_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"rep_lines\":null},\"tranches\":{\"tranches\":[{\"id\":\"A\",\"attach_pct\":40.0,\"detach_pct\":100.0,\"seniority\":\"senior\",\"rating\":null,\"original_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":0.05}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"B\",\"attach_pct\":10.0,\"detach_pct\":40.0,\"seniority\":\"mezzanine\",\"rating\":null,\"original_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":0.07}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"E\",\"attach_pct\":0.0,\"detach_pct\":10.0,\"seniority\":\"equity\",\"rating\":null,\"original_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":0.0}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}}]},\"closing_date\":\"2024-01-01\",\"first_payment_date\":\"2024-04-01\",\"maturity\":\"2032-01-01\",\"quote_compounding\":{\"periodic\":2},\"frequency\":{\"count\":3,\"unit\":\"months\"},\"calendar_id\":\"nyse\",\"discount_curve_id\":\"USD-OIS\",\"attributes\":{\"meta\":{\"desk\":\"abs\"}},\"prepayment_spec\":{\"curve\":\"constant\",\"cpr\":0.1},\"default_spec\":{\"curve\":\"constant\",\"cdr\":0.02},\"recovery_spec\":{\"rate\":0.4,\"recovery_lag\":12},\"deal_metadata\":{\"manager_id\":null,\"servicer_id\":null,\"master_servicer_id\":null,\"special_servicer_id\":null,\"trustee_id\":null},\"hedge_swaps\":[],\"coverage_triggers\":[{\"id\":\"OC_A\",\"tranche_id\":\"A\",\"kind\":\"oc\",\"trigger_level\":1.2,\"action\":\"pay_down_senior\"}],\"cleanup_call_decimal\":0.1,\"call_assumption\":{\"date\":\"2028-01-01\",\"price_pct\":100.0,\"scope\":\"deal\"},\"liquidation_price_pct\":99.0,\"loss_allocation\":\"par_preserving\",\"principal_covers_senior_interest\":true,\"coverage_rules\":{\"rating_haircuts\":{},\"defaulted_valuation\":\"recovery\",\"ccc_bucket\":{\"threshold_pct\":7.5,\"carry_at_market_value\":true},\"discount_obligation\":{\"price_threshold_pct\":80.0}}}}}",
+    "disable_stochastic": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"structured_credit\",\"spec\":{\"id\":\"CLO-TYPED\",\"deal_type\":\"clo\",\"pool\":{\"id\":\"P\",\"deal_type\":\"clo\",\"currency\":\"USD\",\"assets\":[{\"id\":\"L0\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L1\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L2\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L3\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L4\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L5\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L6\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L7\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L8\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L9\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null}],\"cumulative_defaults\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_recoveries\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_prepayments\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_scheduled_amortization\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reinvestment_period\":null,\"collection_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reserve_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"excess_spread_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"rep_lines\":null},\"tranches\":{\"tranches\":[{\"id\":\"A\",\"attach_pct\":40.0,\"detach_pct\":100.0,\"seniority\":\"senior\",\"rating\":null,\"original_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":\"0.05\"}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"B\",\"attach_pct\":10.0,\"detach_pct\":40.0,\"seniority\":\"mezzanine\",\"rating\":null,\"original_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":\"0.07\"}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"E\",\"attach_pct\":0.0,\"detach_pct\":10.0,\"seniority\":\"equity\",\"rating\":null,\"original_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":\"0\"}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}}]},\"closing_date\":\"2024-01-01\",\"first_payment_date\":\"2024-04-01\",\"maturity\":\"2032-01-01\",\"quote_compounding\":{\"periodic\":2},\"frequency\":{\"count\":3,\"unit\":\"months\"},\"calendar_id\":\"nyse\",\"discount_curve_id\":\"USD-OIS\",\"attributes\":{\"meta\":{\"desk\":\"abs\"}},\"prepayment_spec\":{\"curve\":\"constant\",\"cpr\":0.1},\"default_spec\":{\"curve\":\"constant\",\"cdr\":0.02},\"recovery_spec\":{\"curve\":\"constant\",\"rate\":0.4,\"lag_months\":12},\"deal_metadata\":{\"manager_id\":null,\"servicer_id\":null,\"master_servicer_id\":null,\"special_servicer_id\":null,\"trustee_id\":null},\"hedge_swaps\":[],\"coverage_triggers\":[{\"id\":\"OC_A\",\"tranche_id\":\"A\",\"kind\":\"oc\",\"trigger_level\":1.2,\"action\":\"pay_down_senior\"}],\"cleanup_call_decimal\":0.1,\"call_assumption\":{\"date\":\"2028-01-01\",\"price_pct\":100.0,\"scope\":\"deal\"},\"liquidation_price_pct\":99.0,\"loss_allocation\":\"par_preserving\",\"principal_covers_senior_interest\":true,\"coverage_rules\":{\"rating_haircuts\":{},\"defaulted_valuation\":\"recovery\",\"ccc_bucket\":{\"threshold_pct\":7.5,\"carry_at_market_value\":true},\"discount_obligation\":{\"price_threshold_pct\":80.0}}}}}",
     "pool": "{\"id\":\"P\",\"deal_type\":\"clo\",\"currency\":\"USD\",\"assets\":[{\"id\":\"L0\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L1\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L2\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L3\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L4\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L5\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L6\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L7\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L8\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L9\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null}],\"cumulative_defaults\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_recoveries\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_prepayments\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_scheduled_amortization\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reinvestment_period\":null,\"collection_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reserve_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"excess_spread_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"rep_lines\":null}",
     "pool_analytics": {
       "total_balance": {
@@ -7058,7 +7064,7 @@
                 },
                 "coupon": {
                   "fixed": {
-                    "rate": 0.06
+                    "rate": "0.06"
                   }
                 },
                 "oc_trigger": null,
@@ -7172,7 +7178,7 @@
                 },
                 "coupon": {
                   "fixed": {
-                    "rate": 0.06
+                    "rate": "0.06"
                   }
                 },
                 "oc_trigger": null,
@@ -7286,7 +7292,7 @@
                 },
                 "coupon": {
                   "fixed": {
-                    "rate": 0.06
+                    "rate": "0.06"
                   }
                 },
                 "oc_trigger": null,
@@ -7400,7 +7406,7 @@
                 },
                 "coupon": {
                   "fixed": {
-                    "rate": 0.06
+                    "rate": "0.06"
                   }
                 },
                 "oc_trigger": null,
@@ -7427,14 +7433,14 @@
         }
       }
     ],
-    "stochastic_deal": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"structured_credit\",\"spec\":{\"id\":\"CLO-TYPED\",\"deal_type\":\"clo\",\"pool\":{\"id\":\"P\",\"deal_type\":\"clo\",\"currency\":\"USD\",\"assets\":[{\"id\":\"L0\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L1\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L2\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L3\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L4\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L5\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L6\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L7\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L8\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L9\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null}],\"cumulative_defaults\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_recoveries\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_prepayments\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_scheduled_amortization\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reinvestment_period\":null,\"collection_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reserve_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"excess_spread_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"rep_lines\":null},\"tranches\":{\"tranches\":[{\"id\":\"A\",\"attach_pct\":40.0,\"detach_pct\":100.0,\"seniority\":\"senior\",\"rating\":null,\"original_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":0.05}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"B\",\"attach_pct\":10.0,\"detach_pct\":40.0,\"seniority\":\"mezzanine\",\"rating\":null,\"original_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":0.07}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"E\",\"attach_pct\":0.0,\"detach_pct\":10.0,\"seniority\":\"equity\",\"rating\":null,\"original_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":0.0}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}}]},\"closing_date\":\"2024-01-01\",\"first_payment_date\":\"2024-04-01\",\"maturity\":\"2032-01-01\",\"quote_compounding\":{\"periodic\":2},\"frequency\":{\"count\":3,\"unit\":\"months\"},\"calendar_id\":\"nyse\",\"discount_curve_id\":\"USD-OIS\",\"instrument_pricing_overrides\":{\"model_config\":{\"vol_surface_extrapolation\":\"error\",\"structured_credit_pool_granularity\":\"per_name\"}},\"attributes\":{\"meta\":{\"desk\":\"abs\"}},\"prepayment_spec\":{\"curve\":\"constant\",\"cpr\":0.1},\"default_spec\":{\"curve\":\"constant\",\"cdr\":0.02},\"recovery_spec\":{\"rate\":0.4,\"recovery_lag\":12},\"stochastic_prepay_spec\":{\"model\":\"factor_correlated\",\"base_spec\":{\"curve\":\"constant\",\"cpr\":0.2},\"factor_loading\":0.25,\"cpr_volatility\":0.15},\"stochastic_default_spec\":{\"model\":\"copula\",\"base_cdr\":0.02,\"copula_spec\":{\"type\":\"gaussian\"},\"correlation\":0.2},\"correlation_structure\":{\"structure\":\"sectored\",\"intra_sector\":0.3,\"inter_sector\":0.1},\"deal_metadata\":{\"manager_id\":null,\"servicer_id\":null,\"master_servicer_id\":null,\"special_servicer_id\":null,\"trustee_id\":null},\"hedge_swaps\":[],\"coverage_triggers\":[{\"id\":\"OC_A\",\"tranche_id\":\"A\",\"kind\":\"oc\",\"trigger_level\":1.2,\"action\":\"pay_down_senior\"}],\"cleanup_call_decimal\":0.1,\"call_assumption\":{\"date\":\"2028-01-01\",\"price_pct\":100.0,\"scope\":\"deal\"},\"liquidation_price_pct\":99.0,\"loss_allocation\":\"par_preserving\",\"principal_covers_senior_interest\":true,\"coverage_rules\":{\"rating_haircuts\":{},\"defaulted_valuation\":\"recovery\",\"ccc_bucket\":{\"threshold_pct\":7.5,\"carry_at_market_value\":true},\"discount_obligation\":{\"price_threshold_pct\":80.0}}}}}"
+    "stochastic_deal": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"structured_credit\",\"spec\":{\"id\":\"CLO-TYPED\",\"deal_type\":\"clo\",\"pool\":{\"id\":\"P\",\"deal_type\":\"clo\",\"currency\":\"USD\",\"assets\":[{\"id\":\"L0\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L1\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L2\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L3\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L4\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L5\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L6\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L7\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L8\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null},{\"id\":\"L9\",\"asset_type\":{\"type\":\"high_yield_bond\"},\"balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"rate\":0.08,\"spread_bp\":null,\"forward_curve_id\":null,\"maturity\":\"2032-01-01\",\"rating\":null,\"industry\":null,\"obligor_id\":null,\"defaulted\":false,\"recovery_amount\":null,\"default_date\":null,\"purchase_price\":null,\"acquisition_date\":null,\"origination_date\":null,\"day_count\":\"act_360\",\"smm_override\":null,\"mdr_override\":null,\"recovery_rate\":null,\"contractual_payment\":null}],\"cumulative_defaults\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_recoveries\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_prepayments\":{\"amount\":\"0\",\"currency\":\"USD\"},\"cumulative_scheduled_amortization\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reinvestment_period\":null,\"collection_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"reserve_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"excess_spread_account\":{\"amount\":\"0\",\"currency\":\"USD\"},\"rep_lines\":null},\"tranches\":{\"tranches\":[{\"id\":\"A\",\"attach_pct\":40.0,\"detach_pct\":100.0,\"seniority\":\"senior\",\"rating\":null,\"original_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"60000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":\"0.05\"}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"B\",\"attach_pct\":10.0,\"detach_pct\":40.0,\"seniority\":\"mezzanine\",\"rating\":null,\"original_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"30000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":\"0.07\"}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}},{\"id\":\"E\",\"attach_pct\":0.0,\"detach_pct\":10.0,\"seniority\":\"equity\",\"rating\":null,\"original_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"current_balance\":{\"amount\":\"10000000\",\"currency\":\"USD\"},\"coupon\":{\"fixed\":{\"rate\":\"0\"}},\"oc_trigger\":null,\"ic_trigger\":null,\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"deferred_interest\":{\"amount\":\"0\",\"currency\":\"USD\"},\"pik_enabled\":false,\"maturity\":\"2032-01-01\",\"attributes\":{}}]},\"closing_date\":\"2024-01-01\",\"first_payment_date\":\"2024-04-01\",\"maturity\":\"2032-01-01\",\"quote_compounding\":{\"periodic\":2},\"frequency\":{\"count\":3,\"unit\":\"months\"},\"calendar_id\":\"nyse\",\"discount_curve_id\":\"USD-OIS\",\"instrument_pricing_overrides\":{\"model_config\":{\"vol_surface_extrapolation\":\"error\",\"structured_credit_pool_granularity\":\"per_name\"}},\"attributes\":{\"meta\":{\"desk\":\"abs\"}},\"prepayment_spec\":{\"curve\":\"constant\",\"cpr\":0.1},\"default_spec\":{\"curve\":\"constant\",\"cdr\":0.02},\"recovery_spec\":{\"curve\":\"constant\",\"rate\":0.4,\"lag_months\":12},\"stochastic_prepay_spec\":{\"model\":\"factor_correlated\",\"base_spec\":{\"curve\":\"constant\",\"cpr\":0.2},\"factor_loading\":0.25,\"cpr_volatility\":0.15},\"stochastic_default_spec\":{\"model\":\"copula\",\"base_cdr\":0.02,\"copula_spec\":{\"type\":\"gaussian\"},\"correlation\":0.2},\"correlation_structure\":{\"structure\":\"sectored\",\"intra_sector\":0.3,\"inter_sector\":0.1},\"deal_metadata\":{\"manager_id\":null,\"servicer_id\":null,\"master_servicer_id\":null,\"special_servicer_id\":null,\"trustee_id\":null},\"hedge_swaps\":[],\"coverage_triggers\":[{\"id\":\"OC_A\",\"tranche_id\":\"A\",\"kind\":\"oc\",\"trigger_level\":1.2,\"action\":\"pay_down_senior\"}],\"cleanup_call_decimal\":0.1,\"call_assumption\":{\"date\":\"2028-01-01\",\"price_pct\":100.0,\"scope\":\"deal\"},\"liquidation_price_pct\":99.0,\"loss_allocation\":\"par_preserving\",\"principal_covers_senior_interest\":true,\"coverage_rules\":{\"rating_haircuts\":{},\"defaulted_valuation\":\"recovery\",\"ccc_bucket\":{\"threshold_pct\":7.5,\"carry_at_market_value\":true},\"discount_obligation\":{\"price_threshold_pct\":80.0}}}}}"
   },
   "bond_workout_ladder": {
     "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"discount\",\"id\":\"USD-OIS\",\"base\":\"2025-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"fx\":null,\"surfaces\":[],\"prices\":{},\"series\":[],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
     "as_of": "2025-01-15",
     "cases": [
       {
-        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"end_of_month\": false, \"payment_lag_days\": 0}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"market_quotes\": {\"quoted_clean_price_pct\": 108.0}}}}}",
+        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"payment_lag_days\": 0, \"grid\": \"natural\", \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"market_quotes\": {\"quoted_clean_price_pct\": 108.0}}}}}",
         "ladder": {
           "instrument_id": "CALLABLE-USD-10Y",
           "as_of": "2025-01-15",
@@ -7501,7 +7507,7 @@
         }
       },
       {
-        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"end_of_month\": false, \"payment_lag_days\": 0}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2025-01-17\", \"end\": \"2025-01-17\", \"price_pct_of_par\": 103.0}, {\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"market_quotes\": {\"quoted_clean_price_pct\": 108.0}}}}}",
+        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"payment_lag_days\": 0, \"grid\": \"natural\", \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2025-01-17\", \"end\": \"2025-01-17\", \"price_pct_of_par\": 103.0}, {\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"market_quotes\": {\"quoted_clean_price_pct\": 108.0}}}}}",
         "ladder": {
           "instrument_id": "CALLABLE-USD-10Y",
           "as_of": "2025-01-15",
@@ -7585,7 +7591,7 @@
   "convertible_spot_ladder": {
     "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"hazard\",\"id\":\"USD-CREDIT-BBB\",\"base\":\"2025-01-15\",\"day_count\":\"act_365f\",\"recovery_rate\":0.0,\"knot_points\":[[1.0,0.025]],\"issuer\":null,\"seniority\":null,\"currency\":null,\"hazard_calibration\":null,\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD-IG\",\"base\":\"2025-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"fx\":null,\"surfaces\":[],\"prices\":{\"TECH\":{\"price\":{\"amount\":\"100\",\"currency\":\"USD\"}},\"TECH-VOL\":{\"unitless\":0.3}},\"series\":[],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
     "as_of": "2025-01-15",
-    "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"convertible_bond\", \"spec\": {\"id\": \"CB-TECH-5Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2029-01-15\", \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-IG\", \"credit_curve_id\": \"USD-CREDIT-BBB\", \"conversion\": {\"ratio\": 10000.0, \"price\": null, \"policy\": \"voluntary\", \"anti_dilution\": \"none\", \"dividend_adjustment\": \"none\", \"dilution_events\": []}, \"spot_id\": \"TECH\", \"vol_surface_id\": \"TECH-VOL\", \"div_yield_id\": null, \"call_put\": null, \"recovery_rate\": 0.0, \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.02\", \"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"none\", \"end_of_month\": false, \"payment_lag_days\": 0}}, \"attributes\": {}}}}",
+    "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"convertible_bond\", \"spec\": {\"id\": \"CB-TECH-5Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2029-01-15\", \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-IG\", \"credit_curve_id\": \"USD-CREDIT-BBB\", \"conversion\": {\"ratio\": 10000.0, \"price\": null, \"policy\": \"voluntary\", \"anti_dilution\": \"none\", \"dividend_adjustment\": \"none\", \"dilution_events\": []}, \"spot_id\": \"TECH\", \"vol_surface_id\": \"TECH-VOL\", \"div_yield_id\": null, \"call_put\": null, \"recovery_rate\": 0.0, \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.02\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"none\", \"payment_lag_days\": 0, \"grid\": \"natural\", \"adjust_accrual_dates\": false}}}, \"attributes\": {}}}}",
     "spots": [50.0, 100.0, 300.0],
     "supplied": {
       "instrument_id": "CB-TECH-5Y",
@@ -7774,7 +7780,7 @@
     "as_of": "2024-01-15",
     "cases": [
       {
-        "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+        "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
         "quote_input": {
           "clean_price_pct": 98.5
         },
@@ -7795,7 +7801,7 @@
         }
       },
       {
-        "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+        "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
         "quote_input": {
           "ytm": 0.05
         },
@@ -7816,7 +7822,7 @@
         }
       },
       {
-        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"end_of_month\": false, \"payment_lag_days\": 0}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"model_config\": {\"hw1f_mean_reversion\": 0.03, \"hw1f_sigma\": 0.01}}}}}",
+        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"payment_lag_days\": 0, \"grid\": \"natural\", \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"model_config\": {\"hw1f_mean_reversion\": 0.03, \"hw1f_sigma\": 0.01}}}}}",
         "quote_input": {
           "clean_price_pct": 108.0
         },
@@ -7837,7 +7843,7 @@
         }
       },
       {
-        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"end_of_month\": false, \"payment_lag_days\": 0}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"model_config\": {\"hw1f_mean_reversion\": 0.03, \"hw1f_sigma\": 0.01}}}}}",
+        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"payment_lag_days\": 0, \"grid\": \"natural\", \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"model_config\": {\"hw1f_mean_reversion\": 0.03, \"hw1f_sigma\": 0.01}}}}}",
         "quote_input": {
           "oas": 0.01
         },
@@ -7858,7 +7864,7 @@
         }
       },
       {
-        "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"FRN-USD-SOFR-5Y\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2029-01-15\",\"cashflow_spec\":{\"floating\":{\"rate_spec\":{\"index_id\":\"USD-SOFR-3M\",\"forward_curve_id\":\"USD-SOFR-3M\",\"spread_bp\":\"150\",\"gearing\":\"1\",\"gearing_includes_spread\":true,\"index_floor_bp\":\"0\",\"all_in_floor_bp\":null,\"all_in_cap_bp\":null,\"index_cap_bp\":null,\"reset_frequency\":{\"count\":3,\"unit\":\"months\"},\"reset_lag_days\":2,\"fixing_calendar_id\":null},\"coupon_type\":\"cash\",\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"weekends_only\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":4},\"discount_curve_id\":\"USD-OIS\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":2,\"ex_coupon_days\":0}}}",
+        "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"FRN-USD-SOFR-5Y\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2029-01-15\",\"cashflow_spec\":{\"floating\":{\"rate_spec\":{\"index_id\":\"USD-SOFR-3M\",\"forward_curve_id\":\"USD-SOFR-3M\",\"spread_bp\":\"150\",\"gearing\":\"1\",\"gearing_includes_spread\":true,\"index_floor_bp\":\"0\",\"all_in_floor_bp\":null,\"all_in_cap_bp\":null,\"index_cap_bp\":null,\"reset_lag_days\":2,\"fixing_calendar_id\":null,\"compounding\":\"simple\"},\"coupon_type\":\"cash\",\"schedule\":{\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"weekends_only\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":4},\"discount_curve_id\":\"USD-OIS\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":2,\"ex_coupon_days\":0}}}",
         "quote_input": {
           "discount_margin": 0.01
         },
@@ -7880,7 +7886,7 @@
       }
     ],
     "rejected": {
-      "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+      "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
       "quote_input": {
         "discount_margin": 0.01
       }
@@ -7889,9 +7895,9 @@
   "g_spread": {
     "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"discount\",\"id\":\"USD-GOVT\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9656054162575665]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD-TREASURY\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"fx\":null,\"surfaces\":[],\"prices\":{},\"series\":[],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
     "as_of": "2024-01-15",
-    "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"instrument_pricing_overrides\":{\"model_config\":{\"vol_surface_extrapolation\":\"error\",\"government_curve_id\":\"USD-GOVT\"}},\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
-    "plain_bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
-    "own_curve_bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"instrument_pricing_overrides\":{\"model_config\":{\"vol_surface_extrapolation\":\"error\",\"government_curve_id\":\"USD-TREASURY\"}},\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+    "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"payment_lag_days\":0,\"grid\":\"natural\",\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"instrument_pricing_overrides\":{\"model_config\":{\"vol_surface_extrapolation\":\"error\",\"government_curve_id\":\"USD-GOVT\"}},\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+    "plain_bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+    "own_curve_bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"payment_lag_days\":0,\"grid\":\"natural\",\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"instrument_pricing_overrides\":{\"model_config\":{\"vol_surface_extrapolation\":\"error\",\"government_curve_id\":\"USD-TREASURY\"}},\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
     "g_spread": 0.005118840581098037,
     "g_spread_over_own_curve": 2.049392534031469e-5,
     "i_spread": 2.049392534031469e-5
@@ -7901,17 +7907,17 @@
     "as_of": "2024-01-15",
     "cases": {
       "Bond": {
-        "json": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"US912828XG33\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.0425\", \"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"act_act_isma\", \"business_day_convention\": \"following\", \"calendar_id\": \"usny\", \"stub\": \"short_front\", \"end_of_month\": false, \"payment_lag_days\": 0}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": \"HY-CREDIT\", \"call_put\": null, \"attributes\": {}, \"settlement_days\": 1, \"settlement_calendar_id\": \"ficc_gsd\", \"ex_coupon_days\": 0, \"ex_coupon_calendar_id\": \"usny\"}}}",
+        "json": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"US912828XG33\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.0425\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"act_act_isma\", \"business_day_convention\": \"following\", \"calendar_id\": \"usny\", \"stub\": \"short_front\", \"payment_lag_days\": 0, \"grid\": \"natural\", \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": \"HY-CREDIT\", \"call_put\": null, \"attributes\": {}, \"settlement_days\": 1, \"settlement_calendar_id\": \"ficc_gsd\", \"ex_coupon_days\": 0, \"ex_coupon_calendar_id\": \"usny\"}}}",
         "recovery01": 115.97769760113431,
         "jump_to_default": -490390.5145620117
       },
       "TermLoan": {
-        "json": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"term_loan\", \"spec\": {\"id\": \"TERM-LOAN-USD-5Y\", \"currency\": \"USD\", \"notional_limit\": {\"amount\": \"10000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-01\", \"maturity\": \"2029-01-01\", \"rate\": {\"fixed\": {\"rate\": 0.06}}, \"frequency\": {\"count\": 3, \"unit\": \"months\"}, \"quote_compounding\": {\"periodic\": 4}, \"day_count\": \"act_360\", \"yield_basis\": \"act_360\", \"business_day_convention\": \"modified_following\", \"calendar_id\": null, \"stub\": \"none\", \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": \"HY-CREDIT\", \"amortization\": {\"percent_of_remaining_per_period\": {\"fraction\": \"0.025\"}}, \"coupon_type\": \"cash\", \"upfront_fee\": null, \"ddtl\": null, \"covenants\": null, \"oid_eir\": null, \"call_schedule\": null, \"settlement_days\": 2, \"attributes\": {}}}}",
+        "json": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"term_loan\", \"spec\": {\"id\": \"TERM-LOAN-USD-5Y\", \"currency\": \"USD\", \"notional_limit\": {\"amount\": \"10000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-01\", \"maturity\": \"2029-01-01\", \"rate\": {\"fixed\": {\"rate\": \"0.06\"}}, \"frequency\": {\"count\": 3, \"unit\": \"months\"}, \"quote_compounding\": {\"periodic\": 4}, \"day_count\": \"act_360\", \"yield_basis\": \"act_360\", \"business_day_convention\": \"modified_following\", \"calendar_id\": null, \"stub\": \"none\", \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": \"HY-CREDIT\", \"amortization\": {\"percent_of_remaining_per_period\": {\"fraction\": \"0.025\"}}, \"coupon_type\": \"cash\", \"upfront_fee\": null, \"ddtl\": null, \"covenants\": null, \"oid_eir\": null, \"call_schedule\": null, \"settlement_days\": 2, \"attributes\": {}}}}",
         "recovery01": -167.86567770317183,
         "jump_to_default": -6105649.409312893
       },
       "RevolvingCredit": {
-        "json": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"revolving_credit\", \"spec\": {\"id\": \"RCF-USD-3Y\", \"commitment\": {\"amount\": \"50000000\", \"currency\": \"USD\"}, \"commitment_steps\": [], \"margin_steps\": [], \"lc\": null, \"scheduled_fees\": [], \"oid_eir\": null, \"drawn\": {\"amount\": \"10000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-01\", \"maturity\": \"2027-01-01\", \"rate\": {\"fixed\": {\"rate\": 0.05}}, \"day_count\": \"act_360\", \"yield_basis\": \"act_360\", \"frequency\": {\"count\": 3, \"unit\": \"months\"}, \"quote_compounding\": {\"periodic\": 4}, \"fees\": {\"upfront_fee\": null, \"commitment_fee_tiers\": [{\"threshold\": \"0\", \"bp\": \"25\"}], \"usage_fee_tiers\": [{\"threshold\": \"0\", \"bp\": \"10\"}], \"facility_fee_bp\": 5.0, \"steps\": []}, \"draw_repay_spec\": {\"deterministic\": [{\"date\": \"2024-03-01\", \"amount\": {\"amount\": \"5000000\", \"currency\": \"USD\"}, \"is_draw\": true}, {\"date\": \"2025-06-01\", \"amount\": {\"amount\": \"3000000\", \"currency\": \"USD\"}, \"is_draw\": false}]}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": \"HY-CREDIT\", \"recovery_rate\": 0.0, \"leq\": 0.0, \"stub\": \"short_front\", \"business_day_convention\": \"modified_following\", \"calendar_id\": \"usny\", \"payment_lag_days\": 0, \"settlement_days\": 0, \"attributes\": {}}}}",
+        "json": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"revolving_credit\", \"spec\": {\"id\": \"RCF-USD-3Y\", \"commitment\": {\"amount\": \"50000000\", \"currency\": \"USD\"}, \"commitment_steps\": [], \"margin_steps\": [], \"lc\": null, \"scheduled_fees\": [], \"oid_eir\": null, \"drawn\": {\"amount\": \"10000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-01\", \"maturity\": \"2027-01-01\", \"rate\": {\"fixed\": {\"rate\": \"0.05\"}}, \"day_count\": \"act_360\", \"yield_basis\": \"act_360\", \"frequency\": {\"count\": 3, \"unit\": \"months\"}, \"quote_compounding\": {\"periodic\": 4}, \"fees\": {\"upfront_fee\": null, \"commitment_fee_tiers\": [{\"threshold\": \"0\", \"bp\": \"25\"}], \"usage_fee_tiers\": [{\"threshold\": \"0\", \"bp\": \"10\"}], \"facility_fee_bp\": 5.0, \"steps\": []}, \"draw_repay_spec\": {\"deterministic\": [{\"date\": \"2024-03-01\", \"amount\": {\"amount\": \"5000000\", \"currency\": \"USD\"}, \"is_draw\": true}, {\"date\": \"2025-06-01\", \"amount\": {\"amount\": \"3000000\", \"currency\": \"USD\"}, \"is_draw\": false}]}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": \"HY-CREDIT\", \"recovery_rate\": 0.0, \"leq\": 0.0, \"stub\": \"short_front\", \"business_day_convention\": \"modified_following\", \"calendar_id\": \"usny\", \"payment_lag_days\": 0, \"settlement_days\": 0, \"attributes\": {}}}}",
         "recovery01": -4528.847423771396,
         "jump_to_default": -9844400.771584805
       },
@@ -7921,7 +7927,7 @@
         "jump_to_default": 5227972.928272499
       }
     },
-    "not_hazard_priced": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}"
+    "not_hazard_priced": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}"
   },
   "merton": {
     "model": {
@@ -7933,7 +7939,7 @@
       "barrier_type": "terminal",
       "dynamics": "geometric_brownian"
     },
-    "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"PIK-1\",\"notional\":{\"amount\":\"100\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2029-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.08\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"30_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-OIS\",\"credit_curve_id\":null,\"instrument_pricing_overrides\":{\"model_config\":{\"vol_surface_extrapolation\":\"error\",\"mc_paths\":64}},\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+    "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"PIK-1\",\"notional\":{\"amount\":\"100\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2029-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.08\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"30_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"payment_lag_days\":0,\"grid\":\"natural\",\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-OIS\",\"credit_curve_id\":null,\"instrument_pricing_overrides\":{\"model_config\":{\"vol_surface_extrapolation\":\"error\",\"mc_paths\":64}},\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
     "config": {
       "merton": {
         "asset_value": 100.0,
@@ -8045,7 +8051,7 @@
         },
         "coupon": {
           "fixed": {
-            "rate": 0.05
+            "rate": "0.05"
           }
         },
         "oc_trigger": null,
@@ -8077,7 +8083,7 @@
         },
         "coupon": {
           "fixed": {
-            "rate": 0.0
+            "rate": "0"
           }
         },
         "oc_trigger": null,
@@ -8114,7 +8120,7 @@
           },
           "coupon": {
             "fixed": {
-              "rate": 0.05
+              "rate": "0.05"
             }
           },
           "oc_trigger": null,
@@ -8148,7 +8154,7 @@
           },
           "coupon": {
             "fixed": {
-              "rate": 0.0
+              "rate": "0"
             }
           },
           "oc_trigger": null,
@@ -8462,16 +8468,19 @@
               "fixed": {
                 "coupon_type": "cash",
                 "rate": "0.0425",
-                "frequency": {
-                  "count": 6,
-                  "unit": "months"
-                },
-                "day_count": "act_act_isma",
-                "business_day_convention": "following",
-                "calendar_id": "usny",
-                "stub": "short_front",
-                "end_of_month": false,
-                "payment_lag_days": 0
+                "schedule": {
+                  "frequency": {
+                    "count": 6,
+                    "unit": "months"
+                  },
+                  "day_count": "act_act_isma",
+                  "business_day_convention": "following",
+                  "calendar_id": "usny",
+                  "stub": "short_front",
+                  "payment_lag_days": 0,
+                  "grid": "natural",
+                  "adjust_accrual_dates": false
+                }
               }
             },
             "quote_compounding": {
@@ -8761,16 +8770,19 @@
             "fixed": {
               "coupon_type": "cash",
               "rate": "0.0425",
-              "frequency": {
-                "count": 6,
-                "unit": "months"
-              },
-              "day_count": "act_act_isma",
-              "business_day_convention": "following",
-              "calendar_id": "usny",
-              "stub": "short_front",
-              "end_of_month": false,
-              "payment_lag_days": 0
+              "schedule": {
+                "frequency": {
+                  "count": 6,
+                  "unit": "months"
+                },
+                "day_count": "act_act_isma",
+                "business_day_convention": "following",
+                "calendar_id": "usny",
+                "stub": "short_front",
+                "payment_lag_days": 0,
+                "grid": "natural",
+                "adjust_accrual_dates": false
+              }
             }
           },
           "quote_compounding": {
@@ -8804,16 +8816,19 @@
             "fixed": {
               "coupon_type": "cash",
               "rate": "0.0425",
-              "frequency": {
-                "count": 6,
-                "unit": "months"
-              },
-              "day_count": "act_act_isma",
-              "business_day_convention": "following",
-              "calendar_id": "usny",
-              "stub": "short_front",
-              "end_of_month": false,
-              "payment_lag_days": 0
+              "schedule": {
+                "frequency": {
+                  "count": 6,
+                  "unit": "months"
+                },
+                "day_count": "act_act_isma",
+                "business_day_convention": "following",
+                "calendar_id": "usny",
+                "stub": "short_front",
+                "payment_lag_days": 0,
+                "grid": "natural",
+                "adjust_accrual_dates": false
+              }
             }
           },
           "quote_compounding": {
@@ -9225,6 +9240,9 @@
         "CorporateBorrowingBaseSpec",
         "CorrelationStructure",
         "CorrelationWire",
+        "CouponCalculation",
+        "CouponContribution",
+        "CouponDeferral",
         "CouponType",
         "CoveragePlacement",
         "CoverageRules",
@@ -9246,6 +9264,7 @@
         "DealFees",
         "DealType",
         "DecimalWire",
+        "DefaultCurve",
         "DefaultModelSpec",
         "DefaultedValuation",
         "DeflationProtection",
@@ -9323,6 +9342,7 @@
         "FxSwap",
         "FxTouchOption",
         "FxVarianceSwap",
+        "GridMode",
         "HedgeSwap",
         "Id",
         "ImMethodology",
@@ -9384,15 +9404,16 @@
         "Ndf",
         "NdfFixingSource",
         "NdfQuoteConvention",
-        "Notional",
         "NotionalExchange",
         "OidEirSpec",
         "OidPolicy",
+        "Opening",
         "OptionType",
         "OtcMarginSpec",
         "OveradvancePolicy",
         "OvernightCoupon",
         "OvernightCouponConvention",
+        "OvernightFixing",
         "OvernightIndexConstraintApplication",
         "OvernightSpreadCompounding",
         "PacCollar",
@@ -9416,6 +9437,7 @@
         "PositiveF64Wire",
         "PremiumLegSpec",
         "PrepaymentApplicationOrder",
+        "PrepaymentCurve",
         "PrepaymentModelSpec",
         "PrepaymentPenalty",
         "PriceTrigger",
@@ -9442,6 +9464,7 @@
         "RebalanceRule",
         "Recipient",
         "RecipientType",
+        "RecoveryCurve",
         "RecoveryModelSpec",
         "RecoverySpec",
         "ReinvestmentAssumptions",
@@ -9460,15 +9483,16 @@
         "RevolverTermOutSpec",
         "RevolvingCredit",
         "RevolvingCreditFees",
-        "RollRule",
         "RoughHestonControls",
         "RoundingConvention",
         "SabrParameters",
+        "ScalarTimeSeries",
         "ScenarioPricingOverrides",
         "ScheduleParams",
         "ScheduledFee",
         "SeedWire",
         "SeriesAuthority",
+        "SeriesExtrapolation",
         "SeriesInterpolation",
         "SettlementSource",
         "SettlementType",
@@ -9503,6 +9527,7 @@
         "TenorUnit",
         "TermLoan",
         "TermLoanCovenantEvents",
+        "TermObservation",
         "TermOutSpec",
         "TerminalValueSpec",
         "ThetaDayBasis",
@@ -9586,6 +9611,9 @@
         "CashflowRepresentation",
         "CashflowSpec",
         "Compounding",
+        "CouponCalculation",
+        "CouponContribution",
+        "CouponDeferral",
         "CouponType",
         "CreditStateVariable",
         "Currency",
@@ -9601,6 +9629,7 @@
         "FloatingCouponSpec",
         "FloatingLegCompounding",
         "FloatingRateSpec",
+        "GridMode",
         "Id",
         "InstrumentPricingOverrides",
         "InstrumentSchema",
@@ -9616,8 +9645,9 @@
         "MetricPricingOverrides",
         "ModelConfig",
         "Money",
-        "Notional",
+        "Opening",
         "OvernightCoupon",
+        "OvernightFixing",
         "OvernightIndexConstraintApplication",
         "PiecewiseConstantCurve",
         "PikMode",
@@ -9627,11 +9657,14 @@
         "ProtectionWindow",
         "ReturnFloorKind",
         "ReturnFloorSpec",
-        "RollRule",
         "RoughHestonControls",
+        "ScalarTimeSeries",
         "ScenarioPricingOverrides",
+        "ScheduleParams",
         "SeedWire",
         "SeriesAuthority",
+        "SeriesExtrapolation",
+        "SeriesInterpolation",
         "SettlementSource",
         "ShortRateTreeModel",
         "StepUpCouponSpec",
@@ -9640,6 +9673,7 @@
         "TailConfidenceF64Wire",
         "Tenor",
         "TenorUnit",
+        "TermObservation",
         "ThetaDayBasis",
         "ThresholdDirection",
         "ThresholdToggle",
@@ -9666,7 +9700,6 @@
         "type"
       ],
       "definitions": [
-        "AmortizationSpec",
         "BusinessDayConvention",
         "CFKind",
         "CapturedCashflow",
@@ -9679,6 +9712,9 @@
         "CompositeExposureReport",
         "CompositeLegValuation",
         "CompositeValuationDetails",
+        "CouponCalculation",
+        "CouponContribution",
+        "CouponDeferral",
         "CouponType",
         "CreditDerivativeValuationDetails",
         "Currency",
@@ -9695,9 +9731,9 @@
         "FloatingRateSpec",
         "FxPair",
         "FxValuationDetails",
+        "GridMode",
         "Id",
         "InstrumentCurves",
-        "LevelPaymentResetPolicy",
         "MarketDependencies",
         "MetricAggregation",
         "MetricBasis",
@@ -9711,8 +9747,9 @@
         "Money",
         "MoneyEstimate",
         "MonteCarloValuationDetails",
-        "Notional",
+        "Opening",
         "OvernightCoupon",
+        "OvernightFixing",
         "OvernightIndexConstraintApplication",
         "PathDataset",
         "PathMode",
@@ -9725,15 +9762,18 @@
         "ResolvedCompositeLeg",
         "ResultsMeta",
         "RevolvingCreditValuationDetails",
-        "RollRule",
         "RoundingContext",
         "RoundingMode",
         "RunMetadata",
         "Sampling",
+        "ScalarTimeSeries",
+        "ScheduleParams",
         "SchemaVersion",
         "SeedWire",
         "SensitivityBumps",
         "SeriesAuthority",
+        "SeriesExtrapolation",
+        "SeriesInterpolation",
         "SettlementSource",
         "ShockBasis",
         "SobolConstruction",
@@ -9743,6 +9783,7 @@
         "StubKind",
         "Tenor",
         "TenorUnit",
+        "TermObservation",
         "TraceEntry",
         "TranchePricingResult",
         "TrancheSeniority",
@@ -9758,7 +9799,7 @@
   "bond_future_basis": {
     "cases": [
       {
-        "future": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond_future\",\"spec\":{\"id\":\"TYU5\",\"terms\":{\"contracts\":10.0,\"multiplier\":1000.0,\"currency\":\"USD\",\"entry_price\":112.25,\"settlement_price\":111.0,\"last_trading_date\":\"2025-09-19\",\"settlement_date\":\"2025-09-30\",\"position\":\"long\",\"settlement\":{\"type\":\"cash\"}},\"delivery_start\":\"2025-09-22\",\"repo_day_count\":\"act_360\",\"deliverable_basket\":[{\"bond\":{\"id\":\"91282CHT1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-08-15\",\"maturity\":\"2033-08-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.03875\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"},\"conversion_factor\":0.8698},{\"bond\":{\"id\":\"91282CJJ1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-11-15\",\"maturity\":\"2033-11-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.045\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"},\"conversion_factor\":0.9058}],\"discount_curve_id\":\"USD-TREASURY\",\"attributes\":{}}}}",
+        "future": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond_future\",\"spec\":{\"id\":\"TYU5\",\"terms\":{\"contracts\":10.0,\"multiplier\":1000.0,\"currency\":\"USD\",\"entry_price\":112.25,\"settlement_price\":111.0,\"last_trading_date\":\"2025-09-19\",\"settlement_date\":\"2025-09-30\",\"position\":\"long\",\"settlement\":{\"type\":\"cash\"}},\"delivery_start\":\"2025-09-22\",\"repo_day_count\":\"act_360\",\"deliverable_basket\":[{\"bond\":{\"id\":\"91282CHT1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-08-15\",\"maturity\":\"2033-08-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.03875\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"payment_lag_days\":0,\"grid\":\"natural\",\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"},\"conversion_factor\":0.8698},{\"bond\":{\"id\":\"91282CJJ1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-11-15\",\"maturity\":\"2033-11-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.045\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"payment_lag_days\":0,\"grid\":\"natural\",\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"},\"conversion_factor\":0.9058}],\"discount_curve_id\":\"USD-TREASURY\",\"attributes\":{}}}}",
         "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"discount\",\"id\":\"USD-TREASURY\",\"base\":\"2025-07-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"fx\":null,\"surfaces\":[],\"prices\":{},\"series\":[],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
         "as_of": "2025-07-15",
         "basis": {
@@ -9796,7 +9837,7 @@
         }
       },
       {
-        "future": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond_future\",\"spec\":{\"id\":\"TYU5\",\"terms\":{\"contracts\":10.0,\"multiplier\":1000.0,\"currency\":\"USD\",\"entry_price\":112.25,\"settlement_price\":111.0,\"last_trading_date\":\"2025-09-19\",\"settlement_date\":\"2025-09-30\",\"position\":\"long\",\"settlement\":{\"type\":\"cash\"}},\"delivery_start\":\"2025-09-22\",\"repo_day_count\":\"act_360\",\"deliverable_basket\":[{\"bond\":{\"id\":\"91282CHT1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-08-15\",\"maturity\":\"2033-08-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.03875\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"},\"conversion_factor\":0.8698},{\"bond\":{\"id\":\"91282CJJ1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-11-15\",\"maturity\":\"2033-11-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.045\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"},\"conversion_factor\":0.9058}],\"discount_curve_id\":\"USD-TREASURY\",\"attributes\":{}}}}",
+        "future": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond_future\",\"spec\":{\"id\":\"TYU5\",\"terms\":{\"contracts\":10.0,\"multiplier\":1000.0,\"currency\":\"USD\",\"entry_price\":112.25,\"settlement_price\":111.0,\"last_trading_date\":\"2025-09-19\",\"settlement_date\":\"2025-09-30\",\"position\":\"long\",\"settlement\":{\"type\":\"cash\"}},\"delivery_start\":\"2025-09-22\",\"repo_day_count\":\"act_360\",\"deliverable_basket\":[{\"bond\":{\"id\":\"91282CHT1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-08-15\",\"maturity\":\"2033-08-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.03875\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"payment_lag_days\":0,\"grid\":\"natural\",\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"},\"conversion_factor\":0.8698},{\"bond\":{\"id\":\"91282CJJ1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-11-15\",\"maturity\":\"2033-11-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.045\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"payment_lag_days\":0,\"grid\":\"natural\",\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"},\"conversion_factor\":0.9058}],\"discount_curve_id\":\"USD-TREASURY\",\"attributes\":{}}}}",
         "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"discount\",\"id\":\"USD-TREASURY\",\"base\":\"2025-09-22\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"fx\":null,\"surfaces\":[],\"prices\":{},\"series\":[],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
         "as_of": "2025-09-22",
         "basis": {
@@ -9834,7 +9875,7 @@
         }
       }
     ],
-    "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"91282CJJ1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-11-15\",\"maturity\":\"2033-11-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.045\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+    "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"91282CJJ1\",\"notional\":{\"amount\":\"100000\",\"currency\":\"USD\"},\"issue_date\":\"2023-11-15\",\"maturity\":\"2033-11-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.045\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"payment_lag_days\":0,\"grid\":\"natural\",\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
     "delivery_month": "2025-09-01",
     "conversion_factors": {
       "ZT": 0.9042,

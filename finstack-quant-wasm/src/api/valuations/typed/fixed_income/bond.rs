@@ -42,15 +42,21 @@ impl JsBond {
     /// Construct a typed bond from an explicit cashflow schedule.
     /// @param id - Stable bond identifier used for pricing and metric keys.
     /// @param schedule - Validated principal and coupon schedule, copied into the bond.
+    /// @param quoteDayCount - Day count for yield quotation, such as "act_365f" or "30_360". Each scheduled coupon retains its original accrual convention.
     /// @param quoteCompounding - Spread quote compounding. Use "continuous", "simple" or an object with periodic payments per year.
     /// @param discountCurveId - Identifier of the market discount curve for the scheduled cashflows.
     /// @param quotedCleanPricePct - Optional clean price in percent of par (99.5 means 99.5%).
     /// @returns A bond ready to price against the discount curve.
-    /// @throws Error - Throws with kind `invalid_type` for a mistyped argument, or kind `validation` if the schedule, quote compounding or bond terms are invalid.
+    /// @throws Error - Throws with kind `invalid_type` for a mistyped argument, or kind `validation` if the schedule, quote day count, compounding or bond terms are invalid.
     #[wasm_bindgen(js_name = fromCashflows)]
     pub fn from_cashflows(
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
         schedule: &crate::api::cashflows::schedule::JsCashFlowSchedule,
+        #[wasm_bindgen(
+            js_name = "quoteDayCount",
+            unchecked_param_type = "generated.core.DayCount"
+        )]
+        quote_day_count: JsValue,
         #[wasm_bindgen(
             js_name = "quoteCompounding",
             unchecked_param_type = "generated.valuations.Bond['quote_compounding']"
@@ -65,6 +71,7 @@ impl JsBond {
         quoted_clean_price_pct: Option<JsValue>,
     ) -> Result<JsBond, JsValue> {
         let id = js_string(&id, "id")?;
+        let quote_day_count = crate::utils::wire::js_wire(&quote_day_count, "quoteDayCount")?;
         let quote_compounding =
             crate::utils::wire::js_wire(&quote_compounding, "quoteCompounding")?;
         let discount_curve_id = js_string(&discount_curve_id, "discountCurveId")?;
@@ -75,6 +82,7 @@ impl JsBond {
         finstack_quant_valuations::instruments::fixed_income::bond::Bond::from_cashflows(
             id,
             schedule.inner.clone(),
+            quote_day_count,
             quote_compounding,
             discount_curve_id,
             quoted_clean_price_pct,

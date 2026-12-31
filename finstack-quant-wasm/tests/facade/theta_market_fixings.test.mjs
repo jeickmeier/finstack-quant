@@ -30,6 +30,9 @@ const calibrationMarket = core.MarketContext.fromJson(
   calibration.calibrate(JSON.stringify(inputs.envelope)).result.final_market
 );
 const postReleaseMarket = calibrationMarket.withPublishedFixings(AS_OF, ['USD-SOFR']);
+const series = new core.ScalarTimeSeries('FIXING:USD-SOFR', [], 'step', 'error', 'USD');
+postReleaseMarket.insertSeries(series);
+series.free();
 const MARKET = postReleaseMarket.toJson();
 postReleaseMarket.free();
 calibrationMarket.free();
@@ -62,11 +65,14 @@ test('OIS theta, opening and closing marks and the crossed fixing match the refe
   );
   assert.deepEqual(rolled.report.time_roll.failed_instruments, []);
   const fixing = rolled.market.series.find((series) => series.id === 'FIXING:USD-SOFR');
-  const observed = fixing.observations.find(([date]) => date === AS_OF);
+  assert.deepEqual(fixing.observations, []);
+  const observed = fixing.model_fixings.find(({ date }) => date === AS_OF);
+  assert.equal(observed.as_of, AS_OF);
+  assert.equal(observed.index_id, 'USD-SOFR');
   // Offline NumPy 26-quote Curve 490 solve. Natural cubic log DFs, QuantLib
   // 1.43 US settlement and SOFR calendars, annual ACT/360, one-day cutoff,
   // two-day pay lag. Allow solver error in USD and the annualized rate.
-  assert.ok(Math.abs(observed[1] - 0.0362744934084791) < 1e-12);
+  assert.ok(Math.abs(observed.value - 0.0362744934084791) < 1e-12);
   assert.ok(Math.abs(theta - -9.203105660475558) < 1e-6);
   assert.ok(Math.abs(pv(MARKET, AS_OF) - -91334.64664727062) < 1e-6);
   assert.ok(Math.abs(pv(JSON.stringify(rolled.market), ROLLED) - -91343.8497529311) < 1e-6);

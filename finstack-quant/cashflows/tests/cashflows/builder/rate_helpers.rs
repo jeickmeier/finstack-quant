@@ -4,8 +4,8 @@
 //! deposits. A 1e-14 absolute rate budget covers factor and basis rounding.
 
 use finstack_quant_cashflows::builder::{
-    FloatingRateParams, FloatingRateSpec, OvernightIndexConstraintApplication,
-    calculate_floating_rate, observed_index_fixing, project_index_rate,
+    FloatingRateSpec, RateControls, calculate_floating_rate, observed_index_fixing,
+    project_index_rate,
 };
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -61,20 +61,20 @@ fn index_fixing_policy_requires_history_and_ignores_future_observations() {
 /// Index projection followed by the coupon terms, as a builder's term coupon applies them.
 fn project_coupon(
     fwd: &ForwardCurve,
-    params: &FloatingRateParams,
+    params: &RateControls,
     start: Date,
     end: Date,
     accrual: f64,
 ) -> Result<f64> {
     params.validate()?;
     let index_rate = project_index_rate(fwd, start, end, accrual)?;
-    Ok(calculate_floating_rate(index_rate, params))
+    Ok(calculate_floating_rate(index_rate, params)?.as_f64())
 }
 
 fn project_floating_rate_from_market(
     reset_date: Date,
     forward_curve_id: &str,
-    params: &FloatingRateParams,
+    params: &RateControls,
     market: &MarketContext,
 ) -> Result<f64> {
     let fwd = market.get_forward(forward_curve_id)?;
@@ -105,9 +105,14 @@ fn test_project_floating_rate_no_floor_no_cap() {
     let reset = Date::from_calendar_date(2025, Month::January, 15).expect("Valid test date");
     let market = create_test_market(reset);
 
-    let params = FloatingRateParams {
-        spread_bp: 200.0,
-        ..Default::default()
+    let params = RateControls {
+        spread_bp: rust_decimal::Decimal::new(2000, 1),
+        gearing: rust_decimal::Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
     }; // 200 bp
     let rate = project_floating_rate_from_market(reset, "USD-SOFR-3M", &params, &market)
         .expect("Rate projection should succeed in test");
@@ -126,10 +131,14 @@ fn test_project_floating_rate_with_floor() {
         .insert(fwd_curve)
         .expect("insert market curve");
 
-    let params = FloatingRateParams {
-        spread_bp: 100.0,
-        index_floor_bp: Some(100.0),
-        ..Default::default()
+    let params = RateControls {
+        spread_bp: rust_decimal::Decimal::new(1000, 1),
+        index_floor_bp: Some(rust_decimal::Decimal::new(1000, 1)),
+        gearing: rust_decimal::Decimal::ONE,
+        gearing_includes_spread: true,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
     }; // 100 bp spread, 1% floor
     let rate = project_floating_rate_from_market(reset, "USD-LIBOR-3M", &params, &market)
         .expect("Rate projection should succeed in test");
@@ -152,10 +161,14 @@ fn test_project_floating_rate_with_cap() {
         .insert(fwd_curve)
         .expect("insert market curve");
 
-    let params = FloatingRateParams {
-        spread_bp: 200.0,
-        all_in_cap_bp: Some(500.0),
-        ..Default::default()
+    let params = RateControls {
+        spread_bp: rust_decimal::Decimal::new(2000, 1),
+        all_in_cap_bp: Some(rust_decimal::Decimal::new(5000, 1)),
+        gearing: rust_decimal::Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
     }; // 200 bp spread, 5% cap
     let rate = project_floating_rate_from_market(reset, "USD-LIBOR-3M", &params, &market)
         .expect("Rate projection should succeed in test");
@@ -178,10 +191,14 @@ fn test_floor_applied_before_spread() {
         .insert(fwd_curve)
         .expect("insert market curve");
 
-    let params = FloatingRateParams {
-        spread_bp: 100.0,
-        index_floor_bp: Some(100.0),
-        ..Default::default()
+    let params = RateControls {
+        spread_bp: rust_decimal::Decimal::new(1000, 1),
+        index_floor_bp: Some(rust_decimal::Decimal::new(1000, 1)),
+        gearing: rust_decimal::Decimal::ONE,
+        gearing_includes_spread: true,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
     }; // 100 bp spread, 1% floor
     let rate = project_floating_rate_from_market(reset, "TEST-INDEX", &params, &market)
         .expect("Rate projection should succeed in test");
@@ -204,11 +221,14 @@ fn test_cap_applied_after_gearing() {
         .insert(fwd_curve)
         .expect("insert market curve");
 
-    let params = FloatingRateParams {
-        spread_bp: 100.0,
-        gearing: 2.0,
-        all_in_cap_bp: Some(600.0),
-        ..Default::default()
+    let params = RateControls {
+        spread_bp: rust_decimal::Decimal::new(1000, 1),
+        gearing: rust_decimal::Decimal::new(20, 1),
+        all_in_cap_bp: Some(rust_decimal::Decimal::new(6000, 1)),
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
     }; // 100 bp spread, 2x gearing, 6% cap
     let rate = project_floating_rate_from_market(reset, "TEST-INDEX", &params, &market)
         .expect("Rate projection should succeed in test");
@@ -231,10 +251,14 @@ fn test_gearing_multiplies_all_in_rate() {
         .insert(fwd_curve)
         .expect("insert market curve");
 
-    let params = FloatingRateParams {
-        spread_bp: 100.0,
-        gearing: 1.5,
-        ..Default::default()
+    let params = RateControls {
+        spread_bp: rust_decimal::Decimal::new(1000, 1),
+        gearing: rust_decimal::Decimal::new(15, 1),
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
     }; // 100 bp spread, 1.5x gearing
     let rate = project_floating_rate_from_market(reset, "TEST-INDEX", &params, &market)
         .expect("Rate projection should succeed in test");
@@ -250,9 +274,14 @@ fn test_direct_curve_projection() {
     let fwd_curve = ForwardCurve::flat("TEST-INDEX", reset, 0.03, DayCount::Act360)
         .expect("ForwardCurve flat should succeed with valid test data");
 
-    let params = FloatingRateParams {
-        spread_bp: 150.0,
-        ..Default::default()
+    let params = RateControls {
+        spread_bp: rust_decimal::Decimal::new(1500, 1),
+        gearing: rust_decimal::Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
     }; // 150 bp
     let period_end = Date::from_calendar_date(2025, Month::April, 15).unwrap();
     let accrual = 0.25;
@@ -277,7 +306,15 @@ fn term_projection_projects_factor_growth_over_contractual_period() {
         finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
     )
     .expect("ForwardCurve should build with valid test data");
-    let params = FloatingRateParams::default();
+    let params = RateControls {
+        spread_bp: rust_decimal::Decimal::ZERO,
+        gearing: rust_decimal::Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+    };
     let accrual = 0.25277777777777777;
     let direct = fwd_curve
         .rate_between_dates(reset, period_end, accrual)
@@ -302,11 +339,14 @@ fn term_projection_converts_curve_basis_before_coupon_constraints() {
     assert!((index - 0.039649430199259914).abs() < 1e-14);
 
     // The contractual 3.98% floor binds after converting the 4% curve quote.
-    let params = FloatingRateParams {
-        spread_bp: 100.0,
-        gearing: 1.5,
-        index_floor_bp: Some(398.0),
-        ..Default::default()
+    let params = RateControls {
+        spread_bp: rust_decimal::Decimal::new(1000, 1),
+        gearing: rust_decimal::Decimal::new(15, 1),
+        index_floor_bp: Some(rust_decimal::Decimal::new(3980, 1)),
+        gearing_includes_spread: true,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
     };
     let all_in = project_coupon(&fwd, &params, reset, period_end, accrual)
         .expect("floored contractual coupon");
@@ -326,8 +366,16 @@ fn term_projection_rejects_invalid_contractual_periods() {
 }
 
 #[test]
-fn test_params_validate_default_succeeds() {
-    let params = FloatingRateParams::default();
+fn test_params_validate_unit_gearing_succeeds() {
+    let params = RateControls {
+        spread_bp: rust_decimal::Decimal::ZERO,
+        gearing: rust_decimal::Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+    };
     assert!(params.validate().is_ok());
 }
 
@@ -335,21 +383,31 @@ fn test_params_validate_default_succeeds() {
 fn test_standard_vs_affine_difference() {
     // The difference between standard and affine is: Spread * (Gearing - 1)
     // With 100 bp spread and 2x gearing: 100 * (2 - 1) = 100 bp = 1%
-    let standard = FloatingRateParams {
-        spread_bp: 100.0,
-        gearing: 2.0,
+    let standard = RateControls {
+        spread_bp: rust_decimal::Decimal::new(1000, 1),
+        gearing: rust_decimal::Decimal::new(20, 1),
         gearing_includes_spread: true,
-        ..Default::default()
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
     };
-    let affine = FloatingRateParams {
-        spread_bp: 100.0,
-        gearing: 2.0,
+    let affine = RateControls {
+        spread_bp: rust_decimal::Decimal::new(1000, 1),
+        gearing: rust_decimal::Decimal::new(20, 1),
         gearing_includes_spread: false,
-        ..Default::default()
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
     };
 
-    let rate_standard = calculate_floating_rate(0.03, &standard);
-    let rate_affine = calculate_floating_rate(0.03, &affine);
+    let rate_standard = calculate_floating_rate(0.03, &standard)
+        .expect("contractual rate")
+        .as_f64();
+    let rate_affine = calculate_floating_rate(0.03, &affine)
+        .expect("contractual rate")
+        .as_f64();
     assert!(
         (rate_standard - 0.08).abs() < 1e-14,
         "Expected (3% + 1%) × 2 = 8%, got {rate_standard}"
@@ -364,57 +422,84 @@ fn test_standard_vs_affine_difference() {
 
 #[test]
 fn test_params_validate_valid_floor_cap() {
-    let params = FloatingRateParams {
-        all_in_floor_bp: Some(100.0),
-        all_in_cap_bp: Some(500.0),
-        ..Default::default()
+    let params = RateControls {
+        all_in_floor_bp: Some(rust_decimal::Decimal::new(1000, 1)),
+        all_in_cap_bp: Some(rust_decimal::Decimal::new(5000, 1)),
+        spread_bp: rust_decimal::Decimal::ZERO,
+        gearing: rust_decimal::Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        index_cap_bp: None,
     };
     assert!(params.validate().is_ok());
 }
 
 #[test]
 fn test_params_validate_contradictory_all_in_floor_cap() {
-    let params = FloatingRateParams {
-        all_in_floor_bp: Some(500.0), // 5% floor
-        all_in_cap_bp: Some(300.0),   // 3% cap < floor!
-        ..Default::default()
+    let params = RateControls {
+        all_in_floor_bp: Some(rust_decimal::Decimal::new(5000, 1)), // 5% floor
+        all_in_cap_bp: Some(rust_decimal::Decimal::new(3000, 1)),   // 3% cap < floor!
+        spread_bp: rust_decimal::Decimal::ZERO,
+        gearing: rust_decimal::Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        index_cap_bp: None,
     };
     assert!(params.validate().is_err());
 }
 
 #[test]
 fn test_params_validate_contradictory_index_floor_cap() {
-    let params = FloatingRateParams {
-        index_floor_bp: Some(200.0),
-        index_cap_bp: Some(100.0), // cap < floor!
-        ..Default::default()
+    let params = RateControls {
+        index_floor_bp: Some(rust_decimal::Decimal::new(2000, 1)),
+        index_cap_bp: Some(rust_decimal::Decimal::new(1000, 1)), // cap < floor!
+        spread_bp: rust_decimal::Decimal::ZERO,
+        gearing: rust_decimal::Decimal::ONE,
+        gearing_includes_spread: true,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
     };
     assert!(params.validate().is_err());
 }
 
 #[test]
-fn test_params_validate_nan_spread() {
-    let params = FloatingRateParams {
-        spread_bp: f64::NAN,
-        ..Default::default()
+fn rejects_non_finite_index_before_clipping() {
+    let params = RateControls {
+        spread_bp: rust_decimal::Decimal::ZERO,
+        gearing: rust_decimal::Decimal::ONE,
+        gearing_includes_spread: false,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: Some(rust_decimal::Decimal::ONE),
     };
-    assert!(params.validate().is_err());
+    assert!(calculate_floating_rate(f64::NAN, &params).is_err());
 }
 
 #[test]
 fn test_params_validate_zero_gearing() {
-    let params = FloatingRateParams {
-        gearing: 0.0,
-        ..Default::default()
+    let params = RateControls {
+        gearing: rust_decimal::Decimal::new(0, 1),
+        spread_bp: rust_decimal::Decimal::ZERO,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
     };
     assert!(params.validate().is_err());
 }
 
 #[test]
 fn test_params_validate_negative_gearing() {
-    let params = FloatingRateParams {
-        gearing: -1.0,
-        ..Default::default()
+    let params = RateControls {
+        gearing: rust_decimal::Decimal::new(-10, 1),
+        spread_bp: rust_decimal::Decimal::ZERO,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
     };
     assert!(params.validate().is_err());
 }
@@ -426,10 +511,14 @@ fn test_projection_fails_on_invalid_params() {
     let fwd_curve = ForwardCurve::flat("TEST-INDEX", reset, 0.03, DayCount::Act360)
         .expect("ForwardCurve flat should succeed");
 
-    let params = FloatingRateParams {
-        all_in_floor_bp: Some(500.0),
-        all_in_cap_bp: Some(300.0),
-        ..Default::default()
+    let params = RateControls {
+        all_in_floor_bp: Some(rust_decimal::Decimal::new(5000, 1)),
+        all_in_cap_bp: Some(rust_decimal::Decimal::new(3000, 1)),
+        spread_bp: rust_decimal::Decimal::ZERO,
+        gearing: rust_decimal::Decimal::ONE,
+        gearing_includes_spread: true,
+        index_floor_bp: None,
+        index_cap_bp: None,
     };
 
     let period_end = Date::from_calendar_date(2025, Month::April, 15).unwrap();
@@ -440,12 +529,11 @@ fn test_projection_fails_on_invalid_params() {
 
 #[test]
 fn try_from_floating_rate_spec_round_trips_all_fields() {
-    use finstack_quant_core::dates::Tenor;
     use rust_decimal_macros::dec;
 
     let spec = FloatingRateSpec {
         index_id: "USD-SOFR-3M".into(),
-        forward_curve_id: "USD-SOFR-3M".into(),
+        forward_curve_id: Some("USD-SOFR-3M".into()),
         spread_bp: dec!(200.0),
         gearing: dec!(1.5),
         gearing_includes_spread: false,
@@ -453,35 +541,32 @@ fn try_from_floating_rate_spec_round_trips_all_fields() {
         all_in_floor_bp: Some(dec!(50.0)),
         all_in_cap_bp: Some(dec!(1500.0)),
         index_cap_bp: Some(dec!(1200.0)),
-        overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 2,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     };
 
-    let params = FloatingRateParams::try_from(&spec).expect("conversion should succeed");
+    let params = RateControls::try_from(&spec).expect("conversion should succeed");
 
-    assert!((params.spread_bp - 200.0).abs() < 1e-12);
-    assert!((params.gearing - 1.5).abs() < 1e-12);
+    assert_eq!(params.spread_bp, dec!(200.0));
+    assert_eq!(params.gearing, dec!(1.5));
     assert!(!params.gearing_includes_spread);
-    assert_eq!(params.index_floor_bp, Some(25.0));
-    assert_eq!(params.all_in_floor_bp, Some(50.0));
-    assert_eq!(params.all_in_cap_bp, Some(1500.0));
-    assert_eq!(params.index_cap_bp, Some(1200.0));
+    assert_eq!(params.index_floor_bp, Some(dec!(25.0)));
+    assert_eq!(params.all_in_floor_bp, Some(dec!(50.0)));
+    assert_eq!(params.all_in_cap_bp, Some(dec!(1500.0)));
+    assert_eq!(params.index_cap_bp, Some(dec!(1200.0)));
 }
 
 #[test]
 fn try_from_floating_rate_spec_maps_none_constraints() {
-    use finstack_quant_core::dates::Tenor;
     use rust_decimal_macros::dec;
 
     let spec = FloatingRateSpec {
         index_id: "USD-SOFR-3M".into(),
-        forward_curve_id: "USD-SOFR-3M".into(),
+        forward_curve_id: Some("USD-SOFR-3M".into()),
         spread_bp: dec!(100.0),
         gearing: dec!(1.0),
         gearing_includes_spread: true,
@@ -489,17 +574,15 @@ fn try_from_floating_rate_spec_maps_none_constraints() {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 2,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     };
 
-    let params = FloatingRateParams::try_from(&spec).expect("conversion should succeed");
+    let params = RateControls::try_from(&spec).expect("conversion should succeed");
     assert_eq!(params.index_floor_bp, None);
     assert_eq!(params.index_cap_bp, None);
     assert_eq!(params.all_in_floor_bp, None);
@@ -508,12 +591,11 @@ fn try_from_floating_rate_spec_maps_none_constraints() {
 
 #[test]
 fn try_from_floating_rate_spec_rejects_contradictory_caps_and_floors() {
-    use finstack_quant_core::dates::Tenor;
     use rust_decimal_macros::dec;
 
     let spec = FloatingRateSpec {
         index_id: "USD-SOFR-3M".into(),
-        forward_curve_id: "USD-SOFR-3M".into(),
+        forward_curve_id: Some("USD-SOFR-3M".into()),
         spread_bp: dec!(100.0),
         gearing: dec!(1.0),
         gearing_includes_spread: true,
@@ -521,18 +603,57 @@ fn try_from_floating_rate_spec_rejects_contradictory_caps_and_floors() {
         all_in_floor_bp: Some(dec!(600.0)),
         all_in_cap_bp: Some(dec!(500.0)),
         index_cap_bp: Some(dec!(100.0)),
-        overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 2,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     };
 
     assert!(
-        FloatingRateParams::try_from(&spec).is_err(),
+        RateControls::try_from(&spec).is_err(),
         "runtime conversion should reject contradictory floating-rate constraints"
     );
+}
+
+#[test]
+fn exact_controls_restore_only_the_final_rate() {
+    use rust_decimal_macros::dec;
+    // Rational examples in CASHFLOWS-006, calculated independently of this evaluator.
+    let plain = RateControls {
+        spread_bp: dec!(0),
+        gearing: dec!(1),
+        gearing_includes_spread: false,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+    };
+    let cancellation = RateControls {
+        gearing: dec!(0.99999999999999),
+        spread_bp: dec!(-10000),
+        ..plain
+    };
+    assert_eq!(
+        calculate_floating_rate(1.00000000000001, &cancellation).unwrap(),
+        dec!(-0.0000000000000000000000000001)
+    );
+    let wide = RateControls {
+        gearing: dec!(100000000000000000000),
+        all_in_cap_bp: Some(dec!(10000)),
+        ..plain
+    };
+    assert_eq!(calculate_floating_rate(1e20, &wide).unwrap(), dec!(1));
+    assert!(calculate_floating_rate(1e30, &wide).is_err());
+    let tiny = RateControls {
+        index_floor_bp: Some(dec!(0.0000000000000000000000000001)),
+        ..plain
+    };
+    assert!(calculate_floating_rate(0.0, &tiny).is_err());
+    let scaled = RateControls {
+        gearing: dec!(10000000000000000000000000000),
+        ..tiny
+    };
+    assert_eq!(calculate_floating_rate(0.0, &scaled).unwrap(), dec!(0.0001));
 }

@@ -9,7 +9,7 @@ use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations_core::instruments::pricing::equity_lattice::aligned_lattice_nodes;
 
 use super::engine::{
-    ConvertibleModel, PricingInputs, entitlement_date, interval_hazard, is_final_redemption,
+    ConvertibleModel, PricingInputs, entitlement_dates, interval_hazard, is_final_redemption,
     mandatory_conversion_date,
 };
 use super::soft_call::SoftCallProbability;
@@ -135,22 +135,32 @@ impl ConvertibleBondValuator {
         })?;
 
         let balance_path = cashflow_schedule.outstanding_by_date()?;
-        let booking_date = |flow: &CashFlow| entitlement_date(flow).max(base_date);
-        let future_cash = cashflow_schedule.get_flows().iter().filter(|flow| {
-            flow.get_date() > base_date
-                && flow.get_kind().is_cash_settlement()
-                && !flow.get_amount().amount_decimal().is_zero()
-        });
+        let entitlements = entitlement_dates(cashflow_schedule)?;
+        let future_cash = cashflow_schedule
+            .get_flows()
+            .iter()
+            .zip(entitlements.iter().copied())
+            .filter(|(flow, _)| {
+                flow.get_date() > base_date
+                    && flow.get_kind().is_cash_settlement()
+                    && !flow.get_amount().amount_decimal().is_zero()
+            })
+            .map(|(flow, earned)| (flow, earned.max(base_date)));
         let issue = bond.issue_date.max(base_date);
         let mut event_dates = vec![base_date, issue, bond.maturity];
-        let mut previous_balance = cashflow_schedule.get_notional().initial;
+        let mut previous_balance = cashflow_schedule
+            .get_opening()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("tracked principal required".into())
+            })?
+            .balance;
         for (date, balance) in balance_path {
             if balance != previous_balance {
                 event_dates.push(date);
                 previous_balance = balance;
             }
         }
-        event_dates.extend(future_cash.clone().map(booking_date));
+        event_dates.extend(future_cash.clone().map(|(_, date)| date));
         match &bond.conversion.policy {
             ConversionPolicy::Window { start, end } => event_dates.extend([*start, *end]),
             policy => event_dates.extend(mandatory_conversion_date(policy)),
@@ -217,11 +227,10 @@ impl ConvertibleBondValuator {
         // Exercise and make-whole amounts must exclude separately booked cash.
         let mut booked: Vec<(usize, &CashFlow)> = Vec::new();
         let mut paid_through = exercise_dates.clone();
-        for cf in future_cash {
+        for (cf, entitled) in future_cash {
             // A completed coupon or repayment belongs to the holder even if
             // payment lags. Book it outside the exercise choice, at its value
             // on that step.
-            let entitled = booking_date(cf);
             let step = to_step(entitled)?;
             booked.push((step, cf));
             paid_through[step] = paid_through[step].max(cf.get_date());
@@ -254,11 +263,16 @@ impl ConvertibleBondValuator {
         for step in 1..=steps {
             paid_through[step] = paid_through[step].max(paid_through[step - 1]);
         }
-        let mut principal_by_step: Vec<f64> = cashflow_schedule
-            .outstanding_at_dates(&exercise_dates)?
-            .into_iter()
-            .map(|balance| balance.amount().max(0.0))
-            .collect();
+        // Before the purchase draw there is no funded principal or recovery
+        // exposure. The issue-date cash itself stays in the tree's cash leg.
+        let issued = exercise_dates.partition_point(|date| *date < bond.issue_date);
+        let mut principal_by_step = vec![0.0; issued];
+        principal_by_step.extend(
+            cashflow_schedule
+                .outstanding_at_dates(&exercise_dates[issued..])?
+                .into_iter()
+                .map(|balance| balance.amount()),
+        );
         // At final conversion, the holder exchanges the residual redemption
         // claim. Earlier scheduled amortization is paid outside exercise.
         principal_by_step[steps] = cashflow_schedule
@@ -269,7 +283,7 @@ impl ConvertibleBondValuator {
             .sum();
 
         // One accrual index serves every call/put exercise date below.
-        let accrual = super::engine::accrual_index(cashflow_schedule)?;
+        let accrual = super::engine::accrual_index(cashflow_schedule, bond.notional.currency())?;
 
         // Map call/put schedules to tree steps, supporting exercise periods.
         let mut call_map: FxHashMap<usize, f64> = FxHashMap::default();
@@ -299,7 +313,7 @@ impl ConvertibleBondValuator {
                         .skip(start_step)
                     {
                         let accrued = accrual
-                            .accrued_after_payments(exercise_date, paid_through[s])?
+                            .get_accrued_after_payments(exercise_date, paid_through[s])?
                             .amount();
                         let floor_price = principal_by_step[s] * call.price_pct_of_par / 100.0;
                         let call_price = if let Some((curve, spread)) = &reference_curve {
@@ -349,7 +363,7 @@ impl ConvertibleBondValuator {
                     {
                         let dirty_put_price = principal_by_step[s] * put.price_pct_of_par / 100.0
                             + accrual
-                                .accrued_after_payments(exercise_date, paid_through[s])?
+                                .get_accrued_after_payments(exercise_date, paid_through[s])?
                                 .amount();
                         put_map
                             .entry(s)

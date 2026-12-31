@@ -348,7 +348,7 @@ fn test_cashflow_provider_emits_post_fixing_settlement_flow() {
         .expect("should build");
 
     let flows = ndf
-        .dated_cashflows(&market, as_of)
+        .get_settlements(&market, as_of, as_of, true)
         .expect("post-fixing contractual settlement should build");
 
     assert_eq!(flows.len(), 1, "fixed NDF should emit one settlement flow");
@@ -365,7 +365,7 @@ fn test_cashflow_provider_emits_post_fixing_settlement_flow() {
         schedule.get_meta().representation,
         finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
     );
-    assert!(schedule.get_meta().untracked_principal);
+    assert!(schedule.get_opening().is_none());
     assert!(schedule.outstanding_at_dates(&[maturity]).is_err());
     // CNY weakens: the long-CNY settlement loses 10m * (1/7.30 - 1/7.25) USD.
     assert!((flows[0].1.amount() + 9_447.331_128_956_07).abs() < 1e-8);

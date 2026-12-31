@@ -20,7 +20,7 @@
 /// # Errors
 ///
 /// Returns `Error::Validation` if `annual` is non-finite or outside `[0, 1]`
-/// and `Error::Internal` if a positive rate would underflow to zero.
+/// and `Error::Computation` if a positive rate would underflow to zero.
 ///
 /// # Examples
 ///
@@ -36,15 +36,20 @@ pub fn annual_to_monthly(annual: f64) -> finstack_quant_core::Result<f64> {
     if annual == 0.0 {
         return Ok(0.0);
     }
-    // Retain precision for small mortality rates and finite-difference risks.
-    let hazard = finstack_quant_core::math::probability::pd_to_hazard(annual)?;
-    let monthly = finstack_quant_core::math::probability::hazard_to_pd(hazard / 12.0)?;
-    if monthly == 0.0 {
-        return Err(finstack_quant_core::Error::Internal(
-            "positive annual mortality is too small to represent as a monthly rate".into(),
+    if annual >= 1.0 {
+        return Ok(1.0);
+    }
+    from_log_survival(finstack_quant_core::math::elementary::log1p(-annual) / 12.0)
+}
+
+fn from_log_survival(log_survival: f64) -> finstack_quant_core::Result<f64> {
+    let value = -finstack_quant_core::math::elementary::expm1(log_survival);
+    if !log_survival.is_finite() || !(value > 0.0 && value <= 1.0) {
+        return Err(finstack_quant_core::Error::Computation(
+            "positive mortality cannot be resolved at the requested frequency".into(),
         ));
     }
-    Ok(monthly)
+    Ok(value)
 }
 
 /// Length of the PSA benchmark seasoning ramp, in months.
@@ -55,57 +60,38 @@ pub const PSA_TERMINAL_CPR: f64 = 0.06;
 
 /// Peak annual CDR of the 100% SDA benchmark (0.60%), reached at month 30.
 ///
-/// [`DefaultModelSpec::Sda`](crate::builder::DefaultModelSpec::Sda) scales
+/// [`DefaultModelSpec`](crate::builder::DefaultModelSpec) scales
 /// this curve by its `speed_multiplier`.
 pub const SDA_PEAK_CDR: f64 = 0.006;
 
-/// Annual CPR of the PSA benchmark curve at a loan age, scaled by speed.
-///
-/// 100% PSA ramps linearly from 0.2% CPR at month 1 to 6% at month 30 and
-/// stays flat afterwards: `CPR = min(1.0, speed × 6% × min(age, 30) / 30)`.
-///
-/// # Arguments
-///
-/// * `speed_multiplier` - Non-negative, finite PSA speed as a multiple of the
-///   benchmark (`1.0` = 100% PSA, `1.5` = 150% PSA).
-/// * `seasoning_months` - Loan age in months (`>= 1`).
-///
-/// # Returns
-///
-/// Annual CPR as a decimal in `[0, 1]`, capped at `1.0` for high PSA speeds.
-///
-/// # Errors
-///
-/// Returns `Error::Validation` if `speed_multiplier` is non-finite or
-/// negative, or if `seasoning_months == 0`.
-///
-/// # Examples
-///
-/// ```
-/// use finstack_quant_cashflows::builder::psa_cpr;
-///
-/// assert!((psa_cpr(1.0, 15)? - 0.03).abs() < 1e-15);
-/// assert!((psa_cpr(1.5, 60)? - 0.09).abs() < 1e-15);
-/// assert_eq!(psa_cpr(20.0, 30)?, 1.0);
-/// # Ok::<(), finstack_quant_core::Error>(())
-/// ```
-///
-/// # References
-///
-/// - `docs/REFERENCES.md#tuckman-serrat-fixed-income`
-pub fn psa_cpr(speed_multiplier: f64, seasoning_months: u32) -> finstack_quant_core::Result<f64> {
-    check_speed("PSA", speed_multiplier)?;
-    if seasoning_months == 0 {
-        return Err(finstack_quant_core::Error::Validation(
-            "seasoning_months must be >= 1".to_string(),
-        ));
+/// Convert a validated benchmark speed times an exact rational annual
+/// rate to monthly mortality. PSA and SDA supply positive denominators.
+pub(super) fn benchmark_monthly(
+    speed_multiplier: f64,
+    numerator: u32,
+    denominator: u32,
+) -> finstack_quant_core::Result<f64> {
+    if speed_multiplier == 0.0 || numerator == 0 {
+        return Ok(0.0);
     }
-    let base = if seasoning_months <= PSA_RAMP_MONTHS {
-        (f64::from(seasoning_months) / f64::from(PSA_RAMP_MONTHS)) * PSA_TERMINAL_CPR
+    let numerator = f64::from(numerator);
+    let denominator = f64::from(denominator);
+    if speed_multiplier >= denominator {
+        return Ok(1.0);
+    }
+    // A single rounding preserves the exact sign of the cap comparison.
+    // Cancellation near an integer denominator leaves a dyadic difference
+    // representable far above the smallest binary64 subnormal.
+    let remaining = (-speed_multiplier).mul_add(numerator, denominator);
+    if remaining <= 0.0 {
+        return Ok(1.0);
+    }
+    let log_survival = if remaining < 0.5 * denominator {
+        finstack_quant_core::math::elementary::log(remaining / denominator)
     } else {
-        PSA_TERMINAL_CPR
+        finstack_quant_core::math::elementary::log1p(-speed_multiplier * numerator / denominator)
     };
-    Ok((base * speed_multiplier).min(1.0))
+    from_log_survival(log_survival / 12.0)
 }
 
 /// Convert a monthly conditional prepayment or default rate to its annual rate.
@@ -119,7 +105,7 @@ pub fn psa_cpr(speed_multiplier: f64, seasoning_months: u32) -> finstack_quant_c
 ///
 /// # Returns
 ///
-/// Annual conditional mortality as a decimal. Zero and one map to themselves.
+/// Annual decimal probability. An interior monthly rate may round to one.
 ///
 /// # Errors
 ///
@@ -139,9 +125,10 @@ pub fn monthly_to_annual(monthly: f64) -> finstack_quant_core::Result<f64> {
     if monthly == 0.0 {
         return Ok(0.0);
     }
-    // Keep precision for small mortality rates with expm1/ln_1p.
-    let hazard = finstack_quant_core::math::probability::pd_to_hazard(monthly)?;
-    finstack_quant_core::math::probability::hazard_to_pd(12.0 * hazard)
+    if monthly >= 1.0 {
+        return Ok(1.0);
+    }
+    from_log_survival(12.0 * finstack_quant_core::math::elementary::log1p(-monthly))
 }
 
 /// Reject non-finite or out-of-range mortality rates with a self-describing
@@ -167,19 +154,13 @@ pub(super) fn check_speed(curve: &str, multiplier: f64) -> finstack_quant_core::
 
 /// Convert an ABS speed to the single-month mortality for a seasoning month.
 ///
-/// The ABS convention (auto-loan and consumer ABS) prepays a constant share
-/// `speed` of the *original* balance every month, so the mortality on the
-/// remaining balance rises with seasoning:
-///
-/// `SMM_t = speed / (1 − speed · (t − 1))`, `t ≥ 1`
-///
-/// Once the original balance is exhausted (`1 − speed·(t − 1) ≤ speed`) the
-/// whole remaining balance prepays and the result is capped at 1.0.
+/// The ABS loan-count benchmark uses `speed / (1 − speed · (month − 1))`.
+/// From the first month with `speed · month >= 1` the model returns one.
+/// This terminal extension need not coincide with financial balance depletion.
 ///
 /// # Arguments
 ///
-/// * `speed` - Monthly prepayment as a decimal fraction of the original
-///   balance (`0.015` = 1.5% ABS), in `[0, 1]`.
+/// * `speed` - Monthly decimal fraction of the original loan count in [0, 1].
 /// * `month` - Seasoning month of the prepayment, counted from origination (`>= 1`).
 ///
 /// # Returns
@@ -217,65 +198,89 @@ pub fn abs_to_smm(speed: f64, month: u32) -> finstack_quant_core::Result<f64> {
     if speed == 0.0 {
         return Ok(0.0);
     }
-    let elapsed = f64::from(month - 1);
-    let remaining = 1.0 - speed * elapsed;
-    if remaining <= speed * (1.0 + 1e-9) {
+    // The fused residual retains the sign even when month*speed
+    // would first round to one, including at the u32 month limit.
+    if (-speed).mul_add(f64::from(month), 1.0) <= 0.0 {
         return Ok(1.0);
     }
-    Ok((speed / remaining).clamp(0.0, 1.0))
+    let remaining = (-speed).mul_add(f64::from(month - 1), 1.0);
+    let smm = speed / remaining;
+    if !(smm > 0.0 && smm <= 1.0) {
+        return Err(finstack_quant_core::Error::Computation(
+            "unresolved ABS mortality".into(),
+        ));
+    }
+    Ok(smm)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::builder::PrepaymentModelSpec;
 
-    /// 100% PSA: 0.2% CPR per month of age up to 6% at month 30, flat after;
-    /// speeds scale linearly and cap at 1.0 above 16.67x.
     #[test]
-    fn psa_cpr_matches_the_benchmark_ramp() {
-        assert!(psa_cpr(1.0, 0).is_err());
-        assert!(psa_cpr(-0.1, 1).is_err());
-        assert!(psa_cpr(f64::NAN, 1).is_err());
-        // Monthly 100 PSA table, in decimal CPR. Allow binary rounding at each step.
+    fn psa_monthly_ramp_and_cap() -> finstack_quant_core::Result<()> {
+        let model = PrepaymentModelSpec::psa(1.0)?;
+        // Independent 100-digit Decimal twelfth roots of annual survival.
         for (month, expected) in [
-            (1, 0.002),
-            (2, 0.004),
-            (3, 0.006),
-            (4, 0.008),
-            (5, 0.010),
-            (6, 0.012),
-            (7, 0.014),
-            (8, 0.016),
-            (9, 0.018),
-            (10, 0.020),
-            (11, 0.022),
-            (12, 0.024),
-            (13, 0.026),
-            (14, 0.028),
-            (15, 0.030),
-            (16, 0.032),
-            (17, 0.034),
-            (18, 0.036),
-            (19, 0.038),
-            (20, 0.040),
-            (21, 0.042),
-            (22, 0.044),
-            (23, 0.046),
-            (24, 0.048),
-            (25, 0.050),
-            (26, 0.052),
-            (27, 0.054),
-            (28, 0.056),
-            (29, 0.058),
-            (30, 0.060),
+            (1, 0.00016681963994563066),
+            (2, 0.00033394601074220005),
+            (3, 0.0005013802940021463),
+            (4, 0.0006691236782786633),
+            (5, 0.0008371773591205595),
+            (6, 0.001005542539127662),
+            (7, 0.0011742204280067716),
+            (8, 0.001343212242628178),
+            (9, 0.0015125192070827396),
+            (10, 0.0016821425527395345),
+            (11, 0.0018520835183040915),
+            (12, 0.0020223433498772077),
+            (13, 0.0021929233010143582),
+            (14, 0.0023638246327857054),
+            (15, 0.002535048613836719),
+            (16, 0.0027065965204494074),
+            (17, 0.002878469636604174),
+            (18, 0.003050669254042304),
+            (19, 0.0032231966723290867),
+            (20, 0.0033960531989175873),
+            (21, 0.00356924014921307),
+            (22, 0.003742758846638082),
+            (23, 0.003916610622698211),
+            (24, 0.00409079681704852),
+            (25, 0.004265318777560666),
+            (26, 0.004440177860390717),
+            (27, 0.004615375430047675),
+            (28, 0.004790912859462706),
+            (29, 0.004966791530059098),
+            (30, 0.005143012831822946),
+            (31, 0.005143012831822946),
         ] {
-            assert!((psa_cpr(1.0, month).expect("valid month") - expected).abs() < 1e-15);
+            assert!((model.smm(month)? - expected).abs() < 1e-16);
         }
-        assert_eq!(psa_cpr(1.0, 31).expect("valid"), 0.06);
-        assert_eq!(psa_cpr(1.0, 360).expect("valid"), 0.06);
-        assert!((psa_cpr(1.5, 20).expect("valid") - 0.06).abs() < 1e-15);
-        assert_eq!(psa_cpr(0.0, 45).expect("valid"), 0.0);
-        assert_eq!(psa_cpr(20.0, 30).expect("high PSA caps at 1.0"), 1.0);
+        // At month 11 annual survival is 1/35184372088832000 despite
+        // the corresponding binary64 CPR rounding to one.
+        let below = PrepaymentModelSpec::psa(45.45454545454545)?;
+        assert!((below.smm(11)? - 0.9582037309389736).abs() <= 2e-15);
+        assert_eq!(PrepaymentModelSpec::psa(45.45454545454546)?.smm(11)?, 1.0);
+        assert_eq!(PrepaymentModelSpec::psa(f64::MAX)?.smm(1)?, 1.0);
+        assert!(PrepaymentModelSpec::psa(f64::from_bits(1))?.smm(1).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn abs_depletion_uses_the_represented_speed() -> finstack_quant_core::Result<()> {
+        // Exact fractions from CASHFLOWS-010. At the maximum month,
+        // t*p = 1-2^-64 even though the floating product rounds to one.
+        assert_eq!(abs_to_smm(0.49999999976716936, 2)?, 0.9999999990686774);
+        assert_eq!(
+            abs_to_smm(2.3283064370807974e-10, u32::MAX)?,
+            0.9999999997671694
+        );
+        assert_eq!(abs_to_smm(0.5, 2)?, 1.0);
+        assert_eq!(abs_to_smm(0.5, u32::MAX)?, 1.0);
+        assert_eq!(monthly_to_annual(0.96875)?, 1.0);
+        assert_eq!(monthly_to_annual(f64::from_bits(1))?, f64::from_bits(12));
+        Ok(())
     }
 
     #[test]
@@ -299,6 +304,8 @@ mod tests {
         // Independent 400-digit Decimal twelfth roots of annual survival.
         // Keep four epsilons of relative headroom for log/exp rounding.
         for (annual, expected_monthly) in [
+            (0.9999999999999999, 0.9531779038476037),
+            (5.551115123125783e-17, 4.625929269271485e-18),
             (5e-11, 4.166666666762153e-12),
             (1e-15, 8.333333333333338e-17),
             (1e-20, 8.333333333333333e-22),

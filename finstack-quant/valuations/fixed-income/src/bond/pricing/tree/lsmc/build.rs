@@ -3,118 +3,90 @@
 use super::super::bond_valuator::BondValuator;
 use super::state::*;
 use crate::bond::{Bond, CallPut, ProtectionWindow};
-use finstack_quant_cashflows::builder::{CouponType, FloatingCouponSpec};
-use finstack_quant_cashflows::builder::{FloatingRateObservation, OvernightObservationSchedule};
+use finstack_quant_cashflows::builder::FloatingCouponSpec;
+use finstack_quant_cashflows::builder::OvernightObservationSchedule;
 use finstack_quant_core::cashflow::{CFKind, CashFlow};
-use finstack_quant_core::dates::calendar_by_id_strict;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::trees::two_factor_rates_credit::{
     RatesCreditPathState, RatesCreditTree,
 };
-use rust_decimal::prelude::ToPrimitive;
+
 use std::collections::BTreeMap;
 use time::Duration;
 
-pub(super) fn required_date(value: Option<Date>, label: &str) -> Result<Date> {
-    value.ok_or_else(|| Error::Validation(format!("floating coupon is missing {label} metadata")))
-}
-
-pub(super) fn contractual_reset_date(start: Date, spec: &FloatingCouponSpec) -> Result<Date> {
-    finstack_quant_cashflows::builder::term_reset_date(
-        spec.rate_spec.index_id.as_str(),
-        start,
-        spec.rate_spec.reset_lag_days,
-        Some(spec.schedule.business_day_convention),
-        Some(spec.rate_spec.get_fixing_calendar_id()?),
-    )
-}
-
-/// Compile the overnight coupon accruing over `(start, end)` on the tree grid.
+/// Compile the overnight coupon using the compiled parent blocks on the tree grid.
 pub(super) fn build_overnight_coupon(
     tree: &RatesCreditTree,
-    market: &MarketContext,
+    rows: &[finstack_quant_cashflows::builder::OvernightFixing],
     discount: &dyn Discounting,
     as_of: Date,
     times: &[f64],
-    (start, end): (Date, Date),
+    observations: &OvernightObservationSchedule,
     spec: &FloatingCouponSpec,
-) -> Result<(OvernightCoupon, FloatingRateObservation)> {
-    let method = spec.rate_spec.compounding.ok_or_else(|| {
-        Error::Internal("bond hazard LSMC overnight replay has no compounding method".into())
-    })?;
+) -> Result<OvernightCoupon> {
     let day_count_basis = finstack_quant_cashflows::builder::overnight_index_basis(
         spec.rate_spec.index_id.as_str(),
         spec.rate_spec.overnight_basis,
     )?;
-    let calendar = calendar_by_id_strict(spec.rate_spec.get_fixing_calendar_id()?)?;
-    let observations = OvernightObservationSchedule::compile(start, end, method, calendar)?;
-
-    let forward_curve_id = spec.rate_spec.forward_curve_id.as_str();
-    let index_id = spec.rate_spec.index_id.as_str();
-    let fixing_id = fixing_series_id(index_id);
-    let fixings = market.get_series(&fixing_id).ok();
-    let forward = market.get_forward(forward_curve_id).ok();
+    if rows.len() != observations.get_observations().len() {
+        return Err(Error::Validation(
+            "incomplete frozen overnight observations".into(),
+        ));
+    }
+    let mut projected = std::collections::BTreeSet::new();
     let mut sources = BTreeMap::new();
-
-    for observation in observations.observations() {
-        let key = observation.observation_date;
-        if sources.contains_key(&key) {
-            continue;
-        }
+    for (observation, row) in observations.get_observations().iter().zip(rows) {
         let observation_date = observation.observation_date;
         let observation_end = observation.observation_end;
-        let observed = finstack_quant_cashflows::builder::observed_index_fixing(
-            observation_date,
-            fixings,
-            index_id,
-            as_of,
-            market.get_fixing_published(index_id, as_of),
-        )?;
-        let source = if let Some(rate) = observed {
-            ObservedRateSource::Fixed(rate)
+        if row.observation_date != observation_date
+            || row.observation_end != observation_end
+            || row.weight_start != observation.weight_start
+            || row.weight_end != observation.weight_end
+        {
+            return Err(Error::Validation(
+                "overnight observations belong to a different coupon".into(),
+            ));
+        }
+        if sources.contains_key(&observation_date) {
+            continue;
+        }
+        // Reuse the builder's exact publication phase, projection curve and quote.
+        // Historical and rolled inputs are locked before any forward simulation.
+        let base_index_rate = row.raw_rate;
+        let source = if row.published {
+            ObservedRateSource::Fixed(base_index_rate)
+        } else if observation_date < as_of || row.model.is_some() {
+            projected.insert(observation_date);
+            ObservedRateSource::Fixed(base_index_rate)
         } else {
-            let forward = forward.as_ref().ok_or_else(|| Error::Validation(format!(
-                "forward curve '{forward_curve_id}' is required for unpublished overnight observation {observation_date}")))?;
-            let base_index_rate = finstack_quant_cashflows::builder::project_overnight_rate(
-                forward,
-                observation_date,
-                observation_end,
-                day_count_basis,
-            )?;
-            if observation_date < as_of {
-                // The value period has begun but the selected release has not occurred.
-                // Its pre-valuation path cannot be resimulated on a forward-starting tree.
-                ObservedRateSource::Fixed(base_index_rate)
-            } else {
-                let accrual =
-                    (observation_end - observation_date).whole_days() as f64 / day_count_basis;
-                let base_df = discount.df_between_dates(observation_date, observation_end)?;
-                if !base_df.is_finite() || base_df <= 0.0 {
-                    return Err(Error::Validation(format!(
-                        "invalid overnight discount factor on {observation_date}"
-                    )));
-                }
-                let observation_step = exact_grid_step(times, as_of, observation_date)?;
-                let end_step = exact_grid_step(times, as_of, observation_end)?;
-                ObservedRateSource::Conditional(ConditionalRate {
-                    observation_step,
-                    accrual,
-                    base_index_rate,
-                    base_discount_forward: (1.0 / base_df - 1.0) / accrual,
-                    conditional_discount_factors: tree
-                        .conditional_discount_factors(observation_step, end_step)?,
-                })
+            let accrual =
+                (observation_end - observation_date).whole_days() as f64 / day_count_basis;
+            let base_df = discount.df_between_dates(observation_date, observation_end)?;
+            if !base_df.is_finite() || base_df <= 0.0 {
+                return Err(Error::Validation(format!(
+                    "invalid overnight discount factor on {observation_date}"
+                )));
             }
+            let observation_step = exact_grid_step(times, as_of, observation_date)?;
+            let end_step = exact_grid_step(times, as_of, observation_end)?;
+            ObservedRateSource::Conditional(ConditionalRate {
+                observation_step,
+                accrual,
+                base_index_rate,
+                base_discount_forward: (1.0 / base_df - 1.0) / accrual,
+                conditional_discount_factors: tree
+                    .conditional_discount_factors(observation_step, end_step)?,
+            })
         };
-        sources.insert(key, source);
+        sources.insert(observation_date, source);
     }
 
     let mut max_history_steps = 0_usize;
-    for observation in observations.observations() {
+    for observation in observations.get_observations() {
         let Some(ObservedRateSource::Conditional(source)) =
             sources.get(&observation.observation_date)
         else {
@@ -126,62 +98,49 @@ pub(super) fn build_overnight_coupon(
             max_history_steps.max(accrual_end_step.saturating_sub(source.observation_step));
     }
 
-    Ok((
-        OvernightCoupon {
-            sources,
-            max_history_steps,
-        },
-        FloatingRateObservation::Overnight {
-            schedule: observations,
-            day_count_basis,
-            application: spec.rate_spec.overnight_index_constraints,
-        },
-    ))
+    Ok(OvernightCoupon {
+        sources,
+        projected,
+        max_history_steps,
+    })
+}
+
+/// Calendar dates can coincide with a node on coarse, daily or subdaily
+/// grids. The horizon must represent an integer number of ACT/365F days.
+pub(super) fn grid_span_days(times: &[f64]) -> Result<usize> {
+    let invalid =
+        || Error::Validation("bond hazard LSMC requires an exact ACT/365F calendar horizon".into());
+    let horizon = *times.last().ok_or_else(invalid)?;
+    let days = (horizon * 365.).round() as usize;
+    if days == 0 || horizon.to_bits() != (days as f64 / 365.).to_bits() {
+        return Err(invalid());
+    }
+    Ok(days)
 }
 
 pub(super) fn exact_grid_step(times: &[f64], as_of: Date, date: Date) -> Result<usize> {
-    // Historical resets and accrual starts enter replay at the opening state.
     if date <= as_of {
         return Ok(0);
     }
-    let time = DayCount::Act365F.year_fraction(as_of, date, DayCountContext::default())?;
-    let step = nearest_step(times, time);
-    let offset = times[step] - time;
-    if offset.abs() > 1.0e-10 {
-        return Err(Error::Validation(format!(
-            "bond hazard LSMC date {date} is not an exact node on the daily ACT/365F grid (offset {offset})"
-        )));
+    let invalid = || {
+        Error::Validation(format!(
+            "bond hazard LSMC date {date} is not an exact node on the ACT/365F grid"
+        ))
+    };
+    let days = usize::try_from((date - as_of).whole_days()).map_err(|_| invalid())?;
+    let span = grid_span_days(times)?;
+    let steps = times.len() - 1;
+    let position = days.checked_mul(steps).ok_or_else(invalid)?;
+    if !position.is_multiple_of(span) {
+        return Err(invalid());
+    }
+    let step = position / span;
+    let time = times.get(step).ok_or_else(invalid)?;
+    let coordinate = times[steps] * (step as f64 / steps as f64);
+    if time.to_bits() != coordinate.to_bits() && time.to_bits() != (days as f64 / 365.).to_bits() {
+        return Err(invalid());
     }
     Ok(step)
-}
-
-pub(super) fn coupon_fractions(coupon_type: CouponType) -> Result<(f64, f64)> {
-    let (cash, pik) = match coupon_type {
-        CouponType::Cash => (1.0, 0.0),
-        CouponType::Pik => (0.0, 1.0),
-        CouponType::Split {
-            cash_fraction,
-            pik_fraction,
-        } => (
-            cash_fraction.to_f64().ok_or_else(|| {
-                Error::Validation("floating cash fraction cannot be represented as f64".to_string())
-            })?,
-            pik_fraction.to_f64().ok_or_else(|| {
-                Error::Validation("floating PIK fraction cannot be represented as f64".to_string())
-            })?,
-        ),
-    };
-    if !cash.is_finite()
-        || !pik.is_finite()
-        || cash < 0.0
-        || pik < 0.0
-        || (cash + pik - 1.0).abs() > 1.0e-9
-    {
-        return Err(Error::Validation(format!(
-            "floating coupon cash/PIK fractions must be non-negative and sum to one, got cash={cash}, pik={pik}"
-        )));
-    }
-    Ok((cash, pik))
 }
 
 pub(super) fn build_make_whole_claim(
@@ -319,12 +278,12 @@ pub(super) fn is_holder_distribution(flow: &CashFlow) -> bool {
         )
 }
 
-pub(super) fn static_balance_delta(flow: &CashFlow, terminal_redemption: bool) -> Option<f64> {
+pub(super) fn static_balance_delta(flow: &CashFlow, terminal_redemption: bool) -> Option<Money> {
     if terminal_redemption {
         return None;
     }
     // Only the explicit delta moves the balance (record CORE-CONVENTIONS-015 #4).
-    flow.get_principal_delta().map(|delta| delta.amount())
+    flow.get_principal_delta()
 }
 
 pub(super) fn is_terminal_redemption(flow: &CashFlow, final_date: Option<Date>) -> bool {
@@ -359,8 +318,8 @@ pub(super) fn scheduled_outstanding_after(
     flows: &[CashFlow],
     date: Date,
     final_redemption_date: Option<Date>,
-) -> Result<f64> {
-    let mut outstanding = bond.notional.amount();
+) -> Result<Money> {
+    let mut outstanding = bond.notional;
     for flow in flows.iter().filter(|flow| {
         flow.get_balance_date()
             .is_some_and(|balance| balance <= date)
@@ -370,11 +329,11 @@ pub(super) fn scheduled_outstanding_after(
         }
         let terminal_redemption = is_terminal_redemption(flow, final_redemption_date);
         if let Some(delta) = static_balance_delta(flow, terminal_redemption) {
-            outstanding += delta;
+            outstanding = outstanding.checked_sum_exact([delta])?;
         }
     }
-    if outstanding.is_finite() && outstanding >= -1.0e-8 {
-        Ok(outstanding.max(0.0))
+    if outstanding.amount_decimal() >= rust_decimal::Decimal::ZERO {
+        Ok(outstanding)
     } else {
         Err(Error::Validation(format!(
             "Bond '{}' has invalid scheduled outstanding {outstanding} after {date}",
@@ -436,23 +395,6 @@ pub(super) fn return_floor_dates(
         window_end,
         event_dates,
     ))
-}
-
-pub(super) fn nearest_step(times: &[f64], time: f64) -> usize {
-    let last = times.len() - 1;
-    if time <= times[0] {
-        return 0;
-    }
-    if time >= times[last] {
-        return last;
-    }
-    let upper = times.partition_point(|&candidate| candidate <= time);
-    let lower = upper - 1;
-    if time - times[lower] <= times[upper] - time {
-        lower
-    } else {
-        upper
-    }
 }
 
 pub(super) fn safe_accrual_ratio(elapsed: f64, total: f64) -> f64 {

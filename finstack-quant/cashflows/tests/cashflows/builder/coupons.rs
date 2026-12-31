@@ -1,8 +1,8 @@
 //! Overnight fixing cutoffs and term-reset accrual across schedule segments.
 
 use finstack_quant_cashflows::builder::{
-    AmortizationSpec, CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding,
-    FloatingRateSpec, LevelPaymentResetPolicy, PrincipalEventSpec, RollRule, ScheduleParams,
+    CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
+    ScheduleParams,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -21,24 +21,29 @@ fn overnight_coupon(
     market: &MarketContext,
     as_of: Date,
 ) -> finstack_quant_core::Result<CashFlowSchedule> {
-    let mut spec = custom_variable_term_float_spec(
-        Tenor::quarterly(),
-        Tenor::quarterly(),
-        DayCount::Act360,
-        false,
-    );
-    spec.schedule.stub = StubKind::ShortBack;
+    let mut spec = custom_variable_term_float_spec(Tenor::quarterly(), DayCount::Act360, false);
+    spec.schedule.set_stub(StubKind::ShortBack);
     spec.rate_spec.index_id = "TEST-ON".into();
-    spec.rate_spec.forward_curve_id = "TEST-ON".into();
-    spec.rate_spec.compounding = Some(method);
+    spec.rate_spec.forward_curve_id = Some("TEST-ON".into());
+    spec.rate_spec.compounding = method;
+    spec.rate_spec.overnight_index_constraints =
+        Some(finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily);
+    spec.rate_spec.overnight_basis = Some(DayCount::Act360);
     spec.rate_spec.overnight_basis = Some(DayCount::Act360);
     CashFlowSchedule::builder()
         .principal(
             Money::from_decimal(Decimal::from(1_000_000), Currency::USD),
             start,
+            start,
             end,
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .floating_cf(spec)
+        .expect("valid floating cf")
         .build(Some(market), Some(as_of))
 }
 
@@ -232,14 +237,13 @@ fn overnight_lookback_replay_propagates_curve_range_errors() {
 
 fn custom_variable_term_float_spec(
     pay_frequency: finstack_quant_core::dates::Tenor,
-    reset_frequency: finstack_quant_core::dates::Tenor,
     day_count: DayCount,
     end_of_month: bool,
 ) -> FloatingCouponSpec {
     FloatingCouponSpec {
         rate_spec: FloatingRateSpec {
             index_id: "CUSTOM-VAR-TERM".into(),
-            forward_curve_id: "CUSTOM-FWD".into(),
+            forward_curve_id: Some("CUSTOM-FWD".into()),
             spread_bp: Decimal::ZERO,
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -247,225 +251,62 @@ fn custom_variable_term_float_spec(
             index_cap_bp: None,
             all_in_floor_bp: None,
             all_in_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency,
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         },
         coupon_type: CouponType::Cash,
-        schedule: ScheduleParams {
+        schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: pay_frequency,
             day_count,
             business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: finstack_quant_core::dates::StubKind::None,
-            end_of_month,
+            grid: if end_of_month {
+                finstack_quant_core::dates::GridMode::EndOfMonth
+            } else {
+                finstack_quant_core::dates::GridMode::Natural
+            },
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        },
-    }
-}
-
-fn build_term_reset_schedule(
-    issue: Date,
-    maturity: Date,
-    spec: FloatingCouponSpec,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    mid_draw: Option<Date>,
-    level_payment: bool,
-) -> CashFlowSchedule {
-    let mut builder = CashFlowSchedule::builder();
-    let _ = builder
-        .principal(
-            Money::from_decimal(Decimal::from(1_000_000), Currency::USD),
-            issue,
-            maturity,
-        )
-        .floating_cf(spec);
-    if let Some(draw_date) = mid_draw {
-        let _ = builder.add_principal_event(PrincipalEventSpec::new(
-            draw_date,
-            draw_date,
-            Money::from_decimal(Decimal::from(100_000), Currency::USD),
-            CFKind::Notional,
-        ));
-    }
-    if level_payment {
-        let _ = builder.amortization(AmortizationSpec::LevelPayment {
-            start: None,
-            end: None,
-            final_notional: None,
-            amortization_periods: None,
-            reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
-        });
-    }
-    builder
-        .build(Some(market), Some(issue))
-        .expect("build schedule")
-}
-
-#[test]
-fn term_reset_starts_thirty360_eom_uses_component_accrual_across_segments_and_level_payment() {
-    let issue = Date::from_calendar_date(2025, Month::January, 31).expect("issue");
-    let feb28 = Date::from_calendar_date(2025, Month::February, 28).expect("feb28");
-    let mar15 = Date::from_calendar_date(2025, Month::March, 15).expect("mar15");
-    let maturity = Date::from_calendar_date(2025, Month::July, 31).expect("maturity");
-
-    let curve = ForwardCurve::flat("CUSTOM-FWD", issue, 0.05, DayCount::Act360).expect("curve");
-    let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .insert(curve)
-        .expect("market");
-    let spec = custom_variable_term_float_spec(
-        finstack_quant_core::dates::Tenor::quarterly(),
-        finstack_quant_core::dates::Tenor::monthly(),
-        DayCount::Thirty360,
-        true,
-    );
-
-    // Independent continuous deposit return for 31 days at 5% ACT/360, 30/360 quoted component.
-    let reference = 0.051778053321621734;
-
-    for level_payment in [false, true] {
-        let one_seg =
-            build_term_reset_schedule(issue, maturity, spec.clone(), &market, None, level_payment);
-        let two_seg = build_term_reset_schedule(
-            issue,
-            maturity,
-            spec.clone(),
-            &market,
-            Some(mar15),
-            level_payment,
-        );
-        let one_seg_rates: Vec<f64> = one_seg
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Floating && f.get_reset_date() == Some(feb28))
-            .map(|f| f.get_rate().expect("floating rate"))
-            .collect();
-        let two_seg_rates: Vec<f64> = two_seg
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Floating && f.get_reset_date() == Some(feb28))
-            .map(|f| f.get_rate().expect("floating rate"))
-            .collect();
-
-        assert_eq!(one_seg_rates.len(), 1);
-        assert_eq!(two_seg_rates.len(), 2);
-        // Allow factor-ratio roundoff, but require exact agreement across segments.
-        assert!((one_seg_rates[0] - reference).abs() < 1e-14);
-        assert_eq!(two_seg_rates[0].to_bits(), one_seg_rates[0].to_bits());
-        assert_eq!(two_seg_rates[1].to_bits(), one_seg_rates[0].to_bits());
+        })
+        .expect("valid schedule conventions"),
     }
 }
 
 #[test]
-fn term_reset_starts_act365l_across_leap_year_uses_component_denominator() {
-    let issue = Date::from_calendar_date(2023, Month::July, 1).expect("issue");
-    let aug15 = Date::from_calendar_date(2023, Month::August, 15).expect("aug15");
-    let maturity = Date::from_calendar_date(2024, Month::July, 1).expect("maturity");
-
-    let curve = ForwardCurve::flat("CUSTOM-FWD", issue, 0.05, DayCount::Act365F).expect("curve");
-    let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .insert(curve)
-        .expect("market");
-    let spec = custom_variable_term_float_spec(
-        finstack_quant_core::dates::Tenor::annual(),
-        finstack_quant_core::dates::Tenor::quarterly(),
-        DayCount::Act365L,
-        false,
-    );
-
-    // Independent continuous deposit return for 92 days at 5% ACT/365F, ACT/365L non-leap quarter.
-    let reference = 0.05031639624925801;
-
-    let one_seg = build_term_reset_schedule(issue, maturity, spec.clone(), &market, None, false);
-    let two_seg = build_term_reset_schedule(issue, maturity, spec, &market, Some(aug15), false);
-    let one_seg_rates: Vec<f64> = one_seg
-        .get_flows()
-        .iter()
-        .filter(|f| f.get_kind() == CFKind::Floating && f.get_reset_date() == Some(issue))
-        .map(|f| f.get_rate().expect("floating rate"))
-        .collect();
-    let two_seg_rates: Vec<f64> = two_seg
-        .get_flows()
-        .iter()
-        .filter(|f| f.get_kind() == CFKind::Floating && f.get_reset_date() == Some(issue))
-        .map(|f| f.get_rate().expect("floating rate"))
-        .collect();
-
-    assert_eq!(one_seg_rates.len(), 1);
-    assert_eq!(two_seg_rates.len(), 2);
-    // Allow factor-ratio roundoff, but require exact agreement across segments.
-    assert!((one_seg_rates[0] - reference).abs() < 1e-14);
-    assert_eq!(two_seg_rates[0].to_bits(), one_seg_rates[0].to_bits());
-    assert_eq!(two_seg_rates[1].to_bits(), one_seg_rates[0].to_bits());
+fn common_coupon_rejects_product_reset_grid_and_tenor_hints() {
+    let spec = custom_variable_term_float_spec(Tenor::quarterly(), DayCount::Act360, false);
+    for field in ["reset_frequency", "index_tenor"] {
+        let mut wire = serde_json::to_value(&spec.rate_spec).unwrap();
+        wire[field] = serde_json::json!({"count":1,"unit":"months"});
+        assert!(serde_json::from_value::<FloatingRateSpec>(wire).is_err());
+    }
 }
 
 #[test]
-fn term_reset_starts_one_one_uses_unit_component_accrual() {
-    let issue = Date::from_calendar_date(2025, Month::January, 1).expect("issue");
-    let jan15 = Date::from_calendar_date(2025, Month::January, 15).expect("jan15");
-    let maturity = Date::from_calendar_date(2025, Month::April, 1).expect("maturity");
-
-    let curve = ForwardCurve::flat("CUSTOM-FWD", issue, 0.05, DayCount::Act360).expect("curve");
-    let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .insert(curve)
-        .expect("market");
-    let spec = custom_variable_term_float_spec(
-        finstack_quant_core::dates::Tenor::quarterly(),
-        finstack_quant_core::dates::Tenor::monthly(),
-        DayCount::OneOne,
-        false,
-    );
-
-    // Independent continuous deposit return for 31 days at 5% ACT/360, unit contractual accrual.
-    let reference = 0.004314837776801811;
-
-    let one_seg = build_term_reset_schedule(issue, maturity, spec.clone(), &market, None, false);
-    let two_seg = build_term_reset_schedule(issue, maturity, spec, &market, Some(jan15), false);
-    let one_seg_rates: Vec<f64> = one_seg
-        .get_flows()
-        .iter()
-        .filter(|f| f.get_kind() == CFKind::Floating && f.get_reset_date() == Some(issue))
-        .map(|f| f.get_rate().expect("floating rate"))
-        .collect();
-    let two_seg_rates: Vec<f64> = two_seg
-        .get_flows()
-        .iter()
-        .filter(|f| f.get_kind() == CFKind::Floating && f.get_reset_date() == Some(issue))
-        .map(|f| f.get_rate().expect("floating rate"))
-        .collect();
-
-    assert_eq!(one_seg_rates.len(), 1);
-    assert_eq!(two_seg_rates.len(), 2);
-    // Allow factor-ratio roundoff, but require exact agreement across segments.
-    assert!((one_seg_rates[0] - reference).abs() < 1e-14);
-    assert_eq!(two_seg_rates[0].to_bits(), one_seg_rates[0].to_bits());
-    assert_eq!(two_seg_rates[1].to_bits(), one_seg_rates[0].to_bits());
-}
-
-#[test]
-fn a_split_coupon_needs_shares_that_sum_to_one() {
+fn a_split_coupon_uses_one_exact_cash_share() {
     use rust_decimal_macros::dec;
 
-    let coupon = CouponType::split(dec!(0.6), dec!(0.4)).expect("valid shares");
+    let coupon = CouponType::split(dec!(0.6)).expect("valid share");
     assert_eq!(coupon.get_cash_fraction(), dec!(0.6));
     assert_eq!(coupon.get_pik_fraction(), dec!(0.4));
-    for (cash, pik, message) in [
-        (dec!(0.6), dec!(0.5), "must sum to one"),
-        (dec!(1.25), dec!(-0.25), "must lie in [0, 1]"),
-        (
-            dec!(0.5),
-            dec!(0.4999999999999999999999999999),
-            "must sum to one",
-        ),
+    for cash in [dec!(-0.25), dec!(1.25)] {
+        let error = CouponType::split(cash).expect_err("invalid cash share");
+        assert!(error.to_string().contains("must lie in [0, 1]"), "{error}");
+    }
+    assert_eq!(
+        serde_json::to_value(coupon).expect("split"),
+        serde_json::json!({"split":{"cash_fraction":"0.6"}})
+    );
+    for malformed in [
+        r#"{"split":{"cash_fraction":"1.0000000000000000000000000001"}}"#,
+        r#"{"split":{"cash_fraction":"0.5","pik_fraction":"0.5"}}"#,
+        r#"{"split":{"cash_fraction":0.5}}"#,
     ] {
-        let error = CouponType::split(cash, pik).expect_err("invalid shares");
-        assert!(error.to_string().contains(message), "{error}");
+        assert!(serde_json::from_str::<CouponType>(malformed).is_err());
     }
 }

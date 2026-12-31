@@ -12,7 +12,11 @@
 //! `<prefix>.<family>.<horizon>`, one tab-separated line per run.
 
 use finstack_quant_calibration::recalibration::pricing_options;
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::{
+    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+};
 use finstack_quant_goldens::pricing::resolve_market;
 use finstack_quant_goldens::schema::GoldenFixture;
 use finstack_quant_goldens::walk::{fixture_paths, relative_path};
@@ -53,9 +57,36 @@ fn cases(source: &str) -> Vec<Case> {
             let fixture: GoldenFixture = serde_json::from_str(&raw).expect("parse fixture");
             let pricing = fixture.pricing().expect("pricing body");
             let name = relative_path(&path).expect("fixture under goldens/data");
+            let mut market =
+                resolve_market(&pricing.market).unwrap_or_else(|e| panic!("{name}: market: {e}"));
+            // Quote snapshots supply the opening price inputs. The theta
+            // survey separately configures its hypothetical roll destinations.
+            // Never replace actual history or alter the vendor dataset.
+            for (series, currency) in [
+                ("FIXING:USD-SOFR", Currency::USD),
+                ("FIXING:USD-SOFR-3M", Currency::USD),
+                ("FIXING:USD-3M-CME-TERM-SOFR", Currency::USD),
+                ("FIXING:USD-TERM-1M", Currency::USD),
+                ("FIXING:USD-TERM-3M", Currency::USD),
+                ("FIXING:USD-CMS-10Y", Currency::USD),
+                ("FIXING:EUR-EURIBOR-3M", Currency::EUR),
+                ("FIXING:EUR-TERM-3M", Currency::EUR),
+            ] {
+                if !market.series_iter().any(|(id, _)| id.as_str() == series) {
+                    market.insert_series_mut(
+                        ScalarTimeSeries::new(
+                            series,
+                            vec![],
+                            Some(currency),
+                            SeriesInterpolation::Step,
+                            SeriesExtrapolation::Error,
+                        )
+                        .expect("theta survey destination"),
+                    );
+                }
+            }
             Case {
-                market: resolve_market(&pricing.market)
-                    .unwrap_or_else(|e| panic!("{name}: market: {e}")),
+                market,
                 instrument: pricing.instrument.to_string(),
                 as_of: fixture.metadata.valuation_date.clone(),
                 model: pricing.model.clone(),

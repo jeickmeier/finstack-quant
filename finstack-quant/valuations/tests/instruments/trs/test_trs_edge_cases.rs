@@ -4,7 +4,7 @@
 //! and other error scenarios.
 
 use super::test_utils::*;
-use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
+use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::currency::Currency::*;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -20,17 +20,17 @@ use finstack_quant_valuations::instruments::{PayReceive, TrsScheduleSpec};
 use rust_decimal::Decimal;
 
 fn quarterly_act360() -> ScheduleParams {
-    ScheduleParams {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::ShortFront,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    })
+    .expect("valid schedule conventions")
 }
 
 // Currency Mismatch Tests

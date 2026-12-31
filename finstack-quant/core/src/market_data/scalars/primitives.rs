@@ -14,6 +14,7 @@ use crate::Result;
 use crate::currency::Currency;
 use crate::dates::Date;
 use crate::market_data::bumps::{BumpMode, BumpSpec, BumpUnits, Bumpable};
+use crate::market_data::fixings::{ProjectedFixing, fixing_series_id};
 use crate::types::CurveId;
 #[cfg(test)]
 use time::Duration as TimeDuration;
@@ -469,9 +470,10 @@ impl SeriesAuthority {
 #[serde(try_from = "ScalarTimeSeriesWire", into = "ScalarTimeSeriesWire")]
 #[schemars(try_from = "ScalarTimeSeriesWire")]
 pub struct ScalarTimeSeries {
+    model_fixings: std::sync::Arc<[ProjectedFixing]>,
     id: CurveId,
     currency: Option<Currency>,
-    /// Verified publisher, revision and level basis if supplied.
+    /// Verified publisher, revision and level basis for actual rows only, if supplied.
     authority: Option<SeriesAuthority>,
     /// Lightweight storage: parallel arrays of dates (days since epoch) and values.
     data: TimeSeriesStorage,
@@ -480,19 +482,109 @@ pub struct ScalarTimeSeries {
 }
 
 impl ScalarTimeSeries {
-    /// Verified publisher, revision and level basis if supplied.
+    /// Retained frozen projections ordered by date. These rows are hypothetical.
+    pub fn model_fixings(&self) -> &[ProjectedFixing] {
+        &self.model_fixings
+    }
+
+    /// Look up a retained hypothetical quote by exact contractual observation date.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Exact date in this series. Missing dates and actual history return `None`.
+    pub fn model_fixing(&self, date: Date) -> Option<&ProjectedFixing> {
+        let Ok(index) = self
+            .model_fixings
+            .binary_search_by_key(&date, ProjectedFixing::date)
+        else {
+            return None;
+        };
+        Some(&self.model_fixings[index])
+    }
+
+    /// Copy an exact selection while preserving sampling policies and source roles.
+    ///
+    /// # Arguments
+    ///
+    /// * `dates` - Required exact observation dates. An empty set creates an
+    ///   empty series with the same identity, currency, authority and policies.
+    ///
+    /// # Errors
+    ///
+    /// Returns the underlying lookup error if any selected date is absent.
+    pub fn select_exact(&self, dates: &std::collections::BTreeSet<Date>) -> Result<Self> {
+        let mut actual = Vec::new();
+        let mut models = Vec::new();
+        for &date in dates {
+            if let Some(fixing) = self.model_fixing(date) {
+                models.push(fixing.clone());
+            } else {
+                actual.push((date, self.get_value_exact(date)?));
+            }
+        }
+        let mut history = Self::new(
+            self.id.as_str(),
+            actual,
+            self.currency,
+            self.interpolation,
+            self.extrapolation,
+        )?;
+        history.authority = self.authority.clone();
+        history.with_model_fixings(models)
+    }
+
+    /// Add hypothetical exact observations without modifying existing rows or sampling policies.
+    ///
+    /// # Arguments
+    ///
+    /// * `additions` - Distinct successful projections for missing dates of this exact fixing index.
+    pub fn with_model_fixings(&self, additions: Vec<ProjectedFixing>) -> Result<Self> {
+        if additions.is_empty() {
+            return Ok(self.clone());
+        }
+        let mut rows = self.observations();
+        for fixing in &additions {
+            if fixing_series_id(fixing.index_id()) != self.id.as_str() {
+                return Err(crate::Error::Validation(
+                    "model fixing series identity mismatch".into(),
+                ));
+            }
+            rows.push((fixing.date(), fixing.value()));
+        }
+        rows.sort_by_key(|row| row.0);
+        let mut result = Self::new(
+            self.id.as_str(),
+            rows,
+            self.currency,
+            self.interpolation,
+            self.extrapolation,
+        )?;
+        let mut models = self.model_fixings.to_vec();
+        models.extend(additions);
+        models.sort_by_key(ProjectedFixing::date);
+        result.model_fixings = models.into();
+        result.authority = self.authority.clone();
+        Ok(result)
+    }
+
+    /// Verified publisher, revision and level basis for actual rows only, if supplied.
     #[must_use]
     pub fn authority(&self) -> Option<&SeriesAuthority> {
         self.authority.as_ref()
     }
 
-    /// Set the official publication identity for all rows in this series.
+    /// Set the official publication identity of this series before any hypothetical additions.
     ///
     /// # Arguments
     ///
     /// * `authority` - Nonempty, trimmed source, version and basis to match exactly at fixing.
     pub fn with_authority(mut self, authority: SeriesAuthority) -> Result<Self> {
         authority.validate()?;
+        if !self.model_fixings.is_empty() {
+            return Err(crate::Error::Validation(
+                "cannot assign publication authority to model rows".into(),
+            ));
+        }
         self.authority = Some(authority);
         Ok(self)
     }
@@ -555,6 +647,7 @@ impl ScalarTimeSeries {
 
         Ok(Self {
             id: CurveId::from(raw_id),
+            model_fixings: Default::default(),
             authority: None,
             currency,
             data,
@@ -791,6 +884,9 @@ fn from_days(days: i32) -> Date {
 #[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ScalarTimeSeriesWire {
+    /// Hypothetical observations are disjoint from published observations.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    model_fixings: Vec<ProjectedFixing>,
     /// Optional publisher, revision and level basis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authority: Option<SeriesAuthority>,
@@ -810,10 +906,19 @@ struct ScalarTimeSeriesWire {
 
 impl From<ScalarTimeSeries> for ScalarTimeSeriesWire {
     fn from(series: ScalarTimeSeries) -> Self {
-        let observations = series.observations();
+        let mut observations = series.observations();
+        if !series.model_fixings.is_empty() {
+            observations.retain(|(date, _)| {
+                series
+                    .model_fixings
+                    .binary_search_by_key(date, ProjectedFixing::date)
+                    .is_err()
+            });
+        }
 
         ScalarTimeSeriesWire {
             id: series.id.to_string(),
+            model_fixings: series.model_fixings.to_vec(),
             authority: series.authority,
             currency: series.currency,
             observations,
@@ -827,17 +932,26 @@ impl TryFrom<ScalarTimeSeriesWire> for ScalarTimeSeries {
     type Error = crate::Error;
 
     fn try_from(state: ScalarTimeSeriesWire) -> Result<Self> {
-        let series = Self::new(
+        let mut series = Self::new(
             state.id,
             state.observations,
             state.currency,
             state.interpolation,
             state.extrapolation,
         )?;
-        match state.authority {
-            Some(authority) => series.with_authority(authority),
-            None => Ok(series),
+        if let Some(authority) = state.authority {
+            series = series.with_authority(authority)?;
         }
+        if !state
+            .model_fixings
+            .windows(2)
+            .all(|pair| pair[0].date() < pair[1].date())
+        {
+            return Err(crate::Error::Validation(
+                "model fixing dates must be strictly increasing".into(),
+            ));
+        }
+        series.with_model_fixings(state.model_fixings)
     }
 }
 
@@ -957,6 +1071,7 @@ impl Bumpable for ScalarTimeSeries {
         }
 
         Ok(ScalarTimeSeries {
+            model_fixings: std::sync::Arc::clone(&self.model_fixings),
             authority: self.authority.clone(),
             id: self.id.clone(),
             currency: self.currency,

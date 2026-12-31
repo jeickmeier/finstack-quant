@@ -1,7 +1,8 @@
 //! Bucketed schedule, coupon/fee component, revolver-term, and per-name state types.
 
 use super::super::exercise::ExerciseTerms;
-use finstack_quant_cashflows::builder::FloatingRateParams;
+use finstack_quant_cashflows::builder::RateControls;
+use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_models::monte_carlo::process::cir::CirProcess;
 
@@ -34,54 +35,55 @@ pub(in super::super) struct InterestComponent {
     pub(in super::super) accrual: f64,
     /// Projected index rate behind a floating coupon, when recorded.
     pub(in super::super) index_rate: Option<f64>,
-    /// Fixing date of a floating coupon, when known.
-    pub(in super::super) fixing_date: Option<Date>,
+    /// Opening information date of an unfixed floating component.
+    pub(in super::super) projected_as_of: Option<Date>,
     /// All-in annual rate recorded on the flow, when known.
     pub(in super::super) rate: Option<f64>,
 }
 
 impl InterestComponent {
-    /// Re-projected all-in rate at `index_rate + shift` when the coupon is
-    /// floating, its index rate is known, and its fixing is still ahead of
-    /// `as_of`.
+    /// Reprice an unfixed observation only under its original opening information set.
     fn reprojected_rate(
         &self,
         shift: f64,
         as_of: Date,
-        params: Option<&FloatingRateParams>,
-    ) -> Option<f64> {
-        if self.basis <= 0.0
-            || self.accrual <= 0.0
-            || self.fixing_date.is_some_and(|fixing| fixing <= as_of)
-        {
-            return None;
+        params: Option<&RateControls>,
+    ) -> Result<Option<f64>> {
+        let Some(opening) = self.projected_as_of else {
+            return Ok(None);
+        };
+        if opening != as_of {
+            return Err(finstack_quant_core::Error::Validation(
+                "stale collateral projection date".into(),
+            ));
         }
-        let (index_rate, params) = (self.index_rate?, params?);
-        Some(finstack_quant_cashflows::builder::calculate_floating_rate(
-            index_rate + shift,
-            params,
+        let (Some(index_rate), Some(params)) = (self.index_rate, params) else {
+            return Err(finstack_quant_core::Error::Validation("floating collateral repricing requires an exact raw term observation and coupon controls".into()));
+        };
+        Ok(Some(
+            finstack_quant_cashflows::builder::calculate_floating_rate(index_rate + shift, params)?
+                .as_f64(),
         ))
     }
 
     /// Coupon amount under an additive shift of the index rate.
     ///
-    /// A zero shift, a fixing already observed on or before `as_of`, or a
-    /// component without a recorded index rate returns the projected amount
-    /// unchanged; otherwise the coupon is re-projected through the
+    /// A zero shift or an already observed component retains the original cash.
+    /// Otherwise the coupon is re-projected through the
     /// instrument's floors, caps and gearing at `index_rate + shift`.
     pub(in super::super) fn amount_with_shift(
         &self,
         shift: f64,
         as_of: Date,
-        params: Option<&FloatingRateParams>,
-    ) -> f64 {
+        params: Option<&RateControls>,
+    ) -> Result<f64> {
         if shift == 0.0 {
-            return self.projected;
+            return Ok(self.projected);
         }
-        match self.reprojected_rate(shift, as_of, params) {
+        Ok(match self.reprojected_rate(shift, as_of, params)? {
             Some(all_in) => self.basis * self.accrual * all_in,
             None => self.projected,
-        }
+        })
     }
 
     /// Coupon amount accrued on a simulated `balance` instead of the
@@ -92,16 +94,16 @@ impl InterestComponent {
         balance: f64,
         shift: f64,
         as_of: Date,
-        params: Option<&FloatingRateParams>,
-    ) -> f64 {
-        if let Some(all_in) = self.reprojected_rate(shift, as_of, params) {
-            return balance * self.accrual * all_in;
+        params: Option<&RateControls>,
+    ) -> Result<f64> {
+        if let Some(all_in) = self.reprojected_rate(shift, as_of, params)? {
+            return Ok(balance * self.accrual * all_in);
         }
-        if self.basis > 0.0 {
+        Ok(if self.basis > 0.0 {
             self.projected * balance / self.basis
         } else {
             self.projected
-        }
+        })
     }
 }
 
@@ -188,8 +190,8 @@ impl PeriodBucket {
         &self,
         shift: f64,
         as_of: Date,
-        params: Option<&FloatingRateParams>,
-    ) -> f64 {
+        params: Option<&RateControls>,
+    ) -> Result<f64> {
         self.interest
             .iter()
             .map(|c| c.amount_with_shift(shift, as_of, params))
@@ -202,8 +204,8 @@ impl PeriodBucket {
         balance: f64,
         shift: f64,
         as_of: Date,
-        params: Option<&FloatingRateParams>,
-    ) -> f64 {
+        params: Option<&RateControls>,
+    ) -> Result<f64> {
         self.interest
             .iter()
             .map(|c| c.amount_on_balance(balance, shift, as_of, params))
@@ -371,7 +373,7 @@ pub(in super::super) struct InstrumentSchedule {
     /// Explicit recovery fraction; `None` uses the hazard curve or deal recovery.
     pub(in super::super) recovery_rate: Option<f64>,
     /// Floating-rate terms for re-projection; `None` for fixed instruments.
-    pub(in super::super) floating_params: Option<FloatingRateParams>,
+    pub(in super::super) floating_params: Option<RateControls>,
     /// Revolver terms; `None` for bonds and term loans.
     pub(in super::super) revolver: Option<RevolverTerms>,
 }

@@ -49,7 +49,9 @@ fn loan(id: &str, calls: &[(Date, f64, LoanCallType)]) -> TermLoan {
     loan.notional_limit = usd(20_000_000.0);
     loan.issue_date = ISSUE;
     loan.maturity = date!(2028 - 01 - 01);
-    loan.rate = RateSpec::Fixed { rate: 0.0 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(0, 1),
+    };
     loan.frequency = Tenor::annual();
     loan.day_count = DayCount::Thirty360;
     loan.business_day_convention = BusinessDayConvention::Unadjusted;
@@ -275,7 +277,9 @@ fn a_revolver_and_a_called_loan_share_principal_pro_rata() {
     revolver.drawn = usd(20_000_000.0);
     revolver.issue_date = ISSUE;
     revolver.maturity = date!(2028 - 01 - 01);
-    revolver.rate = RateSpec::Fixed { rate: 0.0 };
+    revolver.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(0, 1),
+    };
     revolver.fees = RevolvingCreditFees::flat(0.0, 0.0, 0.0).expect("no fees");
     revolver.draw_repay_spec = DrawRepaySpec::Deterministic(Vec::new());
     revolver.lc = None;
@@ -529,7 +533,9 @@ fn a_make_whole_prices_the_loan_that_is_left() {
                 }),
             )],
         );
-        loan.rate = RateSpec::Fixed { rate: 0.08 };
+        loan.rate = RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        };
         term(loan)
     };
     let fourth_quarter = date!(2025 - 10 - 01);

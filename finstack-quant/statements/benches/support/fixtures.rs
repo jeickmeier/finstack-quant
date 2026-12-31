@@ -237,7 +237,7 @@ fn term_loan(id: &str, notional: f64) -> FinancialStatementInstrument {
             .notional_limit(Money::new(notional, Currency::USD).expect("valid money fixture"))
             .issue_date(issue_date())
             .maturity(maturity_date())
-            .rate(RateSpec::Fixed { rate: 0.05 })
+            .rate(RateSpec::Fixed { rate: rust_decimal::Decimal::new(5, 2) })
             .frequency(Tenor::quarterly())
             .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
             .day_count(DayCount::Act360)

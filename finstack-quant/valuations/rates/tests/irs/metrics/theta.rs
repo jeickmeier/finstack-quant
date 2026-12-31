@@ -32,6 +32,16 @@ fn build_curves(rate: f64, base_date: Date) -> MarketContext {
         .expect("insert market curve")
         .insert(fwd_curve)
         .expect("insert market curve")
+        .insert_series(
+            finstack_quant_core::market_data::scalars::ScalarTimeSeries::new(
+                "FIXING:USD_LIBOR_3M",
+                vec![],
+                Some(Currency::USD),
+                finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+                finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+            )
+            .unwrap(),
+        )
 }
 
 fn create_swap(

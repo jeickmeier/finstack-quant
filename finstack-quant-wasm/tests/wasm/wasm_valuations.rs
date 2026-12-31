@@ -98,7 +98,9 @@ fn structured_credit_instrument_json() -> String {
             80.0,
             TrancheSeniority::Senior,
             Money::new(800_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity,
         )
         .unwrap(),
@@ -108,7 +110,9 @@ fn structured_credit_instrument_json() -> String {
             100.0,
             TrancheSeniority::Equity,
             Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity,
         )
         .unwrap(),
@@ -120,7 +124,7 @@ fn structured_credit_instrument_json() -> String {
             .with_calendar_id("nyse");
     sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+    sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
         sc.credit_model.prepayment_spec.clone(),
     ));

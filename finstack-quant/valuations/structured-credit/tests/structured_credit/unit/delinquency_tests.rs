@@ -69,7 +69,9 @@ fn abs_with_defaults(model: DelinquencyModel, defaults: DefaultModelSpec) -> Str
             90.0,
             TrancheSeniority::Senior,
             usd(900_000.0),
-            RateSpec::Fixed { rate: 0.06 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(6, 2),
+            },
             maturity(),
         )
         .expect("A"),
@@ -79,7 +81,9 @@ fn abs_with_defaults(model: DelinquencyModel, defaults: DefaultModelSpec) -> Str
             100.0,
             TrancheSeniority::Equity,
             usd(100_000.0),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity(),
         )
         .expect("E"),
@@ -102,7 +106,7 @@ fn abs_with_defaults(model: DelinquencyModel, defaults: DefaultModelSpec) -> Str
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     deal.credit_model.default_spec = defaults;
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.0, 0).expect("valid model");
     deal.credit_model.delinquency = Some(model);
     deal
 }
@@ -296,7 +300,9 @@ fn max_delinquency_step_down_trigger_fires_and_reverts() {
                 70.0,
                 TrancheSeniority::Senior,
                 usd(700_000.0),
-                RateSpec::Fixed { rate: 0.04 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(4, 2),
+                },
                 maturity(),
             )
             .expect("SR"),
@@ -306,7 +312,9 @@ fn max_delinquency_step_down_trigger_fires_and_reverts() {
                 90.0,
                 TrancheSeniority::Mezzanine,
                 usd(200_000.0),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity(),
             )
             .expect("SUB"),
@@ -316,7 +324,9 @@ fn max_delinquency_step_down_trigger_fires_and_reverts() {
                 100.0,
                 TrancheSeniority::Equity,
                 usd(100_000.0),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .expect("EQ"),
@@ -344,7 +354,7 @@ fn max_delinquency_step_down_trigger_fires_and_reverts() {
         curve.push(0.0);
         deal.credit_model.default_spec = DefaultModelSpec::vector(curve).expect("valid model");
         deal.credit_model.recovery_spec =
-            RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+            RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         deal.credit_model.delinquency = Some(DelinquencyModel::new(
             vec![0.3, 0.3, 0.3],
             vec![0.5, 0.5, 0.5],

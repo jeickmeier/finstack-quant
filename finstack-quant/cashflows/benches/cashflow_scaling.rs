@@ -22,12 +22,12 @@ mod checks;
 mod accrual_workloads;
 
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use finstack_quant_cashflows::accrual::{AccrualConfig, AccrualIndex, accrued_interest_amount};
+use finstack_quant_cashflows::accrual::{AccrualIndex, accrued_interest};
 use finstack_quant_cashflows::aggregation::cash_total;
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowRow, CashFlowSchedule, CouponType, FixedCouponSpec,
     FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec, LevelPaymentResetPolicy,
-    OvernightIndexConstraintApplication, PrincipalExchange, RollRule, ScheduleParams,
+    PrincipalExchange, ScheduleParams,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -93,7 +93,7 @@ fn monthly_float_spec(spread_bp: Decimal) -> FloatingCouponSpec {
     FloatingCouponSpec {
         rate_spec: FloatingRateSpec {
             index_id: LEVEL_PAYMENT_INDEX_ID.into(),
-            forward_curve_id: LEVEL_PAYMENT_INDEX_ID.into(),
+            forward_curve_id: Some(LEVEL_PAYMENT_INDEX_ID.into()),
             spread_bp,
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -101,27 +101,25 @@ fn monthly_float_spec(spread_bp: Decimal) -> FloatingCouponSpec {
             all_in_cap_bp: None,
             all_in_floor_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency: Tenor::monthly(),
-            index_tenor: Some(Tenor::monthly()),
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: Some(DayCount::Act360),
         },
         coupon_type: CouponType::Cash,
-        schedule: ScheduleParams {
+        schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::monthly(),
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: StubKind::None,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        },
+        })
+        .expect("valid schedule conventions"),
     }
 }
 
@@ -197,26 +195,36 @@ fn bench_amortizing_build_scaling(c: &mut Criterion) {
                 .principal(
                     Money::new(1_000_000.0, Currency::USD).unwrap(),
                     base,
+                    base,
                     maturity,
                 )
+                .expect("valid principal")
+                .principal_exchange(
+                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+                )
+                .expect("valid principal exchange")
                 .amortization(AmortizationSpec::LinearTo {
                     final_notional: Money::new(0.0, Currency::USD).unwrap(),
                 })
+                .expect("valid amortization")
                 .fixed_cf(FixedCouponSpec {
                     coupon_type: CouponType::Cash,
                     rate: dec!(0.06),
-                    schedule: ScheduleParams {
-                        frequency: Tenor::monthly(),
-                        business_day_convention: BusinessDayConvention::Unadjusted,
-                        calendar_id: "weekends_only".into(),
-                        day_count: DayCount::Act365F,
-                        stub: StubKind::None,
-                        end_of_month: false,
-                        payment_lag_days: 0,
-                        adjust_accrual_dates: false,
-                        roll_rule: RollRule::None,
-                    },
-                });
+                    schedule: ScheduleParams::new(
+                        finstack_quant_cashflows::builder::ScheduleParamsInput {
+                            frequency: Tenor::monthly(),
+                            business_day_convention: BusinessDayConvention::Unadjusted,
+                            calendar_id: Some("weekends_only".into()),
+                            day_count: DayCount::Act365F,
+                            stub: StubKind::None,
+                            grid: finstack_quant_core::dates::GridMode::Natural,
+                            payment_lag_days: 0,
+                            adjust_accrual_dates: false,
+                        },
+                    )
+                    .expect("valid schedule conventions"),
+                })
+                .expect("valid fixed cf");
             let schedule = builder.build(None, None).expect("valid amortizing build");
             check_amortizing_monthly(&schedule, base, coupons as usize);
             drop(schedule);
@@ -249,8 +257,14 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
                 .principal(
                     Money::new(1_000_000.0, Currency::USD).expect("valid notional"),
                     base,
+                    base,
                     maturity,
                 )
+                .expect("valid principal")
+                .principal_exchange(
+                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+                )
+                .expect("valid principal exchange")
                 .amortization(AmortizationSpec::LevelPayment {
                     start: None,
                     end: None,
@@ -258,21 +272,25 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
                     amortization_periods: None,
                     reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
                 })
+                .expect("valid amortization")
                 .fixed_cf(FixedCouponSpec {
                     coupon_type: CouponType::Cash,
                     rate: dec!(0.06),
-                    schedule: ScheduleParams {
-                        frequency: Tenor::monthly(),
-                        day_count: DayCount::Act365F,
-                        business_day_convention: BusinessDayConvention::Unadjusted,
-                        calendar_id: "weekends_only".into(),
-                        stub: StubKind::None,
-                        end_of_month: false,
-                        payment_lag_days: 0,
-                        adjust_accrual_dates: false,
-                        roll_rule: RollRule::None,
-                    },
-                });
+                    schedule: ScheduleParams::new(
+                        finstack_quant_cashflows::builder::ScheduleParamsInput {
+                            frequency: Tenor::monthly(),
+                            day_count: DayCount::Act365F,
+                            business_day_convention: BusinessDayConvention::Unadjusted,
+                            calendar_id: Some("weekends_only".into()),
+                            stub: StubKind::None,
+                            grid: finstack_quant_core::dates::GridMode::Natural,
+                            payment_lag_days: 0,
+                            adjust_accrual_dates: false,
+                        },
+                    )
+                    .expect("valid schedule conventions"),
+                })
+                .expect("valid fixed cf");
             let preflight = builder
                 .build(None, None)
                 .expect("valid fixed level payment");
@@ -335,8 +353,14 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
                     .principal(
                         Money::new(1_000_000.0, Currency::USD).expect("valid notional"),
                         base,
+                        base,
                         maturity,
                     )
+                    .expect("valid principal")
+                    .principal_exchange(
+                        finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+                    )
+                    .expect("valid principal exchange")
                     .amortization(AmortizationSpec::LevelPayment {
                         start: None,
                         end: None,
@@ -344,7 +368,9 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
                         amortization_periods: None,
                         reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
                     })
-                    .floating_cf(monthly_float_spec(dec!(150)));
+                    .expect("valid amortization")
+                    .floating_cf(monthly_float_spec(dec!(150)))
+                    .expect("valid floating cf");
                 let preflight = builder
                     .build(Some(&market), Some(fixtures::curve_base(base)))
                     .expect("valid floating reamortize level payment");
@@ -410,8 +436,14 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
                     .principal(
                         Money::new(1_000_000.0, Currency::USD).expect("valid notional"),
                         base,
+                        base,
                         maturity,
                     )
+                    .expect("valid principal")
+                    .principal_exchange(
+                        finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+                    )
+                    .expect("valid principal exchange")
                     .amortization(AmortizationSpec::LevelPayment {
                         start: None,
                         end: None,
@@ -419,7 +451,9 @@ fn bench_level_payment_scaling(c: &mut Criterion) {
                         amortization_periods: Some(360),
                         reset_policy: LevelPaymentResetPolicy::FixedPaymentNegativeAmort,
                     })
-                    .floating_cf(monthly_float_spec(dec!(50)));
+                    .expect("valid amortization")
+                    .floating_cf(monthly_float_spec(dec!(50)))
+                    .expect("valid floating cf");
                 let preflight = builder
                     .build(Some(&market), Some(fixtures::curve_base(base)))
                     .expect("valid floating neg-amort level payment");
@@ -495,29 +529,41 @@ fn bench_day_count_scaling(c: &mut Criterion) {
                         .principal(
                             Money::new(1_000_000.0, Currency::USD).expect("valid notional"),
                             base,
+                            base,
                             maturity,
                         )
+                        .expect("valid principal")
+                        .principal_exchange(
+                            finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+                        )
+                        .expect("valid principal exchange")
+                        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+                        .expect("valid amortization")
                         .fixed_cf(FixedCouponSpec {
                             coupon_type: CouponType::Cash,
                             rate: dec!(0.06),
-                            schedule: ScheduleParams {
-                                frequency: Tenor::monthly(),
-                                day_count: dc,
-                                business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                                calendar_id: "usny".into(),
-                                stub: StubKind::None,
-                                end_of_month: false,
-                                payment_lag_days: 0,
-                                adjust_accrual_dates: false,
-                                roll_rule: RollRule::None,
-                            },
+                            schedule: ScheduleParams::new(
+                                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                                    frequency: Tenor::monthly(),
+                                    day_count: dc,
+                                    business_day_convention:
+                                        BusinessDayConvention::ModifiedFollowing,
+                                    calendar_id: Some("usny".into()),
+                                    stub: StubKind::None,
+                                    grid: finstack_quant_core::dates::GridMode::Natural,
+                                    payment_lag_days: 0,
+                                    adjust_accrual_dates: false,
+                                },
+                            )
+                            .expect("valid schedule conventions"),
                         })
+                        .expect("valid fixed cf")
                         .build(None, None)
                         .expect("valid day-count scaling schedule")
                 };
                 let preflight = build(base, maturity, day_count);
                 checks::rows(&preflight, n + 2);
-                assert_eq!(preflight.get_day_count(), day_count);
+
                 assert_eq!(preflight.coupons().count(), n);
                 let refs: Vec<[f64; 4]> =
                     serde_json::from_str(include_str!("data/monthly.json")).unwrap();
@@ -561,22 +607,28 @@ fn bench_accrued_single(c: &mut Criterion) {
         group.throughput(Throughput::Elements(n));
         group.bench_with_input(BenchmarkId::from_parameter(n), &years, |b, &y| {
             let base = fixtures::base_date();
-            let cfg = AccrualConfig::default();
+            let cfg = [];
             let as_of = base + time::Duration::days(400);
             let schedule = fixtures::build_monthly(base, y);
             checks::fixed_bullet(&schedule, base, n as usize, "monthly");
             checks::close(
-                accrued_interest_amount(&schedule, as_of, &cfg)
-                    .expect("valid single accrued query")
-                    .amount(),
+                accrued_interest(
+                    &schedule,
+                    as_of,
+                    finstack_quant_core::currency::Currency::USD,
+                    &cfg,
+                )
+                .expect("valid single accrued query")
+                .amount(),
                 657.534_246_575_342_4,
                 1e-7,
             );
             b.iter(|| {
                 black_box(
-                    accrued_interest_amount(
+                    accrued_interest(
                         black_box(&schedule),
                         black_box(as_of),
+                        finstack_quant_core::currency::Currency::USD,
                         black_box(&cfg),
                     )
                     .expect("valid single accrued query")
@@ -598,7 +650,7 @@ fn bench_accrued_per_exercise_date(c: &mut Criterion) {
         for (label, rebuild) in [("per_call_rebuild", true), ("prebuilt_index", false)] {
             group.bench_with_input(BenchmarkId::new(label, n), &years, |b, &y| {
                 let base = fixtures::base_date();
-                let cfg = AccrualConfig::default();
+                let cfg = [];
                 let schedule = fixtures::build_monthly(base, y);
                 checks::fixed_bullet(&schedule, base, n as usize, "monthly");
                 let exercise_dates: Vec<Date> = (0..n)
@@ -606,19 +658,29 @@ fn bench_accrued_per_exercise_date(c: &mut Criterion) {
                     .collect();
                 assert_eq!(exercise_dates.len(), n as usize);
                 assert!(exercise_dates.windows(2).all(|pair| pair[0] < pair[1]));
-                let index = AccrualIndex::build(&schedule, &cfg).expect("valid accrual index");
+                let index = AccrualIndex::build(
+                    &schedule,
+                    finstack_quant_core::currency::Currency::USD,
+                    &cfg,
+                )
+                .expect("valid accrual index");
                 let expected: Vec<(Date, f64)> =
                     serde_json::from_str(include_str!("data/accrued.json")).unwrap();
                 assert!(expected.len() >= exercise_dates.len());
                 for (&date, (reference_date, expected)) in exercise_dates.iter().zip(expected) {
                     assert_eq!(date, reference_date);
                     let actual = if rebuild {
-                        accrued_interest_amount(&schedule, date, &cfg)
-                            .expect("valid accrued query")
-                            .amount()
+                        accrued_interest(
+                            &schedule,
+                            date,
+                            finstack_quant_core::currency::Currency::USD,
+                            &cfg,
+                        )
+                        .expect("valid accrued query")
+                        .amount()
                     } else {
                         index
-                            .accrued_at(date)
+                            .get_accrued(date)
                             .expect("valid indexed accrued query")
                             .amount()
                     };
@@ -629,9 +691,10 @@ fn bench_accrued_per_exercise_date(c: &mut Criterion) {
                     b.iter(|| {
                         for &date in &exercise_dates {
                             black_box(
-                                accrued_interest_amount(
+                                accrued_interest(
                                     black_box(&schedule),
                                     black_box(date),
+                                    finstack_quant_core::currency::Currency::USD,
                                     black_box(&cfg),
                                 )
                                 .expect("valid accrued query")
@@ -642,13 +705,17 @@ fn bench_accrued_per_exercise_date(c: &mut Criterion) {
                 } else {
                     b.iter(|| {
                         // One reusable index is deliberately prepared inside each operation.
-                        let index = AccrualIndex::build(black_box(&schedule), black_box(&cfg))
-                            .expect("valid accrual index");
+                        let index = AccrualIndex::build(
+                            black_box(&schedule),
+                            finstack_quant_core::currency::Currency::USD,
+                            black_box(&cfg),
+                        )
+                        .expect("valid accrual index");
 
                         for &date in &exercise_dates {
                             black_box(
                                 index
-                                    .accrued_at(black_box(date))
+                                    .get_accrued(black_box(date))
                                     .expect("valid indexed accrued query")
                                     .amount(),
                             );
@@ -670,15 +737,20 @@ fn bench_accrual_index_build(c: &mut Criterion) {
         group.throughput(Throughput::Elements(n));
         group.bench_with_input(BenchmarkId::from_parameter(n), &years, |b, &y| {
             let base = fixtures::base_date();
-            let cfg = AccrualConfig::default();
+            let cfg = [];
             let schedule = fixtures::build_monthly(base, y);
             checks::fixed_bullet(&schedule, base, n as usize, "monthly");
-            let index = AccrualIndex::build(&schedule, &cfg).expect("valid accrual index");
+            let index = AccrualIndex::build(
+                &schedule,
+                finstack_quant_core::currency::Currency::USD,
+                &cfg,
+            )
+            .expect("valid accrual index");
             assert_eq!(index.get_currency(), Currency::USD);
             let probe = base + time::Duration::days(400);
             checks::close(
                 index
-                    .accrued_at(probe)
+                    .get_accrued(probe)
                     .expect("valid indexed probe")
                     .amount(),
                 657.534_246_575_342_4,
@@ -687,8 +759,12 @@ fn bench_accrual_index_build(c: &mut Criterion) {
             drop(index);
             b.iter(|| {
                 black_box(
-                    AccrualIndex::build(black_box(&schedule), black_box(&cfg))
-                        .expect("valid accrual index"),
+                    AccrualIndex::build(
+                        black_box(&schedule),
+                        finstack_quant_core::currency::Currency::USD,
+                        black_box(&cfg),
+                    )
+                    .expect("valid accrual index"),
                 )
             });
         });
@@ -696,7 +772,7 @@ fn bench_accrual_index_build(c: &mut Criterion) {
     group.finish();
 }
 
-/// Pure cached `AccrualIndex::accrued_at` query sweep (index built outside timing).
+/// Pure cached `AccrualIndex::get_accrued` query sweep (index built outside timing).
 fn bench_accrual_cached_query(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_accrual_cached_query");
 
@@ -705,7 +781,7 @@ fn bench_accrual_cached_query(c: &mut Criterion) {
         group.throughput(Throughput::Elements(n));
         group.bench_with_input(BenchmarkId::from_parameter(n), &years, |b, &y| {
             let base = fixtures::base_date();
-            let cfg = AccrualConfig::default();
+            let cfg = [];
             let schedule = fixtures::build_monthly(base, y);
             checks::fixed_bullet(&schedule, base, n as usize, "monthly");
             let exercise_dates: Vec<Date> = (0..n)
@@ -713,20 +789,28 @@ fn bench_accrual_cached_query(c: &mut Criterion) {
                 .collect();
             assert_eq!(exercise_dates.len(), n as usize);
             assert!(exercise_dates.windows(2).all(|pair| pair[0] < pair[1]));
-            let index = AccrualIndex::build(&schedule, &cfg).expect("valid accrual index");
+            let index = AccrualIndex::build(
+                &schedule,
+                finstack_quant_core::currency::Currency::USD,
+                &cfg,
+            )
+            .expect("valid accrual index");
             let expected: Vec<(Date, f64)> =
                 serde_json::from_str(include_str!("data/accrued.json")).unwrap();
             assert!(expected.len() >= exercise_dates.len());
             for (&date, (reference_date, expected)) in exercise_dates.iter().zip(expected) {
                 assert_eq!(date, reference_date);
-                let actual = index.accrued_at(date).expect("valid cached query").amount();
+                let actual = index
+                    .get_accrued(date)
+                    .expect("valid cached query")
+                    .amount();
                 checks::close(actual, expected, 1e-7);
             }
             b.iter(|| {
                 for &date in black_box(&exercise_dates) {
                     black_box(
                         black_box(&index)
-                            .accrued_at(black_box(date))
+                            .get_accrued(black_box(date))
                             .expect("valid cached query")
                             .amount(),
                     );
@@ -951,26 +1035,20 @@ fn bench_to_table_and_from_rows_scaling(c: &mut Criterion) {
                 .collect();
             rows.reverse();
             assert!(!rows.windows(2).all(|w| w[0].date <= w[1].date));
-            let notional = schedule.get_notional().clone();
-            let day_count = schedule.get_day_count();
+            let notional = schedule.get_opening().copied();
+
             let meta = schedule.get_meta().clone();
-            let rebuilt =
-                CashFlowSchedule::from_rows(&rows, notional.clone(), day_count, meta.clone())
-                    .expect("valid from_rows");
+            let rebuilt = CashFlowSchedule::from_rows(&rows, notional, meta.clone())
+                .expect("valid from_rows");
             rebuilt.validate().expect("valid rebuilt schedule");
             assert_eq!(rebuilt.get_flows(), schedule.get_flows());
             drop((rebuilt, schedule));
             b.iter_batched(
-                || (notional.clone(), meta.clone()),
+                || (notional, meta.clone()),
                 |(n, m)| {
                     black_box(
-                        CashFlowSchedule::from_rows(
-                            black_box(&rows),
-                            black_box(n),
-                            black_box(day_count),
-                            black_box(m),
-                        )
-                        .expect("valid from_rows"),
+                        CashFlowSchedule::from_rows(black_box(&rows), black_box(n), black_box(m))
+                            .expect("valid from_rows"),
                     )
                 },
                 BatchSize::LargeInput,

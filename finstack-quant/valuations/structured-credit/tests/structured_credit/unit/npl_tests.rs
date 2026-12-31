@@ -74,7 +74,9 @@ fn npl_deal(spec: LiquidationSpec) -> StructuredCredit {
             100.0,
             TrancheSeniority::Senior,
             usd(50_000_000.0),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity(),
         )
         .expect("A"),
@@ -84,7 +86,9 @@ fn npl_deal(spec: LiquidationSpec) -> StructuredCredit {
             50.0,
             TrancheSeniority::Equity,
             usd(50_000_000.0),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity(),
         )
         .expect("E"),
@@ -260,7 +264,7 @@ fn liquidation_terms_are_validated() {
 fn resolution_proceeds_are_released_on_the_resolution_date_from_origination() {
     let deal = npl_deal(workout());
     assert!(
-        deal.credit_model.recovery_spec.recovery_lag >= 12,
+        deal.credit_model.recovery_spec.get_lag_months() >= 12,
         "the fixture keeps the registry recovery lag"
     );
     let run = deal.run_simulation(&market(), close()).expect("run");

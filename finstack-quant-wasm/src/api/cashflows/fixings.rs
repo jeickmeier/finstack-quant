@@ -1,40 +1,30 @@
-//! Materialization of projected fixings across a market roll.
+//! Explicit hypothetical fixing materialization.
 
-use super::schedule::schedules_arg;
 use crate::api::core::market_context::JsMarketContext;
 use crate::utils::to_js_err;
-use crate::utils::wire::js_date;
+use crate::utils::wire::js_wire;
+use finstack_quant_cashflows::fixings::ProjectedFixing;
+use finstack_quant_core::dates::Date;
 use wasm_bindgen::prelude::*;
 
-/// Materialize the reset observations crossed by a realized-forward market roll.
+/// Materialize selected hypothetical observations in a copy of the frozen market.
 ///
-/// A projected observation enters the market when its scheduled benchmark
-/// publication crosses the selected cutoffs. Each index uses its own release
-/// lag and calendar. Existing exact-date observations take precedence.
-///
-/// @param market - `MarketContext` handle of the pre-roll market; it is not modified.
-/// @param schedules - Schedules projected on `market` at `oldDate`: `CashFlowSchedule` handles, canonical JSON strings or plain objects.
-/// @param oldDate - ISO-8601 date of the opening cutoff. Its published-fixing markers identify the indices already released that day.
-/// @param newDate - ISO-8601 closing date on or after oldDate. The roll carries each benchmark's pre-release or post-release phase to this date.
-/// @returns A new `MarketContext` handle with the crossed fixings materialized; release it with free().
-/// @throws If the window runs backward, a fixing-series identifier is malformed, a crossed projection is unavailable or non-finite, or two schedules project the same index and date differently (kind `validation`).
+/// @param market - Opening market with explicitly configured fixing series and sampling policies.
+/// @param required - Exact unprefixed index identifiers paired with contractual ISO observation dates.
+/// @param projections - Raw finite pre-roll quotes for the selected keys, excluding coupon adjustments.
+/// @returns An independent market retaining hypothetical history separately from published observations. Release it with free().
+/// @throws If a series or required observation is missing, an index or date is invalid, or projections conflict or were not requested.
 #[wasm_bindgen(js_name = materializeFixings)]
 pub fn materialize_fixings(
     market: &JsMarketContext,
-    #[wasm_bindgen(unchecked_param_type = "readonly (CashFlowSchedule | JsonInput)[]")]
-    schedules: JsValue,
-    #[wasm_bindgen(js_name = "oldDate", unchecked_param_type = "string")] old_date: JsValue,
-    #[wasm_bindgen(js_name = "newDate", unchecked_param_type = "string")] new_date: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly (readonly [string, string])[]")]
+    required: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly generated.cashflows.ProjectedFixing[]")]
+    projections: JsValue,
 ) -> Result<JsMarketContext, JsValue> {
-    let schedules = schedules_arg(&schedules, "schedules")?;
-    finstack_quant_cashflows::fixings::materialize_fixings(
-        market.inner(),
-        schedules
-            .iter()
-            .flat_map(|schedule| &schedule.get_meta().projected_fixings),
-        js_date(&old_date, "oldDate")?,
-        js_date(&new_date, "newDate")?,
-    )
-    .map(JsMarketContext::from_inner)
-    .map_err(to_js_err)
+    let required: Vec<(String, Date)> = js_wire(&required, "required")?;
+    let projections: Vec<ProjectedFixing> = js_wire(&projections, "projections")?;
+    finstack_quant_cashflows::fixings::materialize_fixings(market.inner(), &required, &projections)
+        .map(JsMarketContext::from_inner)
+        .map_err(to_js_err)
 }

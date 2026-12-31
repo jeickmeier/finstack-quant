@@ -1,13 +1,13 @@
 # CASHFLOWS-005 — Parent-coupon amounts and cash/PIK allocation
 
 - Decision status: **Accepted — complete parent-coupon cash/PIK package, 2026-11-08; the PIK residual rule in clauses 7 and 14 superseded by the owner decision of 2026-12-22 ([amendment](#amendment-2026-12-22-bounded-capitalized-interest))**.
-- Implementation status: **Observed; reconciliation pending**, scoped below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact/rational/date-policy examples and read-only amount/context/host/consumer reviews are reported below; they do not qualify production execution or contractual coupon suitability.
+- **Implemented** in the parent coupon evaluator, emission, replay and coupon specifications, including the 12-place capitalization amendment.
+- **Validation** covers the Rust production regressions listed under [Evidence](#evidence). This record makes no claim of full host parity or suitability for every contractual coupon.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice and scope
 
-The observed implementation computes coupon amounts on each constant-economic-balance interval, with cash and PIK components emitted separately. Fixed coupons use checked Decimal multiplication; floating settlement uses finite-checked f64. The accepted whole-parent calculation/allocation rules are below, with observed behavior retained separately. Fixed-rate step selection belongs to [CASHFLOWS-002](02-program-compilation.md), floating rates to [CASHFLOWS-006](06-floating-rate-projection.md), and overnight increments to [CASHFLOWS-007](07-overnight-compounding.md).
+Fixed, term and overnight coupons settle once per contractual period. Changes in economic principal determine contributions to that parent amount. Cash settles on the payment date and nonzero PIK increases principal at the accrual end. Fixed-rate step selection belongs to [CASHFLOWS-002](02-program-compilation.md), floating rates to [CASHFLOWS-006](06-floating-rate-projection.md), and overnight increments to [CASHFLOWS-007](07-overnight-compounding.md).
 
 ## Amendment 2026-12-22: bounded capitalized interest
 
@@ -32,9 +32,8 @@ cases that follow from it.
 2. **Scale and mode.** Round it once, half-even, to 12 decimal places of the
    major currency unit, when it is posted. This is a storage bound, not
    contractual rounding: the ban on implicit cents and tolerances still holds.
-   The unit is one posted PIK row. The accepted target is one row per parent
-   coupon; until that is reconciled, a balance change inside a coupon posts one
-   rounded row per balance interval.
+   The unit is a parent coupon. Internal balance changes do not produce
+   separate rounded PIK postings.
 3. **Cash takes the remainder.** For a split coupon C, PIK is the rounded share
    and cash is exactly C - PIK, so cash + PIK = C still holds exactly. When a
    fixed payment or a sculpted schedule defers part of a coupon, the cash left is
@@ -61,12 +60,9 @@ cases that follow from it.
 | 0.00000000001 at 8%, one 30/360 quarter | The coupon is 2e-13. All PIK posts no row; a half split pays 2e-13 in cash. |
 | Two annual 7% coupons deferred in full into a balloon of 100 | 87.343872827322, then 93.457943925235, then 100.000000000001. |
 
-The internal-contribution example below, which allocates `2e-28`, illustrates the
-superseded rule: that coupon now posts no PIK row and pays `2e-28` in cash.
-
 ## Accepted decision: parent-coupon accrual, exact splits and capitalization
 
-Accepted on **2026-11-08** after complete whole-record review. Runtime/caller/host/schema reconciliation and independent qualification remain pending.
+Accepted on **2026-11-08** after complete whole-record review.
 Inherit accepted [001's original periods/context and composite metadata rules](01-schedule-periods.md#accepted-decision-contractual-periods-calendars-and-day-count-context),
 [002's explicit windows and settlement selection](02-program-compilation.md#accepted-decision-coupon-and-payment-program-compilation),
 [003's dated history and economic phases](03-principal-and-emission-order.md#accepted-decision-dated-opening-principal-signed-cash-and-atomic-event-phases),
@@ -134,7 +130,7 @@ restores the complete parent amount and allocates cash/PIK once.
    manufacture index/rate zero or excuse invalid active inputs. Projection or
    annualization that separately needs a positive denominator remains006/007's
    supported-domain decision and must fail when unavailable. Do not insert the
-   current overnight (0,0) rates simply because a segment's weight is zero.
+   overnight (0,0) rates simply because a segment's weight is zero.
 
 5. **Restore Money once from the complete parent calculation.** Fixed annual
    decimal rate r stays exact; for fixed/term contributions calculate the exact
@@ -153,9 +149,8 @@ restores the complete parent amount and allocates cash/PIK once.
    exact admitted sum; internal products/contributions need not individually fit
    Money if the final sum does. Exact zero cancellation is valid; final overflow
    or nonzero-to-zero underflow errors. No per-piece monetary restoration or
-   binary64 amount sum. The required fused evaluator is reconciliation work,
-   using existing numerical dependencies/one core authority, not an existing
-   qualified helper or a new public arbitrary-precision mode.
+   binary64 amount sum. The evaluator uses bounded exact rational intermediates and
+   restores the final monetary result through the same rounding profile.
 
 6. **Keep one independent exact split fraction.** Retain explicit Cash, Pik and
    Split, but Split stores only exact Decimal cash_fraction c in [0,1]; derive
@@ -167,18 +162,14 @@ restores the complete parent amount and allocates cash/PIK once.
    Explicit settlement selection and removal of Cash defaults are inherited002,
    including unused/shadowed payload validation before allowed omission.
 
-7. **Allocate the stored parent total once, with an explicit residual rule**
-   (residual direction and PIK underflow superseded by the
-   [2026-12-22 amendment](#amendment-2026-12-22-bounded-capitalized-interest)).
-   For stored C compute cash=Q(C*c) once under core012, then PIK=exact(C-cash).
-   At c=0/1 preserve the exact endpoints. Require exact cash+PIK=C, currency and
-   sign-consistent allocations; an unrepresentable required residual errors.
-   Cash receives bounded computational rounding and PIK its exact residual;
-   do not independently round both economic shares or promise separately nearest
-   PIK rounding. For C!=0, every strictly positive selected share must have a
-   nonzero allocated amount: a cash transform underflow or a positive PIK share
-   lost to a zero residual errors. Exact C=0 and zero-share endpoints are valid.
-   This is a specified numerical allocation, not a penny-rounding repair.
+7. **Allocate the stored total once under the
+   [2026-12-22 amendment](#amendment-2026-12-22-bounded-capitalized-interest).**
+   For stored amount C and selected cash fraction c, round the exact product
+   C × (1 − c) once at the posting scale. When cash is enabled, its amount
+   is the exact difference between C and the posted PIK. Require the residual
+   to fit and preserve the positive cash share for positive C. Cash-only
+   coupons retain C. PIK-only coupons retain C on the parent and post the
+   rounded amount. A PIK amount rounded to zero creates no posting.
 
 8. **Require nonnegative generated PIK per original parent coupon.** Use the
    SAME rule for fixed, step-selected, term and overnight coupons: after complete
@@ -191,24 +182,21 @@ restores the complete parent amount and allocates cash/PIK once.
    Core015/003's explicit signed PIK corrections remain supported separately;
    they do not silently authorize a different generated-coupon policy.
 
-9. **Emit enabled parent components faithfully, including exact zeros.** An
-   enabled cash share emits one cash row at the actual parent payment date;
-   positive means received and negative paid under0044. An enabled PIK share
-   emits one noncash row with amount EXACTLY zero and principal_delta equal to
-   its admitted PIK amount. A strictly zero share emits no corresponding row.
-   Enabled zero-total cash/PIK components retain their parent identity and
-   truthful zero metadata; do not drop a selected PIK-only zero coupon or use
-   a display threshold. Fixed cash uses Fixed or the ORIGINAL parent's Stub
-   classification; floating cash uses core015 Floating, not FloatReset.
-   Balance/nominal/rate subdivisions never create stub labels or cash principal
-   fields. Do not put capitalized interest in settlement amount.
+9. **Emit one row per enabled cash settlement and nonzero PIK posting.** Cash
+   is dated at actual payment. Positive cash is received and negative cash
+   paid under 0044. Keep enabled zero cash rows. Each posted PIK row has
+   exactly zero cash and an explicit principal delta. A zero-total or subscale
+   PIK coupon retains its original identity and contributions on the parent.
+   Fixed cash uses Fixed or the original parent's Stub classification.
+   Floating cash uses the core Floating kind. Internal subdivisions never
+   create stub labels or cash principal fields.
 
 10. **Keep capitalization at the actual whole-parent end.** PIK date and
     principal_date both equal parent actual accrual end, independently of its
     cash settlement date. All coupons ending there use pre-end history before
     their admitted PIK effects enter003's exact stock-changing phase, ahead of
-    explicit principal/amortization/redemption. Hand exact principal effects to
-    that phase, including zero; remove f64 PIK totals and positive-only dropping.
+    explicit principal/amortization/redemption. Hand the exact admitted
+    principal effect to that phase, including zero.
     No capitalization at internal nominal/balance cuts and no intra-parent
     interest-on-new-PIK. Payment-date capitalization, election-dependent rates
     and different contractual timing need their actual owner workflow; neither
@@ -255,8 +243,8 @@ restores the complete parent amount and allocates cash/PIK once.
     (precision of capitalized interest superseded by the
     [2026-12-22 amendment](#amendment-2026-12-22-bounded-capitalized-interest)).
     Inherit core012/004 precision authority. Preserve sub-minor-unit amounts,
-    the stated once-per-parent/once-per-cash computational rounding stages and
-    exact PIK residual. Do not apply currency/display scale, generic monetary
+    the stated once-per-parent restoration and once-per-posting computational
+    rounding stages, and the exact cash residual. Do not apply currency/display scale, generic monetary
     tolerance, automatic financial mode, fractional normalization or an epsilon
     floor to coupon/PIK eligibility. Contracts needing settlement-unit rounding
     and corresponding principal allocation need an owner-qualified explicit
@@ -315,22 +303,6 @@ restores the complete parent amount and allocates cash/PIK once.
     relevant. Bounded examples below support accepted definitions, not executed
     production, all-market applicability or a universal accuracy certificate.
 
-## Observed algorithm and conventions — not the accepted target
-
-1. Find balance at accrual start from the last history entry on/before start, otherwise use the supplied fallback. Split only at actual balance changes strictly before accrual end; same-balance date entries do not split coupons.
-2. For each `[s,e)` segment compute contractual day-count fraction `α(s,e)` with the parent period's calendar, frequency, reference coupon and terminal context. This is not a generic actual-day weighting approximation. ACT/365L preserves the full-period 365/366 denominator.
-3. Fixed total is `C = B × r × α`, with checked Decimal products before f64 output. `r` is an annual decimal rate. Classify fixed cash as Stub only when the original full period is irregular; balance subdivisions do not independently create stubs.
-4. Resolve Cash to `(cash,pik)=(1,0)`, Pik to `(0,1)`, or explicit Split. Each Decimal fraction must lie in `[0,1]`, and their sum must differ from one by no more than `1e-9`; fractions are not renormalized.
-5. Emit cash whenever cash fraction is positive, including zero and negative cash amounts. Fixed cash uses Fixed/Stub; floating cash uses FloatReset and carries reset date. Amount is `C × cash_fraction`.
-6. PIK is excluded from settlement cash but increases principal at the parent period's economic end, independently of payment date. Fixed negative PIK segment amounts are rejected. Floating segments may be signed when allocating bounds; the **net PIK for the whole period** must be finite and nonnegative. Nonzero signed PIK rows all carry the same final economic capitalization boundary.
-7. Store per-flow accrual start/end, day count, calendar, nominal reference period, terminal flag, rate, accrual factor and, for floating rows, raw index rate. These fields drive later accrued interest and balance replay; they are not reconstructed from payment dates when present.
-
-## Observed selection, failures and rationale
-
-Coupon split is explicit or cash by default; a payment program can override it. The builder adds aggregate positive PIK before explicit principal movements and amortization. Negative cash coupon rates are supported; de-capitalizing a net PIK coupon is not. Overflow or nonfinite settlement results fail. Source comments justify segmenting by economic principal changes rather than adjusted payment dates.
-
-`CouponType::split_parts` accepts sum error up to `1e-9`, while `CompiledFloatingCoupon::compile_with_nominal_dates` requires `1e-12`. A split accepted for a fixed coupon can fail for a floating coupon without economic changes.
-
 ## Alternatives and ownership limits
 
 The accepted package selects parent-prefix weights instead of the observed direct
@@ -344,30 +316,27 @@ their applicable operator rather than infer conformity from this record.
 
 ## Independent reference examples
 
-Read-only source/context/API/consumer reviews and bounded independent
-Fraction/Decimal/date-policy examples on2026-11-08 checked these accepted targets,
-without production helpers:
+The original 2026-11-08 review used independent rational and date-policy
+examples. These outcomes incorporate the 2026-12-22 amendment.
 
-- US30/360,29January→28February2025, split at31January: direct subperiod counts
-  are2+28=30 while the full parent count is29. The selected prefixes give weights
-  2/360 and27/360. With annual rate0.36 and principal100→101 at the cut, exact
-  mathematical amount is0.2+2.727=2.927; the observed direct-slice operator gives
-  3.028. Constant100 remains2.9 under the prefix partition, before the declared
-  model-to-Decimal/computational rounding. OneOne weights are1 then0, explicitly.
-- Complete contribution sum [3,3,3,3,-10]×1e-28 is2e-28. Allocating once at
-  c=0.5 gives cash1e-28/PIK1e-28; independently rounded piece allocations can
-  incorrectly produce a negative PIK net. Internal signed pieces remain retained.
-- Stored C=3e-28,c=0.5 gives cash2e-28 and PIK1e-28, conserving3e-28. C=1e-28,
-  c=0.5 errors on cash underflow; c=0.9 errors because the positive PIK share
-  would disappear into zero residual. C=0 and c=0/1 remain valid endpoint cases.
-- C=10^28+1,c=1e-28 gives bounded cash1+1e-28 but an unrepresentable exact PIK
-  residual10^28-1e-28; error without independent residual rounding. A complete
-  signed product sum can succeed despite an unrepresentable individual product;
-  final true nonzero-to-zero or out-of-range C still errors.
-- Negative internal contributions with positive parent C can support positive
-  PIK; a negative parent C with a positive PIK share fails, even if another parent
-  has offsetting PIK. Cash-only negative C remains signed cash. Enabled zero
-  cash/PIK rows remain distinct, with PIK amount0/delta0/date=parent economic end.
+- For US 30/360 from 29 January to 28 February 2025 with a cut on 31 January,
+  two independently started periods count 2 and 28 days. The parent counts
+  29 days, so cumulative prefixes assign 2/360 and 27/360. At an annual rate
+  of 0.36 with principal rising from 100 to 101, the exact mathematical amount
+  before model admission is 2.927. Constant principal of 100 gives 2.9.
+  OneOne assigns weights of 1 and 0 to the same intervals.
+- Signed contributions of [3, 3, 3, 3, −10] × 1e-28 total 2e-28. For a half
+  split the amended posting rule pays 2e-28 in cash and suppresses PIK.
+- With a half split of 5e-12, the PIK tie rounds to 2e-12, leaving 3e-12 in cash.
+  With a 1% cash share of 1e-12, the rounded PIK amount would remove the
+  entire cash share, so the allocation fails.
+- A product twice the maximum Decimal amount scaled by a half year fits
+  exactly. A final result above the range or a nonzero 5e-29 tie that would
+  round to zero fails.
+- Signed cash-only coupons remain valid. A negative parent with any PIK
+  share fails even if a different parent has enough positive interest to
+  offset it. An enabled zero cash share amount retains its cash row.
+  PIK that rounds to zero has no posting.
 
 These are small exact/admitted-number and date-policy checks. They do not execute
 production schedules or establish exact real day-count/model inputs, every
@@ -383,13 +352,9 @@ its expressly stated product-qualification boundary.
 
 ## Evidence
 
-- [balance_segments](../../../../finstack-quant/cashflows/src/builder/emission/balances.rs), [coupon emission](../../../../finstack-quant/cashflows/src/builder/emission/coupons.rs), [CouponType](../../../../finstack-quant/cashflows/src/builder/specs/coupon.rs), [compiled settlement](../../../../finstack-quant/cashflows/src/builder/floating_replay.rs).
-- Inspected formula/regression evidence: `bounded_split_pik_capitalizes_net_coupon_on_one_contractual_boundary` in [compiler_regressions.rs](../../../../finstack-quant/cashflows/tests/cashflows/builder/compiler_regressions.rs), which explicitly expects a negative segment and nonnegative net PIK. Located `b14_midperiod_draw_accrues_from_its_event_date` and ACT/365L balance-segment cases in [audit_regressions.rs](../../../../finstack-quant/cashflows/tests/cashflows/audit_regressions.rs).
-- General convention pointers: [ISDA 2006](../../../REFERENCES.md#isda-2006-definitions), [ICMA](../../../REFERENCES.md#icma-rule-book). Independent accuracy/provenance evidence for the complete split-PIK lifecycle was not located.
-- Consumer/API inspection includes [schedule accrued interest](../../../../finstack-quant/cashflows/src/accrual.rs), [Python coupon factories](../../../../finstack-quant-py/src/bindings/cashflows/builder/specs/coupon.rs), [term-loan split selection](../../../../finstack-quant/valuations/fixed-income/src/term_loan/types.rs), [structured-credit PIK consumption](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows.rs) and [statement period flows](../../../../finstack-quant/statements/src/capital_structure/period_flows.rs).
-- Production tests/builds/generators were not run. The whole-parent fused amount evaluator, exact shared split/state, original-parent provenance and consumer reconciliation remain implementation work; the complete package is accepted, with runtime reconciliation and independent qualification pending.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).
+- [Coupon emission](../../../../finstack-quant/cashflows/src/builder/emission/coupons.rs) uses [economic balance intervals](../../../../finstack-quant/cashflows/src/builder/emission/balances.rs), [one complete amount and allocation](../../../../finstack-quant/cashflows/src/builder/coupon_amount.rs) and [retained parent calculations](../../../../finstack-quant/cashflows/src/builder/coupon_calculation.rs). [Compiled replay](../../../../finstack-quant/cashflows/src/builder/floating_replay.rs) uses the same monetary boundary.
+- [Coupon specifications](../../../../finstack-quant/cashflows/src/builder/specs/coupon.rs) store one exact cash share. [Python](../../../../finstack-quant-py/src/bindings/cashflows/builder/specs/coupon.rs) and [WASM](../../../../finstack-quant-wasm/src/api/cashflows/specs.rs) call the Rust constructor and getters.
+- The scoped cashflows test run passed `thirty_360_parent_prefixes_and_one_split_posting` and `bounded_split_pik_capitalizes_net_coupon_on_one_contractual_boundary` in [compiler regressions](../../../../finstack-quant/cashflows/tests/cashflows/builder/compiler_regressions.rs). These check parent-prefix allocation, payment versus capitalization dates and signed overnight contributions.
+- [Amount tests](../../../../finstack-quant/cashflows/src/builder/coupon_amount.rs) passed for complete-product overflow and underflow, half-even ties, suppressed subscale PIK, signed cash and rejection of a disappearing positive cash share. The cash-leg reversal regression also passed with unchanged quote and opposite signed parent total and settlement.
+- [Audit regressions](../../../../finstack-quant/cashflows/tests/cashflows/audit_regressions.rs) passed for a midperiod draw, OneOne and the full ACT/365L denominator. These examples test the stated conventions on specific contracts.
+- Consumers include [schedule accrued interest](../../../../finstack-quant/cashflows/src/accrual/engine.rs), [term-loan split selection](../../../../finstack-quant/valuations/fixed-income/src/term_loan/types.rs), [structured-credit PIK](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows/schedule.rs) and [statement period flows](../../../../finstack-quant/statements/src/capital_structure/period_flows.rs).

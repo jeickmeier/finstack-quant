@@ -647,14 +647,12 @@ impl MetricContext {
         })
     }
 
-    /// The context market with every coupon fixing the canonical schedule
-    /// projected in `[as_of, horizon]` added as an exact-date `FIXING:`
-    /// observation at its as-of projection, for repricing at `horizon` with
-    /// the market held fixed.
+    /// The context market with opening projections realized as hypothetical
+    /// exact observations when their publication phases cross by `horizon`.
     ///
     /// Observations already published at the opening retain their recorded values.
-    /// Crossed releases use opening projections even if the input series contains
-    /// later observations. Theta rolls the returned market's curves. Carry
+    /// Preloaded future releases at those keys are excluded from the opening snapshot.
+    /// Theta rolls the returned market's curves. Carry
     /// decomposition and iterative breakeven reprice on its opening curves.
     ///
     /// # Arguments
@@ -666,12 +664,12 @@ impl MetricContext {
     ///
     /// Returns an error when the schedule cannot be built or a crossed
     /// fixing has no finite as-of projection (see
-    /// `finstack_quant_cashflows::fixings::project_fixings`).
+    /// `finstack_quant_cashflows::fixings::roll_valuation_fixings`).
     pub fn fixings_held_market(&self, horizon: Date) -> finstack_quant_core::Result<MarketContext> {
-        let observations = self
-            .instrument
-            .projected_fixing_observations(&self.curves, self.as_of)?;
-        finstack_quant_cashflows::fixings::project_fixings(
+        let observations =
+            self.instrument
+                .projected_fixing_observations(&self.curves, self.as_of, horizon)?;
+        finstack_quant_cashflows::fixings::roll_valuation_fixings(
             &self.curves,
             &observations,
             self.as_of,

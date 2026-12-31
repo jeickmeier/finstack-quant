@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.core.dates import BusinessDayConvention, DayCount, StubKind, Tenor
+from finstack_quant.core.dates import BusinessDayConvention, DayCount, GridMode, StubKind, Tenor
 
 class PrincipalExchange(_FactoryOnly):
     """
@@ -24,7 +24,7 @@ class PrincipalExchange(_FactoryOnly):
     NONE: PrincipalExchange
     """Do not emit issue or redemption ``CFKind.NOTIONAL`` flows."""
     INITIAL_AND_FINAL: PrincipalExchange
-    """Emit issue funding and maturity redemption (default)."""
+    """Emit issue funding and maturity redemption."""
 
     def __reduce__(self) -> tuple[object, tuple[type[PrincipalExchange], str]]:
         """Return the reconstruction callable and its arguments for pickle.
@@ -33,46 +33,6 @@ class PrincipalExchange(_FactoryOnly):
         -------
         tuple[object, tuple[type[PrincipalExchange], str]]
             ``getattr``, followed by ``PrincipalExchange`` and the name of this variant's class constant.
-        """
-        ...
-
-class RollRule(_FactoryOnly):
-    """
-    Roll-date rule applied when generating schedule anchors.
-
-    Immutable, hashable enum-style type with one class attribute per
-    Rust variant (``NONE``, ``IMM``). ``IMM`` is a roll convention on the
-    schedule's own frequency and stub rule and does not support end-of-month
-    rolling. There is no generic CDS grid: a CDS product selects its own
-    date regime. Schedule construction checks these convention combinations.
-
-    Examples
-    --------
-    >>> from finstack_quant.cashflows.builder import RollRule
-    >>> RollRule.NONE != RollRule.IMM
-    True
-    """
-
-    NONE: RollRule
-    """Plain tenor stepping from the schedule boundaries (default)."""
-    IMM: RollRule
-    """IMM roll convention: third Wednesdays of Mar/Jun/Sep/Dec at the frequency.
-
-    Regular periods run between IMM dates one frequency apart; the frequency
-    must be a whole number of quarters, and the stub rule picks forward or
-    backward generation. The contractual start and maturity are kept, so an
-    off-grid date produces a stub. A horizon with no interior IMM date
-    produces one stub over the full horizon. ACT/ACT ICMA is rejected because
-    this third-Wednesday grid has no supported nominal reference grid.
-    """
-
-    def __reduce__(self) -> tuple[object, tuple[type[RollRule], str]]:
-        """Return the reconstruction callable and its arguments for pickle.
-
-        Returns
-        -------
-        tuple[object, tuple[type[RollRule], str]]
-            ``getattr``, followed by ``RollRule`` and the name of this variant's class constant.
         """
         ...
 
@@ -87,6 +47,9 @@ class ScheduleParams:
     >>> from finstack_quant.cashflows.builder import ScheduleParams
     >>> from finstack_quant.core.dates import Tenor
     >>> params = ScheduleParams(
+    ...     stub="short_front",
+    ...     grid="natural",
+    ...     adjust_accrual_dates=False,
     ...     frequency=Tenor.parse("6M"),
     ...     day_count="30_360",
     ...     calendar_id="usny",
@@ -101,53 +64,38 @@ class ScheduleParams:
         *,
         frequency: Tenor,
         day_count: DayCount | str,
-        calendar_id: str,
         business_day_convention: BusinessDayConvention | str,
-        stub: StubKind | str = "short_front",
-        end_of_month: bool = False,
+        stub: StubKind | str,
+        grid: GridMode | str,
+        adjust_accrual_dates: bool,
+        calendar_id: str | None = None,
         payment_lag_days: int = 0,
-        adjust_accrual_dates: bool = False,
-        roll_rule: RollRule | str = "none",
     ) -> None:
         """
-        Construct schedule-generation parameters from keyword-only fields.
-
-        Rust reads the keywords as the ``ScheduleParams`` wire struct: it
-        supplies the defaults below and rejects an unknown keyword. Each
-        field takes its wire value or the typed wrapper.
+        Validate a complete set of contractual schedule conventions.
 
         Parameters
         ----------
         frequency : Tenor
-            Accrual and payment frequency (e.g. ``Tenor.parse("3M")``). With
-            IMM it must be a whole number of quarters.
+            Positive nominal coupon interval. Quarterly IMM requires a
+            multiple of three months.
         day_count : DayCount | str
-            Day-count convention for accrual year fractions. ACT_ACT_ISMA
-            (ACT/ACT ICMA) rejects the IMM third-Wednesday grid at schedule
-            construction.
-        calendar_id : str
-            Holiday calendar id (``"weekends_only"`` for weekend-only
-            rolling).
+            Basis for accrual year fractions. ACT/ACT ICMA requires a
+            regular interval dividing twelve months.
         business_day_convention : BusinessDayConvention | str
-            Payment-date rolling convention applied using the selected holiday calendar.
+            Payment adjustment applied before the business-day lag.
         stub : StubKind | str
-            Stub rule (default ``"short_front"``); IMM honours it. For a plain ACT/ACT ICMA grid, short-front
-            and long-front anchor regular periods on maturity; other rules
-            anchor them on the start date.
-        end_of_month : bool
-            Preserve end-of-month rolling (default ``False``). IMM rejects
-            True at schedule construction. A plain ACT/ACT ICMA grid
-            requires its regular anchor, selected by *stub*, to be month-end;
-            the opposite endpoint may be irregular.
-        payment_lag_days : int
-            Nonnegative payment lag in business days (default ``0``).
+            Choose which end carries the irregular period and its length.
+        grid : GridMode | str
+            Anchor dates using "natural", "end_of_month" or "quarterly_imm".
         adjust_accrual_dates : bool
-            Roll accrual boundaries with *business_day_convention*, i.e. swap/ISDA convention
-            (default ``False``, bond convention).
-        roll_rule : RollRule | str
-            IMM anchor grid or none (default ``"none"``); see :class:`RollRule`.
-            Grid compatibility is checked when building the schedule, after
-            its start and maturity dates are known.
+            Apply the payment adjustment to accrual boundaries when true.
+        calendar_id : str | None
+            Registered holiday calendar, including "weekends_only".
+            Required for adjustment, positive payment lag or Bus/252.
+            Otherwise omission selects no calendar.
+        payment_lag_days : int
+            Nonnegative additional business days after adjustment, default zero.
 
         Raises
         ------
@@ -164,6 +112,9 @@ class ScheduleParams:
         >>> from finstack_quant.cashflows.builder import ScheduleParams
         >>> from finstack_quant.core.dates import DayCount, Tenor
         >>> params = ScheduleParams(
+        ...     stub="short_front",
+        ...     grid="natural",
+        ...     adjust_accrual_dates=False,
         ...     frequency=Tenor.parse("3M"),
         ...     day_count=DayCount.ACT_360,
         ...     calendar_id="weekends_only",
@@ -208,14 +159,14 @@ class ScheduleParams:
         ...
 
     @property
-    def calendar_id(self) -> str:
+    def calendar_id(self) -> str | None:
         """
         Holiday calendar identifier.
 
         Returns
         -------
-        str
-            The calendar id used together with the business-day convention.
+        str | None
+            The selected calendar identifier, or None when omitted.
 
         Notes
         -----
@@ -232,22 +183,6 @@ class ScheduleParams:
         -------
         int
             Business days added after the adjusted accrual end date.
-
-        Notes
-        -----
-        This accessor does not raise; it returns the stored value.
-        """
-        ...
-
-    @property
-    def end_of_month(self) -> bool:
-        """
-        Whether end-of-month rolling is preserved.
-
-        Returns
-        -------
-        bool
-            ``True`` when schedule generation preserves end-of-month dates.
 
         Notes
         -----
@@ -306,14 +241,14 @@ class ScheduleParams:
         ...
 
     @property
-    def roll_rule(self) -> RollRule:
+    def grid(self) -> GridMode:
         """
-        Roll-date rule (IMM grid or none).
+        Return the contractual anchor rule for nominal coupon dates.
 
         Returns
         -------
-        RollRule
-            Roll-date rule (IMM grid or none).
+        GridMode
+            Natural, month-end or quarterly IMM date generation.
 
         Notes
         -----
@@ -323,22 +258,25 @@ class ScheduleParams:
 
     def validate(self) -> None:
         """
-        Fail-fast validation: known calendar id and non-negative payment lag.
+        Check frequency, grid, calendar and lag before dates are supplied.
 
-        This check does not validate the accrual grid. Schedule construction
-        checks IMM, end-of-month and ACT/ACT ICMA compatibility using the
-        actual start and maturity dates.
+        Contract start and maturity determine the remaining anchor checks
+        when building the schedule.
 
         Raises
         ------
         ValueError
-            If ``calendar_id`` is unknown or ``payment_lag_days`` is negative.
+            If the calendar is missing when required or unknown, the lag
+            is negative or the frequency is incompatible with the grid or day count.
 
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import ScheduleParams
         >>> from finstack_quant.core.dates import Tenor
         >>> params = ScheduleParams(
+        ...     stub="short_front",
+        ...     grid="natural",
+        ...     adjust_accrual_dates=False,
         ...     frequency=Tenor.parse("6M"),
         ...     day_count="30_360",
         ...     calendar_id="usny",
@@ -367,6 +305,9 @@ class ScheduleParams:
         >>> from finstack_quant.cashflows.builder import ScheduleParams
         >>> from finstack_quant.core.dates import Tenor
         >>> params = ScheduleParams(
+        ...     stub="short_front",
+        ...     grid="natural",
+        ...     adjust_accrual_dates=False,
         ...     frequency=Tenor.parse("3M"),
         ...     day_count="act_360",
         ...     calendar_id="weekends_only",
@@ -402,6 +343,9 @@ class ScheduleParams:
         >>> from finstack_quant.cashflows.builder import ScheduleParams
         >>> from finstack_quant.core.dates import Tenor
         >>> params = ScheduleParams(
+        ...     stub="short_front",
+        ...     grid="natural",
+        ...     adjust_accrual_dates=False,
         ...     frequency=Tenor.parse("3M"),
         ...     day_count="act_360",
         ...     calendar_id="weekends_only",

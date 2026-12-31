@@ -40,7 +40,9 @@ fn create_single_tranche() -> TrancheStructure {
         100.0,
         finstack_quant_valuations_core::results::structured_credit::TrancheSeniority::Senior,
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         Date::from_calendar_date(2030, Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -163,7 +165,7 @@ fn per_type_constructors_set_expected_assumptions() {
         assert_eq!(sc.deal_type, deal_type);
         assert_eq!(sc.frequency, expected_frequency);
         assert_eq!(sc.quote_compounding, expected_compounding);
-        assert!((sc.credit_model.default_spec.mdr(1).unwrap() - expected_mdr).abs() < 1e-12);
+        assert!((sc.credit_model.default_spec.mdr(1, None).unwrap() - expected_mdr).abs() < 1e-12);
     }
 }
 
@@ -196,9 +198,9 @@ fn clo_registry_profile_is_the_single_source_of_clo_defaults() {
     )
     .expect("valid structured-credit dates");
     assert!(
-        clo.credit_model.recovery_spec.rate >= 0.55,
+        clo.credit_model.recovery_spec.get_rate(1).unwrap() >= 0.55,
         "senior secured loans recover at least 55%: {}",
-        clo.credit_model.recovery_spec.rate
+        clo.credit_model.recovery_spec.get_rate(1).unwrap()
     );
     assert_eq!(
         clo.credit_model.prepayment_spec,
@@ -211,7 +213,7 @@ fn clo_registry_profile_is_the_single_source_of_clo_defaults() {
     );
     assert_eq!(
         clo.credit_model.recovery_spec,
-        finstack_quant_cashflows::builder::RecoveryModelSpec::with_lag(0.60, 12)
+        finstack_quant_cashflows::builder::RecoveryModelSpec::constant(0.60, 12)
             .expect("valid recovery")
     );
 }
@@ -279,15 +281,15 @@ fn test_default_spec_shapes_drive_monthly_rates() {
     .expect("valid structured-credit dates");
 
     sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12).expect("valid model");
-    let cdr_rate = sc.credit_model.default_spec.mdr(1).unwrap();
+    let cdr_rate = sc.credit_model.default_spec.mdr(1, None).unwrap();
     assert!((cdr_rate - 0.010_596_241_035_319).abs() < 1e-12);
 
-    sc.credit_model.default_spec = DefaultModelSpec::sda(1.5).expect("valid model");
+    sc.credit_model.default_spec = DefaultModelSpec::sda_age(1.5).expect("valid model");
 
     // At 150% SDA the plateau and mid-decline CDRs are 0.9% and
     // 0.4725%. Compare their monthly equivalents calculated offline.
-    let plateau = sc.credit_model.default_spec.mdr(31).unwrap();
-    let decline = sc.credit_model.default_spec.mdr(90).unwrap();
+    let plateau = sc.credit_model.default_spec.mdr(31, None).unwrap();
+    let decline = sc.credit_model.default_spec.mdr(90, None).unwrap();
     assert!((plateau - 0.000_753_111_656_632).abs() < 1e-12);
     assert!((decline - 0.000_394_605_297_878).abs() < 1e-12);
 }

@@ -542,7 +542,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lsmc_result.schema.json",
-      "bytes": 162443,
+      "bytes": 156882,
       "kind": "output",
       "path": "schemas/models/1/lsmc_result.schema.json",
       "summary": "Least-squares Monte Carlo price estimate and fitted exercise diagnostics.",
@@ -623,7 +623,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/monte_carlo_result.schema.json",
-      "bytes": 157977,
+      "bytes": 152416,
       "kind": "output",
       "path": "schemas/models/1/monte_carlo_result.schema.json",
       "summary": "Monte Carlo pricing result with optional captured paths.",
@@ -695,7 +695,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/path_dataset.schema.json",
-      "bytes": 137977,
+      "bytes": 132416,
       "kind": "output",
       "path": "schemas/models/1/path_dataset.schema.json",
       "summary": "Actual priced trajectories and associated economic data.",
@@ -767,7 +767,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/pricing_capture.schema.json",
-      "bytes": 151706,
+      "bytes": 146145,
       "kind": "output",
       "path": "schemas/models/1/pricing_capture.schema.json",
       "summary": "Complete base-price diagnostics or capture failure.",
@@ -947,7 +947,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/stochastic_default_spec.schema.json",
-      "bytes": 15648,
+      "bytes": 12245,
       "kind": "input",
       "path": "schemas/models/1/stochastic_default_spec.schema.json",
       "summary": "Stochastic default model specification.",
@@ -956,7 +956,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/stochastic_prepay_spec.schema.json",
-      "bytes": 12141,
+      "bytes": 8827,
       "kind": "input",
       "path": "schemas/models/1/stochastic_prepay_spec.schema.json",
       "summary": "Stochastic prepayment model specification.",

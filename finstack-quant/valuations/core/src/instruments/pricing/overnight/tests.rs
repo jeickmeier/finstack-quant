@@ -277,7 +277,9 @@ fn assert_discount_identity_fixing_date(
     assert_eq!(projection::EXPOSURE_BUILDS.get(), 1);
     assert_eq!(
         rows,
-        walked.projected_fixings("USD-SOFR").collect::<Vec<_>>()
+        walked
+            .projected_fixings("USD-SOFR", base_date, discount.id().as_str())
+            .expect("model rows")
     );
     assert_eq!(daily.observation_exposures.capacity(), 0);
     assert_eq!(daily.compound_factor, walked.compound_factor);
@@ -539,8 +541,8 @@ fn historical_observation_has_zero_stochastic_exposure() {
     };
     project_overnight_coupon_daily(export, Some(&mut rows)).expect("mixed realized and projected");
     let expected = projection
-        .projected_fixings("USD-SOFR-OIS")
-        .collect::<Vec<_>>();
+        .projected_fixings("USD-SOFR-OIS", as_of, forward.id().as_str())
+        .expect("model rows");
     assert_eq!(rows, expected);
     // Jan 2 is available, but Jan 3 is missing by the later valuation date.
     // A failed coupon must leave the previously exported rows intact.
@@ -908,6 +910,42 @@ fn coupons_meeting_on_a_fixing_holiday_share_its_fixing_by_days() {
         ),
     ];
     for (start, end, compounding, rate, growth, last_fixing) in cases {
+        // Both production paths must independently meet the published-day
+        // fixture. Their product boundary and quote-risk APIs remain distinct.
+        use finstack_quant_cashflows::builder::{
+            OvernightIndexConstraintApplication, OvernightObservationSchedule,
+            OvernightRateConstraints,
+        };
+        let blocks = OvernightObservationSchedule::compile(start, end, compounding, calendar)
+            .expect("cashflow schedule");
+        assert_eq!(
+            blocks
+                .get_observations()
+                .last()
+                .expect("observation")
+                .observation_date,
+            last_fixing
+        );
+        let mut state = blocks
+            .accumulator(
+                360.0,
+                OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+            )
+            .expect("cashflow state");
+        let replay = blocks
+            .advance(&mut state, end, |block| {
+                finstack_quant_core::market_data::fixings::require_fixing_value_exact(
+                    Some(&fixings),
+                    "USD-SOFR",
+                    block.observation_date,
+                )
+            })
+            .expect("historical cashflow replay");
+        assert!(
+            (replay.get_raw_rate().expect("full rate") - rate).abs() < 1e-13,
+            "{start} {compounding:?}"
+        );
+
         let projection = project_overnight_coupon(OvernightCouponProjectionInput {
             published_today: false,
             curve: OvernightProjectionCurve::Forward(&forward),

@@ -15,7 +15,7 @@ use time::macros::date;
 fn floating_rate_spec(forward_curve_id: &str, spread_bp: f64) -> FloatingRateSpec {
     FloatingRateSpec {
         index_id: forward_curve_id.into(),
-        forward_curve_id: CurveId::new(forward_curve_id),
+        forward_curve_id: Some(CurveId::new(forward_curve_id)),
         spread_bp: Decimal::try_from(spread_bp).expect("valid literal"),
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -23,12 +23,10 @@ fn floating_rate_spec(forward_curve_id: &str, spread_bp: f64) -> FloatingRateSpe
         all_in_cap_bp: None,
         all_in_floor_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 2,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     }
@@ -43,7 +41,9 @@ fn test_builder_fixed_rate_facility() {
         .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2028 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 }) // 5%
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        }) // 5%
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -96,7 +96,9 @@ fn test_builder_with_tiered_fees() {
         .drawn(Money::new(0.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.055 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(55, 3),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -142,7 +144,9 @@ fn test_validation_maturity_after_commitment() {
         .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2030 - 01 - 01))
         .maturity(date!(2025 - 01 - 01)) // Before commitment!
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -166,7 +170,9 @@ fn test_validation_drawn_within_commitment() {
         .drawn(Money::new(15_000_000.0, Currency::USD).expect("valid money fixture")) // Over commitment!
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())

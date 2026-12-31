@@ -165,27 +165,37 @@ pub(super) fn formula_fingerprint(model: &FinancialModelSpec) -> u64 {
     hasher.finish()
 }
 
-/// Principal outstanding before the first period: the debt balance, or zero
-/// for a hedge, whose notional sizes coupons but is not borrowing principal.
-pub(super) fn instrument_opening_balance(
+/// Resolve the opening principal and freeze the hedge's signed cash schedule.
+/// A hedge has no debt principal, but its owner must still supply the payout
+/// and identify missing market inputs before the first reporting period.
+pub(super) fn instrument_opening(
     instrument: &dyn finstack_quant_valuations::instruments::Instrument,
     market_ctx: &finstack_quant_core::market_data::context::MarketContext,
     as_of: finstack_quant_core::dates::Date,
     period_start: finstack_quant_core::dates::Date,
-) -> Result<finstack_quant_core::money::Money> {
+) -> Result<(
+    finstack_quant_core::money::Money,
+    Option<finstack_quant_cashflows::builder::CashFlowSchedule>,
+)> {
     if crate::capital_structure::period_flows::is_debt_kind(instrument.key())? {
-        capital_structure_runtime::resolve_opening_balance(
+        let balance = capital_structure_runtime::resolve_opening_balance(
             instrument,
             market_ctx,
             as_of,
             period_start,
-        )
+        )?;
+        Ok((balance, None))
     } else {
         let schedule = instrument.raw_cashflow_schedule(market_ctx, as_of)?;
-        Ok(finstack_quant_core::money::Money::from((
-            0_i64,
-            schedule.get_notional().initial.currency(),
-        )))
+        let notional = instrument.notional()?.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "hedge currency requires instrument notional".into(),
+            )
+        })?;
+        Ok((
+            finstack_quant_core::money::Money::zero(notional.currency()),
+            Some(schedule),
+        ))
     }
 }
 

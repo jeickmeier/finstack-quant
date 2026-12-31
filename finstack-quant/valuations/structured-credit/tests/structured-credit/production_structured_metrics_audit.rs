@@ -289,7 +289,12 @@ fn production_structured_metrics_credit_model_risks_move_pv() {
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.18).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.03).expect("valid model");
-    deal.credit_model.recovery_spec.rate = 0.55;
+    deal.credit_model.recovery_spec =
+        finstack_quant_cashflows::builder::RecoveryModelSpec::constant(
+            0.55,
+            deal.credit_model.recovery_spec.get_lag_months(),
+        )
+        .expect("valid recovery");
     let result = deal
         .price_with_metrics(
             &market,
@@ -315,7 +320,6 @@ fn production_structured_metrics_discount_margin_settles_clean_price_at_quote_da
     use finstack_quant_cashflows::builder::FloatingRateSpec;
     use finstack_quant_cashflows::builder::RateSpec;
     use finstack_quant_core::{
-        dates::Tenor,
         market_data::{scalars::ScalarTimeSeries, term_structures::ForwardCurve},
         types::CurveId,
     };
@@ -327,7 +331,7 @@ fn production_structured_metrics_discount_margin_settles_clean_price_at_quote_da
     deal.quote_settlement_date = Some(settlement);
     deal.tranches.tranches[0].coupon = RateSpec::Floating(FloatingRateSpec {
         index_id: "SOFR-3M".into(),
-        forward_curve_id: CurveId::new("SOFR-3M"),
+        forward_curve_id: Some(CurveId::new("SOFR-3M")),
         spread_bp: dec!(100),
         gearing: dec!(1),
         gearing_includes_spread: true,
@@ -335,12 +339,10 @@ fn production_structured_metrics_discount_margin_settles_clean_price_at_quote_da
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 0,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     });

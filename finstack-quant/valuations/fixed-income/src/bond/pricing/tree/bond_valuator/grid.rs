@@ -74,7 +74,15 @@ impl BondValuator {
     ///
     /// Returns `Err` if the bond's calendar ID is not registered.
     pub(crate) fn exercise_settlement(bond: &Bond, contract_date: Date) -> Result<Date> {
-        let calendar = calendar_by_id_strict(bond.cashflow_spec.schedule().calendar_id.as_str())?;
+        let calendar = calendar_by_id_strict(
+            bond.cashflow_spec
+                .schedule()
+                .get_calendar_id()
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation("a payment calendar is required".into())
+                })?
+                .as_str(),
+        )?;
         adjust(contract_date, BusinessDayConvention::Following, calendar)
     }
 

@@ -24,22 +24,26 @@ const SWITCH = '2026-01-15';
 const MATURITY = '2027-01-15';
 const usd = (amount) => ({ amount, currency: 'USD' });
 const schedule = {
-  coupon_type: 'cash',
   frequency: { count: 6, unit: 'months' },
   day_count: '30_360',
   business_day_convention: 'following',
   calendar_id: 'weekends_only',
   stub: 'none',
-  end_of_month: false,
+  grid: 'natural',
+  adjust_accrual_dates: false,
   payment_lag_days: 0,
 };
-const fixed = (rate) => ({ ...schedule, rate });
+const fixed = (rate) => ({ schedule, coupon_type: 'cash', rate });
 
 /** Build a USD 1m two-year schedule from `terms`, read it with `read` and free it. */
 function withSchedule(terms, read) {
   const builder = cashflows.CashFlowSchedule.builder();
   try {
-    const built = terms(builder.principal(usd('1000000'), ISSUE, MATURITY)).build();
+    const built = terms(
+      builder
+        .principal(usd('1000000'), ISSUE, ISSUE, MATURITY)
+        .principalExchange('initial_and_final')
+    ).build();
     try {
       return read(built);
     } finally {
@@ -51,25 +55,27 @@ function withSchedule(terms, read) {
 }
 
 const contracts = {
-  'builder.fixed_bond': (b) => b.fixedCf(fixed('0.06')),
+  'builder.fixed_bond': (b) => b.amortization('none').fixedCf(fixed('0.06')),
   'builder.step_up': (b) =>
-    b.stepUpCf({
-      ...schedule,
+    b.amortization('none').stepUpCf({
+      schedule,
+      coupon_type: 'cash',
       initial_rate: '0.05',
       step_schedule: [[SWITCH, '0.07']],
     }),
   'builder.windows_and_pik_program': (b) =>
     b
+      .amortization('none')
       .addFixedWindow(ISSUE, SWITCH, fixed('0.04'))
       .addFixedWindow(SWITCH, MATURITY, fixed('0.08'))
-      .paymentSplitProgram([
+      .paymentSplitsUntil([
         [SWITCH, 'pik'],
-        [MATURITY, { split: { cash_fraction: '0.5', pik_fraction: '0.5' } }],
+        [MATURITY, { split: { cash_fraction: '0.5' } }],
       ]),
-  'builder.payment_window': (b) => b.fixedCf(fixed('0.06')).addPaymentWindow(ISSUE, SWITCH, 'pik'),
+  'builder.payment_window': (b) =>
+    b.amortization('none').fixedCf(fixed('0.06')).addPaymentWindow(ISSUE, SWITCH, 'pik'),
   'builder.amortizing_with_fee_and_event': (b) =>
     b
-      .principalExchange('initial_and_final')
       .amortization({ linear_to: { final_notional: usd('400000') } })
       .fixedCf(fixed('0.06'))
       .fee({ fixed: { date: '2025-07-15', amount: usd('2500') } })
@@ -77,6 +83,7 @@ const contracts = {
         date: '2025-10-15',
         payment_date: '2025-10-17',
         delta: usd('-100000'),
+        cash: usd('100000'),
         kind: 'amortization',
       }),
 };
@@ -95,33 +102,54 @@ for (const [name, terms] of Object.entries(contracts)) {
   });
 }
 
+function addFirstPrepayment(builder) {
+  return builder
+    .amortization({
+      custom_principal: { items: [['2025-07-15', usd('250000')]] },
+    })
+    .addPrincipalEvent({
+      date: '2025-04-15',
+      payment_date: '2025-04-17',
+      kind: 'pre_payment',
+      delta: usd('-100000'),
+      cash: usd('100000'),
+      application_order: 'forward_order',
+    });
+}
+
 test('prepayments reduce later principal', () => {
   const flows = withSchedule(
     (b) =>
-      b
-        .amortization({
-          custom_principal: { items: [['2025-07-15', usd('250000')]] },
-        })
-        .addPrincipalEvent({
-          date: '2025-04-15',
-          payment_date: '2025-04-17',
-          kind: 'pre_payment',
-          delta: usd('-100000'),
-          application_order: 'forward_order',
-        })
-        .addPrincipalEvent({
-          date: '2025-10-15',
-          payment_date: '2025-10-17',
-          kind: 'pre_payment',
-          delta: usd('-900000'),
-          settlement_cash: usd('900000'),
-          cap_to_outstanding: true,
-        }),
+      addFirstPrepayment(b).addPrincipalEvent({
+        date: '2025-10-15',
+        payment_date: '2025-10-17',
+        kind: 'pre_payment',
+        delta: usd('-750000'),
+        cash: usd('750000'),
+      }),
     (built) => JSON.parse(built.toJson()).flows
   );
   assert.deepEqual(
     flows.map((f) => [f.kind, f.principal_date, f.date, f.principal_delta.amount, f.amount.amount]),
     references.prepayments
+  );
+});
+
+test('oversized prepayments are rejected', () => {
+  assert.throws(
+    () =>
+      withSchedule(
+        (b) =>
+          addFirstPrepayment(b).addPrincipalEvent({
+            date: '2025-10-15',
+            payment_date: '2025-10-17',
+            kind: 'pre_payment',
+            delta: usd('-900000'),
+            cash: usd('900000'),
+          }),
+        (built) => built.toJson()
+      ),
+    { kind: 'validation', message: /outstanding balance negative/ }
   );
 });
 
@@ -132,14 +160,14 @@ test('calendar-year ladder of the fixed bond', () => {
   assert.deepEqual(ladder, references.ladder);
 });
 
-const flatRecovery = cashflows.recoveryModelSpecWithLag(0.4, 6);
+const flatRecovery = cashflows.recoveryModelSpecConstant(0.4, 6);
 const rateTables = {
   mdr: {
     months: [1, 12, 31, 90],
     rate: cashflows.defaultModelSpecMdr,
     models: [
       cashflows.defaultModelSpecConstantCdr(0.03),
-      cashflows.defaultModelSpecSda(1.5),
+      cashflows.defaultModelSpecSdaAge(1.5),
       cashflows.defaultModelSpecConstantCdr(0.02),
       cashflows.defaultModelSpecVector(new Float64Array([0.01, 0.02, 0.04])),
       cashflows.defaultModelSpecCumulativeLoss([0.5, 1.5, 2.0], 0.4),
@@ -153,18 +181,15 @@ const rateTables = {
       cashflows.prepaymentModelSpecConstantCpr(0.06),
       cashflows.prepaymentModelSpecPsa(1.5),
       cashflows.prepaymentModelSpecPsa(1.0),
-      cashflows.prepaymentModelSpecCmbsWithLockout(60, 0.1),
+      cashflows.prepaymentModelSpecLockout(60, 0.1),
       cashflows.prepaymentModelSpecAbs(0.015),
       cashflows.prepaymentModelSpecVector([0.02, 0.05, 0.08]),
     ],
   },
   recovery_rate: {
     months: [1, 2, 3, 12],
-    rate: cashflows.recoveryModelSpecRecoveryRate,
-    models: [
-      flatRecovery,
-      cashflows.recoveryModelSpecWithSeverityVector(flatRecovery, [0.7, 0.6, 0.55]),
-    ],
+    rate: cashflows.recoveryModelSpecGetRate,
+    models: [flatRecovery, cashflows.recoveryModelSpecVector([0.7, 0.6, 0.55], 6)],
   },
 };
 
@@ -174,7 +199,12 @@ for (const [field, { months, rate, models }] of Object.entries(rateTables)) {
     for (const [i, model] of models.entries()) {
       assert.equal(months.length, references[field][i].length);
       for (const [j, month] of months.entries()) {
-        const actual = rate(model, month);
+        const capacities = {
+          4: [1, 0.95, 0.95, 0.95],
+          5: [1, 0.98625, 0.94, 0.9],
+        };
+        const actual =
+          field === 'mdr' ? rate(model, month, capacities[i]?.[j] ?? null) : rate(model, month);
         const expected = references[field][i][j];
         assert.ok(
           Math.abs(actual - expected) < references.rate_abs_tol,

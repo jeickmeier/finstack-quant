@@ -189,13 +189,16 @@ fn extract_discount_curve_map(dict: &Bound<'_, PyDict>) -> PyResult<HashMap<Curr
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._cashflows", "aggregate_full_cashflows")]
 #[pyfunction]
-#[pyo3(signature = (portfolio, market, allow_partial=None))]
+#[pyo3(signature = (portfolio, market, cutoff, include_cutoff, allow_partial=None))]
 fn aggregate_full_cashflows(
     py: Python<'_>,
     portfolio: PyRef<'_, PyPortfolio>,
     market: PyRef<'_, PyMarketContext>,
+    cutoff: &Bound<'_, PyAny>,
+    include_cutoff: bool,
     allow_partial: Option<bool>,
 ) -> PyResult<PyPortfolioCashflows> {
+    let cutoff = py_to_date(cutoff)?;
     let portfolio = &portfolio.inner;
     let market = &market.inner;
     let mut options = finstack_quant_portfolio::cashflows::CashflowAggregationOptions::default();
@@ -205,7 +208,11 @@ fn aggregate_full_cashflows(
     let cashflows = py
         .detach(|| {
             finstack_quant_portfolio::cashflows::aggregate_full_cashflows(
-                portfolio, market, &options,
+                portfolio,
+                market,
+                cutoff,
+                include_cutoff,
+                &options,
             )
         })
         .map_err(portfolio_to_py)?;

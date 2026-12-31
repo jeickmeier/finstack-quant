@@ -72,6 +72,7 @@
         "floating": {
           "all_in_cap_bp": null,
           "all_in_floor_bp": null,
+          "compounding": "simple",
           "fixing_calendar_id": null,
           "forward_curve_id": "USD-SOFR-3M",
           "gearing": "1",
@@ -79,10 +80,6 @@
           "index_cap_bp": null,
           "index_floor_bp": "0",
           "index_id": "USD-SOFR-3M",
-          "reset_frequency": {
-            "count": 3,
-            "unit": "months"
-          },
           "reset_lag_days": 2,
           "spread_bp": "250"
         }

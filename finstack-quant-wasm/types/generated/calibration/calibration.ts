@@ -55,6 +55,7 @@ export type {
   PiecewiseConstantCurve,
   PiecewiseLinearAdjustment,
   PriceCurveKind,
+  ProjectedFixing,
   RateCalibrationCurveRole,
   RateCalibrationExecution,
   RateCalibrationMethod,
@@ -662,6 +663,10 @@ export type MarketDatum =
        */
       interpolation: _common.SeriesInterpolation;
       kind: "fixing_series";
+      /**
+       * Hypothetical observations are disjoint from published observations.
+       */
+      model_fixings?: _common.ProjectedFixing[];
       /**
        * Observations as (date, value) pairs
        */

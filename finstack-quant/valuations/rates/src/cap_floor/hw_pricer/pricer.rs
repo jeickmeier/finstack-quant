@@ -187,7 +187,7 @@ impl CapFloorHullWhitePricer {
         let mut total_pv = 0.0;
 
         for period in &periods {
-            if period.payment_date <= as_of {
+            if period.get_payment_date() <= as_of {
                 continue;
             }
             let resolved_inputs = resolve_optioned_caplet_inputs(cap_floor, period, market, as_of)?;
@@ -270,7 +270,7 @@ impl CapFloorHullWhitePricer {
                     .year_fraction(as_of, index_end, ctx)?;
                 let t_pay = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
                     as_of,
-                    period.payment_date,
+                    period.get_payment_date(),
                     ctx,
                 )?;
                 let t_start = finstack_quant_core::dates::DayCount::Act365F.year_fraction(

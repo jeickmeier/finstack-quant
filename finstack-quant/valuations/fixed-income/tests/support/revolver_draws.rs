@@ -68,7 +68,7 @@ pub(crate) fn widening_hazard_curve() -> HazardCurve {
 pub(crate) fn floating_spec() -> FloatingRateSpec {
     FloatingRateSpec {
         index_id: "USD-SOFR-3M".into(),
-        forward_curve_id: "USD-SOFR-3M".into(),
+        forward_curve_id: Some("USD-SOFR-3M".into()),
         spread_bp: rust_decimal::Decimal::from(MARGIN_BP),
         gearing: rust_decimal::Decimal::ONE,
         gearing_includes_spread: true,
@@ -76,12 +76,10 @@ pub(crate) fn floating_spec() -> FloatingRateSpec {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 2,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     }

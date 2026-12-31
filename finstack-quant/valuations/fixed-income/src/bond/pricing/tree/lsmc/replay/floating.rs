@@ -3,24 +3,18 @@
 use super::super::build::*;
 use super::super::state::*;
 use finstack_quant_cashflows::builder::{
-    CompiledFloatingCoupon, FloatingCouponEconomics, FloatingCouponPeriod, FloatingRateObservation,
-    observed_index_fixing,
+    BuildPeriodsParams, CompiledFloatingCoupon, TermObservation, build_periods,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::dates::calendar_by_id_strict;
-use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::{Error, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::TemplateInputs;
 
-type FloatingGroups = (BTreeMap<(Date, Date), FloatingBuild>, BTreeSet<usize>);
-
 impl ReplayTemplate {
-    /// Floating coupons re-fixed on the sampled rate path, and the schedule
-    /// indices they replace.
+    /// Select rows to replace, retaining the contractual schedule as sole period authority.
     pub(super) fn build_floating(
         inputs: &TemplateInputs<'_>,
         include_as_of_option_cash: bool,
@@ -28,124 +22,171 @@ impl ReplayTemplate {
         let TemplateInputs {
             tree,
             bond,
-            market,
             as_of,
             times,
             schedule,
             discount,
             final_redemption_date,
+            ..
         } = *inputs;
-        let floating_spec = bond.cashflow_spec.floating_coupon_spec();
-        let (dynamic_groups, dynamic_flow_indices) =
-            Self::group_floating_flows(inputs, floating_spec, include_as_of_option_cash)?;
-
-        let (cash_fraction, pik_fraction) = floating_spec
-            .map(|spec| coupon_fractions(spec.coupon_type))
-            .transpose()?
-            .unwrap_or((0.0, 0.0));
-        let params = floating_spec
-            .map(|spec| {
-                finstack_quant_cashflows::builder::FloatingRateParams::try_from(&spec.rate_spec)
+        let Some(spec) = bond.cashflow_spec.floating_coupon_spec() else {
+            return Ok((Vec::new(), BTreeSet::new()));
+        };
+        let periods = build_periods(BuildPeriodsParams::from_schedule(
+            &spec.schedule,
+            bond.issue_date,
+            bond.maturity,
+            None,
+            None,
+            Some(true),
+        ))?;
+        let mut parents = periods
+            .into_iter()
+            .map(|period| {
+                (
+                    (period.get_accrual_start(), period.get_accrual_end()),
+                    period,
+                )
             })
-            .transpose()?
-            .unwrap_or_default();
-        params.validate()?;
-
-        let mut floating = Vec::with_capacity(dynamic_groups.len());
-        for group in dynamic_groups.into_values() {
-            let reset = required_date(group.reset, "reset")?;
-            let start = required_date(group.start, "accrual start")?;
-            let end = required_date(group.end, "accrual end")?;
-            let payment = required_date(group.payment, "payment")?;
-            let day_count = group.day_count.ok_or_else(|| {
-                Error::Validation("floating coupon is missing day-count metadata".to_string())
-            })?;
-            if !group.accrual.is_finite() || group.accrual <= 0.0 {
-                return Err(Error::Validation(format!(
-                    "Bond '{}' floating coupon {} to {} has invalid accrual factor {}",
-                    bond.id.as_str(),
-                    start,
-                    end,
-                    group.accrual
-                )));
+            .collect::<BTreeMap<_, _>>();
+        let currency = bond.notional.currency();
+        let mut floating = Vec::new();
+        // Composite cash and PIK rows need the original parent's identity. Match
+        // each row once in ledger order, preserving coincident settlements.
+        let mut indices = BTreeSet::new();
+        for (ordinal, (flow, parent)) in schedule
+            .get_flows()
+            .iter()
+            .zip(schedule.get_coupon_parent_indices()?)
+            .enumerate()
+        {
+            if parent.is_none() {
+                continue;
             }
-            let reset_step = exact_grid_step(times, as_of, reset)?;
-            let accrual_start_step = exact_grid_step(times, as_of, start)?;
-            let payment_step = exact_grid_step(times, as_of, payment)?;
-            if accrual_start_step >= payment_step {
-                return Err(Error::Validation(format!(
-                    "Bond '{}' floating coupon accruing {} to {} (paid {}) maps accrual start and payment to step {}; use a daily rates-credit grid through the adjusted payment date",
-                    bond.id.as_str(),
-                    start,
-                    end,
-                    payment,
-                    accrual_start_step
-                )));
-            }
-            let spec = floating_spec.ok_or_else(|| {
-                Error::Internal(
-                    "bond hazard LSMC dynamic floating coupon has no specification".into(),
-                )
-            })?;
-            let base_index_rate = group.base_index_rate.ok_or_else(|| {
-                Error::Validation(format!(
-                    "Bond '{}' floating coupon {} to {} is missing projected_index_rate metadata required by hazard LSMC",
-                    bond.id.as_str(), start, end
-                ))
-            })?;
-            let (rate_model, observation) = if spec
-                .rate_spec
-                .compounding
-                .is_some_and(|method| method.is_overnight())
-            {
-                let (overnight_model, overnight_observation) = build_overnight_coupon(
-                    tree,
-                    market,
-                    discount.as_ref(),
-                    as_of,
-                    times,
-                    (start, end),
-                    spec,
-                )?;
-                (
-                    FloatingRateModel::Overnight(overnight_model),
-                    overnight_observation,
-                )
-            } else {
-                let source = Self::compile_term_rate_source(
-                    inputs,
-                    spec,
-                    (reset, start, end, group.accrual),
-                    reset_step,
-                    base_index_rate,
-                )?;
-                (
-                    FloatingRateModel::Term(source),
-                    FloatingRateObservation::Term { reset_date: reset },
-                )
+            let active = match flow.get_kind() {
+                CFKind::Pik => flow.get_balance_date().is_some_and(|date| date >= as_of),
+                CFKind::Floating => {
+                    flow.get_date() > as_of
+                        || (flow.get_date() == as_of && include_as_of_option_cash)
+                }
+                _ => {
+                    return Err(Error::Validation(
+                        "unexpected row in a floating bond's coupon ledger".into(),
+                    ));
+                }
             };
-            let compiled = CompiledFloatingCoupon::compile(
-                FloatingCouponPeriod {
-                    accrual_start: start,
-                    accrual_end: end,
-                    payment_date: payment,
-                    day_count,
-                    day_count_context: group.day_count_context.ok_or_else(|| {
-                        Error::Internal("floating coupon is missing day-count context".into())
-                    })?,
-                    accrual_factor: group.accrual,
-                },
-                FloatingCouponEconomics {
-                    cash_fraction,
-                    pik_fraction,
-                    rate_params: params.clone(),
-                },
-                observation,
-                group.nominal_dates,
-            )?;
-            if let FloatingRateModel::Overnight(overnight) = &rate_model {
-                Self::validate_overnight_release(bond, spec, overnight, payment, group.has_cash)?;
+            if active {
+                indices.insert(ordinal);
             }
+        }
+        for calculation in &schedule.get_meta().coupon_calculations {
+            let start = calculation.accrual.get_start();
+            let end = calculation.accrual.get_end();
+            let period = parents
+                .remove(&(start, end))
+                .ok_or_else(|| Error::Validation("unmatched floating coupon calculation".into()))?;
+            let payment = period.get_payment_date();
+            if calculation.payment_date != payment
+                || calculation.coupon_type != spec.coupon_type
+                || calculation.floating.is_none()
+            {
+                return Err(Error::Validation(
+                    "floating parent payment or coupon terms disagree with schedule".into(),
+                ));
+            }
+            let pays_cash = !spec.coupon_type.get_cash_fraction().is_zero()
+                && (payment > as_of || (payment == as_of && include_as_of_option_cash));
+            let capitalizes = !spec.coupon_type.get_pik_fraction().is_zero() && end >= as_of;
+            if !pays_cash && !capitalizes {
+                continue;
+            }
+            if calculation.contributions.len() != 1 {
+                let mode = if spec.rate_spec.compounding.is_overnight() {
+                    "overnight"
+                } else {
+                    "term"
+                };
+                return Err(Error::Validation(format!(
+                    "segmented {mode} coupon is unsupported by constant-principal bond replay"
+                )));
+            }
+            if calculation.deferral.is_some() {
+                return Err(Error::Validation(
+                    "bond replay does not support deferred cash interest".into(),
+                ));
+            }
+            if pays_cash && payment <= start {
+                return Err(Error::Validation(
+                    "bond replay cannot pay before post-capture principal is available".into(),
+                ));
+            }
+            let compiled = CompiledFloatingCoupon::compile(
+                period,
+                spec.rate_spec.clone(),
+                spec.coupon_type,
+                currency,
+                calculation.fixing_convention,
+            )?;
+            let accrual_start_step = exact_grid_step(times, as_of, start)?;
+            let payment_step =
+                exact_grid_step(times, as_of, if pays_cash { payment } else { end })?;
+            let effective_end_step = exact_grid_step(times, as_of, end)?;
+            let (rate_model, reset_step, initial_term_rate) =
+                if let Some(blocks) = compiled.get_overnight_schedule() {
+                    let frozen = schedule
+                        .get_meta()
+                        .overnight_coupons
+                        .iter()
+                        .find(|o| {
+                            o.accrual.get_start() == start
+                                && o.accrual.get_end() == end
+                                && o.payment_date == payment
+                                && o.currency == currency
+                        })
+                        .ok_or_else(|| {
+                            Error::Validation(
+                                "missing frozen overnight observations for bond replay".into(),
+                            )
+                        })?;
+                    let overnight = build_overnight_coupon(
+                        tree,
+                        &frozen.observations,
+                        discount.as_ref(),
+                        as_of,
+                        times,
+                        blocks,
+                        spec,
+                    )?;
+                    Self::validate_overnight_release(bond, spec, &overnight, payment, pays_cash)?;
+                    (
+                        FloatingRateModel::Overnight(overnight),
+                        accrual_start_step,
+                        None,
+                    )
+                } else {
+                    let observation = calculation.term.clone().ok_or_else(|| {
+                        Error::Validation("missing term observation on floating parent".into())
+                    })?;
+                    compiled.validate_observation(&observation)?;
+                    if observation.as_of != as_of {
+                        return Err(Error::Validation(
+                            "term observation snapshot differs from replay origin".into(),
+                        ));
+                    }
+                    let reset_step = exact_grid_step(times, as_of, observation.fixing_date)?;
+                    let (source, initial) = if observation.fixing_date <= as_of {
+                        (
+                            ObservedRateSource::Fixed(observation.raw_rate),
+                            Some(observation),
+                        )
+                    } else {
+                        (
+                            Self::compile_term_rate_source(inputs, &observation, reset_step)?,
+                            None,
+                        )
+                    };
+                    (FloatingRateModel::Term(source), reset_step, initial)
+                };
             let initial_notional = (start < as_of)
                 .then(|| {
                     scheduled_outstanding_after(
@@ -156,191 +197,48 @@ impl ReplayTemplate {
                     )
                 })
                 .transpose()?;
-            let initial_term_rate = match &rate_model {
-                FloatingRateModel::Term(ObservedRateSource::Fixed(rate)) if reset <= as_of => {
-                    Some(*rate)
-                }
-                _ => None,
-            };
             floating.push(FloatingCoupon {
                 reset_step,
                 accrual_start_step,
                 payment_step,
-                effective_end_step: if end < as_of {
-                    0
-                } else {
-                    exact_grid_step(times, as_of, end)?
-                },
-                pays_cash: group.has_cash && cash_fraction > 0.0,
-                capitalizes: group.has_pik && pik_fraction > 0.0,
+                effective_end_step,
+                pays_cash,
+                capitalizes,
                 compiled,
                 rate_model,
                 initial_notional,
                 initial_term_rate,
             });
         }
-
-        Ok((floating, dynamic_flow_indices))
-    }
-
-    fn group_floating_flows(
-        inputs: &TemplateInputs<'_>,
-        floating_spec: Option<&finstack_quant_cashflows::builder::FloatingCouponSpec>,
-        include_as_of_option_cash: bool,
-    ) -> Result<FloatingGroups> {
-        let TemplateInputs {
-            tree,
-            bond,
-            market,
-            as_of,
-            times,
-            schedule,
-            discount,
-            ..
-        } = *inputs;
-        // One group per accrual interval: a split coupon's cash row and its
-        // PIK row share the interval, and the PIK row is dated at its
-        // capitalization rather than the cash payment.
-        let mut dynamic_groups = BTreeMap::<(Date, Date), FloatingBuild>::new();
-        let mut dynamic_flow_indices = BTreeSet::new();
-        if let Some(spec) = floating_spec {
-            for (flow_index, flow) in schedule.get_flows().iter().enumerate() {
-                if !matches!(flow.get_kind(), CFKind::Floating | CFKind::Pik) {
-                    continue;
-                }
-                let Some(accrual) = &flow.get_accrual() else {
-                    continue;
-                };
-                let dynamic = flow.get_date() > as_of
-                    || (flow.get_date() == as_of && include_as_of_option_cash);
-                if !dynamic {
-                    if flow.get_kind() == CFKind::Pik
-                        && flow
-                            .get_balance_date()
-                            .is_some_and(|balance| balance >= as_of)
-                        && spec
-                            .rate_spec
-                            .compounding
-                            .is_some_and(|method| method.is_overnight())
-                    {
-                        // Excluding settled cash at or before the origin does
-                        // not make future PIK fixing risk deterministic. Retain
-                        // static PIK only for observed or carry-determined rates.
-                        let (overnight, _) = build_overnight_coupon(
-                            tree,
-                            market,
-                            discount.as_ref(),
-                            as_of,
-                            times,
-                            (accrual.get_start(), accrual.get_end()),
-                            spec,
-                        )?;
-                        if overnight
-                            .sources
-                            .values()
-                            .any(|source| matches!(source, ObservedRateSource::Conditional(_)))
-                        {
-                            return Err(Error::Validation(format!(
-                                "Bond '{}' overnight PIK capitalizing on {} still requires unobserved fixings",
-                                bond.id.as_str(),
-                                flow.get_date(),
-                            )));
-                        }
-                    }
-                    continue;
-                }
-                if accrual.get_projected_index_rate().is_none() {
-                    continue;
-                }
-                let reset = match flow.get_reset_date() {
-                    Some(reset) => reset,
-                    None => contractual_reset_date(accrual.get_start(), spec)?,
-                };
-                let key = (accrual.get_start(), accrual.get_end());
-                let entry = dynamic_groups.entry(key).or_default();
-                entry.reset = Some(reset);
-                entry.start = Some(accrual.get_start());
-                entry.end = Some(accrual.get_end());
-                // The cash row's date is the coupon payment; a PIK-only coupon
-                // has no cash settlement and pays nothing before capitalizing.
-                if flow.get_kind() != CFKind::Pik || entry.payment.is_none() {
-                    entry.payment = Some(flow.get_date());
-                }
-                // Only the shares still ahead of the origin replay: a cash
-                // share settled before it is not paid again at capitalization,
-                // and a capitalized PIK share is not added again.
-                if flow.get_kind() == CFKind::Pik {
-                    entry.has_pik = true;
-                } else {
-                    entry.has_cash = true;
-                }
-                entry.day_count = Some(accrual.get_day_count());
-                entry.nominal_dates = accrual.get_nominal_dates().to_vec();
-                entry.day_count_context = Some(accrual.day_count_context()?);
-                entry.accrual = flow.get_accrual_factor();
-                entry.base_index_rate = accrual.get_projected_index_rate();
-                dynamic_flow_indices.insert(flow_index);
-            }
+        if !parents.is_empty() {
+            return Err(Error::Validation(
+                "missing builder parent for bond replay".into(),
+            ));
         }
-
-        if floating_spec.is_some_and(|spec| {
-            spec.rate_spec
-                .compounding
-                .is_some_and(|method| method.is_overnight())
-        }) {
-            let mut periods_by_payment = BTreeMap::<Date, usize>::new();
-            for payment in dynamic_groups.values().filter_map(|group| group.payment) {
-                *periods_by_payment.entry(payment).or_default() += 1;
-            }
-            if let Some((&payment, _)) = periods_by_payment.iter().find(|(_, count)| **count > 1) {
-                return Err(Error::Validation(format!(
-                    "Bond '{}' segmented overnight coupon paid {} cannot be replayed without its original full-period observation and constraint scope",
-                    bond.id.as_str(),
-                    payment,
-                )));
-            }
-        }
-
-        Ok((dynamic_groups, dynamic_flow_indices))
+        Ok((floating, indices))
     }
 
     fn compile_term_rate_source(
         inputs: &TemplateInputs<'_>,
-        spec: &finstack_quant_cashflows::builder::FloatingCouponSpec,
-        (reset, start, end, accrual): (Date, Date, Date, f64),
+        observation: &TermObservation,
         reset_step: usize,
-        base_index_rate: f64,
     ) -> Result<ObservedRateSource> {
         let TemplateInputs {
             tree,
             bond,
-            market,
             as_of,
             times,
             discount,
             ..
         } = *inputs;
-        let fixing_id = fixing_series_id(spec.rate_spec.index_id.as_str());
-        let fixings = market.get_series(&fixing_id).ok();
-        if let Some(fixing) = observed_index_fixing(
-            reset,
-            fixings,
-            spec.rate_spec.index_id.as_str(),
-            as_of,
-            market.get_fixing_published(spec.rate_spec.index_id.as_str(), as_of),
-        )? {
-            return Ok(ObservedRateSource::Fixed(fixing));
-        }
-        let calendar = calendar_by_id_strict(spec.rate_spec.get_fixing_calendar_id()?)?;
-        let (effective, maturity, index_accrual) =
-            finstack_quant_cashflows::builder::term_index_interval(
-                spec.rate_spec.index_id.as_str(),
-                spec.rate_spec.index_tenor,
-                spec.rate_spec.index_day_count,
-                reset,
-                (start, end, accrual),
-                calendar,
-            )?;
+        let TermObservation {
+            start: effective,
+            end: maturity,
+            fixing_date: reset,
+            alpha: index_accrual,
+            raw_rate: base_index_rate,
+            ..
+        } = *observation;
         let effective_step = exact_grid_step(times, as_of, effective)?;
         let maturity_step = exact_grid_step(times, as_of, maturity)?;
         if effective_step < reset_step || maturity_step <= effective_step {
@@ -374,7 +272,9 @@ impl ReplayTemplate {
         has_cash: bool,
     ) -> Result<()> {
         for (&value_date, source) in &overnight.sources {
-            if matches!(source, ObservedRateSource::Conditional(_)) {
+            if matches!(source, ObservedRateSource::Conditional(_))
+                || overnight.projected.contains(&value_date)
+            {
                 let release = finstack_quant_cashflows::builder::rate_publication_date(
                     spec.rate_spec.index_id.as_str(),
                     value_date,

@@ -6,7 +6,6 @@ import datetime
 from decimal import Decimal
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.core.currency import Currency
 from finstack_quant.core.money import Money
 
 class AmortizationSpec(_FactoryOnly):
@@ -25,7 +24,7 @@ class AmortizationSpec(_FactoryOnly):
     """
 
     NONE: AmortizationSpec
-    """No amortization; principal remains constant until final redemption."""
+    """No scheduled reduction. Draws, PIK, other movements and redemption remain independent."""
 
     @staticmethod
     def linear_to(final_notional: Money) -> AmortizationSpec:
@@ -36,8 +35,8 @@ class AmortizationSpec(_FactoryOnly):
         ----------
         final_notional : Money
             Nonnegative target in the leg currency at the last coupon
-            boundary. Prior draws and capitalized interest can fund a
-            target above the opening balance.
+            boundary, at most the opening principal before any draws.
+            The final installment leaves this balance before redemption.
 
         Returns
         -------
@@ -62,12 +61,12 @@ class AmortizationSpec(_FactoryOnly):
         schedule: list[tuple[datetime.date, Money]],
     ) -> AmortizationSpec:
         """
-        Explicit schedule of remaining principal after each listed date.
+        Principal after scheduled reductions and before any redemption on each listed date.
 
         Parameters
         ----------
         schedule : list[tuple[datetime.date, Money]]
-            Ordered ``(date, remaining_principal_after_date)`` pairs; dates
+            Ordered ``(date, remaining_principal_after_amortization)`` pairs; dates
             must be strictly increasing and targets finite, nonnegative, and
             in the notional currency. A target may exceed an earlier target
             or the initial notional when prior draws or PIK fund it. Building
@@ -100,7 +99,7 @@ class AmortizationSpec(_FactoryOnly):
     @staticmethod
     def percent_of_original_per_period(fraction: Decimal | int | str) -> AmortizationSpec:
         """
-        Repay a fixed share of original principal at each coupon accrual boundary.
+        Repay a fixed share of opening stock before any draws at each coupon accrual boundary.
 
         Parameters
         ----------
@@ -170,8 +169,9 @@ class AmortizationSpec(_FactoryOnly):
         """
         Equal principal installments on coupon accrual boundaries in ``(start, end]``.
 
-        The installment uses outstanding after start-date PIK and principal
-        movements. The final installment clears the live remaining balance.
+        Each installment divides current principal after same-day PIK and
+        other movements by the remaining number of selected boundaries.
+        The final installment clears the live remaining balance.
         Cash settles on each boundary's adjusted, lagged payment date.
 
         Parameters
@@ -538,7 +538,7 @@ class AmortizationSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If a field cannot be represented in JSON (non-finite float).
+            If the rule has invalid amounts, dates or weights, including non-finite weights.
 
         Examples
         --------
@@ -566,8 +566,8 @@ class AmortizationSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the JSON is malformed, carries unknown fields or supplies a
-            per-period fraction other than an exact decimal string in ``[0, 1]``.
+            If the JSON is malformed, carries unknown fields, has invalid
+            amounts, dates or weights, or supplies a per-period fraction other than an exact decimal string in ``[0, 1]``.
 
         Examples
         --------
@@ -596,15 +596,16 @@ class AmortizationSpec(_FactoryOnly):
 
 class Notional:
     """
-    Notional amount with an optional amortization rule.
+    Dated opening balance and explicit amortization rule.
 
     Combines an initial principal amount with an :class:`AmortizationSpec`
     describing how it evolves over the life of the leg.
 
     Examples
     --------
-    >>> from finstack_quant.cashflows.builder import Notional
-    >>> n = Notional.par(1_000_000.0, "USD")
+    >>> from finstack_quant.cashflows.builder import AmortizationSpec, Notional
+    >>> from finstack_quant.core.money import Money
+    >>> n = Notional(Money(1_000_000.0, "USD"), "2025-01-15", AmortizationSpec.NONE)
     >>> n.initial.amount
     1000000.0
     """
@@ -612,7 +613,8 @@ class Notional:
     def __init__(
         self,
         initial: Money,
-        amort: AmortizationSpec | None = None,
+        opening_date: datetime.date | str,
+        amort: AmortizationSpec,
     ) -> None:
         """
         Construct a notional and check its terms independently of future funding.
@@ -621,47 +623,36 @@ class Notional:
         ----------
         initial : Money
             Initial principal amount outstanding at leg inception.
-        amort : AmortizationSpec, optional
-            Amortization rule applied after each period (default: none).
+        opening_date : datetime.date | str
+            Economic date before any same-day principal activity, as a date or ISO date string.
+        amort : AmortizationSpec
+            Scheduled repayment rule. Choose ``AmortizationSpec.NONE`` for no scheduled reductions.
 
         Raises
         ------
+        TypeError
+            If the opening date or rule is omitted, or supplied with an unsupported type.
         ValueError
-            If *initial* is negative or the rule contains invalid amounts,
-            currencies, weights or dates. Schedule construction checks
-            funding on each economic date.
+            If the opening date is invalid, *initial* is negative, or the rule
+            contains invalid amounts, currencies, weights or dates. A linear
+            target cannot exceed the opening balance. Schedule construction
+            checks the live stock on each economic date.
         """
         ...
 
-    @staticmethod
-    def par(amount: float, currency: Currency | str) -> Notional:
+    @property
+    def opening_date(self) -> datetime.date:
         """
-        Plain (non-amortising) notional helper.
-
-        Parameters
-        ----------
-        amount : float
-            Initial principal amount.
-        currency : Currency | str
-            Currency of the notional, as a ``Currency`` instance or ISO
-            4217 code.
+        Economic date of the opening balance.
 
         Returns
         -------
-        Notional
-            A bullet notional with no amortization.
+        datetime.date
+            The date before whose movements the opening balance applies.
 
-        Raises
-        ------
-        ValueError
-            If *currency* is not a valid ISO 4217 code or *amount* is
-            negative, non-finite or outside the supported decimal range.
-
-        Examples
-        --------
-        >>> from finstack_quant.cashflows.builder import Notional
-        >>> Notional.par(1_000_000.0, "USD").initial.amount
-        1000000.0
+        Notes
+        -----
+        This accessor does not raise.
         """
         ...
 
@@ -748,8 +739,9 @@ class Notional:
 
         Examples
         --------
-        >>> from finstack_quant.cashflows.builder import Notional
-        >>> isinstance(Notional.par(1.0, "USD").to_json(), str)
+        >>> from finstack_quant.cashflows.builder import AmortizationSpec, Notional
+        >>> from finstack_quant.core.money import Money
+        >>> isinstance(Notional(Money(1.0, "USD"), "2025-01-15", AmortizationSpec.NONE).to_json(), str)
         True
         """
         ...
@@ -778,8 +770,9 @@ class Notional:
 
         Examples
         --------
-        >>> from finstack_quant.cashflows.builder import Notional
-        >>> value = Notional.par(1.0, "USD")
+        >>> from finstack_quant.cashflows.builder import AmortizationSpec, Notional
+        >>> from finstack_quant.core.money import Money
+        >>> value = Notional(Money(1.0, "USD"), "2025-01-15", AmortizationSpec.NONE)
         >>> Notional.from_json(value.to_json()).to_json() == value.to_json()
         True
         """

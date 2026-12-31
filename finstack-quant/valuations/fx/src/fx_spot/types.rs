@@ -324,19 +324,21 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxSpot {
             .as_ref()
             .map(|id| market.get_discount(id))
             .transpose()?;
-        self.dated_cashflows(market, as_of)?.into_iter().try_fold(
-            Money::from((0_i64, self.quote_currency)),
-            |acc, (date, amount)| {
-                let df = match disc.as_ref() {
-                    Some(curve) => curve.df_between_dates(as_of, date)?,
-                    None => 1.0,
-                };
-                acc.checked_add(Money::from_model_value(
-                    amount.amount() * df,
-                    amount.currency(),
-                )?)
-            },
-        )
+        self.get_settlements(market, as_of, as_of, true)?
+            .into_iter()
+            .try_fold(
+                Money::from((0_i64, self.quote_currency)),
+                |acc, (date, amount)| {
+                    let df = match disc.as_ref() {
+                        Some(curve) => curve.df_between_dates(as_of, date)?,
+                        None => 1.0,
+                    };
+                    acc.checked_add(Money::from_model_value(
+                        amount.amount() * df,
+                        amount.currency(),
+                    )?)
+                },
+            )
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
@@ -354,10 +356,9 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxSpot {
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         self.validate_economics()?;
         let settle_date = self.effective_settlement_date(as_of)?;
-        let notional_hint = Some(self.notional.abs());
 
         if crate::market_inputs::event_has_occurred(settle_date, as_of) {
-            return crate::market_inputs::settled_schedule(notional_hint);
+            return crate::market_inputs::settled_schedule();
         }
 
         let flows = {
@@ -374,7 +375,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxSpot {
             vec![(settle_date, value)]
         };
 
-        let schedule = finstack_quant_cashflows::schedule_from_classified_flows(
+        let schedule = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows
                 .into_iter()
                 .map(
@@ -397,17 +398,10 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxSpot {
                     },
                 )
                 .collect::<finstack_quant_core::Result<Vec<_>>>()?,
-            finstack_quant_core::dates::DayCount::Act365F,
-            // Standard for FX spot
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint,
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    untracked_principal: true,
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
-                    ..Default::default()
-                },
-            },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
         )?;
         Ok(schedule)
     }

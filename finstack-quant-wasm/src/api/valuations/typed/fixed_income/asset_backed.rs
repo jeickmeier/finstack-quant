@@ -259,7 +259,7 @@ setters!(JsAssetBackedFacilityBuilder, "AssetBackedFacilityBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         borrowing_base_rules as borrowingBaseRules: "generated.valuations.AssetBackedFacility['borrowing_base_rules']" => from_js_json,
         /// Set the facility coupon.
-        /// @param value - `RateSpec` plain object or JSON string: `{"fixed": {"rate": 0.06}}` for a fixed all-in rate (`0.06` = 6%) or `{"floating": {...}}` with a `FloatingRateSpec`.
+        /// @param value - `RateSpec` plain object or JSON string: `{"fixed": {"rate": "0.06"}}` for a fixed all-in rate (`0.06` = 6%) or `{"floating": {...}}` with a `FloatingRateSpec`.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         rate as rate: "generated.valuations.AssetBackedFacility['rate']" => from_js_json,

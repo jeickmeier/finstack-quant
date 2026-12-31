@@ -25,21 +25,27 @@ impl ReplayTemplate {
             .map(|entry| entry.date)
             .or_else(|| self.step_dates.get(step).copied().flatten())
             .unwrap_or(bond.maturity);
-        let accrued = self.accrued_state(representative_date, floating)?;
+        // Bookend checkpoints without a live exercise do not require an
+        // early-termination payoff. Only exercise nodes use these regressors.
+        let accrued = if self.exercise[step].is_empty() {
+            (0., 0.)
+        } else {
+            self.accrued_state(representative_date, floating)?
+        };
         let mut locked_coupon = 0.0;
         for (id, coupon) in self.floating.iter().enumerate() {
             if matches!(&coupon.rate_model, FloatingRateModel::Term(_))
                 && coupon.reset_step <= step
                 && step < coupon.payment_step.max(coupon.effective_end_step)
-                && floating[id].notional().is_some()
-                && floating[id].term_index_rate().is_some()
+                && floating[id].get_notional().is_some()
+                && floating[id].get_term_observation().is_some()
             {
-                let settlement = coupon.compiled.settle(&floating[id])?;
+                let settlement = coupon.compiled.get_settlement(&floating[id])?;
                 if step < coupon.payment_step {
-                    locked_coupon += settlement.cash_amount;
+                    locked_coupon += settlement.cash_amount.amount();
                 }
                 if step < coupon.effective_end_step {
-                    locked_coupon += settlement.pik_amount;
+                    locked_coupon += settlement.pik_delta.amount();
                 }
             }
         }
@@ -48,7 +54,8 @@ impl ReplayTemplate {
             redemption_outstanding += self.static_redemption_pik;
             for (id, coupon) in self.floating.iter().enumerate() {
                 if coupon.payment_step <= step && step < coupon.effective_end_step {
-                    redemption_outstanding += coupon.settlement(&floating[id], path)?.pik_amount;
+                    redemption_outstanding +=
+                        coupon.settlement(&floating[id], path)?.pik_delta.amount();
                 }
             }
         }
@@ -307,20 +314,50 @@ impl ReplayTemplate {
             }
         }
         for (id, coupon) in self.floating.iter().enumerate() {
-            let period = coupon.compiled.period();
-            let cash_active = date < period.payment_date && coupon.pays_cash;
-            let pik_active = date < period.accrual_end
+            let period = coupon.compiled.get_period();
+            let cash_active = date < period.get_payment_date() && coupon.pays_cash;
+            let pik_active = date < period.get_accrual_end()
                 && redemption_date.is_none_or(|redemption| date < redemption)
                 && coupon.capitalizes;
-            if date <= period.accrual_start || (!cash_active && !pik_active) {
+            if date <= period.get_accrual_start() || (!cash_active && !pik_active) {
                 continue;
             }
-            let accrued_amount = coupon.compiled.accrued_amount(&coupon_states[id], date)?;
+            let state = &coupon_states[id];
+            coupon.compiled.validate_state(state)?;
+            let (cash_due, pik_due) = if date >= period.get_accrual_end() {
+                let settlement = coupon.compiled.get_settlement(state)?;
+                (settlement.cash_amount, settlement.pik_delta)
+            } else {
+                let obs = state.get_term_observation().ok_or_else(|| {
+                    Error::Validation(
+                        match coupon.rate_model {
+                            FloatingRateModel::Term(_) => {
+                                "bond exercise requires a resolved term observation"
+                            }
+                            FloatingRateModel::Overnight(_) => {
+                                "an overnight prefix cannot determine the final termination amount"
+                            }
+                        }
+                        .into(),
+                    )
+                })?;
+                let notional = state
+                    .get_notional()
+                    .ok_or_else(|| Error::Validation("missing exercise principal".into()))?;
+                let prefix = period.slice(period.get_accrual_start(), date)?;
+                let (_, paid, capitalized) = finstack_quant_cashflows::builder::coupon_amount(
+                    notional,
+                    obs.rate,
+                    &prefix,
+                    coupon.compiled.get_coupon_type(),
+                )?;
+                (paid, capitalized)
+            };
             if cash_active {
-                cash += accrued_amount * coupon.compiled.economics().cash_fraction;
+                cash += cash_due.amount();
             }
             if pik_active {
-                pik += accrued_amount * coupon.compiled.economics().pik_fraction;
+                pik += pik_due.amount();
             }
         }
         Ok((cash, pik))

@@ -20,7 +20,7 @@ use variance::Case;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_cashflows::CashflowProvider;
-use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
+use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -265,17 +265,17 @@ fn equity_trs(tenor_years: i32) -> EquityTotalReturnSwap {
     let schedule = TrsScheduleSpec::from_params(
         start,
         end,
-        ScheduleParams {
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::quarterly(),
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: StubKind::ShortFront,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        },
+        })
+        .expect("valid schedule conventions"),
     );
 
     EquityTotalReturnSwap::builder()

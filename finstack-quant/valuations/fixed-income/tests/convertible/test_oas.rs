@@ -1,7 +1,7 @@
 //! A convertible's OAS is one constant spread on its cash claims, over the
 //! risk-free curve, whatever pricing model and credit curve it is used with.
 
-use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec, RollRule, ScheduleParams};
+use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec, ScheduleParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -53,17 +53,17 @@ fn bond(coupon: Decimal, tree_steps: usize) -> ConvertibleBond {
         cashflow_spec: CashflowSpec::Fixed(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: coupon,
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::annual(),
                 day_count: DayCount::Act365F,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
         }),
         instrument_pricing_overrides: Default::default(),
         metric_pricing_overrides: Default::default(),

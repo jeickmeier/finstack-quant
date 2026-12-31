@@ -240,10 +240,18 @@ fn b11_icma_bond_duration_and_convexity_use_yield_clock() {
     .expect("bond");
     bond.settlement_convention = None;
     if let CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec {
-        spec.schedule.day_count = DayCount::ActActIsma;
-        spec.schedule.end_of_month = true;
-        spec.schedule.frequency = Tenor::semi_annual();
-        spec.schedule.business_day_convention = BusinessDayConvention::Unadjusted;
+        spec.schedule
+            .update(|input| input.day_count = DayCount::ActActIsma)
+            .expect("valid schedule update");
+        spec.schedule
+            .update(|input| input.grid = finstack_quant_core::dates::GridMode::EndOfMonth)
+            .expect("valid schedule update");
+        spec.schedule
+            .update(|input| input.frequency = Tenor::semi_annual())
+            .expect("valid schedule update");
+        spec.schedule
+            .update(|input| input.business_day_convention = BusinessDayConvention::Unadjusted)
+            .expect("valid schedule update");
     }
     bond.instrument_pricing_overrides
         .market_quotes
@@ -380,7 +388,9 @@ fn delayed_draw_loan() -> TermLoan {
     loan.yield_basis = finstack_quant_valuations::metrics::returns::YieldBasis::Act360;
     loan.business_day_convention = BusinessDayConvention::Unadjusted;
     loan.stub = StubKind::None;
-    loan.rate = RateSpec::Fixed { rate: 0.05 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(5, 2),
+    };
     loan.amortization = AmortizationSpec::LinearBetween {
         start: loan.issue_date,
         end: loan.maturity,
@@ -464,7 +474,9 @@ fn m28_model_yield_does_not_repeat_settlement_carry() {
     loan.day_count = DayCount::Act365F;
     // The yield is quoted on the matching ACT/365F basis (resolution O11).
     loan.yield_basis = finstack_quant_valuations::metrics::returns::YieldBasis::Act365F;
-    loan.rate = RateSpec::Fixed { rate: 0.0 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(0, 1),
+    };
     loan.calendar_id = None;
     loan.settlement_days = 7;
     let as_of = date!(2025 - 03 - 28);
@@ -1075,10 +1087,18 @@ fn b13_unpaid_principal_remains_exposed_to_credit_recovery() {
     bond.settlement_convention = None;
     bond.credit_curve_id = Some("H".into());
     if let CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec {
-        spec.schedule.frequency = Tenor::annual();
-        spec.schedule.day_count = DayCount::Act365F;
-        spec.schedule.business_day_convention = BusinessDayConvention::Following;
-        spec.schedule.calendar_id = "weekends_only".into();
+        spec.schedule
+            .update(|input| input.frequency = Tenor::annual())
+            .expect("valid schedule update");
+        spec.schedule
+            .update(|input| input.day_count = DayCount::Act365F)
+            .expect("valid schedule update");
+        spec.schedule
+            .update(|input| input.business_day_convention = BusinessDayConvention::Following)
+            .expect("valid schedule update");
+        spec.schedule
+            .update(|input| input.calendar_id = Some("weekends_only".into()))
+            .expect("valid schedule update");
     }
     bond.quote_compounding =
         finstack_quant_core::math::Compounding::Periodic(std::num::NonZeroU32::MIN);

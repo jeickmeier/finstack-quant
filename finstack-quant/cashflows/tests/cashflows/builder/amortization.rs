@@ -1,5 +1,5 @@
 //! Tests for amortization and notional functionality.
-use finstack_quant_cashflows::builder::{AmortizationSpec, Notional, RollRule};
+use finstack_quant_cashflows::builder::{AmortizationSpec, Notional};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
@@ -29,32 +29,48 @@ fn assert_cash(
 }
 
 #[test]
-fn test_notional_par() {
-    let notional = Notional::par(1_000_000.0, Currency::USD).expect("valid notional fixture");
-
-    assert_eq!(notional.initial.amount(), 1_000_000.0);
-    assert_eq!(notional.initial.currency(), Currency::USD);
-    assert!(matches!(notional.amort, AmortizationSpec::None));
-    assert!(Notional::par(-1.0, Currency::USD).is_err());
+fn dated_opening_requires_explicit_amortization() {
+    let opening = date!(2025 - 01 - 01);
+    let initial = Money::from((1_000_000_i64, Currency::USD));
+    let terms = Notional::new(initial, opening, AmortizationSpec::None).unwrap();
+    assert_eq!(terms.initial, initial);
+    assert_eq!(terms.opening_date, opening);
+    assert_eq!(terms.amort, AmortizationSpec::None);
+    assert!(
+        Notional::new(
+            Money::from((-1_i64, Currency::USD)),
+            opening,
+            AmortizationSpec::None
+        )
+        .is_err()
+    );
+    assert_eq!(
+        serde_json::from_str::<Notional>(&serde_json::to_string(&terms).unwrap()).unwrap(),
+        terms
+    );
+    for invalid in [
+        serde_json::json!({"initial": initial, "opening_date": "2025-01-01"}),
+        serde_json::json!({"initial": initial, "amort": "none"}),
+        serde_json::json!({"initial": {"amount":"-1","currency":"USD"}, "opening_date":"2025-01-01","amort":"none"}),
+    ] {
+        assert!(serde_json::from_value::<Notional>(invalid).is_err());
+    }
 }
 
 #[test]
-fn exact_balloon_and_intrinsic_notional_checks_are_separate() {
-    let initial = Money::from((1_i64 << 53, Currency::USD));
-    let target = Money::from(((1_i64 << 53) + 1, Currency::USD));
-    let terms = Notional::new(
-        initial,
-        AmortizationSpec::LinearTo {
-            final_notional: target,
-        },
-    )
-    .expect("a draw could fund the extra unit");
-    assert!(terms.validate().is_err());
-    let json = serde_json::to_string(&terms).unwrap();
-    assert_eq!(serde_json::from_str::<Notional>(&json).unwrap(), terms);
-    let mut invalid = serde_json::to_value(&terms).unwrap();
-    invalid["initial"]["amount"] = serde_json::json!("-1");
-    assert!(serde_json::from_value::<Notional>(invalid).is_err());
+fn linear_target_is_bounded_by_the_exact_opening_stock() {
+    let initial = Money::from((9_007_199_254_740_992_i64, Currency::USD));
+    let target = Money::from((9_007_199_254_740_993_i64, Currency::USD));
+    assert!(
+        Notional::new(
+            initial,
+            date!(2025 - 01 - 01),
+            AmortizationSpec::LinearTo {
+                final_notional: target,
+            },
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -73,13 +89,19 @@ fn nonfinite_amortization_weights_cannot_serialize_to_null() {
 
 #[test]
 fn test_notional_currency() {
-    let notional = Notional::par(500_000.0, Currency::EUR).expect("valid notional fixture");
+    let notional = Notional::new(
+        Money::from((500_000_i64, Currency::EUR)),
+        date!(2025 - 01 - 01),
+        AmortizationSpec::None,
+    )
+    .expect("valid notional fixture");
     assert_eq!(notional.currency(), Currency::EUR);
 }
 
 #[test]
 fn test_amortization_spec_none_validation() {
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::None,
     };
@@ -91,6 +113,7 @@ fn test_amortization_spec_none_validation() {
 #[test]
 fn test_amortization_spec_linear_to_validation_ok() {
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::LinearTo {
             final_notional: Money::new(500_000.0, Currency::USD).expect("valid money fixture"),
@@ -104,6 +127,7 @@ fn test_amortization_spec_linear_to_validation_ok() {
 #[test]
 fn test_amortization_spec_linear_to_validation_currency_mismatch() {
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::LinearTo {
             final_notional: Money::new(500_000.0, Currency::EUR).expect("valid money fixture"), // Different currency
@@ -117,6 +141,7 @@ fn test_amortization_spec_linear_to_validation_currency_mismatch() {
 #[test]
 fn test_amortization_spec_linear_to_validation_final_exceeds_initial() {
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::LinearTo {
             final_notional: Money::new(1_500_000.0, Currency::USD).expect("valid money fixture"), // Exceeds initial
@@ -133,6 +158,7 @@ fn test_amortization_spec_step_remaining_validation_ok() {
     let date2 = Date::from_calendar_date(2025, time::Month::June, 1).unwrap();
 
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::StepRemaining {
             schedule: vec![
@@ -159,6 +185,7 @@ fn test_amortization_spec_step_remaining_validation_unsorted_dates_rejected() {
 
     // Intentionally unsorted input (later date first)
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::StepRemaining {
             schedule: vec![
@@ -184,6 +211,7 @@ fn test_amortization_spec_step_remaining_validation_duplicate_dates_rejected() {
 
     // Duplicate same date
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::StepRemaining {
             schedule: vec![
@@ -208,6 +236,7 @@ fn test_amortization_spec_step_remaining_validation_currency_mismatch() {
     let date1 = Date::from_calendar_date(2025, time::Month::March, 1).unwrap();
 
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::StepRemaining {
             schedule: vec![
@@ -229,6 +258,7 @@ fn step_remaining_increases_require_funding_before_target() {
     let date2 = Date::from_calendar_date(2025, time::Month::June, 1).unwrap();
 
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::StepRemaining {
             schedule: vec![
@@ -254,9 +284,14 @@ fn step_remaining_increases_require_funding_before_target() {
         .principal(
             notional.initial,
             Date::from_calendar_date(2025, time::Month::January, 1).unwrap(),
+            Date::from_calendar_date(2025, time::Month::January, 1).unwrap(),
             Date::from_calendar_date(2025, time::Month::December, 1).unwrap(),
         )
-        .amortization(notional.amort);
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(notional.amort)
+        .expect("valid amortization");
     assert!(
         builder
             .build(None, None)
@@ -269,6 +304,7 @@ fn step_remaining_increases_require_funding_before_target() {
 #[test]
 fn test_amortization_spec_percent_per_period_validation() {
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::PercentOfOriginalPerPeriod {
             fraction: rust_decimal::Decimal::new(5, 2),
@@ -284,6 +320,7 @@ fn test_amortization_spec_custom_principal_validation_ok() {
     let date1 = Date::from_calendar_date(2025, time::Month::March, 1).unwrap();
 
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::CustomPrincipal {
             items: vec![(
@@ -302,6 +339,7 @@ fn test_amortization_spec_custom_principal_validation_currency_mismatch() {
     let date1 = Date::from_calendar_date(2025, time::Month::March, 1).unwrap();
 
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::CustomPrincipal {
             items: vec![
@@ -315,12 +353,6 @@ fn test_amortization_spec_custom_principal_validation_currency_mismatch() {
 
     let result = notional.validate();
     assert!(result.is_err());
-}
-
-#[test]
-fn test_amortization_spec_default() {
-    let default_spec = AmortizationSpec::default();
-    assert!(matches!(default_spec, AmortizationSpec::None));
 }
 
 #[test]
@@ -342,7 +374,10 @@ fn per_period_fractions_require_exact_decimal_strings_and_closed_unit_interval()
             let value = json!({(variant): {"fraction": fraction}});
             let rule = serde_json::from_value::<AmortizationSpec>(value.clone()).unwrap();
             assert_eq!(serde_json::to_value(&rule).unwrap(), value);
-            Notional::new(initial, rule).unwrap().validate().unwrap();
+            Notional::new(initial, date!(2025 - 01 - 01), rule)
+                .unwrap()
+                .validate()
+                .unwrap();
         }
         for payload in [
             json!({"pct": 0.05}),
@@ -367,7 +402,7 @@ fn per_period_fractions_require_exact_decimal_strings_and_closed_unit_interval()
             AmortizationSpec::PercentOfRemainingPerPeriod { fraction },
         ] {
             assert!(serde_json::to_value(&rule).is_err());
-            assert!(Notional::new(initial, rule).is_err());
+            assert!(Notional::new(initial, date!(2025 - 01 - 01), rule).is_err());
         }
     }
 }
@@ -376,6 +411,7 @@ fn per_period_fractions_require_exact_decimal_strings_and_closed_unit_interval()
 fn test_amortization_spec_step_remaining_empty_ok() {
     // Empty schedule means no amortization events - should be valid
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::StepRemaining { schedule: vec![] },
     };
@@ -391,6 +427,7 @@ fn test_amortization_spec_step_remaining_empty_ok() {
 fn test_amortization_spec_custom_principal_empty_ok() {
     // Empty custom principal means no exchanges - should be valid
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::CustomPrincipal { items: vec![] },
     };
@@ -406,6 +443,7 @@ fn test_amortization_spec_custom_principal_empty_ok() {
 fn test_amortization_spec_linear_to_zero_ok() {
     // Full amortization to zero is a valid scenario (e.g., fully amortizing loan)
     let notional = Notional {
+        opening_date: date!(2025 - 01 - 01),
         initial: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         amort: AmortizationSpec::LinearTo {
             final_notional: Money::new(0.0, Currency::USD).expect("valid money fixture"),
@@ -435,17 +473,147 @@ mod computation {
         FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: Decimal::try_from(0.05).expect("valid"),
-            schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                frequency: Tenor::quarterly(),
-                day_count: DayCount::Act365F,
-                business_day_convention: BusinessDayConvention::Following,
-                calendar_id: "weekends_only".into(),
-                stub: StubKind::None,
-                end_of_month: false,
-                payment_lag_days: 0,
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: Tenor::quarterly(),
+                    day_count: DayCount::Act365F,
+                    business_day_convention: BusinessDayConvention::Following,
+                    calendar_id: Some("weekends_only".into()),
+                    stub: StubKind::None,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )
+            .expect("valid schedule conventions"),
+        }
+    }
+
+    #[test]
+    fn percentages_distinguish_opening_stock_from_same_day_funding() {
+        use finstack_quant_cashflows::builder::{PrincipalEventSpec, PrincipalExchange};
+
+        let opening = date!(2025 - 01 - 01);
+        let issue = date!(2025 - 01 - 15);
+        let end = date!(2025 - 04 - 15);
+        let usd = |amount: i64| Money::from((amount, Currency::USD));
+        let fraction = Decimal::new(25, 2);
+        // USD 100 opening plus 10 before issue and 10 on the boundary.
+        // Original and live quarters are respectively 25 and 30. With a
+        // zero opening the original quarter stays zero despite both draws.
+        for (initial, rule, expected) in [
+            (
+                100,
+                AmortizationSpec::PercentOfOriginalPerPeriod { fraction },
+                vec![(usd(25), Some(usd(-25)))],
+            ),
+            (
+                100,
+                AmortizationSpec::PercentOfRemainingPerPeriod { fraction },
+                vec![(usd(30), Some(usd(-30)))],
+            ),
+            (
+                0,
+                AmortizationSpec::PercentOfOriginalPerPeriod { fraction },
+                vec![],
+            ),
+        ] {
+            let mut builder = CashFlowSchedule::builder();
+            builder
+                .principal(usd(initial), opening, issue, end)
+                .unwrap()
+                .principal_exchange(PrincipalExchange::None)
+                .unwrap()
+                .amortization(rule)
+                .unwrap()
+                .fixed_cf(standard_fixed_spec())
+                .unwrap();
+            for day in [opening, end] {
+                builder
+                    .add_principal_event(
+                        PrincipalEventSpec::new(day, day, usd(10), usd(-10), CFKind::Notional)
+                            .unwrap(),
+                    )
+                    .unwrap();
+            }
+            let schedule = builder.build(None, None).unwrap();
+            let posted: Vec<_> = schedule
+                .get_flows()
+                .iter()
+                .filter(|row| row.get_kind() == CFKind::Amortization)
+                .map(|row| (row.get_amount(), row.get_principal_delta()))
+                .collect();
+            assert_eq!(posted, expected);
+        }
+    }
+
+    #[test]
+    fn terminal_adjustment_extends_the_economic_installment_window() {
+        use finstack_quant_cashflows::builder::PrincipalExchange;
+
+        let issue = date!(2024 - 12 - 30);
+        let maturity = date!(2025 - 03 - 30);
+        let terminal = date!(2025 - 03 - 31);
+        let usd = |amount: i64| Money::from((amount, Currency::USD));
+        let mut coupon = standard_fixed_spec();
+        coupon
+            .schedule
+            .update(|input| input.adjust_accrual_dates = true)
+            .unwrap();
+        let schedule = CashFlowSchedule::builder()
+            .principal(usd(100), issue, issue, maturity)
+            .unwrap()
+            .principal_exchange(PrincipalExchange::None)
+            .unwrap()
+            .fixed_cf(coupon)
+            .unwrap()
+            .amortization(AmortizationSpec::CustomPrincipal {
+                items: vec![(terminal, usd(7)), (terminal, usd(5))],
+            })
+            .unwrap()
+            .build(None, None)
+            .unwrap();
+        let payments: Vec<_> = schedule
+            .get_flows()
+            .iter()
+            .filter(|row| row.get_kind() == CFKind::Amortization)
+            .map(|row| {
+                (
+                    row.get_balance_date(),
+                    row.get_amount(),
+                    row.get_principal_delta(),
+                )
+            })
+            .collect();
+        assert_eq!(payments, vec![(Some(terminal), usd(12), Some(usd(-12)))]);
+    }
+
+    #[test]
+    fn duplicate_installments_are_aggregated_before_decimal_range_checks() {
+        use finstack_quant_cashflows::builder::PrincipalExchange;
+
+        let issue = date!(2025 - 01 - 15);
+        let end = date!(2025 - 04 - 15);
+        let usd = |amount: &str| Money::from_decimal_str(amount, Currency::USD).unwrap();
+        // The exact intermediate sum of 10^27 and 0.01 exceeds Decimal's
+        // coefficient range. The three entries together are exactly 10^27 + 1.
+        let principal = usd("1000000000000000000000000001");
+        let large = usd("1000000000000000000000000000");
+        for items in [
+            vec![(end, large), (end, usd("0.01")), (end, usd("0.99"))],
+            vec![(end, usd("0.99")), (end, usd("0.01")), (end, large)],
+        ] {
+            let schedule = CashFlowSchedule::builder()
+                .principal(principal, issue, issue, end)
+                .unwrap()
+                .principal_exchange(PrincipalExchange::None)
+                .unwrap()
+                .amortization(AmortizationSpec::CustomPrincipal { items })
+                .unwrap()
+                .build(None, None)
+                .unwrap();
+            assert_eq!(schedule.get_flows().len(), 1);
+            assert_eq!(schedule.get_flows()[0].get_amount(), principal);
         }
     }
 
@@ -474,23 +642,105 @@ mod computation {
         ] {
             let build = |last| {
                 CashFlowSchedule::builder()
-                    .principal(usd(100), issue, end)
+                    .principal(usd(100), issue, issue, end)
+                    .expect("valid principal")
+                    .principal_exchange(
+                        finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+                    )
+                    .expect("valid principal exchange")
                     .prepayment_application_order(order)
-                    .add_principal_event(PrincipalEventSpec::new(
-                        early,
-                        early,
-                        usd(-30),
-                        CFKind::PrePayment,
-                    ))
+                    .expect("valid prepayment application order")
+                    .add_principal_event(
+                        PrincipalEventSpec::new(
+                            early,
+                            early,
+                            usd(-30),
+                            usd(30),
+                            CFKind::PrePayment,
+                        )
+                        .expect("valid principal event"),
+                    )
+                    .expect("add principal event")
                     .amortization(AmortizationSpec::CustomPrincipal {
                         items: vec![(first, usd(80)), (end, usd(last))],
                     })
+                    .expect("valid amortization")
                     .fixed_cf(standard_fixed_spec())
+                    .expect("valid fixed cf")
                     .build(None, None)
             };
             let schedule = build(20).unwrap();
             assert_cash(&schedule, CFKind::Amortization, &expected);
             assert!(build(21).is_err());
+        }
+    }
+
+    #[test]
+    fn balloon_coverage_uses_the_draw_date_even_when_cash_settles_across_the_window_end() {
+        use finstack_quant_cashflows::builder::{
+            LevelPaymentResetPolicy, PrincipalEventSpec, PrincipalExchange,
+        };
+
+        let issue = date!(2025 - 01 - 15);
+        let early = date!(2025 - 03 - 15);
+        let end = date!(2025 - 04 - 15);
+        let late = date!(2025 - 05 - 15);
+        let maturity = date!(2025 - 07 - 15);
+        let usd = |amount: i64| Money::from((amount, Currency::USD));
+        for rule in [
+            AmortizationSpec::WeightedSchedule {
+                start: None,
+                end: Some(end),
+                weights: vec![1.0],
+                final_notional: Some(usd(200)),
+            },
+            AmortizationSpec::LevelPayment {
+                start: None,
+                end: Some(end),
+                final_notional: Some(usd(200)),
+                amortization_periods: None,
+                reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
+            },
+        ] {
+            let mut builder = CashFlowSchedule::builder();
+            builder
+                .principal(usd(100), issue, issue, maturity)
+                .unwrap()
+                .principal_exchange(PrincipalExchange::None)
+                .unwrap()
+                .fixed_cf(standard_fixed_spec())
+                .unwrap()
+                .amortization(rule)
+                .unwrap();
+            assert!(
+                builder
+                    .build(None, None)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("final_notional")
+            );
+            let mut unfunded = builder.clone();
+            unfunded
+                .add_principal_event(
+                    PrincipalEventSpec::new(late, early, usd(500), usd(-500), CFKind::Notional)
+                        .unwrap(),
+                )
+                .unwrap();
+            assert!(
+                unfunded
+                    .build(None, None)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("final_notional")
+            );
+            builder
+                .add_principal_event(
+                    PrincipalEventSpec::new(early, late, usd(500), usd(-500), CFKind::Notional)
+                        .unwrap(),
+                )
+                .unwrap();
+            let schedule = builder.build(None, None).unwrap();
+            assert_cash(&schedule, CFKind::Amortization, &[(end, 400.0)]);
         }
     }
 
@@ -504,9 +754,6 @@ mod computation {
         let usd = |n: i64| Money::from((n, Currency::USD));
         let rules = |target| {
             [
-                AmortizationSpec::LinearTo {
-                    final_notional: usd(target),
-                },
                 AmortizationSpec::WeightedSchedule {
                     start: None,
                     end: None,
@@ -522,46 +769,61 @@ mod computation {
                 },
             ]
         };
-        let build = |rule, date, kind| {
+        let build = |rule, date, kind, cash| {
             CashFlowSchedule::builder()
-                .principal(usd(100), issue, end)
-                .add_principal_event(PrincipalEventSpec::new(date, date, usd(1), kind))
+                .principal(usd(100), issue, issue, end)
+                .expect("valid principal")
+                .principal_exchange(
+                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+                )
+                .expect("valid principal exchange")
+                .add_principal_event(
+                    PrincipalEventSpec::new(date, date, usd(1), usd(cash), kind)
+                        .expect("valid principal event"),
+                )
+                .expect("add principal event")
                 .amortization(rule)
+                .expect("valid amortization")
                 .fixed_cf(standard_fixed_spec())
+                .expect("valid fixed cf")
                 .build(None, None)
         };
         for (feasible, impossible) in rules(101).into_iter().zip(rules(200)) {
-            let schedule = build(feasible.clone(), draw, CFKind::Notional).unwrap();
+            let schedule = build(feasible.clone(), draw, CFKind::Notional, -1).unwrap();
             let wire = serde_json::to_string(&schedule).unwrap();
             let restored: CashFlowSchedule = serde_json::from_str(&wire).unwrap();
-            assert_eq!(restored.get_notional(), schedule.get_notional());
-            let bad = Notional::new(usd(100), impossible.clone()).unwrap();
-            let (flows, _, day_count, meta) = restored.into_parts();
-            assert!(CashFlowSchedule::from_flows(flows, bad, day_count, meta).is_err());
-            assert!(build(impossible, draw, CFKind::Notional).is_err());
-            assert!(build(feasible.clone(), end, CFKind::Notional).is_err());
-            assert!(build(feasible.clone(), draw, CFKind::RevolvingDraw).is_ok());
-            assert!(build(feasible, end, CFKind::Pik).is_ok());
+            assert_eq!(restored.get_opening(), schedule.get_opening());
+            assert_eq!(restored.get_flows(), schedule.get_flows());
+            assert!(build(impossible, draw, CFKind::Notional, -1).is_err());
+            assert!(build(feasible.clone(), end, CFKind::Notional, -1).is_err());
+            assert!(build(feasible.clone(), draw, CFKind::RevolvingDraw, -1).is_ok());
+            assert!(build(feasible, end, CFKind::Pik, 0).is_ok());
         }
 
         // A trailing zero cannot postpone the date on which the balloon needs funding.
         let maturity = Date::from_calendar_date(2025, Month::July, 15).unwrap();
         let late = Date::from_calendar_date(2025, Month::May, 15).unwrap();
         let invalid = CashFlowSchedule::builder()
-            .principal(usd(100), issue, maturity)
-            .add_principal_event(PrincipalEventSpec::new(
-                late,
-                late,
-                usd(1),
-                CFKind::Notional,
-            ))
+            .principal(usd(100), issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .add_principal_event(
+                PrincipalEventSpec::new(late, late, usd(1), usd(-1), CFKind::Notional)
+                    .expect("valid principal event"),
+            )
+            .expect("add principal event")
             .amortization(AmortizationSpec::WeightedSchedule {
                 start: None,
                 end: None,
                 weights: vec![1.0, 0.0],
                 final_notional: Some(usd(101)),
             })
+            .expect("valid amortization")
             .fixed_cf(standard_fixed_spec())
+            .expect("valid fixed cf")
             .build(None, None);
         assert!(invalid.is_err());
     }
@@ -579,11 +841,18 @@ mod computation {
 
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
-            .principal(init, issue, maturity)
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
             .amortization(AmortizationSpec::LinearTo {
                 final_notional: Money::new(0.0, Currency::USD).expect("valid money fixture"),
             })
-            .fixed_cf(standard_fixed_spec());
+            .expect("valid amortization")
+            .fixed_cf(standard_fixed_spec())
+            .expect("valid fixed cf");
 
         let schedule = builder.build(None, None).unwrap();
 
@@ -609,14 +878,21 @@ mod computation {
 
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
-            .principal(init, issue, maturity)
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
             .amortization(AmortizationSpec::CustomPrincipal {
                 items: vec![(
                     issue,
                     Money::new(100_000.0, Currency::USD).expect("valid money fixture"),
                 )],
             })
-            .fixed_cf(standard_fixed_spec());
+            .expect("valid amortization")
+            .fixed_cf(standard_fixed_spec())
+            .expect("valid fixed cf");
 
         let schedule = builder
             .build(None, None)
@@ -662,11 +938,18 @@ mod computation {
 
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
-            .principal(init, issue, maturity)
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
             .amortization(AmortizationSpec::PercentOfOriginalPerPeriod {
                 fraction: Decimal::new(25, 2),
             })
-            .fixed_cf(standard_fixed_spec());
+            .expect("valid amortization")
+            .fixed_cf(standard_fixed_spec())
+            .expect("valid fixed cf");
 
         let schedule = builder.build(None, None).unwrap();
         let outstanding = schedule.outstanding_by_date().unwrap();
@@ -729,11 +1012,17 @@ mod computation {
         let custom_payment = Money::new(250_000.0, Currency::USD).expect("valid money fixture");
 
         let mut builder = CashFlowSchedule::builder();
-        let _ = builder.principal(init, issue, maturity).amortization(
-            AmortizationSpec::CustomPrincipal {
+        let _ = builder
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(AmortizationSpec::CustomPrincipal {
                 items: vec![(maturity, custom_payment)],
-            },
-        );
+            })
+            .expect("valid amortization");
 
         let schedule = builder.build(None, None).unwrap();
 
@@ -780,8 +1069,14 @@ mod computation {
         let init = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
 
         let mut builder = CashFlowSchedule::builder();
-        let _ = builder.principal(init, issue, maturity).amortization(
-            AmortizationSpec::CustomPrincipal {
+        let err = builder
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(AmortizationSpec::CustomPrincipal {
                 items: vec![
                     (
                         pay_date,
@@ -792,11 +1087,7 @@ mod computation {
                         Money::new(-100_000.0, Currency::USD).expect("valid money fixture"),
                     ),
                 ],
-            },
-        );
-
-        let err = builder
-            .build(None, None)
+            })
             .expect_err("negative custom principal entries must be rejected");
         assert!(err.to_string().contains("non-negative"));
     }
@@ -829,11 +1120,18 @@ mod computation {
 
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
-            .principal(init, issue, maturity)
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
             .amortization(AmortizationSpec::StepRemaining {
                 schedule: schedule_pairs,
             })
-            .fixed_cf(standard_fixed_spec());
+            .expect("valid amortization")
+            .fixed_cf(standard_fixed_spec())
+            .expect("valid fixed cf");
 
         let schedule = builder.build(None, None).unwrap();
 
@@ -867,11 +1165,18 @@ mod computation {
         // leaving 600K residual at maturity.
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
-            .principal(init, issue, maturity)
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
             .amortization(AmortizationSpec::PercentOfOriginalPerPeriod {
                 fraction: Decimal::new(1, 1),
             })
-            .fixed_cf(standard_fixed_spec());
+            .expect("valid amortization")
+            .fixed_cf(standard_fixed_spec())
+            .expect("valid fixed cf");
 
         let schedule = builder.build(None, None).unwrap();
 
@@ -925,11 +1230,18 @@ mod computation {
 
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
-            .principal(init, issue, maturity)
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
             .amortization(AmortizationSpec::StepRemaining {
                 schedule: schedule_pairs,
             })
-            .fixed_cf(standard_fixed_spec());
+            .expect("valid amortization")
+            .fixed_cf(standard_fixed_spec())
+            .expect("valid fixed cf");
 
         let schedule = builder.build(None, None).unwrap();
         let outstanding = schedule.outstanding_by_date().unwrap();
@@ -971,16 +1283,25 @@ mod computation {
         let redemption_date = Date::from_calendar_date(2026, Month::January, 21).unwrap();
 
         let mut spec = standard_fixed_spec();
-        spec.schedule.payment_lag_days = 2;
+        spec.schedule
+            .update(|input| input.payment_lag_days = 2)
+            .expect("valid schedule update");
 
         let init = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
-            .principal(init, issue, maturity)
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
             .amortization(AmortizationSpec::LinearTo {
                 final_notional: Money::new(0.0, Currency::USD).expect("valid money fixture"),
             })
-            .fixed_cf(spec);
+            .expect("valid amortization")
+            .fixed_cf(spec)
+            .expect("valid fixed cf");
 
         let schedule = builder.build(None, None).expect("lagged LinearTo schedule");
 
@@ -1057,17 +1378,17 @@ mod declining_and_dated_linear {
         FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: Decimal::try_from(0.05).expect("valid"),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::quarterly(),
                 day_count: DayCount::Act360,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
         }
     }
 
@@ -1077,9 +1398,16 @@ mod declining_and_dated_linear {
         let init = Money::new(1_000_000.0, Currency::USD).expect("money");
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
-            .principal(init, issue, maturity)
+            .principal(init, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
             .amortization(amort)
-            .fixed_cf(quarterly_spec());
+            .expect("valid amortization")
+            .fixed_cf(quarterly_spec())
+            .expect("valid fixed cf");
         builder
             .build(None, None)
             .expect("schedule")
@@ -1104,9 +1432,21 @@ mod declining_and_dated_linear {
         ] {
             let mut builder = CashFlowSchedule::builder();
             let _ = builder
-                .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+                .principal(
+                    Money::from((1_000_000_i64, Currency::USD)),
+                    issue,
+                    issue,
+                    maturity,
+                )
+                .expect("valid principal")
+                .principal_exchange(
+                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+                )
+                .expect("valid principal exchange")
                 .amortization(rule)
-                .fixed_cf(quarterly_spec());
+                .expect("valid amortization")
+                .fixed_cf(quarterly_spec())
+                .expect("valid fixed cf");
             let schedule = builder.build(None, None).unwrap();
             let payment = schedule
                 .get_flows()
@@ -1131,10 +1471,18 @@ mod declining_and_dated_linear {
                 .principal(
                     Money::from_decimal(Decimal::new(1, 1), Currency::USD),
                     issue,
+                    issue,
                     maturity,
                 )
+                .expect("valid principal")
+                .principal_exchange(
+                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+                )
+                .expect("valid principal exchange")
                 .amortization(rule)
-                .fixed_cf(quarterly_spec());
+                .expect("valid amortization")
+                .fixed_cf(quarterly_spec())
+                .expect("valid fixed cf");
             assert!(matches!(
                 builder.build(None, None),
                 Err(finstack_quant_core::Error::Input(
@@ -1177,6 +1525,7 @@ mod declining_and_dated_linear {
     fn linear_between_rejects_an_empty_window_and_unordered_dates() {
         let start = Date::from_calendar_date(2025, Month::April, 15).unwrap();
         let notional = Notional {
+            opening_date: date!(2025 - 01 - 01),
             initial: Money::new(1_000_000.0, Currency::USD).expect("money"),
             amort: AmortizationSpec::LinearBetween { start, end: start },
         };
@@ -1192,25 +1541,31 @@ mod declining_and_dated_linear {
         let spec = FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: rust_decimal::Decimal::new(8, 2),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
         };
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
             .principal(
                 Money::new(principal, Currency::USD).unwrap(),
                 issue,
+                issue,
                 maturity,
             )
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
             .amortization(AmortizationSpec::LevelPayment {
                 start: None,
                 end: None,
@@ -1218,7 +1573,9 @@ mod declining_and_dated_linear {
                 amortization_periods: None,
                 reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
             })
-            .fixed_cf(spec);
+            .expect("valid amortization")
+            .fixed_cf(spec)
+            .expect("valid fixed cf");
         let sched = builder.build(None, None).expect("level payment schedule");
 
         // Offline 8% annual annuity of USD 250456.4545668366. Check each
@@ -1267,7 +1624,17 @@ mod declining_and_dated_linear {
             spec.rate = rate;
             let mut builder = CashFlowSchedule::builder();
             let _ = builder
-                .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+                .principal(
+                    Money::from((1_000_000_i64, Currency::USD)),
+                    issue,
+                    issue,
+                    maturity,
+                )
+                .expect("valid principal")
+                .principal_exchange(
+                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+                )
+                .expect("valid principal exchange")
                 .amortization(AmortizationSpec::LevelPayment {
                     start: None,
                     end: None,
@@ -1275,7 +1642,9 @@ mod declining_and_dated_linear {
                     amortization_periods: Some(20),
                     reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
                 })
-                .fixed_cf(spec);
+                .expect("valid amortization")
+                .fixed_cf(spec)
+                .expect("valid fixed cf");
             let schedule = builder
                 .build(None, None)
                 .expect("level payment with balloon");
@@ -1299,8 +1668,14 @@ mod declining_and_dated_linear {
             .principal(
                 Money::new(1_000_000.0, Currency::USD).unwrap(),
                 issue,
+                issue,
                 maturity,
             )
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
             .amortization(AmortizationSpec::LevelPayment {
                 start: None,
                 end: None,
@@ -1308,7 +1683,9 @@ mod declining_and_dated_linear {
                 amortization_periods: None,
                 reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
             })
-            .fixed_cf(quarterly_spec());
+            .expect("valid amortization")
+            .fixed_cf(quarterly_spec())
+            .expect("valid fixed cf");
         let sched = builder
             .build(None, None)
             .expect("act360 balloon level_payment");
@@ -1344,8 +1721,14 @@ mod declining_and_dated_linear {
             .principal(
                 Money::new(1_000_000.0, Currency::USD).unwrap(),
                 issue,
+                issue,
                 maturity,
             )
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
             .amortization(AmortizationSpec::LevelPayment {
                 start: None,
                 end: None,
@@ -1353,7 +1736,9 @@ mod declining_and_dated_linear {
                 amortization_periods: Some(20),
                 reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
             })
-            .fixed_cf(quarterly_spec());
+            .expect("valid amortization")
+            .fixed_cf(quarterly_spec())
+            .expect("valid fixed cf");
         let sched2 = builder2
             .build(None, None)
             .expect("amortization_periods balloon");
@@ -1389,8 +1774,7 @@ mod declining_and_dated_linear {
     #[test]
     fn level_payment_floating_reset_policies_cover_recast_cap_zero_and_neg_amort() {
         use finstack_quant_cashflows::builder::{
-            FloatingCouponSpec, FloatingRateSpec, LevelPaymentResetPolicy,
-            OvernightIndexConstraintApplication, ScheduleParams,
+            FloatingCouponSpec, FloatingRateSpec, LevelPaymentResetPolicy, ScheduleParams,
         };
         use finstack_quant_core::market_data::context::MarketContext;
         use finstack_quant_core::market_data::term_structures::ForwardCurve;
@@ -1420,7 +1804,7 @@ mod declining_and_dated_linear {
             coupon_type: CouponType::Cash,
             rate_spec: FloatingRateSpec {
                 index_id: "USD-FLOAT".into(),
-                forward_curve_id: CurveId::new("USD-FLOAT"),
+                forward_curve_id: Some(CurveId::new("USD-FLOAT")),
                 spread_bp: rust_decimal::Decimal::ZERO,
                 gearing: rust_decimal::Decimal::ONE,
                 gearing_includes_spread: true,
@@ -1428,32 +1812,40 @@ mod declining_and_dated_linear {
                 index_cap_bp: None,
                 all_in_floor_bp: None,
                 all_in_cap_bp: None,
-                overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-                reset_frequency: Tenor::semi_annual(),
-                index_tenor: None,
+                overnight_index_constraints: None,
                 reset_lag_days: 0,
                 fixing_calendar_id: None,
-                compounding: None,
+                compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
                 overnight_basis: None,
-                index_day_count: None,
+                index_day_count: Some(DayCount::Thirty360),
             },
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::ShortFront,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
         };
 
         let build = |policy: LevelPaymentResetPolicy| {
             let mut b = CashFlowSchedule::builder();
             let _ = b
-                .principal(Money::new(100.0, Currency::USD).unwrap(), issue, maturity)
+                .principal(
+                    Money::new(100.0, Currency::USD).unwrap(),
+                    issue,
+                    issue,
+                    maturity,
+                )
+                .expect("valid principal")
+                .principal_exchange(
+                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+                )
+                .expect("valid principal exchange")
                 .amortization(AmortizationSpec::LevelPayment {
                     start: None,
                     end: None,
@@ -1461,7 +1853,9 @@ mod declining_and_dated_linear {
                     amortization_periods: Some(20),
                     reset_policy: policy,
                 })
-                .floating_cf(float_spec.clone());
+                .expect("valid amortization")
+                .floating_cf(float_spec.clone())
+                .expect("valid floating cf");
             b.build(Some(&market), Some(issue))
                 .expect("floating level payment")
         };
@@ -1568,17 +1962,31 @@ mod declining_and_dated_linear {
                 .principal(
                     Money::new(1_000_000.0, Currency::USD).unwrap(),
                     issue,
+                    issue,
                     maturity,
                 )
+                .expect("valid principal")
+                .principal_exchange(
+                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+                )
+                .expect("valid principal exchange")
                 .amortization(weighted.clone())
+                .expect("valid amortization")
                 .prepayment_application_order(order)
-                .add_principal_event(PrincipalEventSpec::new(
-                    prepay_date,
-                    prepay_date,
-                    Money::new(-250_000.0, Currency::USD).unwrap(),
-                    CFKind::PrePayment,
-                ))
-                .fixed_cf(quarterly_spec());
+                .expect("valid prepayment application order")
+                .add_principal_event(
+                    PrincipalEventSpec::new(
+                        prepay_date,
+                        prepay_date,
+                        Money::new(-250_000.0, Currency::USD).unwrap(),
+                        Money::new(250_000.0, Currency::USD).unwrap(),
+                        CFKind::PrePayment,
+                    )
+                    .expect("valid principal event"),
+                )
+                .expect("add principal event")
+                .fixed_cf(quarterly_spec())
+                .expect("valid fixed cf");
             b.build(None, None).expect("prepaid weighted schedule")
         };
         let inverse = run_order(PrepaymentApplicationOrder::InverseOrder);

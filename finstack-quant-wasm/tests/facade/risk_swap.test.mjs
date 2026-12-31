@@ -20,8 +20,8 @@ test('adjacent projection factors, both signed coupon shocks and all IRS key rat
   );
   const swap = valuations.instruments.InterestRateSwap.fromJson(controls.swap);
   try {
-    assert.equal(Object.keys(controls.markets).length, 10);
-    assert.equal(Object.keys(controls.base_metrics).length, 24);
+    assert.equal(Object.keys(controls.markets).length, 13);
+    assert.equal(Object.keys(controls.flat_metrics).length, 24);
     const clock = {
       baseDate: controls.as_of,
       dayCount: 'act_360',
@@ -44,25 +44,46 @@ test('adjacent projection factors, both signed coupon shocks and all IRS key rat
         market.insert(discount);
         market.insert(forward);
         const snapshot = market.toJson();
-        const schedule = valuations.instruments.instrumentCashflows(
-          controls.swap,
-          snapshot,
-          controls.as_of,
-          'discounting'
-        );
+        const cashflows = () =>
+          valuations.instruments.instrumentCashflows(
+            controls.swap,
+            snapshot,
+            controls.as_of,
+            'discounting'
+          );
+        if ('unadmitted_rate' in row) {
+          const rate = forward.rateBetween(0.25, 0.5, 0.25);
+          assert.ok(Math.abs(rate - row.unadmitted_rate) < 2e-31, label);
+          assert.throws(cashflows, /Decimal conversion overflow/);
+          for (const requested of [[], ['pv_float'], ['pv_float', 'dv01', 'bucketed_dv01']]) {
+            assert.throws(
+              () => swap.price(snapshot, controls.as_of, 'discounting', requested),
+              /Decimal conversion overflow/
+            );
+          }
+          continue;
+        }
+        const schedule = cashflows();
         const floating = schedule.flows.filter((flow) => flow.kind === 'floating');
         assert.equal(floating.length, 1);
         assert.equal(floating[0].date, '2025-04-02');
         assert.ok(Math.abs(floating[0].amount - row.coupon) < row.tolerance, label);
-        const result = swap.price(snapshot, controls.as_of, 'discounting', [
-          'pv_float',
-          'dv01',
-          'bucketed_dv01',
-        ]);
+        const plain = swap.price(snapshot, controls.as_of, 'discounting', ['pv_float']);
+        assert.ok(Math.abs(plain.measures.pv_float - row.pv_float) < row.tolerance, label);
+        assert.ok(Math.abs(Number(plain.value.amount) - row.price) < 2e-10, label);
+        const risk = ['pv_float', 'dv01', 'bucketed_dv01'];
+        if ('residual_rate' in row) {
+          assert.throws(
+            () => swap.price(snapshot, controls.as_of, 'discounting', risk),
+            /Decimal conversion overflow/
+          );
+          continue;
+        }
+        const result = swap.price(snapshot, controls.as_of, 'discounting', risk);
         assert.ok(Math.abs(result.measures.pv_float - row.pv_float) < row.tolerance, label);
         assert.ok(Math.abs(Number(result.value.amount) - row.price) < 2e-10, label);
-        if (label === 'base') {
-          for (const [key, target] of Object.entries(controls.base_metrics)) {
+        if (label === 'flat') {
+          for (const [key, target] of Object.entries(controls.flat_metrics)) {
             if (target === 0) {
               assert.equal(result.measures[key], 0, key);
             } else {

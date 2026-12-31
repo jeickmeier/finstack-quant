@@ -1,6 +1,6 @@
 //! Schedule-driven accrued interest.
 //!
-//! [`accrued_interest_amount`] allocates each original payment period's cash
+//! [`accrued_interest`] allocates each original payment period's cash
 //! coupon over its contractual day-count clock and applies settlement entitlement.
 
 mod engine;
@@ -10,4 +10,4 @@ mod performance_work;
 #[cfg(test)]
 mod tests;
 
-pub use engine::{AccrualConfig, AccrualIndex, ExCouponRule, accrued_interest_amount};
+pub use engine::{AccrualIndex, accrued_interest};

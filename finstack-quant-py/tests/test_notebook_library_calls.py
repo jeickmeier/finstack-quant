@@ -44,8 +44,9 @@ def test_hazard_rate_change_table_reads_moved_less_base_in_bp() -> None:
 def _flow(date: str, kind: str, amount: float, pv: float) -> str:
     return (
         f'{{"date": "{date}", "amount": {amount}, "currency": "USD", "kind": "{kind}",'
+        f' "native_amount": {{"amount": "{amount}", "currency": "USD"}},'
         ' "accrual_factor": 0.0, "year_fraction": 1.0, "rate": null, "discount_factor": 1.0,'
-        f' "discount_curve_id": "USD-OIS", "native_pv": null, "pv": {pv}}}'
+        f' "discount_curve_id": "USD-OIS", "native_pv": {{"amount": "{pv}", "currency": "USD"}}, "pv": {pv}}}'
     )
 
 

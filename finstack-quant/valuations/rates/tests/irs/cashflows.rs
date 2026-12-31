@@ -79,7 +79,7 @@ fn test_irs_cashflow_schedule_generation() {
     let market = build_test_curves();
     let as_of = date!(2024 - 01 - 01);
 
-    let schedule = swap.dated_cashflows(&market, as_of).unwrap();
+    let schedule = swap.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // Should have cashflows from both legs
     assert!(!schedule.is_empty(), "Schedule should not be empty");
@@ -164,7 +164,7 @@ fn test_irs_fixed_leg_quarterly_schedule() {
     let market = build_test_curves();
     let as_of = date!(2024 - 01 - 01);
 
-    let schedule = swap.dated_cashflows(&market, as_of).unwrap();
+    let schedule = swap.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // 1 year quarterly = 4 periods per leg = 8 cashflows
     assert!(
@@ -268,7 +268,7 @@ fn test_irs_floating_leg_schedule() {
     let market = build_test_curves();
     let as_of = date!(2024 - 01 - 01);
 
-    let schedule = swap.dated_cashflows(&market, as_of).unwrap();
+    let schedule = swap.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // Verify floating leg generates cashflows
     assert!(!schedule.is_empty());
@@ -397,7 +397,7 @@ fn test_irs_stub_front() {
     let market = build_test_curves();
     let as_of = date!(2024 - 01 - 01);
 
-    let schedule = swap.dated_cashflows(&market, as_of);
+    let schedule = swap.get_settlements(&market, as_of, as_of, true);
 
     assert!(schedule.is_ok(), "Should generate schedule with stub");
 }
@@ -447,7 +447,7 @@ fn test_irs_stub_back() {
     let market = build_test_curves();
     let as_of = date!(2024 - 01 - 01);
 
-    let schedule = swap.dated_cashflows(&market, as_of);
+    let schedule = swap.get_settlements(&market, as_of, as_of, true);
 
     assert!(schedule.is_ok(), "Should generate schedule with back stub");
 }
@@ -467,7 +467,7 @@ fn test_irs_cashflow_dates_ordered() {
     let market = build_test_curves();
     let as_of = date!(2024 - 01 - 01);
 
-    let schedule = swap.dated_cashflows(&market, as_of).unwrap();
+    let schedule = swap.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // Verify dates are in ascending order
     let mut prev_date = date!(2020 - 01 - 01);
@@ -492,7 +492,7 @@ fn test_irs_cashflow_amounts_nonzero() {
     let market = build_test_curves();
     let as_of = date!(2024 - 01 - 01);
 
-    let schedule = swap.dated_cashflows(&market, as_of).unwrap();
+    let schedule = swap.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // Verify amounts are reasonable (non-zero for fixed rate > 0)
     for (_, amount) in &schedule {
@@ -814,7 +814,7 @@ fn test_irs_calendar_adjustments() {
     let market = build_test_curves();
     let as_of = date!(2024 - 01 - 01);
 
-    let schedule = swap.dated_cashflows(&market, as_of);
+    let schedule = swap.get_settlements(&market, as_of, as_of, true);
 
     assert!(schedule.is_ok(), "Should handle calendar adjustments");
 }
@@ -875,13 +875,14 @@ fn test_irs_explicit_zero_payment_delay_preserved() {
         frequency: Tenor::annual(),
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only",
-        end_of_month: false,
+        calendar_id: Some("weekends_only"),
+        grid: finstack_quant_core::dates::GridMode::Natural,
         day_count: DayCount::Act360,
         payment_lag_days: 0,
+        end_is_termination_date: Some(true),
+        fixing_calendar_id: None,
         reset_lag_days: None,
         adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
     })
     .expect("expected schedule");
     let first_payment = full_schedule
@@ -897,7 +898,7 @@ fn test_irs_explicit_zero_payment_delay_preserved() {
         .map(|cf| cf.get_date())
         .min()
         .expect("first payment");
-    assert_eq!(first_payment, expected[0].payment_date);
+    assert_eq!(first_payment, expected[0].get_payment_date());
 }
 
 /// Test that explicit reset_lag_days: 0 is NOT overridden by convention defaults.

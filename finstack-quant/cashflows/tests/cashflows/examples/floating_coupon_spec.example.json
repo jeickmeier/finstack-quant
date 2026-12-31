@@ -2,7 +2,8 @@
   "schema": "finstack_quant.cashflow/1",
   "floating_coupon_spec": {
     "rate_spec": {
-      "index_id": "EUR-EURIBOR-6M", "forward_curve_id": "EUR-EURIBOR-6M",
+      "index_id": "EUR-EURIBOR-6M",
+      "forward_curve_id": "EUR-EURIBOR-6M",
       "spread_bp": "150",
       "gearing": "1",
       "gearing_includes_spread": true,
@@ -10,23 +11,23 @@
       "all_in_floor_bp": null,
       "all_in_cap_bp": null,
       "index_cap_bp": null,
-      "reset_frequency": {
+      "reset_lag_days": 2,
+      "fixing_calendar_id": null,
+      "compounding": "simple"
+    },
+    "coupon_type": "cash",
+    "schedule": {
+      "frequency": {
         "count": 6,
         "unit": "months"
       },
-      "reset_lag_days": 2,
-      "fixing_calendar_id": null
-    },
-    "coupon_type": "cash",
-    "frequency": {
-      "count": 6,
-      "unit": "months"
-    },
-    "day_count": "act_360",
-    "business_day_convention": "modified_following",
-    "calendar_id": "EUR",
-    "stub": "none",
-    "end_of_month": false,
-    "payment_lag_days": 0
+      "day_count": "act_360",
+      "business_day_convention": "modified_following",
+      "calendar_id": "target2",
+      "stub": "none",
+      "grid": "natural",
+      "payment_lag_days": 0,
+      "adjust_accrual_dates": false
+    }
   }
 }

@@ -70,10 +70,16 @@ CASHFLOW_UNKNOWN_TAG: CashflowSpec = {"coupon_type": "cash"}
 CASHFLOW_TENOR_LABEL: CashflowSpec = {
     "fixed": {
         "rate": "0.05",
-        "frequency": "6M",
-        "day_count": "30_360",
-        "business_day_convention": "following",
-        "calendar_id": "weekends_only",
+        "coupon_type": "cash",
+        "schedule": {
+            "frequency": "6M",
+            "day_count": "30_360",
+            "business_day_convention": "following",
+            "calendar_id": "weekends_only",
+            "stub": "short_front",
+            "grid": "natural",
+            "adjust_accrual_dates": False,
+        },
     }
 }
 
@@ -81,10 +87,16 @@ CASHFLOW_TENOR_LABEL: CashflowSpec = {
 CASHFLOW_NUMBER_FOR_DECIMAL: CashflowSpec = {
     "fixed": {
         "rate": 0.05,
-        "frequency": {"count": 6, "unit": "months"},
-        "day_count": "30_360",
-        "business_day_convention": "following",
-        "calendar_id": "weekends_only",
+        "coupon_type": "cash",
+        "schedule": {
+            "frequency": {"count": 6, "unit": "months"},
+            "day_count": "30_360",
+            "business_day_convention": "following",
+            "calendar_id": "weekends_only",
+            "stub": "short_front",
+            "grid": "natural",
+            "adjust_accrual_dates": False,
+        },
     }
 }
 

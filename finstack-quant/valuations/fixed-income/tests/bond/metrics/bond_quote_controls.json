@@ -13,13 +13,16 @@
           "fixed": {
             "coupon_type": "cash",
             "rate": "0",
-            "frequency": {"count": 6, "unit": "months"},
-            "day_count": "30_360",
-            "business_day_convention": "modified_following",
-            "calendar_id": "usny",
-            "stub": "none",
-            "end_of_month": false,
-            "payment_lag_days": 0
+            "schedule": {
+              "frequency": {"count": 6, "unit": "months"},
+              "day_count": "30_360",
+              "business_day_convention": "modified_following",
+              "calendar_id": "usny",
+              "stub": "none",
+              "grid": "natural",
+              "payment_lag_days": 0,
+              "adjust_accrual_dates": false
+            }
           }
         },
         "quote_compounding": {"periodic": 2},
@@ -47,8 +50,11 @@
               "principal_date": "2027-01-15"
             }
           ],
-          "notional": {"initial": {"amount": "1125899906842624", "currency": "USD"}, "amort": "none"},
-          "day_count": "30_360",
+          "opening": {
+            "opening_date": "2024-01-15",
+            "balance": {"amount": "1125899906842624", "currency": "USD"},
+            "through_date": "2027-01-15"
+          },
           "meta": {
             "representation": "contractual",
             "calendar_ids": ["usny"],

@@ -20,14 +20,14 @@ class FeeAccrualBasis(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.cashflows.builder import FeeAccrualBasis
-    >>> FeeAccrualBasis.POINT_IN_TIME != FeeAccrualBasis.TIME_WEIGHTED_AVERAGE
+    >>> FeeAccrualBasis.OPENING != FeeAccrualBasis.INTEGRATED
     True
     """
 
-    POINT_IN_TIME: FeeAccrualBasis
-    """Sample the outstanding balance at accrual-period start (default)."""
-    TIME_WEIGHTED_AVERAGE: FeeAccrualBasis
-    """Time-weighted average outstanding over the accrual period."""
+    OPENING: FeeAccrualBasis
+    """Sample the outstanding balance after all start-date principal movements."""
+    INTEGRATED: FeeAccrualBasis
+    """Weight balances by differences in cumulative accrual from the parent start."""
 
     def __reduce__(self) -> tuple[object, tuple[type[FeeAccrualBasis], str]]:
         """Return the reconstruction callable and its arguments for pickle.
@@ -65,16 +65,17 @@ class FeeBase(_FactoryOnly):
         ----------
         commitment : Money
             Total facility commitment used to compute the undrawn amount.
-            A schedule build rejects a negative commitment.
+            Provide a nonnegative amount in the schedule currency.
 
         Returns
         -------
         FeeBase
             A fee base tied to the undrawn balance.
 
-        Notes
-        -----
-        This method does not raise; it returns a fixed instance.
+        Raises
+        ------
+        ValueError
+            If the supplied commitment is negative.
 
         Examples
         --------
@@ -245,14 +246,15 @@ class FeeSpec(_FactoryOnly):
         day_count: DayCount | str,
         calendar_id: str,
         business_day_convention: BusinessDayConvention | str,
-        stub: StubKind | str = "short_front",
-        accrual_basis: FeeAccrualBasis | str = "point_in_time",
+        stub: StubKind | str,
+        accrual_basis: FeeAccrualBasis | str,
     ) -> FeeSpec:
         """
         Periodic fee quoted in basis points per annum, accrued over generated periods.
 
-        The keyword-only fields are the Rust ``FeeSpec::PeriodicBp`` variant:
-        Rust supplies the defaults below and rejects an unknown keyword.
+        All fields are required. The fee uses a natural grid over the original
+        issue-to-maturity horizon, unadjusted accrual, no end-of-month rule
+        and zero payment lag. Each parent emits one signed fee including zero.
 
         Parameters
         ----------
@@ -272,9 +274,9 @@ class FeeSpec(_FactoryOnly):
             Business-day convention applied to generated fee dates. Required:
             there is no default.
         stub : StubKind | str
-            Stub-handling rule for irregular periods (default ``"short_front"``).
+            Required stub rule for irregular periods.
         accrual_basis : FeeAccrualBasis | str
-            How the outstanding balance is sampled (default ``"point_in_time"``).
+            Use ``"opening"`` for the start balance or ``"integrated"`` for cumulative-accrual weighting.
 
         Returns
         -------
@@ -301,6 +303,8 @@ class FeeSpec(_FactoryOnly):
         ...     frequency=Tenor.quarterly(),
         ...     day_count=DayCount.ACT_360,
         ...     business_day_convention="modified_following",
+        ...     stub="short_front",
+        ...     accrual_basis="opening",
         ...     calendar_id="weekends_only",
         ... )
         >>> spec is not None
@@ -511,6 +515,8 @@ class FeeSpec(_FactoryOnly):
         ...         day_count=DayCount.ACT_360,
         ...         calendar_id="weekends_only",
         ...         business_day_convention="modified_following",
+        ...         stub="short_front",
+        ...         accrual_basis="opening",
         ...     ).to_json(),
         ...     str,
         ... )
@@ -550,6 +556,8 @@ class FeeSpec(_FactoryOnly):
         ...     day_count=DayCount.ACT_360,
         ...     calendar_id="weekends_only",
         ...     business_day_convention="modified_following",
+        ...     stub="short_front",
+        ...     accrual_basis="opening",
         ... )
         >>> FeeSpec.from_json(value.to_json()).to_json() == value.to_json()
         True

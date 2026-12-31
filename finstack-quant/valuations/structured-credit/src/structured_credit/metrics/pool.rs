@@ -137,7 +137,7 @@ impl MetricCalculator for CdrCalculator {
             .seasoning_months(context.as_of, deal.closing_date)?
             .max(1);
         finstack_quant_cashflows::builder::monthly_to_annual(
-            deal.credit_model.default_spec.mdr(age)?,
+            deal.credit_model.default_spec.mdr(age, None)?,
         )
     }
 }

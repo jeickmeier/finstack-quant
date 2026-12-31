@@ -48,7 +48,9 @@ fn stochastic_revolver(volatility: f64, spread_sensitivity: f64, credit: bool) -
         .drawn(usd(10_000_000.0))
         .issue_date(CLOSING)
         .maturity(date!(2027 - 01 - 15))
-        .rate(RateSpec::Fixed { rate: 0.06 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())

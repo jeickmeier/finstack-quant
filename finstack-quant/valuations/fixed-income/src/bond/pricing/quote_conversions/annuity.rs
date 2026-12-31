@@ -157,8 +157,8 @@ pub(crate) fn asw_index_conventions(
     })?;
     Ok((
         &coupon.rate_spec.index_id,
-        coupon.schedule.day_count,
-        coupon.schedule.frequency,
+        coupon.schedule.get_day_count(),
+        coupon.schedule.get_frequency(),
     ))
 }
 
@@ -316,7 +316,7 @@ pub(crate) fn curve_par_rate(
 ) -> finstack_quant_core::Result<f64> {
     let (day_count, frequency) = match &bond.cashflow_spec {
         crate::bond::CashflowSpec::Fixed(spec) => {
-            (spec.schedule.day_count, spec.schedule.frequency)
+            (spec.schedule.get_day_count(), spec.schedule.get_frequency())
         }
         _ => (DayCount::ActAct, Tenor::annual()),
     };
@@ -514,7 +514,7 @@ pub(crate) fn settlement_asw_components(
     require_bullet_principal(bond, market, as_of)?;
     let df_settlement = disc.df_on_date(settlement)?;
     let schedule = bond.full_cashflow_schedule(market, as_of)?;
-    let ex_coupon = bond.accrual_config().ex_coupon;
+    let ex_coupon = bond.ex_terms();
     let mut coupon_pv = 0.0;
     let mut principal_pv = 0.0;
     let mut has_principal_flows = false;
@@ -524,8 +524,8 @@ pub(crate) fn settlement_asw_components(
         .filter(|flow| flow.get_date() > settlement)
     {
         if flow.get_kind().is_coupon() {
-            if let Some(rule) = &ex_coupon
-                && rule.is_ex_coupon(flow.get_date(), settlement)?
+            if let Some(rule) = ex_coupon
+                && rule.is_detached(flow.get_date(), settlement)?
             {
                 continue;
             }
@@ -557,15 +557,18 @@ pub(crate) fn settlement_asw_components(
         let (_, basis, frequency) = asw_index_conventions(bond)?;
         (basis, frequency)
     } else {
-        (bond.cashflow_spec.day_count(), params.frequency)
+        (bond.cashflow_spec.day_count(), params.get_frequency())
     };
-    let calendar = finstack_quant_core::dates::calendar_by_id_strict(&params.calendar_id)?;
+    let calendar = params
+        .get_calendar_id()
+        .map(|id| finstack_quant_core::dates::calendar_by_id_strict(id.as_str()))
+        .transpose()?;
     let float_schedule = asw_leg_schedule(
         settlement,
         bond.maturity,
         frequency,
         StubKind::ShortBack,
-        Some((params.business_day_convention, calendar)),
+        calendar.map(|cal| (params.get_business_day_convention(), cal)),
     )?;
     if has_principal_flows {
         let maturity_payment = float_schedule.last().copied().unwrap_or(bond.maturity);
@@ -892,8 +895,12 @@ mod tests {
 
         let mut spec = crate::bond::CashflowSpec::fixed(0.04, Tenor::annual(), DayCount::Thirty360)
             .expect("spec");
-        spec.schedule_mut().business_day_convention =
-            finstack_quant_core::dates::BusinessDayConvention::Following;
+        spec.schedule_mut()
+            .update(|input| {
+                input.business_day_convention =
+                    finstack_quant_core::dates::BusinessDayConvention::Following
+            })
+            .expect("valid adjustment");
         let bond = Bond::builder()
             .id("ASW-WEEKEND".into())
             .notional(Money::from((1_000_000_i64, Currency::USD)))

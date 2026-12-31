@@ -7,12 +7,13 @@ inputs price identically, for every typed instrument.
 from __future__ import annotations
 
 from collections.abc import Callable
+import datetime
 import json
 from typing import Any
 
 import pytest
 
-from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.market_data import MarketContext, ScalarTimeSeries
 from finstack_quant.valuations import instruments
 
 # Builders reused from the per-family test modules (import the helpers).
@@ -84,7 +85,9 @@ def test_public_from_json_runtime_docs_describe_shared_contract(name: str, type_
 def test_empty_market_identifies_the_missing_input(name: str, factory: Callable[[], Any]) -> None:
     """Both dispatch paths must report the fixture's actual missing dependency."""
     expected = {
-        "RevolvingCredit": (KeyError, "USD-SOFR-3M"),
+        # The facility fixes two SOFR business days before January 1.
+        # A published reset must be supplied before a future curve is read.
+        "RevolvingCredit": (ValueError, "2023-12-28.*FIXING:USD-SOFR-3M"),
         "InterestRateSwap": (KeyError, "USD-OIS"),
         "Swaption": (RuntimeError, "Curve not found: USD-OIS"),
         "CapFloor": (KeyError, "USD-SOFR-3M"),
@@ -102,6 +105,15 @@ def test_empty_market_identifies_the_missing_input(name: str, factory: Callable[
     for trade in (instance, json.loads(instance.to_json())):
         with pytest.raises(error, match=message):
             instruments.price_instrument(trade, MarketContext(), "2024-01-01", "default")
+
+
+def test_revolver_requires_the_projection_curve_only_after_published_fixings() -> None:
+    facility = instruments.RevolvingCredit.example()
+    market = MarketContext()
+    market.insert_series(ScalarTimeSeries("FIXING:USD-SOFR-3M", [(datetime.date(2023, 12, 28), 0.05)], "step", "error"))
+    for trade in (facility, json.loads(facility.to_json())):
+        with pytest.raises(KeyError, match="USD-SOFR-3M"):
+            instruments.price_instrument(trade, market, "2024-01-01", "default")
 
 
 @pytest.mark.parametrize(

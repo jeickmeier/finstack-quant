@@ -261,13 +261,15 @@ fn stochastic_summary_measures(result: &StochasticPricingResult) -> IndexMap<Met
             ),
             tranche.expected_loss.amount(),
         );
-        measures.insert(
-            MetricId::composite(
-                &MetricId::custom("tranche_wal"),
-                &[tranche.tranche_id.as_str()],
-            ),
-            tranche.wal,
-        );
+        if let Some(wal) = tranche.wal {
+            measures.insert(
+                MetricId::composite(
+                    &MetricId::custom("tranche_wal"),
+                    &[tranche.tranche_id.as_str()],
+                ),
+                wal,
+            );
+        }
     }
 
     measures

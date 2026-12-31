@@ -156,16 +156,19 @@ impl CdsTranchePricer {
                     CdsDateRegime::Bespoke => tranche.stub,
                 },
                 business_day_convention: tranche.business_day_convention,
-                calendar_id: tranche
-                    .calendar_id
-                    .as_deref()
-                    .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID),
-                end_of_month: false,
+                calendar_id: Some(
+                    tranche
+                        .calendar_id
+                        .as_deref()
+                        .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID),
+                ),
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 day_count: tranche.day_count,
                 payment_lag_days: 0,
+                end_is_termination_date: Some(true),
+                fixing_calendar_id: None,
                 reset_lag_days: None,
                 adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
             },
         )
     }

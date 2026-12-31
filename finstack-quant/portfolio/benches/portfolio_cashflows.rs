@@ -42,8 +42,14 @@ fn bench_aggregate_full_cashflows(c: &mut Criterion) {
 
     for num_positions in sizes {
         let portfolio = create_cashflow_portfolio(num_positions);
-        let ladder = aggregate_full_cashflows(&portfolio, &market, &Default::default())
-            .expect("native ladder");
+        let ladder = aggregate_full_cashflows(
+            &portfolio,
+            &market,
+            portfolio.as_of,
+            true,
+            &Default::default(),
+        )
+        .expect("native ladder");
         assert!(ladder.issues.is_empty());
         assert_eq!(ladder.position_summaries.len(), num_positions);
         // Independent 60-digit decimal log-return reference on official raw
@@ -84,6 +90,8 @@ fn bench_aggregate_full_cashflows(c: &mut Criterion) {
                     aggregate_full_cashflows(
                         black_box(&portfolio),
                         black_box(&market),
+                        portfolio.as_of,
+                        true,
                         &Default::default(),
                     )
                     .unwrap()
@@ -99,7 +107,14 @@ fn bench_collapse_cashflows_to_base(c: &mut Criterion) {
     let market = create_market_context();
     let as_of = base_date();
     let portfolio = create_cashflow_portfolio(250);
-    let ladder = aggregate_full_cashflows(&portfolio, &market, &Default::default()).unwrap();
+    let ladder = aggregate_full_cashflows(
+        &portfolio,
+        &market,
+        portfolio.as_of,
+        true,
+        &Default::default(),
+    )
+    .unwrap();
     let discount_curves = collapse_discount_curves();
     // Isolate the EUR deposit to check both date/kind aggregation
     // and CIP conversion. Two-year DFs EUR .9325, USD .915, spot 1.10.
@@ -107,7 +122,9 @@ fn bench_collapse_cashflows_to_base(c: &mut Criterion) {
     deposit
         .set_positions(vec![portfolio.positions()[1].clone()])
         .expect("EUR lot");
-    let native = aggregate_full_cashflows(&deposit, &market, &Default::default()).expect("native");
+    let native =
+        aggregate_full_cashflows(&deposit, &market, deposit.as_of, true, &Default::default())
+            .expect("native");
     let date = time::macros::date!(2027 - 01 - 01);
     let usd = native
         .collapse_to_base_by_date_kind(&market, Currency::USD, as_of, &discount_curves)

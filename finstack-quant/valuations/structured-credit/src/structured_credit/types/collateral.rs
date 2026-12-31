@@ -486,7 +486,7 @@ impl InstrumentCollateral {
         }
         for loan in &self.term_loans {
             let (rate, spread_bp, forward_curve_id, reset_lag_days) = match &loan.rate {
-                RateSpec::Fixed { rate } => (*rate, None, None, None),
+                RateSpec::Fixed { rate } => (rate.as_f64(), None, None, None),
                 RateSpec::Floating(spec) => floating_economics(spec)?,
             };
             rows.push(PoolAsset {
@@ -527,7 +527,7 @@ impl InstrumentCollateral {
         }
         for facility in &self.revolvers {
             let (rate, spread_bp, forward_curve_id, reset_lag_days) = match &facility.rate {
-                RateSpec::Fixed { rate } => (*rate, None, None, None),
+                RateSpec::Fixed { rate } => (rate.as_f64(), None, None, None),
                 RateSpec::Floating(spec) => floating_economics(spec)?,
             };
             rows.push(PoolAsset {
@@ -616,7 +616,7 @@ fn floating_economics(spec: &FloatingRateSpec) -> Result<RowEconomics> {
     Ok((
         spread_bp / BASIS_POINTS_PER_UNIT,
         Some(spread_bp),
-        Some(spec.forward_curve_id.to_string()),
+        spec.forward_curve_id.as_ref().map(ToString::to_string),
         Some(spec.reset_lag_days),
     ))
 }

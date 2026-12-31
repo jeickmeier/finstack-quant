@@ -281,13 +281,13 @@ pub fn sculpt_term_loan_from_real_estate(
         .issue_date(params.issue_date)
         .maturity(params.maturity)
         .rate(params.rate.clone())
-        .frequency(params.schedule.frequency)
+        .frequency(params.schedule.get_frequency())
         .quote_compounding(params.quote_compounding)
-        .day_count(params.schedule.day_count)
+        .day_count(params.schedule.get_day_count())
         .yield_basis(params.yield_basis)
-        .business_day_convention(params.schedule.business_day_convention)
-        .calendar_id_opt(Some(params.schedule.calendar_id.clone()))
-        .stub(params.schedule.stub)
+        .business_day_convention(params.schedule.get_business_day_convention())
+        .calendar_id_opt(params.schedule.get_calendar_id().cloned())
+        .stub(params.schedule.get_stub())
         .discount_curve_id(params.discount_curve_id.clone())
         .credit_curve_id_opt(params.credit_curve_id.clone())
         .amortization(sculpted.amortization.clone())
@@ -365,15 +365,10 @@ impl finstack_quant_cashflows::CashflowScheduleSource for LeveredRealEstateEquit
         finstack_quant_cashflows::schedule_from_dated_flows(
             flows,
             finstack_quant_core::cashflow::CFKind::Fixed,
-            self.asset.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+            ),
         )
     }
 }
@@ -596,7 +591,7 @@ mod tests {
     #[test]
     fn sculpt_term_loan_from_real_estate_satisfies_target_dscr_and_max_ltv() {
         use crate::metrics::MetricId;
-        use finstack_quant_cashflows::builder::{RateSpec, RollRule, ScheduleParams};
+        use finstack_quant_cashflows::builder::{RateSpec, ScheduleParams};
         use finstack_quant_cashflows::sculpting::{SculptingConstraints, TargetDscrSpec};
         use finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};
         use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -636,18 +631,20 @@ mod tests {
             issue_date: as_of,
             maturity,
             target_dscr: TargetDscrSpec::Constant { dscr: 1.35 },
-            rate: RateSpec::Fixed { rate: 0.06 },
-            schedule: ScheduleParams {
+            rate: RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(6, 2),
+            },
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
             discount_curve_id: CurveId::new("USD-OIS"),
             credit_curve_id: None,
             quote_compounding: Compounding::Periodic(std::num::NonZeroU32::MIN),

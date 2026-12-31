@@ -59,7 +59,7 @@ fn build_seasoned_floating_facility(
         .maturity(maturity_date)
         .rate(RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: "USD-SOFR-3M".into(),
+            forward_curve_id: Some("USD-SOFR-3M".into()),
             spread_bp: rust_decimal::Decimal::try_from(200.0).expect("valid"), // +200 bp
             gearing: rust_decimal::Decimal::try_from(1.0).expect("valid"),
             gearing_includes_spread: true,
@@ -67,12 +67,10 @@ fn build_seasoned_floating_facility(
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         }))
@@ -144,6 +142,33 @@ fn test_seasoned_facility_uses_fixings_for_past_resets() {
     assert!((floating[0].get_rate().expect("January reset") - 0.069).abs() < 1e-12);
 }
 
+#[test]
+fn a_fully_fixed_coupon_does_not_require_a_projection_curve() {
+    let mut facility =
+        build_seasoned_floating_facility(date!(2025 - 01 - 01), date!(2025 - 04 - 01));
+    if let RateSpec::Floating(spec) = &mut facility.rate {
+        spec.forward_curve_id = None;
+    }
+    let fixing = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR-3M",
+        vec![(date!(2025 - 01 - 02), 0.049)],
+        Some(Currency::USD),
+        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+    )
+    .expect("published fixing");
+    let schedule = facility
+        .raw_cashflow_schedule(
+            &MarketContext::new().insert_series(fixing),
+            date!(2025 - 01 - 15),
+        )
+        .expect("fixing alone sets the coupon");
+    let coupon = schedule.coupons().next().expect("single coupon");
+    assert_eq!(coupon.get_reset_date(), Some(date!(2025 - 01 - 02)));
+    assert_eq!(coupon.get_rate(), Some(0.069));
+    assert!(schedule.get_meta().projected_fixings.is_empty());
+}
+
 /// Missing fixings for a seasoned facility are a hard market-data error.
 #[test]
 fn test_seasoned_facility_without_fixings_errors() {
@@ -185,7 +210,7 @@ fn test_fixings_respect_floor() {
         .maturity(maturity_date)
         .rate(RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: "USD-SOFR-3M".into(),
+            forward_curve_id: Some("USD-SOFR-3M".into()),
             spread_bp: rust_decimal::Decimal::try_from(200.0).expect("valid"), // +200 bp
             gearing: rust_decimal::Decimal::try_from(1.0).expect("valid"),
             gearing_includes_spread: true,
@@ -193,12 +218,10 @@ fn test_fixings_respect_floor() {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         }))

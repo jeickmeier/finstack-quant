@@ -136,7 +136,7 @@ impl StructuredCreditAssumptionRegistry {
             quote_compounding: profile.constructor.quote_compounding,
             prepayment_spec: profile.constructor.prepayment.spec()?,
             default_spec: DefaultModelSpec::constant_cdr(profile.constructor.default_cdr)?,
-            recovery_spec: RecoveryModelSpec::with_lag(
+            recovery_spec: RecoveryModelSpec::constant(
                 profile.constructor.recovery_rate,
                 profile.constructor.recovery_lag_months,
             )?,
@@ -415,9 +415,12 @@ impl ConstructorPrepaymentRecord {
             ConstructorPrepaymentKind::ConstantCpr => PrepaymentModelSpec::constant_cpr(self.rate),
             ConstructorPrepaymentKind::Psa => PrepaymentModelSpec::psa(self.rate),
             ConstructorPrepaymentKind::MonthlyAbsSpeed => PrepaymentModelSpec::abs(self.rate),
-            ConstructorPrepaymentKind::CmbsLockout => {
-                PrepaymentModelSpec::cmbs_with_lockout(self.lockout_months.unwrap_or(0), self.rate)
-            }
+            ConstructorPrepaymentKind::Lockout => PrepaymentModelSpec::lockout(
+                self.lockout_months.ok_or_else(|| {
+                    finstack_quant_core::Error::Validation("lockout requires lockout_months".into())
+                })?,
+                self.rate,
+            ),
         }
     }
 }
@@ -428,7 +431,7 @@ enum ConstructorPrepaymentKind {
     ConstantCpr,
     Psa,
     MonthlyAbsSpeed,
-    CmbsLockout,
+    Lockout,
 }
 
 pub(crate) fn embedded_registry() -> Result<&'static StructuredCreditAssumptionRegistry> {
@@ -567,10 +570,8 @@ fn validate_fee_record(record: &FeeRecord) -> Result<()> {
 
 fn validate_constructor_record(record: &ConstructorRecord) -> Result<()> {
     validate_nonnegative_finite(record.prepayment.rate, "constructor prepayment rate")?;
-    if matches!(
-        record.prepayment.kind,
-        ConstructorPrepaymentKind::CmbsLockout
-    ) && record.prepayment.lockout_months.is_none()
+    if matches!(record.prepayment.kind, ConstructorPrepaymentKind::Lockout)
+        && record.prepayment.lockout_months.is_none()
     {
         return Err(Error::Validation(
             "CMBS lockout constructor prepayment must include lockout_months".to_string(),
@@ -638,8 +639,8 @@ mod tests {
     #[test]
     fn sda_curve_published_values() {
         let spec =
-            finstack_quant_cashflows::builder::DefaultModelSpec::sda(1.0).expect("valid model");
-        assert!(spec.mdr(0).is_err());
+            finstack_quant_cashflows::builder::DefaultModelSpec::sda_age(1.0).expect("valid model");
+        assert!(spec.mdr(0, None).is_err());
         // Monthly equivalents of the annual SDA anchors, calculated
         // independently with 42-digit Decimal survival probabilities.
         for (month, expected) in [
@@ -652,7 +653,7 @@ mod tests {
             (120, 0.000_025_003_438_158_998),
             (130, 0.000_025_003_438_158_998),
         ] {
-            let actual = spec.mdr(month).expect("SDA");
+            let actual = spec.mdr(month, None).expect("SDA");
             assert!(
                 (actual - expected).abs() < 1e-14,
                 "month {month}: {actual} vs {expected}"

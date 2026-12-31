@@ -1,7 +1,7 @@
 //! Accrued interest calculator tests via the metrics framework.
 //!
 //! These tests validate accrued interest calculation through the `MetricId::Accrued`
-//! interface. For direct tests of the underlying `accrual::accrued_interest_amount()`
+//! interface. For direct tests of the underlying `accrual::accrued_interest()`
 //! function (including Linear vs Compounded, ex-coupon, and amortizing scenarios),
 //! see `../bond_accrued_interest.rs`.
 

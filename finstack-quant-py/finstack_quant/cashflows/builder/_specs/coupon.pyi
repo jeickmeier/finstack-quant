@@ -36,38 +36,35 @@ class CouponType(_FactoryOnly):
     """100% capitalized into principal."""
 
     @staticmethod
-    def split(cash_fraction: Decimal | float | str, pik_fraction: Decimal | float | str) -> CouponType:
+    def split(cash_fraction: Decimal | float | str) -> CouponType:
         """
-        Split settlement with explicit cash and PIK fractions.
+        Split settlement with one exact cash fraction.
 
         Parameters
         ----------
-        cash_fraction : decimal.Decimal | float
+        cash_fraction : decimal.Decimal | float | str
             Fraction of the coupon paid in cash, in ``[0, 1]``.
-        pik_fraction : decimal.Decimal | float
-            Fraction of the coupon capitalized as PIK, in ``[0, 1]``;
-            ``cash_fraction + pik_fraction`` must sum to ``1``.
+            PIK receives the complement before capitalization rounding.
 
         Returns
         -------
         CouponType
-            A ``Split`` coupon type with the given fractions.
+            A ``Split`` coupon type with the validated cash fraction.
 
         Raises
         ------
         TypeError
-            If either fraction is not a ``Decimal``, ``float``, ``int`` or
+            If the cash fraction is not a ``Decimal``, ``float``, ``int`` or
             numeric ``str``.
         ValueError
-            If either fraction cannot be represented as a finite
-            ``Decimal`` or lies outside ``[0, 1]``, or the fractions do not
-            sum to exactly one.
+            If the cash fraction cannot be represented as a finite
+            ``Decimal`` or lies outside ``[0, 1]``.
 
         Examples
         --------
         >>> from decimal import Decimal
         >>> from finstack_quant.cashflows.builder import CouponType
-        >>> CouponType.split(Decimal("0.5"), Decimal("0.5")) is not None
+        >>> CouponType.split(Decimal("0.5")) is not None
         True
         """
         ...
@@ -91,12 +88,12 @@ class CouponType(_FactoryOnly):
     @property
     def pik_fraction(self) -> Decimal:
         """
-        PIK fraction: ``0`` for CASH, ``1`` for PIK, the split value otherwise.
+        The exact complement of the cash share before rounding.
 
         Returns
         -------
         Decimal
-            PIK fraction: ``0`` for CASH, ``1`` for PIK, the split value otherwise.
+            The exact complement of the cash share before rounding.
 
         Notes
         -----
@@ -111,7 +108,7 @@ class CouponType(_FactoryOnly):
         -------
         str
             Compact JSON with the unit settlement label or a split variant
-            whose cash and PIK shares are exact decimal strings.
+            whose cash share is an exact decimal string.
 
         Notes
         -----
@@ -126,14 +123,13 @@ class CouponType(_FactoryOnly):
         Parameters
         ----------
         json : str
-            A cash or PIK label, or a wire variant giving cash and PIK shares
-            as exact decimal strings.
+            A cash or PIK label, or a wire variant giving the cash share
+            as an exact decimal string.
 
         Returns
         -------
         CouponType
-            The authored coupon type. Schedule construction checks whether split
-            fractions are in range and sum to one.
+            The validated settlement election.
 
         Raises
         ------
@@ -175,12 +171,16 @@ class FixedCouponSpec:
     >>> from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
     >>> from finstack_quant.core.dates import Tenor
     >>> params = ScheduleParams(
+    ...     stub="short_front",
+    ...     grid="natural",
+    ...     adjust_accrual_dates=False,
     ...     frequency=Tenor.parse("6M"),
     ...     day_count="30_360",
     ...     calendar_id="weekends_only",
     ...     business_day_convention="modified_following",
     ... )
-    >>> spec = FixedCouponSpec(rate=Decimal("0.05"), schedule=params)
+    >>> from finstack_quant.cashflows.builder import CouponType
+    >>> spec = FixedCouponSpec(rate=Decimal("0.05"), schedule=params, coupon_type=CouponType.CASH)
     >>> spec.rate
     Decimal('0.05')
     """
@@ -189,7 +189,7 @@ class FixedCouponSpec:
         self,
         rate: Decimal | float,
         schedule: ScheduleParams,
-        coupon_type: CouponType | None = None,
+        coupon_type: CouponType,
     ) -> None:
         """
         Construct a fixed-rate coupon specification.
@@ -200,8 +200,8 @@ class FixedCouponSpec:
             Annual coupon rate as a decimal (``0.05`` for 5%).
         schedule : ScheduleParams
             Accrual and payment schedule conventions.
-        coupon_type : CouponType, optional
-            Cash (default), PIK, or split settlement.
+        coupon_type : CouponType
+            Explicit cash, PIK or split settlement.
 
         Raises
         ------
@@ -277,12 +277,16 @@ class FixedCouponSpec:
         >>> from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
         >>> from finstack_quant.core.dates import Tenor
         >>> params = ScheduleParams(
+        ...     stub="short_front",
+        ...     grid="natural",
+        ...     adjust_accrual_dates=False,
         ...     frequency=Tenor.parse("3M"),
         ...     day_count="act_360",
         ...     calendar_id="weekends_only",
         ...     business_day_convention="modified_following",
         ... )
-        >>> isinstance(FixedCouponSpec(0.05, params).to_json(), str)
+        >>> from finstack_quant.cashflows.builder import CouponType
+        >>> isinstance(FixedCouponSpec(0.05, params, coupon_type=CouponType.CASH).to_json(), str)
         True
         """
         ...
@@ -312,12 +316,16 @@ class FixedCouponSpec:
         >>> from finstack_quant.cashflows.builder import FixedCouponSpec, ScheduleParams
         >>> from finstack_quant.core.dates import Tenor
         >>> params = ScheduleParams(
+        ...     stub="short_front",
+        ...     grid="natural",
+        ...     adjust_accrual_dates=False,
         ...     frequency=Tenor.parse("3M"),
         ...     day_count="act_360",
         ...     calendar_id="weekends_only",
         ...     business_day_convention="modified_following",
         ... )
-        >>> value = FixedCouponSpec(0.05, params)
+        >>> from finstack_quant.cashflows.builder import CouponType
+        >>> value = FixedCouponSpec(0.05, params, coupon_type=CouponType.CASH)
         >>> FixedCouponSpec.from_json(value.to_json()).to_json() == value.to_json()
         True
         """
@@ -359,15 +367,22 @@ class FloatingCouponSpec:
     ...     index_id="USD-SOFR-3M",
     ...     forward_curve_id="USD-SOFR-3M",
     ...     spread_bp=Decimal("200"),
-    ...     reset_frequency=Tenor.parse("3M"),
+    ...     gearing="1",
+    ...     gearing_includes_spread=True,
+    ...     reset_lag_days=2,
+    ...     compounding="simple",
     ... )
     >>> params = ScheduleParams(
+    ...     stub="short_front",
+    ...     grid="natural",
+    ...     adjust_accrual_dates=False,
     ...     frequency=Tenor.parse("3M"),
     ...     day_count="act_360",
     ...     calendar_id="weekends_only",
     ...     business_day_convention="modified_following",
     ... )
-    >>> spec = FloatingCouponSpec(rate_spec, params)
+    >>> from finstack_quant.cashflows.builder import CouponType
+    >>> spec = FloatingCouponSpec(rate_spec, params, coupon_type=CouponType.CASH)
     >>> spec.rate_spec.forward_curve_id
     'USD-SOFR-3M'
     """
@@ -376,7 +391,7 @@ class FloatingCouponSpec:
         self,
         rate_spec: FloatingRateSpec,
         schedule: ScheduleParams,
-        coupon_type: CouponType | None = None,
+        coupon_type: CouponType,
     ) -> None:
         """
         Construct a floating-rate coupon specification.
@@ -387,8 +402,8 @@ class FloatingCouponSpec:
             Floating rate specification (index, spread, floors/caps, etc.).
         schedule : ScheduleParams
             Accrual and payment schedule conventions.
-        coupon_type : CouponType, optional
-            Cash (default), PIK, or split settlement.
+        coupon_type : CouponType
+            Explicit cash, PIK or split settlement.
 
         Notes
         -----
@@ -463,6 +478,9 @@ class FloatingCouponSpec:
         >>> from finstack_quant.cashflows.builder import FloatingCouponSpec, FloatingRateSpec, ScheduleParams
         >>> from finstack_quant.core.dates import Tenor
         >>> params = ScheduleParams(
+        ...     stub="short_front",
+        ...     grid="natural",
+        ...     adjust_accrual_dates=False,
         ...     frequency=Tenor.parse("3M"),
         ...     day_count="act_360",
         ...     calendar_id="weekends_only",
@@ -472,9 +490,13 @@ class FloatingCouponSpec:
         ...     index_id="USD-SOFR-3M",
         ...     forward_curve_id="USD-SOFR-3M",
         ...     spread_bp=50,
-        ...     reset_frequency=Tenor.parse("3M"),
+        ...     gearing="1",
+        ...     gearing_includes_spread=True,
+        ...     reset_lag_days=2,
+        ...     compounding="simple",
         ... )
-        >>> isinstance(FloatingCouponSpec(rate_spec, params).to_json(), str)
+        >>> from finstack_quant.cashflows.builder import CouponType
+        >>> isinstance(FloatingCouponSpec(rate_spec, params, coupon_type=CouponType.CASH).to_json(), str)
         True
         """
         ...
@@ -504,6 +526,9 @@ class FloatingCouponSpec:
         >>> from finstack_quant.cashflows.builder import FloatingCouponSpec, FloatingRateSpec, ScheduleParams
         >>> from finstack_quant.core.dates import Tenor
         >>> params = ScheduleParams(
+        ...     stub="short_front",
+        ...     grid="natural",
+        ...     adjust_accrual_dates=False,
         ...     frequency=Tenor.parse("3M"),
         ...     day_count="act_360",
         ...     calendar_id="weekends_only",
@@ -513,9 +538,13 @@ class FloatingCouponSpec:
         ...     index_id="USD-SOFR-3M",
         ...     forward_curve_id="USD-SOFR-3M",
         ...     spread_bp=50,
-        ...     reset_frequency=Tenor.parse("3M"),
+        ...     gearing="1",
+        ...     gearing_includes_spread=True,
+        ...     reset_lag_days=2,
+        ...     compounding="simple",
         ... )
-        >>> value = FloatingCouponSpec(rate_spec, params)
+        >>> from finstack_quant.cashflows.builder import CouponType
+        >>> value = FloatingCouponSpec(rate_spec, params, coupon_type=CouponType.CASH)
         >>> FloatingCouponSpec.from_json(value.to_json()).to_json() == value.to_json()
         True
         """
@@ -555,7 +584,10 @@ class FloatingRateSpec:
     ...     index_id="USD-SOFR-3M",
     ...     forward_curve_id="USD-SOFR-3M",
     ...     spread_bp=Decimal("200"),
-    ...     reset_frequency=Tenor.parse("3M"),
+    ...     gearing="1",
+    ...     gearing_includes_spread=True,
+    ...     reset_lag_days=2,
+    ...     compounding="simple",
     ... )
     >>> spec.forward_curve_id
     'USD-SOFR-3M'
@@ -565,20 +597,18 @@ class FloatingRateSpec:
         self,
         *,
         index_id: str,
-        forward_curve_id: str,
         spread_bp: Decimal | Rate | Bps | float | str,
-        reset_frequency: Tenor,
-        gearing: Decimal | float | str = "1",
-        gearing_includes_spread: bool = True,
+        gearing: Decimal | float | str,
+        gearing_includes_spread: bool,
+        reset_lag_days: int,
+        compounding: FloatingLegCompounding | str | dict[str, Any],
+        forward_curve_id: str | None = None,
         index_floor_bp: Decimal | Rate | Bps | float | str | None = None,
         all_in_floor_bp: Decimal | Rate | Bps | float | str | None = None,
         all_in_cap_bp: Decimal | Rate | Bps | float | str | None = None,
         index_cap_bp: Decimal | Rate | Bps | float | str | None = None,
-        overnight_index_constraints: OvernightIndexConstraintApplication | str = "daily",
-        index_tenor: Tenor | None = None,
-        reset_lag_days: int = 2,
+        overnight_index_constraints: OvernightIndexConstraintApplication | str | None = None,
         fixing_calendar_id: str | None = None,
-        compounding: FloatingLegCompounding | str | dict[str, Any] | None = None,
         overnight_basis: DayCount | str | None = None,
         index_day_count: DayCount | str | None = None,
     ) -> None:
@@ -586,7 +616,7 @@ class FloatingRateSpec:
         Construct a floating rate specification from keyword-only fields.
 
         Rust reads the keywords as the ``FloatingRateSpec`` wire struct: it
-        supplies the defaults below and rejects an unknown keyword. All
+        requires explicit controls and rejects an unknown keyword. All
         basis-point fields accept numbers and numeric strings expressed in
         basis points, a ``Bps`` value, or a ``Rate`` converted from decimal
         rate units. Use ``Decimal`` or a numeric string for exact precision.
@@ -595,21 +625,16 @@ class FloatingRateSpec:
         ----------
         index_id : str
             Contractual fixing series identifier without the FIXING prefix.
-        forward_curve_id : str
-            Forward curve identifier (e.g. ``"USD-SOFR-3M"``).
+        forward_curve_id : str, optional
+            Selected factor curve, required only for projections.
         spread_bp : Decimal | Rate | Bps | float | str
             Spread/margin over the index in basis points.
-        reset_frequency : Tenor
-            Frequency of term resets. The schedule builder observes one fixing
-            per term coupon and requires the reset and payment cadences to match.
-            Overnight coupons follow their daily observation schedule.
         gearing : decimal.Decimal | float | str
-            Leverage multiplier (default ``"1"``), applied before the all-in
+            Leverage multiplier, applied before the all-in
             floor and cap; ``gearing_includes_spread`` sets whether it also
             scales the spread. Stored as an exact decimal.
         gearing_includes_spread : bool
-            Whether gearing multiplies ``(index + spread)`` (``True``,
-            default) or only the index component (``False``).
+            Whether gearing multiplies ``(index + spread)`` (``True``) or only the index component (``False``).
         index_floor_bp : decimal.Decimal | Rate | Bps | float | str, optional
             Floor applied to the index component, in basis points.
         all_in_floor_bp : decimal.Decimal | Rate | Bps | float | str, optional
@@ -618,46 +643,33 @@ class FloatingRateSpec:
             Cap applied to the final all-in rate, in basis points.
         index_cap_bp : decimal.Decimal | Rate | Bps | float | str, optional
             Cap applied to the index component, in basis points.
-        overnight_index_constraints : OvernightIndexConstraintApplication | str
+        overnight_index_constraints : OvernightIndexConstraintApplication | str, optional
             Where index floors/caps are applied for overnight-compounded
-            coupons (default ``"daily"``): daily bounds apply per observation;
+            coupons (required only for overnight): daily bounds apply per observation;
             period index bounds and all-in bounds apply once to the completed
             coupon. With changing principal, any final annual-rate adjustment
             is allocated uniformly over contractual accrual time, preserving
             raw daily compound increments.
-        index_tenor : Tenor, optional
-            Contractual term benchmark tenor. When set, it must match any
-            registered tenor and any tenor identified by the projection curve.
-            Registered indices use their convention when this field is omitted.
-            A custom index without a tenor uses the coupon accrual interval.
         reset_lag_days : int
-            Nonnegative reset lag in business days (default ``2``, T-2
-            convention). Negative values raise ``ValueError`` immediately.
+            Nonnegative business-day offset before the actual accrual start. Overnight methods require zero.
         fixing_calendar_id : str, optional
             Calendar on which the reset lag is counted and overnight rates are
             observed. When omitted, a registered index uses its own fixing
             calendar (``"sofr"`` for ``USD-SOFR``) and any other index uses
             weekends only.
-        compounding : FloatingLegCompounding | str | dict, optional
-            How each period's fixings combine into the rate (the typed value
-            or its wire form, ``"simple"`` or
-            ``{"compounded_in_arrears": {"lookback_days": 2}}``). Unset, a
-            revolving credit facility resolves it from the rate-index registry.
-            The cashflow builder, bonds and term loans read unset as
-            ``"simple"`` and reject both for a registered overnight index such
-            as ``"USD-SOFR"``: one fixing cannot set a whole period's rate.
+        compounding : FloatingLegCompounding | str | dict
+            Explicit simple term method or overnight aggregation convention.
         overnight_basis : DayCount | str, optional
             Day-count basis on which the overnight index is quoted: Act/360 for
             SOFR and €STR, Act/365F for SONIA and TONA. The coupon's own day
             count never supplies it. When omitted for an overnight
             ``compounding`` method, a registered index uses its own day count.
-            :meth:`CashFlowBuilder.build` raises ``ValueError`` if an
+            Construction raises ``ValueError`` if an
             unregistered index has no basis, or if the basis contradicts a
-            registered index. Ignored for non-overnight compounding.
+            registered index. Forbidden for term compounding.
         index_day_count : DayCount | str, optional
             Annualization basis for the term benchmark. A registered index requires
-            its published basis. Supply a basis for a custom index whose value period differs
-            from the coupon accrual period.
+            its published basis. A custom variable-term index requires its own basis.
 
         Raises
         ------
@@ -667,8 +679,8 @@ class FloatingRateSpec:
         ValueError
             If a required field is missing, a keyword is unknown, a decimal
             quote cannot be represented as a decimal, the reset lag is negative or
-            outside the signed 32-bit range, an index floor exceeds its cap,
-            or an all-in floor exceeds its cap.
+            outside the signed 32-bit range, an observation method conflicts with its
+            benchmark or controls, gearing is nonpositive, or a floor exceeds its cap.
 
         Examples
         --------
@@ -679,7 +691,10 @@ class FloatingRateSpec:
         ...     index_id="USD-SOFR-3M",
         ...     forward_curve_id="USD-SOFR-3M",
         ...     spread_bp=Decimal("200"),
-        ...     reset_frequency=Tenor.parse("3M"),
+        ...     gearing="1",
+        ...     gearing_includes_spread=True,
+        ...     reset_lag_days=2,
+        ...     compounding="simple",
         ... )
         >>> (spec.gearing, spec.reset_lag_days)
         (Decimal('1'), 2)
@@ -698,14 +713,14 @@ class FloatingRateSpec:
         ...
 
     @property
-    def forward_curve_id(self) -> str:
+    def forward_curve_id(self) -> str | None:
         """
         Forward curve identifier.
 
         Returns
         -------
-        str
-            The forward curve id this spec projects from.
+        str | None
+            Selected projection curve identifier, omitted for a fixing-only contract.
 
         Notes
         -----
@@ -759,7 +774,7 @@ class FloatingRateSpec:
         accrual_start : datetime.date | str
             Inclusive start of the coupon accrual period.
         accrual_end : datetime.date | str
-            Exclusive end of the coupon accrual period.
+            Exclusive end of a strictly positive accrual period.
         market : MarketContext
             Supplies ``FIXING:{index_id}`` for published dates and the spec's
             forward curve for later ones.
@@ -769,13 +784,16 @@ class FloatingRateSpec:
         Returns
         -------
         ArrowTable
-            One row per fixing: ``observation_date``, ``weight_start``,
+            One row per fixing with ``observation_date``, ``observation_end``,
+            ``raw_rate``, ``raw_growth``, ``materialized``, ``weight_start``,
             ``weight_end``, ``weight_days`` (three for a normal Friday), ``rate``
             (annual decimal after daily index bounds), ``published``,
             ``growth_factor`` and ``accrued_return``. The last ``accrued_return``
-            is the index part of the coupon return; spread, gearing, all-in
-            bounds and period-level index bounds are not included. Under an
-            observation shift the weight dates are the shifted days.
+            measures index growth before spread, gearing, all-in and period
+            bounds. The raw columns precede daily bounds. A materialized model
+            fixing has ``materialized=True`` and ``published=False``. The actual
+            benchmark interval ends at ``observation_end`` even if the coupon
+            clips its weight. Shifted weights cover whole business-day blocks.
 
         Raises
         ------
@@ -784,22 +802,25 @@ class FloatingRateSpec:
         ValueError
             If the spec does not compound an overnight rate, names an unknown
             ``fixing_calendar_id``, gives an ``overnight_basis`` that contradicts a
-            registered index or omits it for an unregistered one, the dates are
-            reversed, or a published fixing is missing.
+            registered index or omits it for an unregistered one, the period
+            or observation window is empty or reversed, or history is missing.
         KeyError
             If a later fixing needs a forward curve the market does not hold.
+        RuntimeError
+            If the growth calculation loses a required nonzero increment.
 
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import FloatingLegCompounding, FloatingRateSpec
         >>> from finstack_quant.core.market_data import ForwardCurve, MarketContext
-        >>> from finstack_quant.core.dates import Tenor
         >>> market = MarketContext().insert(ForwardCurve.flat("USD-SOFR", "2025-01-06", 0.05, "act_360"))
         >>> rate_spec = FloatingRateSpec(
         ...     index_id="USD-SOFR",
         ...     forward_curve_id="USD-SOFR",
         ...     spread_bp=0,
-        ...     reset_frequency=Tenor.parse("3M"),
+        ...     gearing="1",
+        ...     gearing_includes_spread=True,
+        ...     overnight_index_constraints="daily",
         ...     reset_lag_days=0,
         ...     fixing_calendar_id="sofr",
         ...     compounding=FloatingLegCompounding.compounded_in_arrears(0),
@@ -907,53 +928,18 @@ class FloatingRateSpec:
         ...
 
     @property
-    def overnight_index_constraints(self) -> OvernightIndexConstraintApplication:
+    def overnight_index_constraints(self) -> OvernightIndexConstraintApplication | None:
         """
         Where index floors/caps apply on overnight legs.
 
         Returns
         -------
-        OvernightIndexConstraintApplication
-            Daily applies index bounds per observation; period applies them
+        OvernightIndexConstraintApplication | None
+            Absent for term methods. Daily applies index bounds per observation; period applies them
             once to the completed coupon. All-in bounds also apply once at
             completion. With changing principal, final rate adjustments are
             allocated uniformly over contractual accrual time while preserving
             raw daily compound increments.
-
-        Notes
-        -----
-        This accessor does not raise.
-        """
-        ...
-
-    @property
-    def reset_frequency(self) -> Tenor:
-        """
-        Return the index reset cadence.
-
-        Returns
-        -------
-        Tenor
-            Contractual reset cadence. A simple term coupon uses one reset
-            per coupon. Overnight coupons use the daily observation schedule.
-
-        Notes
-        -----
-        This accessor does not raise.
-        """
-        ...
-
-    @property
-    def index_tenor(self) -> Tenor | None:
-        """
-        Return the expected term-index tenor, if set.
-
-        Returns
-        -------
-        Tenor | None
-            Explicit term benchmark tenor, or ``None`` to use the registry's tenor
-            when available. A projected custom index without a tenor uses the
-            coupon interval.
 
         Notes
         -----
@@ -995,14 +981,14 @@ class FloatingRateSpec:
         ...
 
     @property
-    def compounding(self) -> FloatingLegCompounding | None:
+    def compounding(self) -> FloatingLegCompounding:
         """
-        Period-rate compounding convention, if set.
+        Explicit period-rate compounding convention.
 
         Returns
         -------
-        FloatingLegCompounding | None
-            The compounding convention, or ``None`` when unset.
+        FloatingLegCompounding
+            The contractual observation method.
 
         Notes
         -----
@@ -1066,7 +1052,10 @@ class FloatingRateSpec:
         ...     index_id="USD-SOFR-3M",
         ...     forward_curve_id="USD-SOFR-3M",
         ...     spread_bp=50,
-        ...     reset_frequency=Tenor.parse("3M"),
+        ...     gearing="1",
+        ...     gearing_includes_spread=True,
+        ...     reset_lag_days=2,
+        ...     compounding="simple",
         ... )
         >>> isinstance(rate_spec.to_json(), str)
         True
@@ -1101,7 +1090,10 @@ class FloatingRateSpec:
         ...     index_id="USD-SOFR-3M",
         ...     forward_curve_id="USD-SOFR-3M",
         ...     spread_bp=50,
-        ...     reset_frequency=Tenor.parse("3M"),
+        ...     gearing="1",
+        ...     gearing_includes_spread=True,
+        ...     reset_lag_days=2,
+        ...     compounding="simple",
         ... )
         >>> FloatingRateSpec.from_json(rate_spec.to_json()).to_json() == rate_spec.to_json()
         True
@@ -1145,7 +1137,7 @@ class FloatingLegCompounding(_FactoryOnly):
     """
 
     SIMPLE: FloatingLegCompounding
-    """Simple term-rate projection (one forward per period; the default)."""
+    """Simple term-rate projection (one observation per coupon)."""
     SIMPLE_AVERAGE: FloatingLegCompounding
     """Arithmetic average of daily fixings weighted by accrual days."""
 
@@ -1335,7 +1327,7 @@ class OvernightIndexConstraintApplication(_FactoryOnly):
     """
 
     DAILY: OvernightIndexConstraintApplication
-    """Apply index floors/caps to each daily fixing before compounding (default)."""
+    """Apply index floors/caps to each daily fixing before compounding."""
     PERIOD: OvernightIndexConstraintApplication
     """Apply index floors/caps once to the compounded period index rate."""
 
@@ -1363,15 +1355,20 @@ class StepUpCouponSpec:
     >>> from finstack_quant.cashflows.builder import ScheduleParams, StepUpCouponSpec
     >>> from finstack_quant.core.dates import Tenor
     >>> params = ScheduleParams(
+    ...     stub="short_front",
+    ...     grid="natural",
+    ...     adjust_accrual_dates=False,
     ...     frequency=Tenor.parse("6M"),
     ...     day_count="30_360",
     ...     calendar_id="weekends_only",
     ...     business_day_convention="modified_following",
     ... )
+    >>> from finstack_quant.cashflows.builder import CouponType
     >>> spec = StepUpCouponSpec(
     ...     initial_rate=Decimal("0.04"),
     ...     step_schedule=[(datetime.date(2027, 1, 1), Decimal("0.045"))],
     ...     schedule=params,
+    ...     coupon_type=CouponType.CASH,
     ... )
     >>> spec is not None
     True
@@ -1382,7 +1379,7 @@ class StepUpCouponSpec:
         initial_rate: Decimal | float,
         step_schedule: list[tuple[datetime.date, Decimal | float]],
         schedule: ScheduleParams,
-        coupon_type: CouponType | None = None,
+        coupon_type: CouponType,
     ) -> None:
         """
         Construct a step-up/step-down coupon specification.
@@ -1397,8 +1394,8 @@ class StepUpCouponSpec:
             start.
         schedule : ScheduleParams
             Accrual and payment schedule conventions.
-        coupon_type : CouponType, optional
-            Cash (default), PIK, or split settlement.
+        coupon_type : CouponType
+            Explicit cash, PIK or split settlement.
 
         Raises
         ------
@@ -1407,7 +1404,7 @@ class StepUpCouponSpec:
             step date is not date-like.
         ValueError
             If a rate is not representable as a finite ``Decimal`` or a
-            step date contains invalid calendar fields.
+            step date is invalid, out of order or repeated.
         """
         ...
 
@@ -1494,12 +1491,16 @@ class StepUpCouponSpec:
         >>> from finstack_quant.cashflows.builder import ScheduleParams, StepUpCouponSpec
         >>> from finstack_quant.core.dates import Tenor
         >>> params = ScheduleParams(
+        ...     stub="short_front",
+        ...     grid="natural",
+        ...     adjust_accrual_dates=False,
         ...     frequency=Tenor.parse("3M"),
         ...     day_count="act_360",
         ...     calendar_id="weekends_only",
         ...     business_day_convention="modified_following",
         ... )
-        >>> isinstance(StepUpCouponSpec(0.05, [], params).to_json(), str)
+        >>> from finstack_quant.cashflows.builder import CouponType
+        >>> isinstance(StepUpCouponSpec(0.05, [], params, coupon_type=CouponType.CASH).to_json(), str)
         True
         """
         ...
@@ -1529,12 +1530,16 @@ class StepUpCouponSpec:
         >>> from finstack_quant.cashflows.builder import ScheduleParams, StepUpCouponSpec
         >>> from finstack_quant.core.dates import Tenor
         >>> params = ScheduleParams(
+        ...     stub="short_front",
+        ...     grid="natural",
+        ...     adjust_accrual_dates=False,
         ...     frequency=Tenor.parse("3M"),
         ...     day_count="act_360",
         ...     calendar_id="weekends_only",
         ...     business_day_convention="modified_following",
         ... )
-        >>> value = StepUpCouponSpec(0.05, [], params)
+        >>> from finstack_quant.cashflows.builder import CouponType
+        >>> value = StepUpCouponSpec(0.05, [], params, coupon_type=CouponType.CASH)
         >>> StepUpCouponSpec.from_json(value.to_json()).to_json() == value.to_json()
         True
         """

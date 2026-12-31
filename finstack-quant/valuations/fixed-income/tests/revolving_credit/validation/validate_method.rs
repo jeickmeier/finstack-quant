@@ -26,7 +26,9 @@ fn valid_facility() -> RevolvingCredit {
         .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2026 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -188,29 +190,13 @@ fn test_validate_negative_facility_fee() {
 }
 
 #[test]
-fn test_validate_non_finite_fixed_rate() {
-    let mut facility = valid_facility();
-    facility.rate = RateSpec::Fixed {
-        rate: f64::INFINITY,
-    };
-
-    let result = facility.validate();
-    assert!(result.is_err());
-    let err_msg = result.unwrap_err().to_string();
-    assert!(
-        err_msg.contains("finite"),
-        "Expected finite rate error, got: {}",
-        err_msg
-    );
-}
-
-#[test]
-fn test_validate_nan_fixed_rate() {
-    let mut facility = valid_facility();
-    facility.rate = RateSpec::Fixed { rate: f64::NAN };
-
-    let result = facility.validate();
-    assert!(result.is_err());
+fn test_fixed_rate_rejects_non_decimal_wire_values() {
+    for quote in ["NaN", "Infinity"] {
+        assert!(
+            serde_json::from_value::<RateSpec>(serde_json::json!({"fixed":{"rate":quote}}))
+                .is_err()
+        );
+    }
 }
 
 #[test]

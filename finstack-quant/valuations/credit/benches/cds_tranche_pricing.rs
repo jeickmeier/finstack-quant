@@ -5,7 +5,7 @@
 //! `finstack-quant-calibration`'s `credit_cs01_pricing` target.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
+use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -78,17 +78,18 @@ fn tranche_case(
     .and_then(|params| params.with_credit_events(events))
     .expect("valid tranche parameters");
 
-    let schedule_params = ScheduleParams {
-        frequency: Tenor::quarterly(),
-        day_count: DayCount::Act360,
-        business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
-        stub: StubKind::ShortFront,
-        end_of_month: false,
-        payment_lag_days: 0,
-        adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    };
+    let schedule_params =
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: Some("weekends_only".into()),
+            stub: StubKind::ShortFront,
+            grid: finstack_quant_core::dates::GridMode::Natural,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+        })
+        .expect("valid schedule conventions");
 
     CdsTranche::new(
         format!("CDX_IG42_{}_{}_{}", attach_pct, detach_pct, tenor_years),

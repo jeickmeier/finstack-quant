@@ -1667,7 +1667,7 @@ class StructuredCreditBuilder(_FactoryOnly):
             required (there are no generic defaults); the remaining six keys
             are optional, and an unknown key is refused. A key holds the typed
             spec or its serde form, e.g.
-            ``{"prepayment_spec": PrepaymentModelSpec.constant_cpr(0.12), "default_spec": DefaultModelSpec.constant_cdr(0.02), "recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12)}``.
+            ``{"prepayment_spec": PrepaymentModelSpec.constant_cpr(0.12), "default_spec": DefaultModelSpec.constant_cdr(0.02), "recovery_spec": RecoveryModelSpec.constant(rate=0.4, lag_months=12)}``.
             Later per-field setters (:meth:`prepayment_spec` ...) modify this
             model.
         Returns
@@ -1693,7 +1693,7 @@ class StructuredCreditBuilder(_FactoryOnly):
         ----------
         value : PrepaymentModelSpec | dict[str, Any]
             Typed spec (``PrepaymentModelSpec.constant_cpr`` / ``psa`` / ``abs`` /
-            ``vector`` / ``cmbs_with_lockout``) or its serde form.
+            ``vector`` / ``lockout``) or its serde form.
         Returns
         -------
         StructuredCreditBuilder
@@ -1714,7 +1714,7 @@ class StructuredCreditBuilder(_FactoryOnly):
         Parameters
         ----------
         value : DefaultModelSpec | dict[str, Any]
-            Typed spec (``DefaultModelSpec.constant_cdr`` / ``sda`` / ``vector`` /
+            Typed spec (``DefaultModelSpec.constant_cdr`` / ``sda_age`` / ``vector`` /
             ``cumulative_loss`` / ``timing``) or its serde form.
         Returns
         -------

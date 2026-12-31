@@ -161,11 +161,16 @@ def build_zero_coupon_convertible() -> dict[str, Any]:
                     "cashflow_spec": {
                         "fixed": {
                             "rate": "0",
-                            "frequency": {"count": 12, "unit": "months"},
-                            "day_count": "act_365f",
-                            "business_day_convention": "unadjusted",
-                            "stub": "none",
-                            "calendar_id": "weekends_only",
+                            "coupon_type": "cash",
+                            "schedule": {
+                                "frequency": {"count": 12, "unit": "months"},
+                                "day_count": "act_365f",
+                                "business_day_convention": "unadjusted",
+                                "stub": "none",
+                                "calendar_id": "weekends_only",
+                                "adjust_accrual_dates": False,
+                                "grid": "natural",
+                            },
                         }
                     },
                     "instrument_pricing_overrides": {"model_config": {"tree_steps": TREE_STEPS}},
@@ -243,11 +248,16 @@ def _tf_inputs(name: str, spot: float) -> dict[str, Any]:
         "cashflow_spec": {
             "fixed": {
                 "rate": "0",
-                "frequency": {"count": 12, "unit": "months"},
-                "day_count": "act_365f",
-                "business_day_convention": "unadjusted",
-                "stub": "none",
-                "calendar_id": "weekends_only",
+                "coupon_type": "cash",
+                "schedule": {
+                    "frequency": {"count": 12, "unit": "months"},
+                    "day_count": "act_365f",
+                    "business_day_convention": "unadjusted",
+                    "stub": "none",
+                    "calendar_id": "weekends_only",
+                    "adjust_accrual_dates": False,
+                    "grid": "natural",
+                },
             }
         },
         "instrument_pricing_overrides": {"model_config": {"tree_steps": TREE_STEPS}},

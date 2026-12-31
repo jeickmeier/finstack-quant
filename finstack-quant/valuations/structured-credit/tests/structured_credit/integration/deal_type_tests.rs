@@ -36,7 +36,9 @@ fn create_minimal_tranches() -> TrancheStructure {
         100.0,
         TrancheSeniority::Senior,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.04 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(4, 2),
+        },
         maturity_date(),
     )
     .unwrap();
@@ -68,12 +70,13 @@ fn test_clo_default_assumptions() {
 
     assert_eq!(clo.frequency, Tenor::quarterly());
     assert!(
-        (clo.credit_model.default_spec.mdr(36).unwrap() - 0.001_682_142_552_739_534).abs() < 1e-12
+        (clo.credit_model.default_spec.mdr(36, None).unwrap() - 0.001_682_142_552_739_534).abs()
+            < 1e-12
     ); // 2% CDR
-    assert_eq!(clo.credit_model.recovery_spec.rate, 0.60); // 60% recovery
+    assert_eq!(clo.credit_model.recovery_spec.get_rate(1).unwrap(), 0.60); // 60% recovery
     assert!(matches!(
-        clo.credit_model.prepayment_spec,
-        PrepaymentModelSpec::Constant { .. }
+        clo.credit_model.prepayment_spec.curve(),
+        finstack_quant_cashflows::builder::PrepaymentCurve::Constant { .. }
     ));
     assert!(
         (clo.credit_model.prepayment_spec.smm(36).unwrap() - 0.018_423_470_126_248_326).abs()
@@ -102,9 +105,10 @@ fn test_abs_default_assumptions() {
 
     assert_eq!(abs.frequency, Tenor::monthly());
     assert!(
-        (abs.credit_model.default_spec.mdr(36).unwrap() - 0.001_682_142_552_739_534).abs() < 1e-12
+        (abs.credit_model.default_spec.mdr(36, None).unwrap() - 0.001_682_142_552_739_534).abs()
+            < 1e-12
     ); // 2% CDR
-    assert_eq!(abs.credit_model.recovery_spec.rate, 0.45); // 45% recovery (updated)
+    assert_eq!(abs.credit_model.recovery_spec.get_rate(1).unwrap(), 0.45); // 45% recovery (updated)
     assert!(
         (abs.credit_model
             .prepayment_spec
@@ -137,14 +141,13 @@ fn test_rmbs_default_assumptions() {
 
     assert_eq!(rmbs.frequency, Tenor::monthly());
     assert!(
-        (rmbs.credit_model.default_spec.mdr(36).unwrap() - 0.000_501_380_294_002_146).abs() < 1e-12
+        (rmbs.credit_model.default_spec.mdr(36, None).unwrap() - 0.000_501_380_294_002_146).abs()
+            < 1e-12
     ); // 0.6% CDR
-    assert_eq!(rmbs.credit_model.recovery_spec.rate, 0.60); // 60% recovery
+    assert_eq!(rmbs.credit_model.recovery_spec.get_rate(1).unwrap(), 0.60); // 60% recovery
     assert_eq!(
         rmbs.credit_model.prepayment_spec,
-        PrepaymentModelSpec::Psa {
-            speed_multiplier: 1.0
-        }
+        PrepaymentModelSpec::PSA_100
     );
     assert!(
         (rmbs.credit_model.prepayment_spec.smm(36).unwrap() - 0.005_143_012_831_822_946).abs()
@@ -174,9 +177,10 @@ fn test_cmbs_default_assumptions() {
 
     assert_eq!(cmbs.frequency, Tenor::monthly());
     assert!(
-        (cmbs.credit_model.default_spec.mdr(36).unwrap() - 0.000_417_624_589_192_991).abs() < 1e-12
+        (cmbs.credit_model.default_spec.mdr(36, None).unwrap() - 0.000_417_624_589_192_991).abs()
+            < 1e-12
     ); // 0.5% CDR
-    assert_eq!(cmbs.credit_model.recovery_spec.rate, 0.65); // 65% recovery
+    assert_eq!(cmbs.credit_model.recovery_spec.get_rate(1).unwrap(), 0.65); // 65% recovery
     assert!(
         (cmbs.credit_model.prepayment_spec.smm(121).unwrap() - 0.008_741_610_954_696_706).abs()
             < 1e-12

@@ -9,7 +9,7 @@ use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_cashflows::builder::{
     CashFlowSchedule, CashflowRepresentation, FloatingLegCompounding, build_periods,
 };
-use finstack_quant_cashflows::fixings::materialize_fixings;
+use finstack_quant_cashflows::fixings::roll_fixings;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
@@ -396,7 +396,7 @@ fn check_reference(
     for (period, expected) in fixed.iter().zip(&reference.fixed) {
         close(
             "fixed accrual",
-            period.accrual_year_fraction,
+            period.get_accrual_year_fraction(),
             *expected,
             1e-15,
         );
@@ -515,6 +515,16 @@ fn compact_market() -> MarketContext {
                 .unwrap(),
         )
         .expect("insert market curve")
+        .insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:USD-OIS",
+                vec![],
+                None,
+                SeriesInterpolation::Step,
+                finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+            )
+            .unwrap(),
+        )
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -554,24 +564,33 @@ fn check_compact(
         );
     }
     assert_eq!(expected.fixings.len(), 6);
-    assert_eq!(
-        before.get_meta().projected_fixings.len(),
-        expected.fixings.len()
-    );
-    for (actual, (date, rate)) in before
-        .get_meta()
-        .projected_fixings
-        .iter()
-        .zip(&expected.fixings)
-    {
-        assert_eq!(actual.series_id, "FIXING:USD-OIS");
-        assert_eq!(actual.date, *date);
+    // Frozen Jan 2/3 history at the horizon, then the Jan 6 release.
+    let known = match case {
+        "origin" => 0,
+        "horizon" => 2,
+        "published" => 3,
+        "unpaid" => 6,
+        _ => unreachable!("unknown compact reference"),
+    };
+    let (history, forecasts) = expected.fixings.split_at(known);
+    for (date, rate) in history {
         close(
-            "raw fixing rate",
-            actual.value.unwrap(),
+            "exact fixing rate",
+            market
+                .get_series("FIXING:USD-OIS")
+                .unwrap()
+                .get_value_exact(*date)
+                .unwrap(),
             *rate,
             RAW_RATE_BOUND,
         );
+    }
+    let raw = &before.get_meta().projected_fixings;
+    assert_eq!(raw.len(), forecasts.len());
+    for (actual, (date, rate)) in raw.iter().zip(forecasts) {
+        assert_eq!(actual.index_id(), "USD-OIS");
+        assert_eq!(actual.date(), *date);
+        close("raw fixing rate", actual.value(), *rate, RAW_RATE_BOUND);
     }
     let alpha = 0.022_222_222_222_222_223; // eight ACT/360 days
     for flow in before.get_flows() {
@@ -611,8 +630,10 @@ fn check_compact(
         }
     }
     assert_eq!(
-        swap.dated_cashflows(market, as_of).unwrap(),
-        before.dated_flows().unwrap()
+        swap.get_settlements(market, as_of, as_of, true).unwrap(),
+        before
+            .get_settlements(finstack_quant_core::dates::Date::MIN, true)
+            .unwrap()
     );
     close(
         "compact net PV",
@@ -675,7 +696,7 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
         );
     }
 
-    let materialized = materialize_fixings(
+    let materialized = roll_fixings(
         &market,
         &schedule.get_meta().projected_fixings,
         origin,
@@ -690,8 +711,8 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
         .get_meta()
         .projected_fixings
         .iter()
-        .filter(|fixing| fixing.date < horizon)
-        .map(|fixing| (fixing.date, fixing.value.unwrap()))
+        .filter(|fixing| fixing.date() < horizon)
+        .map(|fixing| (fixing.date(), fixing.value()))
         .collect();
     assert_eq!(observations, expected_observations);
     assert_eq!(
@@ -701,7 +722,7 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
             .collect::<Vec<_>>(),
         vec![origin, date!(2025 - 01 - 03)]
     );
-    let repeated = materialize_fixings(
+    let repeated = roll_fixings(
         &materialized,
         &schedule.get_meta().projected_fixings,
         origin,
@@ -721,7 +742,7 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
 
     // Accrual has ended on Jan10, but the delayed Jan14 coupon is still owed.
     let before_payment = date!(2025 - 01 - 13);
-    let fully_realized = materialize_fixings(
+    let fully_realized = roll_fixings(
         &market,
         &schedule.get_meta().projected_fixings,
         origin,
@@ -740,9 +761,8 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
     let after_payment = date!(2025 - 01 - 15);
     assert_eq!(swap.value(&market, after_payment).unwrap().amount(), 0.0);
     assert!(
-        swap.cashflow_schedule(&market, after_payment)
+        swap.get_settlements(&market, after_payment, after_payment, false)
             .unwrap()
-            .get_flows()
             .is_empty()
     );
 
@@ -752,10 +772,18 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
     let same_day_market = rolled.clone().insert_series(
         ScalarTimeSeries::new(
             "FIXING:USD-OIS",
-            same_day_values.clone(),
+            vec![(horizon, 0.75)],
             None,
             SeriesInterpolation::Step,
             finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+        )
+        .unwrap()
+        .with_model_fixings(
+            rolled
+                .get_series("FIXING:USD-OIS")
+                .unwrap()
+                .model_fixings()
+                .to_vec(),
         )
         .unwrap(),
     );
@@ -773,7 +801,15 @@ fn ois_baseline_compact_export_and_inclusive_fixing_roll() {
             .get_meta()
             .projected_fixings
             .iter()
-            .any(|fixing| fixing.date == horizon && fixing.value == Some(0.75))
+            .all(|fixing| fixing.date() != horizon)
+    );
+    assert_eq!(
+        after_release
+            .get_series("FIXING:USD-OIS")
+            .unwrap()
+            .get_value_exact(horizon)
+            .unwrap(),
+        0.75
     );
 
     // Adjacent observations plus interpolation cannot replace exact Jan3 data.

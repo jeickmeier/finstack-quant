@@ -3,22 +3,22 @@
 //! Tests for the TRS side, TrsScheduleSpec, and related type functionality.
 
 use super::test_utils::*;
-use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
+use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use finstack_quant_valuations::instruments::TrsScheduleSpec;
 
 fn quarterly_act360() -> ScheduleParams {
-    ScheduleParams {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::ShortFront,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    })
+    .expect("valid schedule conventions")
 }
 
 // Trade side
@@ -58,8 +58,8 @@ fn test_trs_schedule_spec_creation() {
     // Assert
     assert_eq!(spec.start, start);
     assert_eq!(spec.end, end);
-    assert_eq!(spec.params.day_count, DayCount::Act360);
-    assert_eq!(spec.params.frequency, Tenor::quarterly());
+    assert_eq!(spec.params.get_day_count(), DayCount::Act360);
+    assert_eq!(spec.params.get_frequency(), Tenor::quarterly());
 }
 
 #[test]
@@ -89,17 +89,17 @@ fn test_trs_schedule_spec_period_schedule_semiannual() {
     // Arrange
     let start = d(2025, 1, 2);
     let end = d(2026, 1, 2);
-    let params = ScheduleParams {
+    let params = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::semi_annual(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         stub: StubKind::None,
-        calendar_id: "weekends_only".into(),
-        end_of_month: false,
+        calendar_id: Some("weekends_only".into()),
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-    };
+    })
+    .expect("valid schedule conventions");
     let spec = TrsScheduleSpec::from_params(start, end, params);
 
     // Act
@@ -121,17 +121,17 @@ fn test_trs_schedule_spec_period_schedule_monthly() {
     // Arrange
     let start = d(2025, 1, 2);
     let end = d(2025, 7, 2); // 6 months
-    let params = ScheduleParams {
+    let params = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::monthly(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::Following,
         stub: StubKind::None,
-        calendar_id: "weekends_only".into(),
-        end_of_month: false,
+        calendar_id: Some("weekends_only".into()),
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-    };
+    })
+    .expect("valid schedule conventions");
     let spec = TrsScheduleSpec::from_params(start, end, params);
 
     // Act
@@ -155,25 +155,26 @@ fn test_trs_schedule_spec_different_day_counts() {
     let end = d(2026, 1, 2);
 
     let params_act360 = quarterly_act360();
-    let params_30_360 = ScheduleParams {
-        frequency: Tenor::quarterly(),
-        day_count: DayCount::Thirty360,
-        business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        stub: StubKind::None,
-        calendar_id: "weekends_only".into(),
-        end_of_month: false,
-        payment_lag_days: 0,
-        adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-    };
+    let params_30_360 =
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Thirty360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            stub: StubKind::None,
+            calendar_id: Some("weekends_only".into()),
+            grid: finstack_quant_core::dates::GridMode::Natural,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+        })
+        .expect("valid schedule conventions");
 
     // Act
     let spec_act360 = TrsScheduleSpec::from_params(start, end, params_act360);
     let spec_30_360 = TrsScheduleSpec::from_params(start, end, params_30_360);
 
     // Assert
-    assert_eq!(spec_act360.params.day_count, DayCount::Act360);
-    assert_eq!(spec_30_360.params.day_count, DayCount::Thirty360);
+    assert_eq!(spec_act360.params.get_day_count(), DayCount::Act360);
+    assert_eq!(spec_30_360.params.get_day_count(), DayCount::Thirty360);
 
     // Both should produce same number of dates (different year fractions though)
     let sched1 = spec_act360
@@ -243,6 +244,6 @@ fn test_trs_schedule_spec_clone() {
     // Assert
     assert_eq!(spec.start, cloned.start);
     assert_eq!(spec.end, cloned.end);
-    assert_eq!(spec.params.frequency, cloned.params.frequency);
-    assert_eq!(spec.params.day_count, cloned.params.day_count);
+    assert_eq!(spec.params.get_frequency(), cloned.params.get_frequency());
+    assert_eq!(spec.params.get_day_count(), cloned.params.get_day_count());
 }

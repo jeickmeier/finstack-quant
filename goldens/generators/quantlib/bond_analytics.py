@@ -140,12 +140,15 @@ def _fixed_spec(rate: str, convention: str) -> dict[str, Any]:
         "fixed": {
             "coupon_type": "cash",
             "rate": rate,
-            "frequency": {"count": 6, "unit": "months"},
-            "day_count": "30_360",
-            "business_day_convention": convention,
-            "calendar_id": "weekends_only",
-            "stub": "short_front",
-            "adjust_accrual_dates": True,
+            "schedule": {
+                "frequency": {"count": 6, "unit": "months"},
+                "day_count": "30_360",
+                "business_day_convention": convention,
+                "calendar_id": "weekends_only",
+                "stub": "short_front",
+                "adjust_accrual_dates": True,
+                "grid": "natural",
+            },
         }
     }
 

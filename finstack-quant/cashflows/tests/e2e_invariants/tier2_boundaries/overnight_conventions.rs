@@ -2,25 +2,23 @@
 //! Overnight Engine, Floating Replay & Rate Index Conventions.
 
 use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, CompiledFloatingCoupon, CouponType, FloatingCouponEconomics,
-    FloatingCouponPeriod, FloatingCouponReplayState, FloatingCouponSpec, FloatingLegCompounding,
-    FloatingRateObservation, FloatingRateParams, FloatingRateSpec,
-    OvernightIndexConstraintApplication, OvernightObservationSchedule, OvernightRateConstraints,
-    PrincipalEventSpec, overnight_day_count_basis, project_overnight_rate, term_index_interval,
-    term_reset_date, validate_projection_tenor,
+    CashFlowSchedule, CompiledFloatingCoupon, CouponType, FloatingCouponSpec,
+    FloatingLegCompounding, FloatingRateSpec, OvernightIndexConstraintApplication,
+    OvernightObservationSchedule, OvernightRateConstraints, PrincipalEventSpec,
+    overnight_day_count_basis, project_overnight_rate, term_index_interval, term_reset_date,
+    validate_projection_tenor,
 };
 use finstack_quant_core::Error;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DayCount, DayCountContext, Tenor, WEEKENDS_ONLY,
-    calendar_by_id_strict,
+    BusinessDayConvention, Date, DayCount, Tenor, WEEKENDS_ONLY, calendar_by_id_strict,
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::types::CurveId;
 use proptest::prelude::*;
-use rust_decimal::Decimal;
+use rust_decimal::{Decimal, prelude::ToPrimitive};
 use rust_decimal_macros::dec;
 use time::{Duration, Month};
 
@@ -49,12 +47,15 @@ fn tier2_overnight_advance_atomic_rollback_on_all_error_modes() {
     .expect("separate schedule with identical args");
 
     let mut acc = sched
-        .accumulator(360.0, OvernightRateConstraints::default())
+        .accumulator(
+            360.0,
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+        )
         .expect("accumulator");
     let snap = sched
         .advance(&mut acc, mid, |_| Ok(0.04))
         .expect("initial advance");
-    assert!(snap.weight_days > 0);
+    assert!(snap.get_weight_days() > 0);
 
     let assert_unchanged =
         |s: &OvernightObservationSchedule,
@@ -68,17 +69,18 @@ fn tier2_overnight_advance_atomic_rollback_on_all_error_modes() {
                 })
                 .expect("snapshot readable");
             assert_eq!(
-                cur.projected_rate.to_bits(),
-                expected.projected_rate.to_bits(),
+                cur.get_raw_rate().expect("positive weight").to_bits(),
+                expected.get_raw_rate().expect("positive weight").to_bits(),
                 "{label}: projected_rate mutated on error"
             );
             assert_eq!(
-                cur.constrained_rate.to_bits(),
-                expected.constrained_rate.to_bits(),
+                cur.get_base_rate().expect("positive prefix").to_bits(),
+                expected.get_base_rate().expect("positive prefix").to_bits(),
                 "{label}: constrained_rate mutated on error"
             );
             assert_eq!(
-                cur.weight_days, expected.weight_days,
+                cur.get_weight_days(),
+                expected.get_weight_days(),
                 "{label}: weight_days mutated"
             );
         };
@@ -202,7 +204,10 @@ fn tier2_overnight_advance_atomic_rollback_on_all_error_modes() {
         .advance(&mut carry_acc, end, |_| Ok(0.045))
         .expect("advance after carry rollback");
     let mut carry_oneshot_acc = sched
-        .accumulator(360.0, OvernightRateConstraints::default())
+        .accumulator(
+            360.0,
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+        )
         .expect("carry oneshot acc");
     let carry_oneshot = sched
         .advance(&mut carry_oneshot_acc, end, |sl| {
@@ -213,7 +218,12 @@ fn tier2_overnight_advance_atomic_rollback_on_all_error_modes() {
             })
         })
         .expect("carry oneshot");
-    assert!((carry_final.projected_rate - carry_oneshot.projected_rate).abs() < 1e-13);
+    assert!(
+        (carry_final.get_raw_rate().expect("positive weight")
+            - carry_oneshot.get_raw_rate().expect("positive weight"))
+        .abs()
+            < 1e-13
+    );
 
     // Clone of the SAME schedule shares the Arc and succeeds validly to end, matching one-shot advance!
     let cloned_sched = sched.clone();
@@ -221,12 +231,20 @@ fn tier2_overnight_advance_atomic_rollback_on_all_error_modes() {
         .advance(&mut acc, end, |_| Ok(0.04))
         .expect("valid advance after rollbacks");
     let mut oneshot_acc = sched
-        .accumulator(360.0, OvernightRateConstraints::default())
+        .accumulator(
+            360.0,
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+        )
         .expect("oneshot acc");
     let oneshot = sched
         .advance(&mut oneshot_acc, end, |_| Ok(0.04))
         .expect("oneshot");
-    assert!((final_res.projected_rate - oneshot.projected_rate).abs() < 1e-13);
+    assert!(
+        (final_res.get_raw_rate().expect("positive weight")
+            - oneshot.get_raw_rate().expect("positive weight"))
+        .abs()
+            < 1e-13
+    );
 
     // (i) Shifted empty window: Sat..Mon fails at compile. Sat..Tue compiles, and through
     //     Sunday its window [Jan 2, Jan 2) is still empty: no fixing, weight or growth yet.
@@ -247,14 +265,20 @@ fn tier2_overnight_advance_atomic_rollback_on_all_error_modes() {
     )
     .expect("shifted weekend-to-tuesday schedule");
     let mut shift_acc = shift_sched
-        .accumulator(360.0, OvernightRateConstraints::default())
+        .accumulator(
+            360.0,
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+        )
         .expect("shift acc");
     let opening = shift_sched
         .advance(&mut shift_acc, d(2025, Month::January, 5), |_| {
             unreachable!("no fixing before Monday")
         })
         .expect("empty prefix");
-    assert_eq!((opening.weight_days, opening.projected_rate), (0, 0.0));
+    assert_eq!(
+        (opening.get_weight_days(), opening.get_raw_rate()),
+        (0, None)
+    );
 }
 
 #[test]
@@ -320,30 +344,15 @@ fn tier2_overnight_compile_and_accumulator_validation_boundaries() {
         &WEEKENDS_ONLY,
     )
     .expect("cutoff 0 succeeds");
-    assert_eq!(cut0.observations().len(), 5);
+    assert_eq!(cut0.get_observations().len(), 5);
 
-    // Zero-length schedule compiles empty and never calls callback.
-    let zero_len = OvernightObservationSchedule::compile(
+    OvernightObservationSchedule::compile(
         start,
         start,
         FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 0 },
         &WEEKENDS_ONLY,
     )
-    .expect("zero-length compiles");
-    assert!(zero_len.observations().is_empty());
-    let mut called = 0usize;
-    let mut zr_acc = zero_len
-        .accumulator(360.0, OvernightRateConstraints::default())
-        .expect("zero-length acc");
-    let zr = zero_len
-        .advance(&mut zr_acc, start, |_| {
-            called += 1;
-            Ok(0.05)
-        })
-        .expect("zero-length replay");
-    assert_eq!(called, 0);
-    assert_eq!(zr.weight_days, 0);
-    assert_eq!(zr.projected_rate, 0.0);
+    .expect_err("empty complete parent");
 
     // overnight_day_count_basis rejects non-Act360/Act365F.
     for dc in [
@@ -356,10 +365,13 @@ fn tier2_overnight_compile_and_accumulator_validation_boundaries() {
         assert_validation_err_contains(overnight_day_count_basis(dc), "overnight");
     }
 
-    // accumulator rejects invalid basis / floor > cap / non-finite bounds.
-    for bad_basis in [0.0, -360.0, f64::NAN, f64::INFINITY] {
+    // accumulator rejects invalid basis / floor > cap.
+    for bad_basis in [366.0, 0.0, -360.0, f64::NAN, f64::INFINITY] {
         assert_validation_err_contains(
-            cut0.accumulator(bad_basis, OvernightRateConstraints::default()),
+            cut0.accumulator(
+                bad_basis,
+                OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+            ),
             "day_count_basis",
         );
     }
@@ -368,28 +380,19 @@ fn tier2_overnight_compile_and_accumulator_validation_boundaries() {
             360.0,
             OvernightRateConstraints {
                 application: OvernightIndexConstraintApplication::Daily,
-                index_floor_bp: Some(500.0),
-                index_cap_bp: Some(400.0),
+                index_floor_bp: Some(rust_decimal::Decimal::from(500)),
+                index_cap_bp: Some(rust_decimal::Decimal::from(400)),
             },
         ),
         "floor",
     );
-    assert_validation_err_contains(
-        cut0.accumulator(
-            360.0,
-            OvernightRateConstraints {
-                application: OvernightIndexConstraintApplication::Daily,
-                index_floor_bp: Some(f64::NAN),
-                index_cap_bp: None,
-            },
-        ),
-        "finite",
-    );
-
     // Idempotent same-date advance does NOT invoke callback; AND carry-slice across
     // Sat Jan 11 -> Sun Jan 12 -> Mon Jan 13 invokes observation_rate ONCE for Friday Jan 10!
     let mut acc = cut0
-        .accumulator(360.0, OvernightRateConstraints::default())
+        .accumulator(
+            360.0,
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+        )
         .expect("acc");
     let mid = d(2025, Month::January, 9);
     let r1 = cut0.advance(&mut acc, mid, |_| Ok(0.04)).expect("first");
@@ -401,7 +404,10 @@ fn tier2_overnight_compile_and_accumulator_validation_boundaries() {
         })
         .expect("idempotent second");
     assert_eq!(second_calls, 0);
-    assert_eq!(r1.projected_rate.to_bits(), r2.projected_rate.to_bits());
+    assert_eq!(
+        r1.get_raw_rate().expect("positive weight").to_bits(),
+        r2.get_raw_rate().expect("positive weight").to_bits()
+    );
 
     // Advance through Fri Jan 10 (Thu slice completes), then Sat -> Sun -> Mon:
     // Friday's observation_date (2025-01-10) MUST be queried ONCE on Sat and NEVER re-queried on Sun/Mon!
@@ -445,13 +451,13 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
     .expect("compile across Good Friday");
     assert!(
         span_gf
-            .observations()
+            .get_observations()
             .iter()
             .all(|s| s.observation_date != good_friday),
         "Good Friday must not be an observation date on sofr calendar"
     );
     let thu_slice = span_gf
-        .observations()
+        .get_observations()
         .iter()
         .find(|s| s.observation_date == d(2025, Month::April, 17))
         .expect("Thu Apr 17 slice");
@@ -467,7 +473,7 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
         sofr_cal,
     )
     .expect("compile ending on Good Friday");
-    let last_slice = end_on_gf.observations().last().expect("last slice");
+    let last_slice = end_on_gf.get_observations().last().expect("last slice");
     assert_eq!(last_slice.observation_date, d(2025, Month::April, 17));
     assert_eq!(last_slice.observation_end, d(2025, Month::April, 21));
     assert_eq!(last_slice.weight_days, 1);
@@ -493,7 +499,7 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
         (d(2025, Month::April, 17), 4, 0.0415),
         (d(2025, Month::April, 21), 1, 0.0385),
     ];
-    let observed = shift_gf.observations();
+    let observed = shift_gf.get_observations();
     assert_eq!(observed.len(), quotes.len());
     for (slice, (date, weight, _)) in observed.iter().zip(quotes) {
         assert_eq!(slice.observation_date, date);
@@ -507,7 +513,10 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
             .2)
     };
     let mut acc = shift_gf
-        .accumulator(360.0, OvernightRateConstraints::default())
+        .accumulator(
+            360.0,
+            OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+        )
         .expect("shift acc");
     for (cur, weight, expected) in [
         (d(2025, Month::April, 15), 1, 0.038),
@@ -525,22 +534,28 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
             .advance(&mut acc, cur, rate_fn)
             .expect("shift daily advance");
         let mut oneshot_acc = shift_gf
-            .accumulator(360.0, OvernightRateConstraints::default())
+            .accumulator(
+                360.0,
+                OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
+            )
             .expect("shift oneshot acc");
         let oneshot = shift_gf
             .advance(&mut oneshot_acc, cur, rate_fn)
             .expect("shift oneshot");
-        assert_eq!(inc.weight_days, oneshot.weight_days);
+        assert_eq!(inc.get_weight_days(), oneshot.get_weight_days());
         assert!(
-            (inc.projected_rate - oneshot.projected_rate).abs() < 1e-13,
+            (inc.get_raw_rate().expect("positive weight")
+                - oneshot.get_raw_rate().expect("positive weight"))
+            .abs()
+                < 1e-13,
             "shift=2 Good Friday mismatch on {cur}: {} vs {}",
-            inc.projected_rate,
-            oneshot.projected_rate
+            inc.get_raw_rate().expect("positive weight"),
+            oneshot.get_raw_rate().expect("positive weight")
         );
 
-        assert_eq!(inc.weight_days, weight, "shifted weight at {cur}");
+        assert_eq!(inc.get_weight_days(), weight, "shifted weight at {cur}");
         assert!(
-            (inc.projected_rate - expected).abs() < 1e-13,
+            (inc.get_raw_rate().expect("positive weight") - expected).abs() < 1e-13,
             "rate at {cur}"
         );
     }
@@ -572,17 +587,29 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
     let build_2seg = |app: OvernightIndexConstraintApplication, comp: FloatingLegCompounding| {
         let mut b = CashFlowSchedule::builder();
         let _ = b
-            .principal(usd_i(100_000), issue, mat)
-            .add_principal_event(PrincipalEventSpec::new(
-                draw_date,
-                draw_date,
-                usd_i(150_000),
-                CFKind::Notional,
-            ))
+            .principal(usd_i(100_000), issue, issue, mat)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .add_principal_event(
+                PrincipalEventSpec::new(
+                    draw_date,
+                    draw_date,
+                    usd_i(150_000),
+                    usd_i(-150_000),
+                    CFKind::Notional,
+                )
+                .expect("valid principal event"),
+            )
+            .expect("add principal event")
             .floating_cf(FloatingCouponSpec {
                 rate_spec: FloatingRateSpec {
                     index_id: "USD-SOFR".into(),
-                    forward_curve_id: CurveId::new("USD-SOFR"),
+                    forward_curve_id: Some(CurveId::new("USD-SOFR")),
                     spread_bp: dec!(100),
                     gearing: Decimal::ONE,
                     gearing_includes_spread: true,
@@ -590,18 +617,17 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
                     index_cap_bp: Some(dec!(450)),
                     all_in_floor_bp: None,
                     all_in_cap_bp: None,
-                    overnight_index_constraints: app,
-                    reset_frequency: Tenor::quarterly(),
-                    index_tenor: None,
+                    overnight_index_constraints: Some(app),
                     reset_lag_days: 0,
                     fixing_calendar_id: Some("sofr".into()),
-                    compounding: Some(comp),
+                    compounding: comp,
                     overnight_basis: Some(DayCount::Act360),
                     index_day_count: None,
                 },
                 coupon_type: CouponType::Cash,
                 schedule: quarterly_act360(),
-            });
+            })
+            .expect("valid floating cf");
         b.build(Some(&market), Some(issue))
             .expect("build overnight schedule")
     };
@@ -614,46 +640,34 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
         OvernightIndexConstraintApplication::Period,
         FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
     );
-    let daily_coupons: Vec<_> = s_daily_2seg.coupons().collect();
-    let period_coupons: Vec<_> = s_period_2seg.coupons().collect();
-    assert_eq!(
-        daily_coupons.len(),
-        2,
-        "mid-period draw splits coupon into 2 segments"
-    );
-    assert_eq!(period_coupons.len(), 2);
-
-    // Separate cash and rate checks on both sides of the March 1 draw.
-    for (coupons, rows) in [
+    // Offline 60-digit Decimal replay of the supplied log-linear knots.
+    // March 1 clips the Feb 28 to March 3 carry after its first day.
+    // Both balances contribute to a single posting for the original parent.
+    for (schedule, units, cash) in [
         (
-            &daily_coupons,
-            [
-                (0.04529631807675545, 566.2039759594431),
-                (0.055320410199423145, 1728.7628187319733),
-            ],
+            &s_daily_2seg,
+            [0.005662039759594431, 0.006915051274927893],
+            2294.9667946914164,
         ),
         (
-            &period_coupons,
-            [
-                (0.0306935388401765, 383.6692355022063),
-                (0.07475962720081862, 2336.238350025582),
-            ],
+            &s_period_2seg,
+            [0.003836692355022087, 0.009344953400102345],
+            2719.907585527795,
         ),
     ] {
-        for (coupon, (rate, cash)) in coupons.iter().zip(rows) {
-            assert_eq!(coupon.get_date(), mat);
+        let coupons = schedule.coupons().collect::<Vec<_>>();
+        assert_eq!(coupons.len(), 1);
+        assert_eq!(coupons[0].get_date(), mat);
+        assert!((coupons[0].get_amount().amount() - cash).abs() < 1e-6);
+        let parts = &schedule.get_meta().coupon_calculations[0].contributions;
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0].end, draw_date);
+        for (part, expected) in parts.iter().zip(units) {
             assert!(
-                (coupon.get_rate().expect("segment rate") - rate).abs() < 1e-12,
-                "segment rate {:?} vs {rate}",
-                coupon.get_rate()
+                (part.unit_growth.to_f64().expect("finite unit growth") - expected).abs() < 1e-13
             );
-            assert!((coupon.get_amount().amount() - cash).abs() < 1e-6);
         }
     }
-    assert_ne!(
-        daily_coupons[0].get_amount(),
-        period_coupons[0].get_amount()
-    );
 
     // 5. CashFlowBuilder SINGLE-SEGMENT overnight fast path (`segments.len() == 1`, `with_draw = false`):
     //    Use a stepped curve whose final 5 days drop from 6.5% to 2.0% so:
@@ -661,9 +675,8 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
     //    - `s_cut3` (Period, RateCutoff(3), [350bp, 450bp]) locks the final 3 bdays at 6.5% -> ~4.25%
     //      (unambiguously != `s_no_cut`, catching both wrong cutoff fixing AND dropped compounding days!)
     //    - `s_daily_1seg` (Daily, [350bp, 450bp]) clamps 2.0%->3.5% and 6.5%->4.5% -> ~3.94% != `s_no_cut`
-    //    - `s_no_cut_cap` & `s_cut3_cap` (Period, [350bp, 380bp]) bind the 380bp Period cap so
-    //      `get_accrual().get_projected_index_rate()` retains the UNCONSTRAINED index rate while
-    //      `get_rate()` reflects the CONSTRAINED all-in rate (`get_rate() != projected_index_rate + spread`)!
+    //    - A binding period cap changes the final all-in rate. Raw growth
+    //      remains observable on the original parent, with no single reset.
     let p_tail_85 = 0.9903248857917801;
     let p_tail_90 = 0.9900498337491681;
     let fwd_tail = ForwardCurve::builder("USD-SOFR")
@@ -688,11 +701,18 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
                       cap_bp: Decimal| {
         let mut b = CashFlowSchedule::builder();
         let _ = b
-            .principal(usd_i(100_000), issue, mat)
+            .principal(usd_i(100_000), issue, issue, mat)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
             .floating_cf(FloatingCouponSpec {
                 rate_spec: FloatingRateSpec {
                     index_id: "USD-SOFR".into(),
-                    forward_curve_id: CurveId::new("USD-SOFR"),
+                    forward_curve_id: Some(CurveId::new("USD-SOFR")),
                     spread_bp: dec!(100),
                     gearing: Decimal::ONE,
                     gearing_includes_spread: true,
@@ -700,24 +720,23 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
                     index_cap_bp: Some(cap_bp),
                     all_in_floor_bp: None,
                     all_in_cap_bp: None,
-                    overnight_index_constraints: app,
-                    reset_frequency: Tenor::quarterly(),
-                    index_tenor: None,
+                    overnight_index_constraints: Some(app),
                     reset_lag_days: 0,
                     fixing_calendar_id: Some("sofr".into()),
-                    compounding: Some(comp),
+                    compounding: comp,
                     overnight_basis: Some(DayCount::Act360),
                     index_day_count: None,
                 },
                 coupon_type: CouponType::Cash,
                 schedule: quarterly_act360(),
-            });
+            })
+            .expect("valid floating cf");
         b.build(Some(&market_tail), Some(issue))
             .expect("build 1-segment overnight schedule")
     };
 
     let verify_1seg = |sched: &CashFlowSchedule,
-                       exp_proj_idx: f64,
+                       exp_raw_growth: f64,
                        exp_all_in: f64,
                        exp_amt: f64,
                        label: &str| {
@@ -727,12 +746,18 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
         assert_eq!(c.get_date(), mat);
         let got_amt = c.get_amount().amount();
         let got_rate = c.get_rate().expect("coupon rate");
-        let got_proj_idx = c
-            .get_accrual()
-            .as_ref()
-            .expect("accrual")
-            .get_projected_index_rate()
-            .expect("projected_index_rate");
+        assert!(
+            c.get_accrual()
+                .as_ref()
+                .expect("accrual")
+                .get_projected_index_rate()
+                .is_none()
+        );
+        let raw_growth = sched.get_meta().overnight_coupons[0]
+            .observations
+            .last()
+            .expect("overnight observation")
+            .raw_growth;
         assert!(
             (got_amt - exp_amt).abs() < 1e-6,
             "{label}: coupon amount mismatch: {got_amt} vs {exp_amt}"
@@ -742,8 +767,8 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
             "{label}: get_rate() mismatch: {got_rate} vs {exp_all_in}"
         );
         assert!(
-            (got_proj_idx - exp_proj_idx).abs() < 1e-12,
-            "{label}: projected_index_rate mismatch: {got_proj_idx} vs {exp_proj_idx}"
+            (raw_growth - exp_raw_growth).abs() < 1e-13,
+            "{label}: raw growth mismatch {raw_growth} vs {exp_raw_growth}"
         );
         got_amt
     };
@@ -781,33 +806,33 @@ fn tier2_overnight_sofr_holiday_observation_end_shift_and_multisegment_constrain
 
     let daily_1seg_amt = verify_1seg(
         &s_daily_1seg,
-        0.04020066833667223,
+        0.01005016708416801,
         0.04974738627738821,
         1243.6846569347051,
         "daily_1seg",
     );
     let no_cut_amt = verify_1seg(
         &s_no_cut,
-        0.04020066833667223,
+        0.01005016708416801,
         0.05020066833667223,
         1255.0167084168058,
         "no_cut",
     );
     let cut3_amt = verify_1seg(
         &s_cut3,
-        0.04272618775705488,
+        0.01068154693926377,
         0.052726187757054885,
         1318.1546939263721,
         "cut3",
     );
     verify_1seg(
         &s_no_cut_cap,
-        0.04020066833667223,
+        0.01005016708416801,
         0.048,
         1200.0,
         "no_cut_cap",
     );
-    verify_1seg(&s_cut3_cap, 0.04272618775705488, 0.048, 1200.0, "cut3_cap");
+    verify_1seg(&s_cut3_cap, 0.01068154693926377, 0.048, 1200.0, "cut3_cap");
     assert!(
         (daily_1seg_amt - no_cut_amt).abs() > 1.0,
         "single-segment Daily ({daily_1seg_amt}) MUST diverge from Period ({no_cut_amt})"
@@ -968,178 +993,118 @@ fn tier2_index_conventions_validation_and_custom_fallback_boundaries() {
 
 #[test]
 fn tier2_compiled_floating_coupon_error_and_act365l_icma_boundaries() {
-    let start = d(2025, Month::January, 6);
-    let end = d(2025, Month::January, 20);
-    let pay = d(2025, Month::January, 22);
-    let af = 0.03888888888888889;
-
-    let valid_period = FloatingCouponPeriod {
-        accrual_start: start,
-        accrual_end: end,
-        payment_date: pay,
-        day_count: DayCount::Act360,
-        day_count_context: DayCountContext::default(),
-        accrual_factor: af,
+    use finstack_quant_cashflows::builder::{
+        BuildPeriodsParams, OvernightRateSource, ScheduleParams, build_single_period,
     };
-    let valid_econ = FloatingCouponEconomics {
-        cash_fraction: 1.0,
-        pik_fraction: 0.0,
-        rate_params: FloatingRateParams::default(),
+    use finstack_quant_core::currency::Currency;
+    let start = d(2024, Month::March, 1);
+    let end = d(2024, Month::June, 1);
+    let mid = d(2024, Month::April, 1);
+    let term = FloatingRateSpec {
+        index_id: "USD-SOFR-3M".into(),
+        forward_curve_id: None,
+        spread_bp: Decimal::ZERO,
+        gearing: Decimal::ONE,
+        gearing_includes_spread: false,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        reset_lag_days: 2,
+        fixing_calendar_id: Some("sofr".into()),
+        compounding: FloatingLegCompounding::Simple,
+        overnight_index_constraints: None,
+        overnight_basis: None,
+        index_day_count: None,
     };
-    let term_obs = FloatingRateObservation::Term {
-        reset_date: d(2025, Month::January, 2),
+    let overnight = FloatingRateSpec {
+        index_id: "USD-SOFR".into(),
+        reset_lag_days: 0,
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+        overnight_index_constraints: Some(OvernightIndexConstraintApplication::Daily),
+        overnight_basis: Some(DayCount::Act360),
+        ..term.clone()
     };
-
-    // Reversed dates, non-positive accrual_factor, cash+pik != 1, mismatched factor.
-    assert_validation_err_contains(
-        CompiledFloatingCoupon::compile(
-            FloatingCouponPeriod {
-                accrual_start: end,
-                accrual_end: start,
-                ..valid_period
-            },
-            valid_econ.clone(),
-            term_obs.clone(),
-            Vec::new(),
-        ),
-        "must follow start",
-    );
-    assert_validation_err_contains(
-        CompiledFloatingCoupon::compile(
-            FloatingCouponPeriod {
-                accrual_factor: 0.0,
-                ..valid_period
-            },
-            valid_econ.clone(),
-            term_obs.clone(),
-            Vec::new(),
-        ),
-        "accrual factor",
-    );
-    assert_validation_err_contains(
-        CompiledFloatingCoupon::compile(
-            valid_period,
-            FloatingCouponEconomics {
-                cash_fraction: 0.6,
-                pik_fraction: 0.6,
-                ..valid_econ.clone()
-            },
-            term_obs.clone(),
-            Vec::new(),
-        ),
-        "must equal 1",
-    );
-    assert_validation_err_contains(
-        CompiledFloatingCoupon::compile(
-            FloatingCouponPeriod {
-                accrual_factor: 0.5,
-                ..valid_period
-            },
-            valid_econ.clone(),
-            term_obs.clone(),
-            Vec::new(),
-        ),
-        "accrual factor",
-    );
-
-    // Mismatched overnight schedule dates and contradictory Daily bounds.
-    let bad_ov_sched = OvernightObservationSchedule::compile(
-        start,
-        d(2025, Month::January, 19),
-        FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
-        &WEEKENDS_ONLY,
-    )
-    .expect("short ov sched");
-    assert_validation_err_contains(
-        CompiledFloatingCoupon::compile(
-            valid_period,
-            valid_econ.clone(),
-            FloatingRateObservation::Overnight {
-                schedule: bad_ov_sched,
-                day_count_basis: 360.0,
-                application: OvernightIndexConstraintApplication::default(),
-            },
-            Vec::new(),
-        ),
-        "match",
-    );
-    let ok_ov_sched = OvernightObservationSchedule::compile(
-        start,
-        end,
-        FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
-        &WEEKENDS_ONLY,
-    )
-    .expect("ok ov sched");
-    // Lifecycle misuse errors: wrong observation method, missing notional, incomplete settle, stale accrued_amount.
-    let term_c =
-        CompiledFloatingCoupon::compile(valid_period, valid_econ.clone(), term_obs, Vec::new())
-            .expect("term coupon");
-    let ov_c = CompiledFloatingCoupon::compile(
-        valid_period,
-        valid_econ.clone(),
-        FloatingRateObservation::Overnight {
-            schedule: ok_ov_sched,
-            day_count_basis: 360.0,
-            application: OvernightIndexConstraintApplication::default(),
-        },
-        Vec::new(),
-    )
-    .expect("ov coupon");
-
-    let mut st = FloatingCouponReplayState::default();
-    assert_validation_err_contains(ov_c.observe_term(&mut st, 0.04), "overnight");
-    assert_validation_err_contains(
-        ov_c.advance_overnight(&mut st, end, |_| Ok(0.04)),
-        "notional",
-    );
-    assert_validation_err_contains(term_c.settle(&st), "notional");
-    term_c.capture_notional(&mut st, 1000.0).expect("capture");
-    assert_validation_err_contains(term_c.advance_overnight(&mut st, end, |_| Ok(0.04)), "term");
-    assert_validation_err_contains(term_c.settle(&st), "before fixing");
-
-    let mut ov_st = FloatingCouponReplayState::default();
-    ov_c.capture_notional(&mut ov_st, 1000.0).expect("ov cap");
-    ov_c.advance_overnight(&mut ov_st, d(2025, Month::January, 10), |_| Ok(0.04))
-        .expect("partial");
-    assert_validation_err_contains(ov_c.settle(&ov_st), "full contractual replay");
-    assert_validation_err_contains(
-        ov_c.accrued_amount(&ov_st, d(2025, Month::January, 15)),
-        "replay through the requested accrual date",
-    );
-
-    // Act365L denominator check: 14/366 accepted, 14/364 rejected.
-    let act365l_bad = FloatingCouponPeriod {
-        day_count: DayCount::Act365L,
-        accrual_factor: 0.038461538461538464,
-        ..valid_period
-    };
-    assert_validation_err_contains(
-        CompiledFloatingCoupon::compile(
-            act365l_bad,
-            valid_econ.clone(),
-            FloatingRateObservation::Term {
-                reset_date: d(2025, Month::January, 2),
-            },
-            Vec::new(),
-        ),
-        "365 or 366",
-    );
-    let act365l_ok = FloatingCouponPeriod {
-        day_count: DayCount::Act365L,
-        accrual_factor: 0.03825136612021858,
-        ..valid_period
-    };
+    let schedule = quarterly_act360();
     assert!(
-        CompiledFloatingCoupon::compile(
-            act365l_ok,
-            valid_econ,
-            FloatingRateObservation::Term {
-                reset_date: d(2025, Month::January, 2),
-            },
-            Vec::new(),
-        )
-        .is_ok()
+        build_single_period(BuildPeriodsParams::from_schedule(
+            &schedule,
+            end,
+            start,
+            None,
+            None,
+            Some(true)
+        ))
+        .is_err()
     );
+    assert!(CouponType::split(dec!(1.2)).is_err());
+    // Parent construction owns the year fraction and nominal dates. A 92-day
+    // quarterly coupon ending in leap year 2024 has ACT/365L denominator 366.
+    for (basis, expected) in [
+        (DayCount::Act365L, 0.25136612021857924),
+        (DayCount::ActActIsma, 0.25),
+    ] {
+        let mut input = schedule.get_input();
+        input.day_count = basis;
+        let schedule = ScheduleParams::new(input).expect("daily context");
+        let parent = build_single_period(BuildPeriodsParams::from_schedule(
+            &schedule,
+            start,
+            end,
+            None,
+            None,
+            Some(true),
+        ))
+        .expect("quarter");
+        assert!((parent.get_accrual_year_fraction() - expected).abs() < 1e-14);
+        let compile = |rate| {
+            CompiledFloatingCoupon::compile(parent, rate, CouponType::Cash, Currency::USD, None)
+        };
+        let mut crossed = overnight.clone();
+        crossed.index_cap_bp = Some(dec!(100));
+        crossed.index_floor_bp = Some(dec!(200));
+        assert!(compile(crossed).is_err());
+        let partial = parent.slice(start, mid).expect("valid prefix");
+        assert!(
+            CompiledFloatingCoupon::compile(
+                partial,
+                overnight.clone(),
+                CouponType::Cash,
+                Currency::USD,
+                None
+            )
+            .is_err()
+        );
+        let term_coupon = compile(term.clone()).expect("term coupon");
+        let ov = compile(overnight.clone()).expect("overnight coupon");
+        let mut st = term_coupon.new_state();
+        assert_validation_err_contains(term_coupon.get_settlement(&st), "notional");
+        term_coupon
+            .capture_notional(&mut st, usd_i(1000))
+            .expect("capture");
+        assert_validation_err_contains(
+            term_coupon.advance_overnight(&mut st, end, |_| unreachable!()),
+            "overnight",
+        );
+        assert_validation_err_contains(term_coupon.get_settlement(&st), "term observation");
+        assert_validation_err_contains(ov.get_settlement(&st), "another parent");
+        let mut state = ov.new_state();
+        ov.advance_overnight(&mut state, mid, |_| {
+            Ok((0.04, OvernightRateSource::Scenario))
+        })
+        .expect("partial observations before notional");
+        assert_validation_err_contains(ov.get_settlement(&state), "notional");
+        ov.capture_notional(&mut state, usd_i(1000))
+            .expect("capture");
+        assert_validation_err_contains(ov.get_settlement(&state), "incomplete");
+        assert_eq!(state.get_accrued_through(), Some(mid));
+        assert_eq!(
+            ov.get_overnight_prefix(&state)
+                .expect("valid prefix")
+                .get_weight_days(),
+            31
+        );
+    }
 }
 
 proptest! {
@@ -1168,8 +1133,8 @@ proptest! {
         let sched = OvernightObservationSchedule::compile(start, end, method, &WEEKENDS_ONLY)
             .expect("compile");
 
-        let floor_bp = Some(100.0);
-        let cap_bp = Some(700.0);
+        let floor_bp = Some(dec!(100));
+        let cap_bp = Some(dec!(700));
         let constraints = OvernightRateConstraints {
             application: if use_period_bounds {
                 OvernightIndexConstraintApplication::Period
@@ -1191,24 +1156,24 @@ proptest! {
         let _ = sched.advance(&mut acc, mid, rate_fn).expect("step 1");
         let two_step = sched.advance(&mut acc, end, rate_fn).expect("step 2");
 
-        prop_assert_eq!(two_step.weight_days, oneshot.weight_days);
-        prop_assert!((two_step.projected_rate - oneshot.projected_rate).abs() < 1e-12);
-        prop_assert!((two_step.constrained_rate - oneshot.constrained_rate).abs() < 1e-12);
+        prop_assert_eq!(two_step.get_weight_days(), oneshot.get_weight_days());
+        prop_assert!((two_step.get_raw_rate().expect("positive weight") - oneshot.get_raw_rate().expect("positive weight")).abs() < 1e-12);
+        prop_assert!((two_step.get_bounded_rate().expect("complete parent") - oneshot.get_bounded_rate().expect("complete parent")).abs() < 1e-12);
         if use_period_bounds {
-            prop_assert!(two_step.constrained_rate >= 0.01 - 1e-12);
-            prop_assert!(two_step.constrained_rate <= 0.07 + 1e-12);
+            prop_assert!(two_step.get_bounded_rate().expect("complete parent") >= 0.01 - 1e-12);
+            prop_assert!(two_step.get_bounded_rate().expect("complete parent") <= 0.07 + 1e-12);
         }
 
         // Constant rate identity for SimpleAverage.
         if matches!(method, FloatingLegCompounding::SimpleAverage) {
             let r_const=base_rate;
             let mut rep_acc = sched
-                .accumulator(360.0, OvernightRateConstraints::default())
+                .accumulator(360.0, OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period))
                 .expect("const simple avg acc");
             let rep = sched
                 .advance(&mut rep_acc, end, |_| Ok(r_const))
                 .expect("const simple avg");
-            prop_assert!((rep.projected_rate - r_const).abs() < 1e-13);
+            prop_assert!((rep.get_raw_rate().expect("positive weight") - r_const).abs() < 1e-13);
         }
     }
 }

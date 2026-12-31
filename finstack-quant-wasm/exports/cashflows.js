@@ -13,7 +13,7 @@ import { chain } from './chain.js';
  * @param market - Optional `MarketContext` handle holding the historical fixings and forward curves required by the floating legs.
  * @param asOf - ISO-8601 valuation date, required with a floating leg: earlier releases need exact historical fixings, and on this date the market snapshot identifies which indices have published.
  * @returns The built `CashFlowSchedule` handle; release it with free().
- * @throws If a setter recorded an error, the principal is unset, a referenced curve or fixing is missing (kind `not_found`), or schedule generation fails (kind `validation`).
+ * @throws If principal, amortization or exchange is missing, a referenced curve or fixing is missing (kind `not_found`), or schedule generation fails (kind `validation`).
  *
  * @facadeClass CashFlowBuilder
  * @member build(market?: MarketContext | null, asOf?: string | null): CashFlowSchedule
@@ -41,7 +41,7 @@ chain(wasm.CashFlowBuilder, [
   'addFixedWindow',
   'addFloatingWindow',
   'addPaymentWindow',
-  'paymentSplitProgram',
+  'paymentSplitsUntil',
   'fixedToFloat',
   'floatMarginSteps',
 ]);
@@ -58,7 +58,12 @@ chain(wasm.CashFlowBuilder, [
  * import init, { cashflows } from "finstack-quant-wasm";
  * await init();
  * const schedule = cashflows.buildCashflowSchedule({
- *   notional: { initial: { amount: "1000000", currency: "USD" }, amort: "none" },
+ *   notional: {
+ *     initial: { amount: "1000000", currency: "USD" },
+ *     opening_date: "2026-01-02",
+ *     amort: "none"
+ *   },
+ *   principal_exchange: "initial_and_final",
  *   issue_date: "2026-01-02",
  *   maturity: "2027-01-02",
  *   coupon_program: [{
@@ -66,17 +71,20 @@ chain(wasm.CashFlowBuilder, [
  *     spec: {
  *       coupon_type: "cash",
  *       rate: "0.05",
- *       frequency: { count: 12, unit: "months" },
- *       day_count: "30_360",
- *       business_day_convention: "following",
- *       calendar_id: "weekends_only",
- *       stub: "none",
- *       end_of_month: false,
- *       payment_lag_days: 0
+ *       schedule: {
+ *         frequency: { count: 12, unit: "months" },
+ *         day_count: "30_360",
+ *         business_day_convention: "following",
+ *         calendar_id: "weekends_only",
+ *         stub: "none",
+ *         grid: "natural",
+ *         adjust_accrual_dates: false,
+ *         payment_lag_days: 0
+ *       }
  *     }
  *   }]
  * });
- * console.log(schedule.datedFlows().length);
+ * console.log(schedule.getSettlements('2025-01-01', true).length);
  * schedule.free();
  * ```
  */
@@ -85,7 +93,7 @@ export const cashflows = {
   CashFlowBuilder: wasm.CashFlowBuilder,
   CashFlowSchedule: wasm.CashFlowSchedule,
   absToSmm: wasm.absToSmm,
-  accruedInterestAmount: wasm.accruedInterestAmount,
+  accruedInterest: wasm.accruedInterest,
   aggregateByPeriod: wasm.aggregateByPeriod,
   amortizationSpecPercentOfOriginalPerPeriod: wasm.amortizationSpecPercentOfOriginalPerPeriod,
   amortizationSpecPercentOfRemainingPerPeriod: wasm.amortizationSpecPercentOfRemainingPerPeriod,
@@ -112,16 +120,15 @@ export const cashflows = {
   couponTypeGetPikFraction: wasm.couponTypeGetPikFraction,
   couponTypeSplit: wasm.couponTypeSplit,
   defaultModelSpecConstantCdr: wasm.defaultModelSpecConstantCdr,
-  defaultModelSpecCumulativeDefaultFraction: wasm.defaultModelSpecCumulativeDefaultFraction,
   defaultModelSpecCumulativeLoss: wasm.defaultModelSpecCumulativeLoss,
+  defaultModelSpecGetTarget: wasm.defaultModelSpecGetTarget,
   defaultModelSpecMdr: wasm.defaultModelSpecMdr,
-  defaultModelSpecMdrWithSurvival: wasm.defaultModelSpecMdrWithSurvival,
-  defaultModelSpecSda: wasm.defaultModelSpecSda,
+  defaultModelSpecSdaAge: wasm.defaultModelSpecSdaAge,
   defaultModelSpecTiming: wasm.defaultModelSpecTiming,
   defaultModelSpecValidate: wasm.defaultModelSpecValidate,
   defaultModelSpecVector: wasm.defaultModelSpecVector,
-  exCouponRuleExDate: wasm.exCouponRuleExDate,
-  exCouponRuleIsExCoupon: wasm.exCouponRuleIsExCoupon,
+  feeBaseUndrawn: wasm.feeBaseUndrawn,
+  feeSpecPeriodicBp: wasm.feeSpecPeriodicBp,
   feeSpecGetAccrualBasis: wasm.feeSpecGetAccrualBasis,
   feeSpecGetStub: wasm.feeSpecGetStub,
   floatingLegCompoundingIsOvernight: wasm.floatingLegCompoundingIsOvernight,
@@ -131,21 +138,22 @@ export const cashflows = {
   mergeCashflowSchedules: wasm.mergeCashflowSchedules,
   monthlyToAnnual: wasm.monthlyToAnnual,
   notionalNew: wasm.notionalNew,
-  notionalPar: wasm.notionalPar,
   notionalValidate: wasm.notionalValidate,
   periodAggregationGetAmount: wasm.periodAggregationGetAmount,
   periodAggregationGetPeriod: wasm.periodAggregationGetPeriod,
   prepaymentModelSpecAbs: wasm.prepaymentModelSpecAbs,
-  prepaymentModelSpecCmbsWithLockout: wasm.prepaymentModelSpecCmbsWithLockout,
   prepaymentModelSpecConstantCpr: wasm.prepaymentModelSpecConstantCpr,
+  prepaymentModelSpecLockout: wasm.prepaymentModelSpecLockout,
   prepaymentModelSpecPsa: wasm.prepaymentModelSpecPsa,
   prepaymentModelSpecSmm: wasm.prepaymentModelSpecSmm,
   prepaymentModelSpecValidate: wasm.prepaymentModelSpecValidate,
   prepaymentModelSpecVector: wasm.prepaymentModelSpecVector,
-  recoveryModelSpecRecoveryRate: wasm.recoveryModelSpecRecoveryRate,
+  recoveryModelSpecConstant: wasm.recoveryModelSpecConstant,
+  recoveryModelSpecGetLagMonths: wasm.recoveryModelSpecGetLagMonths,
+  recoveryModelSpecGetRate: wasm.recoveryModelSpecGetRate,
+  recoveryModelSpecGetSeverity: wasm.recoveryModelSpecGetSeverity,
   recoveryModelSpecValidate: wasm.recoveryModelSpecValidate,
-  recoveryModelSpecWithLag: wasm.recoveryModelSpecWithLag,
-  recoveryModelSpecWithSeverityVector: wasm.recoveryModelSpecWithSeverityVector,
+  recoveryModelSpecVector: wasm.recoveryModelSpecVector,
   scheduleParamsValidate: wasm.scheduleParamsValidate,
   schema,
   // wasm-bindgen cannot borrow the optional market: joins the None and Some(market) exports.

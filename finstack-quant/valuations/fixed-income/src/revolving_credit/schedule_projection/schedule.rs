@@ -13,7 +13,6 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_valuations_core::instruments::pricing::overnight::{
     OvernightCouponProjectionInput, OvernightProjectionCurve, project_overnight_coupon,
 };
-use finstack_quant_valuations_core::instruments::pricing::overnight_conventions;
 
 /// Historical fixing series of a floating-rate facility's index, when the
 /// market carries one; `Ok(None)` for fixed-rate facilities or a missing series.
@@ -72,13 +71,14 @@ pub(crate) fn build_payment_periods_to(
         frequency: facility.frequency,
         stub: facility.stub,
         business_day_convention: facility.business_day_convention,
-        calendar_id: schedule_calendar_id(facility),
-        end_of_month: false,
+        calendar_id: Some(schedule_calendar_id(facility)),
+        grid: finstack_quant_core::dates::GridMode::Natural,
         day_count: facility.day_count,
         payment_lag_days: facility.payment_lag_days as i32,
+        end_is_termination_date: Some(true),
+        fixing_calendar_id: None,
         reset_lag_days: None,
         adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
     };
     let periods = build_periods_until(params, effective_maturity)?;
 
@@ -107,7 +107,7 @@ pub(crate) fn build_payment_periods_to(
 pub(crate) fn build_payment_dates(facility: &RevolvingCredit) -> Result<Vec<Date>> {
     let periods = build_payment_periods(facility)?;
     let payment_dates: Vec<Date> = std::iter::once(facility.issue_date)
-        .chain(periods.into_iter().map(|period| period.payment_date))
+        .chain(periods.into_iter().map(|period| period.get_payment_date()))
         .collect();
 
     if payment_dates.len() < 2 {
@@ -125,7 +125,7 @@ pub(crate) fn build_payment_dates(facility: &RevolvingCredit) -> Result<Vec<Date
 pub(crate) fn build_accrual_boundary_dates(facility: &RevolvingCredit) -> Result<Vec<Date>> {
     let periods = build_payment_periods(facility)?;
     Ok(std::iter::once(facility.issue_date)
-        .chain(periods.into_iter().map(|period| period.accrual_end))
+        .chain(periods.into_iter().map(|period| period.get_accrual_end()))
         .collect())
 }
 
@@ -180,9 +180,16 @@ pub(crate) fn floating_params_at(
     facility: &RevolvingCredit,
     spec: &finstack_quant_cashflows::builder::FloatingRateSpec,
     date: Date,
-) -> Result<finstack_quant_cashflows::builder::FloatingRateParams> {
-    let mut params = finstack_quant_cashflows::builder::FloatingRateParams::try_from(spec)?;
-    params.spread_bp += facility.margin_delta_bp_at(date);
+) -> Result<finstack_quant_cashflows::builder::RateControls> {
+    let mut params = finstack_quant_cashflows::builder::RateControls::try_from(spec)?;
+    params.spread_bp = params
+        .spread_bp
+        .checked_add(finstack_quant_core::decimal::f64_to_decimal(
+            facility.margin_delta_bp_at(date),
+        )?)
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation("margin step overflows Decimal".into())
+        })?;
     Ok(params)
 }
 
@@ -247,7 +254,8 @@ pub(crate) fn project_term_index(
 ) -> Result<f64> {
     let (Some(coupon), Some(last)) = (
         periods.iter().find(|period| {
-            period.accrual_start <= reset_effective && reset_effective < period.accrual_end
+            period.get_accrual_start() <= reset_effective
+                && reset_effective < period.get_accrual_end()
         }),
         periods.last(),
     ) else {
@@ -260,16 +268,21 @@ pub(crate) fn project_term_index(
         .iter()
         .copied()
         .find(|&date| date > reset_effective)
-        .map_or(last.accrual_end, |date| date.min(last.accrual_end));
+        .map_or(last.get_accrual_end(), |date| {
+            date.min(last.get_accrual_end())
+        });
     // A reset inside one coupon keeps that coupon's denominator; one that spans
     // several coupons has its own.
-    let (frequency, parent) = if reset_end <= coupon.accrual_end {
+    let (frequency, parent) = if reset_end <= coupon.get_accrual_end() {
         (
             facility.frequency,
-            (coupon.accrual_start, coupon.accrual_end),
+            (coupon.get_accrual_start(), coupon.get_accrual_end()),
         )
     } else {
-        (spec.reset_frequency, (reset_effective, reset_end))
+        (
+            facility.reset_frequency.unwrap_or(facility.frequency),
+            (reset_effective, reset_end),
+        )
     };
     let reset_accrual = facility.day_count.year_fraction(
         reset_effective,
@@ -279,14 +292,14 @@ pub(crate) fn project_term_index(
 
     finstack_quant_cashflows::builder::validate_projection_tenor(
         spec.index_id.as_str(),
-        spec.index_tenor,
+        None,
         fwd,
     )?;
     let calendar =
         finstack_quant_core::dates::calendar_by_id_strict(spec.get_fixing_calendar_id()?)?;
     let (start, end, accrual) = finstack_quant_cashflows::builder::term_index_interval(
         spec.index_id.as_str(),
-        spec.index_tenor,
+        None,
         spec.index_day_count,
         floating_fixing_date(spec, reset_effective, facility)?,
         (reset_effective, reset_end, reset_accrual),
@@ -345,27 +358,28 @@ pub(crate) fn index_basis_at(
 /// Returns an error if the schedule builder fails for floating rate facilities.
 pub(crate) fn build_reset_dates(facility: &RevolvingCredit) -> Result<Option<Vec<Date>>> {
     match &facility.rate {
-        RateSpec::Floating(spec) => {
+        RateSpec::Floating(_) => {
             use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
 
             let periods = build_periods(BuildPeriodsParams {
                 start: facility.issue_date,
                 end: facility.maturity,
-                frequency: spec.reset_frequency,
+                frequency: facility.reset_frequency.unwrap_or(facility.frequency),
                 stub: facility.stub,
                 business_day_convention: facility.business_day_convention,
-                calendar_id: schedule_calendar_id(facility),
-                end_of_month: false,
+                calendar_id: Some(schedule_calendar_id(facility)),
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 day_count: facility.day_count,
                 payment_lag_days: 0,
+                end_is_termination_date: Some(true),
+                fixing_calendar_id: None,
                 reset_lag_days: None,
                 adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
             })?;
             Ok(Some(
                 periods
                     .into_iter()
-                    .map(|period| period.accrual_start)
+                    .map(|period| period.get_accrual_start())
                     .collect(),
             ))
         }
@@ -437,45 +451,18 @@ pub(crate) struct RevolverOvernightProjection<'a> {
     pub fixings: Option<&'a ScalarTimeSeries>,
 }
 
-/// Resolve overnight compounding from a floating index id and explicit override.
-///
-/// An explicit compounding setting wins: overnight variants return `Some`,
-/// `Simple` returns `None`, and `SimpleAverage` returns a validation error.
-/// When absent, looks up `index_id` via
-/// [`overnight_conventions::compounding_from_index_id`].
-pub(crate) fn resolved_overnight_compounding_for_index(
-    index_id: &str,
-    explicit: Option<&FloatingLegCompounding>,
-) -> Result<Option<FloatingLegCompounding>> {
-    if let Some(method) = explicit {
-        return match method {
-            FloatingLegCompounding::SimpleAverage => Err(finstack_quant_core::Error::Validation(
-                "SimpleAverage overnight coupons are not supported by the shared \
-                 compounded-in-arrears projector"
-                    .to_string(),
-            )),
-            FloatingLegCompounding::Simple => Ok(None),
-            other => Ok(Some(*other)),
-        };
-    }
-    match overnight_conventions::compounding_from_index_id(index_id)? {
-        Some(FloatingLegCompounding::Simple) | None => Ok(None),
-        Some(compounding) => Ok(Some(compounding)),
-    }
-}
-
-/// Resolve overnight compounding for a revolver floating spec.
-///
-/// Explicit `compounding` wins. Otherwise a registered overnight RFR
-/// index (for example `USD-SOFR-OIS`) selects compounded-in-arrears. Term
-/// indices such as `USD-SOFR-3M` stay on the simple term path.
+/// Use the explicit coupon method. The revolver projector does not support arithmetic averaging.
 pub(crate) fn resolved_overnight_compounding(
-    spec: &finstack_quant_cashflows::builder::FloatingRateSpec,
+    spec: &FloatingRateSpec,
 ) -> Result<Option<FloatingLegCompounding>> {
-    resolved_overnight_compounding_for_index(
-        spec.forward_curve_id.as_str(),
-        spec.compounding.as_ref(),
-    )
+    spec.validate()?;
+    match spec.compounding {
+        FloatingLegCompounding::SimpleAverage => Err(finstack_quant_core::Error::Validation(
+            "SimpleAverage is unsupported by revolving credit".into(),
+        )),
+        FloatingLegCompounding::Simple => Ok(None),
+        overnight => Ok(Some(overnight)),
+    }
 }
 
 /// Project a revolver coupon on a compounded overnight index.
@@ -489,14 +476,24 @@ pub(crate) fn resolved_overnight_compounding(
 /// # Arguments
 ///
 /// * `input` - Accrual window, market curves, and the facility floating spec.
-/// * `projected_fixings` - Optional schedule sink for raw overnight observations;
-///   deterministic schedules retain these for subsequent time-roll scenarios.
+/// * `observations` - Optional schedule sinks for opening projections and exact
+///   history dates. The latter are needed for exercise during a seasoned coupon.
 pub(crate) fn project_revolver_overnight_rate(
     input: RevolverOvernightProjection<'_>,
-    projected_fixings: Option<&mut Vec<finstack_quant_cashflows::fixings::ProjectedFixing>>,
+    observations: Option<(
+        &mut Vec<finstack_quant_cashflows::fixings::ProjectedFixing>,
+        &mut std::collections::BTreeSet<Date>,
+    )>,
 ) -> Result<f64> {
-    let mut params = finstack_quant_cashflows::builder::FloatingRateParams::try_from(input.spec)?;
-    params.spread_bp += input.margin_delta_bp;
+    let mut params = finstack_quant_cashflows::builder::RateControls::try_from(input.spec)?;
+    params.spread_bp = params
+        .spread_bp
+        .checked_add(finstack_quant_core::decimal::f64_to_decimal(
+            input.margin_delta_bp,
+        )?)
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation("margin step overflows Decimal".into())
+        })?;
     let calendar =
         finstack_quant_core::dates::calendar_by_id_strict(input.spec.get_fixing_calendar_id()?)?;
     let day_count = finstack_quant_cashflows::builder::overnight_index_day_count(
@@ -507,7 +504,7 @@ pub(crate) fn project_revolver_overnight_rate(
     // loans) act on each observation before compounding, as in the cashflows
     // builder's overnight replay; `Period` bounds act on the compounded rate.
     let daily_constraints = input.spec.overnight_index_constraints
-        == finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily
+        == Some(finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily)
         && (params.index_floor_bp.is_some() || params.index_cap_bp.is_some());
     let projection = project_overnight_coupon(OvernightCouponProjectionInput {
         published_today: input.published_today,
@@ -524,37 +521,45 @@ pub(crate) fn project_revolver_overnight_rate(
         compounding: &input.compounding,
         fixing_calendar: calendar,
         compounded_spread: 0.0,
-        need_observation_exposures: projected_fixings.is_some() || daily_constraints,
+        need_observation_exposures: observations.is_some() || daily_constraints,
     })?;
-    if let Some(out) = projected_fixings {
-        out.extend(projection.projected_fixings(input.spec.index_id.as_str()));
+    if let Some((out, retained)) = observations {
+        retained.extend(
+            projection
+                .observation_exposures
+                .iter()
+                .filter(|row| !row.projected)
+                .map(|row| row.observation_start),
+        );
+        out.extend(projection.projected_fixings(
+            input.spec.index_id.as_str(),
+            input.as_of,
+            input.spec.get_forward_curve_id()?.as_str(),
+        )?);
     }
     let index_rate = if daily_constraints {
-        let bound = |rate: f64| {
-            finstack_quant_cashflows::builder::apply_bp_bounds(
-                rate,
-                params.index_floor_bp,
-                params.index_cap_bp,
-            )
+        let daily = finstack_quant_cashflows::builder::RateControls {
+            spread_bp: rust_decimal::Decimal::ZERO,
+            gearing: rust_decimal::Decimal::ONE,
+            gearing_includes_spread: false,
+            index_floor_bp: params.index_floor_bp.take(),
+            index_cap_bp: params.index_cap_bp.take(),
+            all_in_floor_bp: None,
+            all_in_cap_bp: None,
         };
-        let factor = projection
-            .observation_exposures
-            .iter()
-            .fold(1.0, |product, observation| {
-                product
-                    * (1.0
-                        + bound(observation.projected_rate)
-                            * observation.factor_accrual_year_fraction)
-            });
-        params.index_floor_bp = None;
-        params.index_cap_bp = None;
+        let mut factor = 1.0;
+        for observation in &projection.observation_exposures {
+            let bounded = finstack_quant_cashflows::builder::calculate_floating_rate(
+                observation.projected_rate,
+                &daily,
+            )?;
+            factor *= 1.0 + bounded.as_f64() * observation.factor_accrual_year_fraction;
+        }
         (factor - 1.0) / projection.observation_year_fraction
     } else {
         projection.rate
     };
-    Ok(finstack_quant_cashflows::builder::calculate_floating_rate(
-        index_rate, &params,
-    ))
+    Ok(finstack_quant_cashflows::builder::calculate_floating_rate(index_rate, &params)?.as_f64())
 }
 
 /// Apply a draw/repay event to current balance with commitment limit validation.
@@ -584,10 +589,10 @@ pub(crate) fn apply_draw_repay_event(
     lc_outstanding: finstack_quant_core::money::Money,
 ) -> Result<finstack_quant_core::money::Money> {
     if event.is_draw {
-        let new_balance = current_balance.checked_add(event.amount)?;
-        let total_usage = new_balance.checked_add(lc_outstanding)?;
+        let new_balance = current_balance.checked_sum_exact([event.amount])?;
+        let total_usage = new_balance.checked_sum_exact([lc_outstanding])?;
         // Validate draw plus letters of credit does not exceed effective limit
-        if total_usage.amount() > effective_limit.amount() + 1e-9 {
+        if total_usage.amount_decimal() > effective_limit.amount_decimal() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Draw on {} would exceed commitment limit: {} drawn + {} LC > {}",
                 event.date, new_balance, lc_outstanding, effective_limit
@@ -595,17 +600,12 @@ pub(crate) fn apply_draw_repay_event(
         }
         Ok(new_balance)
     } else {
-        let event_amount = event.amount.amount();
-        if event_amount > current_balance.amount() + 1e-9 {
+        if event.amount.amount_decimal() > current_balance.amount_decimal() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Repayment on {} of {} exceeds current balance of {}",
                 event.date, event.amount, current_balance
             )));
         }
-        let clamped = event_amount.min(current_balance.amount());
-        current_balance.checked_sub(finstack_quant_core::money::Money::new(
-            clamped,
-            event.amount.currency(),
-        )?)
+        current_balance.checked_sum_exact([event.amount.checked_neg()])
     }
 }

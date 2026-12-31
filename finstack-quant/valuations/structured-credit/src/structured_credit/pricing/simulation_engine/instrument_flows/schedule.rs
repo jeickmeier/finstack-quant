@@ -13,7 +13,7 @@ use crate::structured_credit::types::{
 };
 use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_cashflows::builder::RateSpec;
-use finstack_quant_cashflows::builder::{CashFlowSchedule, FloatingRateParams};
+use finstack_quant_cashflows::builder::{CashFlowSchedule, FloatingRateSpec, RateControls};
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::{CFKind, CashFlow};
 use finstack_quant_core::dates::Date;
@@ -36,8 +36,8 @@ use std::sync::Arc;
 pub(crate) struct PreparedInstrumentSchedules {
     /// One schedule per pool row, in pool order.
     pub(in super::super) schedules: Vec<InstrumentSchedule>,
-    /// Valuation date the schedules were projected at; fixings on or before
-    /// it are observed and never re-projected.
+    /// Valuation date of the projection source. Only raw projections from
+    /// this opening information set can be shifted in the simulation.
     pub(in super::super) as_of: Date,
     /// Whether any instrument uses the refinancing-incentive call rule, which
     /// needs the deal discount curve each period.
@@ -64,7 +64,11 @@ impl PreparedInstrumentSchedules {
             )
         })?;
         let as_of = prepared.valuation_date;
-        let period_dates: Vec<Date> = prepared.periods.iter().map(|p| p.payment_date).collect();
+        let period_dates: Vec<Date> = prepared
+            .periods
+            .iter()
+            .map(|p| p.get_payment_date())
+            .collect();
         if period_dates.is_empty() {
             return Err(finstack_quant_core::Error::Validation(
                 "instrument-schedule pool flows require at least one future payment period".into(),
@@ -80,6 +84,16 @@ impl PreparedInstrumentSchedules {
                 as_of,
                 &period_dates,
             )?);
+        }
+        if instrument.credit_model.default_spec.is_target()
+            && schedules
+                .iter()
+                .any(|held| matches!(held.default_source, PeriodDefaultSource::HazardCurve(_)))
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "instrument hazard curves cannot be combined with a pool-wide original-par target"
+                    .into(),
+            ));
         }
         // The incentive exercise rules and the margin of a fixed-rate
         // revolver with simulated draws all read the deal discount curve.
@@ -257,23 +271,15 @@ fn build_schedule(
     let (kind, schedule, opening_balance, maturity) = match held {
         CollateralInstrument::Bond(bond) => {
             let schedule = bond.raw_cashflow_schedule(context, as_of)?;
-            let opening = bond.notional.amount() + past_principal_delta(&schedule, as_of, false)?;
-            (
-                CollateralKind::Bond,
-                schedule,
-                opening.max(0.0),
-                bond.maturity,
-            )
+            // The instrument owner supplies the opening stock and exact
+            // economic dates. Only convert to path units after date-batch replay.
+            let opening = schedule.outstanding_at_dates(&[as_of])?[0].amount();
+            (CollateralKind::Bond, schedule, opening, bond.maturity)
         }
         CollateralInstrument::TermLoan(loan) => {
             let schedule = loan.raw_cashflow_schedule(context, as_of)?;
-            let opening = past_principal_delta(&schedule, as_of, true)?;
-            (
-                CollateralKind::TermLoan,
-                schedule,
-                opening.max(0.0),
-                loan.maturity,
-            )
+            let opening = schedule.outstanding_at_dates(&[as_of])?[0].amount();
+            (CollateralKind::TermLoan, schedule, opening, loan.maturity)
         }
         CollateralInstrument::Revolver(facility) => {
             let schedule = facility.raw_cashflow_schedule(context, as_of)?;
@@ -289,7 +295,12 @@ fn build_schedule(
         }
     };
 
-    let periods = bucket_flows(&schedule, as_of, period_dates)?;
+    let floating = match (held, held.loan_rate()) {
+        (CollateralInstrument::Bond(bond), _) => floating_terms(&bond.cashflow_spec),
+        (_, Some(RateSpec::Floating(spec))) => Some(spec),
+        _ => None,
+    };
+    let periods = bucket_flows(&schedule, as_of, period_dates, floating, context)?;
 
     // Exercise terms.
     let (calls, puts): (Vec<ExerciseWindow>, Vec<ExerciseWindow>) = match held {
@@ -336,7 +347,7 @@ fn build_schedule(
     };
     let fixed_coupon = match (held, held.loan_rate()) {
         (CollateralInstrument::Bond(bond), _) => fixed_coupon_of(&bond.cashflow_spec)?,
-        (_, Some(RateSpec::Fixed { rate })) => Some(*rate),
+        (_, Some(RateSpec::Fixed { rate })) => Some(rate.as_f64()),
         (_, _) => None,
     };
     let call_policy = collateral.call_policy_for(&id);
@@ -386,11 +397,7 @@ fn build_schedule(
         CollateralInstrument::Revolver(facility) => Some(facility.recovery_rate),
         CollateralInstrument::Bond(_) | CollateralInstrument::TermLoan(_) => None,
     };
-    let floating_params = match (held, held.loan_rate()) {
-        (CollateralInstrument::Bond(bond), _) => floating_params_of(&bond.cashflow_spec)?,
-        (_, Some(RateSpec::Floating(spec))) => Some(FloatingRateParams::try_from(spec)?),
-        (_, _) => None,
-    };
+    let floating_params = floating.map(RateControls::try_from).transpose()?;
     let revolver = match held {
         CollateralInstrument::Revolver(facility) => Some(RevolverTerms {
             commitments: (0..period_dates.len())
@@ -418,7 +425,7 @@ fn build_schedule(
                     let start = if k == 0 { as_of } else { period_dates[k - 1] };
                     let delta = facility.margin_delta_bp_at(start) / BASIS_POINTS_PER_UNIT;
                     match &facility.rate {
-                        RateSpec::Fixed { rate } => MarginTerms::FixedRate(*rate + delta),
+                        RateSpec::Fixed { rate } => MarginTerms::FixedRate(rate.as_f64() + delta),
                         RateSpec::Floating(_) => MarginTerms::Spread,
                     }
                 })
@@ -528,56 +535,6 @@ fn pik_delta(cf: &finstack_quant_core::cashflow::CashFlow) -> Result<f64> {
         })
 }
 
-/// Net principal change implied by flows dated on or before `as_of`.
-///
-/// Principal kinds carry lender-perspective signs: draws and initial funding
-/// are negative (balance up), repayments positive (balance down); PIK
-/// capitalization raises the balance. `include_funding` replays the initial
-/// funding flow (term loans); bonds start from their notional instead.
-fn past_principal_delta(
-    schedule: &CashFlowSchedule,
-    as_of: Date,
-    include_funding: bool,
-) -> Result<f64> {
-    let mut delta = 0.0;
-    for cf in schedule.get_flows() {
-        if cf.get_date() > as_of {
-            continue;
-        }
-        match cf.get_kind() {
-            CFKind::Notional
-            | CFKind::Amortization
-            | CFKind::PrePayment
-            | CFKind::RevolvingDraw
-            | CFKind::RevolvingRepayment => {
-                // The explicit par change, never the cash (record
-                // CORE-CONVENTIONS-015 #4); a positive delta is funding.
-                let change = principal_delta_of(cf)?;
-                if change > 0.0 && !include_funding {
-                    continue;
-                }
-                delta += change;
-            }
-            CFKind::Pik => delta += pik_delta(cf)?,
-            _ => {}
-        }
-    }
-    Ok(delta)
-}
-
-/// Explicit principal delta of a principal row.
-fn principal_delta_of(cf: &finstack_quant_core::cashflow::CashFlow) -> Result<f64> {
-    cf.get_principal_delta()
-        .map(|delta| delta.amount())
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "{} row on {} has no principal_delta",
-                cf.get_kind(),
-                cf.get_date()
-            ))
-        })
-}
-
 /// Balance a rate-based flow accrued on: `amount / (rate × accrual)`.
 fn accrual_basis(cf: &CashFlow) -> f64 {
     match cf.get_rate() {
@@ -594,11 +551,13 @@ fn bucket_flows(
     schedule: &CashFlowSchedule,
     as_of: Date,
     period_dates: &[Date],
+    floating: Option<&FloatingRateSpec>,
+    market: &MarketContext,
 ) -> Result<Vec<PeriodBucket>> {
     let mut periods: Vec<PeriodBucket> = (0..period_dates.len())
         .map(|_| PeriodBucket::default())
         .collect();
-    let fixings = &schedule.get_meta().projected_fixings;
+
     for cf in schedule.get_flows() {
         if cf.get_date() <= as_of {
             continue;
@@ -616,23 +575,52 @@ fn bucket_flows(
                     basis: accrual_basis(cf),
                     accrual: cf.get_accrual_factor(),
                     index_rate: None,
-                    fixing_date: None,
+                    projected_as_of: None,
                     rate: cf.get_rate(),
                 });
             }
             CFKind::Floating => {
-                let index_rate = cf.get_reset_date().and_then(|reset| {
-                    fixings
+                let terms = floating.ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "floating collateral has no contractual index".into(),
+                    )
+                })?;
+                let id = terms.index_id.as_str();
+                // Only a single term observation has a scalar raw quote. An
+                // overnight/composite coupon needs its own full path replay.
+                let mut projected_as_of = Some(as_of);
+                let mut index_rate = None;
+                if !terms.compounding.is_overnight()
+                    && let Some(reset) = cf.get_reset_date()
+                {
+                    let release =
+                        finstack_quant_cashflows::builder::rate_publication_date(id, reset)?;
+                    if release < as_of
+                        || (release == as_of && market.get_fixing_published(id, as_of))
+                    {
+                        projected_as_of = None;
+                    } else if let Some(row) = schedule
+                        .get_meta()
+                        .projected_fixings
                         .iter()
-                        .find(|f| f.date == reset)
-                        .and_then(|f| f.value)
-                });
+                        .find(|row| row.index_id() == id && row.date() == reset)
+                    {
+                        if row.as_of() != as_of
+                            || row.source() != terms.get_forward_curve_id()?.as_str()
+                        {
+                            return Err(finstack_quant_core::Error::Validation(format!(
+                                "inconsistent projection source for {id} on {reset}"
+                            )));
+                        }
+                        index_rate = Some(row.value());
+                    }
+                }
                 bucket.interest.push(InterestComponent {
                     projected: amount,
                     basis: accrual_basis(cf),
                     accrual: cf.get_accrual_factor(),
                     index_rate,
-                    fixing_date: cf.get_reset_date(),
+                    projected_as_of,
                     rate: cf.get_rate(),
                 });
             }
@@ -691,12 +679,10 @@ fn fixed_coupon_of(spec: &CashflowSpec) -> Result<Option<f64>> {
         .transpose()
 }
 
-fn floating_params_of(spec: &CashflowSpec) -> Result<Option<FloatingRateParams>> {
+fn floating_terms(spec: &CashflowSpec) -> Option<&FloatingRateSpec> {
     match spec {
-        CashflowSpec::Floating(floating) => {
-            Ok(Some(FloatingRateParams::try_from(&floating.rate_spec)?))
-        }
-        CashflowSpec::Amortizing { base, .. } => floating_params_of(base),
-        CashflowSpec::Fixed(_) | CashflowSpec::StepUp(_) => Ok(None),
+        CashflowSpec::Floating(floating) => Some(&floating.rate_spec),
+        CashflowSpec::Amortizing { base, .. } => floating_terms(base),
+        CashflowSpec::Fixed(_) | CashflowSpec::StepUp(_) => None,
     }
 }

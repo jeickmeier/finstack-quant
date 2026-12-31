@@ -147,6 +147,9 @@ impl StochasticPricingResult {
                 "structured credit physical count conflicts with the estimator design".into(),
             ));
         }
+        for tranche in &self.tranche_results {
+            tranche.validate_wal(self.num_paths)?;
+        }
         if let Some(capture) = &self.capture {
             self.validate_capture(capture)?;
         }
@@ -238,6 +241,9 @@ impl StochasticPricingResult {
     /// projected columns fail table-envelope validation.
     pub fn to_table(&self) -> Result<TableEnvelope> {
         let tranches = &self.tranche_results;
+        for row in tranches {
+            row.validate_wal(self.num_paths)?;
+        }
         let strings = |name, read: fn(&TranchePricingResult) -> String| {
             TableColumn::new(
                 name,
@@ -281,11 +287,15 @@ impl StochasticPricingResult {
             numeric("expected_shortfall", |row| row.expected_shortfall.amount()),
             numeric("attach_pct", |row| row.attach_pct),
             numeric("detach_pct", |row| row.detach_pct),
-            numeric("wal", |row| row.wal),
+            TableColumn::new(
+                "wal",
+                TableColumnData::NullableFloat64(tranches.iter().map(|row| row.wal).collect()),
+            ),
             TableColumn::new(
                 "paths_with_principal",
                 TableColumnData::NullableInt64(paths_with_principal),
             ),
+            numeric("principal_path_fraction", |row| row.principal_path_fraction),
             numeric("credit_duration", |row| row.credit_duration),
             numeric("draw_option_cost", |row| row.draw_option_cost.amount()),
         ];
@@ -325,15 +335,18 @@ pub struct TranchePricingResult {
     /// Detachment point in percent of the capital structure (100 = most senior).
     pub detach_pct: f64,
 
-    /// Weighted-average life (WAL, years) averaged over the paths on which
-    /// the tranche received principal; `0.0` when it never did.
-    pub wal: f64,
+    /// Mean ACT/365F life of repaid par on contributing paths, absent
+    /// when no path contains an eligible principal repayment.
+    pub wal: Option<f64>,
 
     /// Number of simulated paths on which the tranche received any
     /// principal (the paths `wal` averages over).
-    #[serde(default, with = "finstack_quant_core::wire::count")]
+    #[serde(with = "finstack_quant_core::wire::count")]
     #[schemars(with = "u32")]
     pub paths_with_principal: usize,
+
+    /// Fraction of physical paths contributing to WAL, in [0, 1].
+    pub principal_path_fraction: f64,
 
     /// Credit duration (price sensitivity to credit spread)
     pub credit_duration: f64,
@@ -365,7 +378,8 @@ impl TranchePricingResult {
             expected_shortfall: Money::from((0_i64, currency)),
             attach_pct: 0.0,
             detach_pct: 100.0,
-            wal: 0.0,
+            wal: None,
+            principal_path_fraction: 0.0,
             paths_with_principal: 0,
             credit_duration: 0.0,
             draw_option_cost: Money::from((0_i64, currency)),
@@ -413,26 +427,41 @@ impl TranchePricingResult {
         self
     }
 
-    /// Set the weighted-average life.
+    /// Set conditional life together with its physical-path coverage.
     ///
     /// # Arguments
     ///
-    /// * `wal` - Weighted-average life in years, averaged over the paths on
-    ///   which the tranche received principal (`0.0` when none did).
-    pub fn with_wal(mut self, wal: f64) -> Self {
+    /// * `wal` - Mean ACT/365F years weighted by retired par within each contributing path,
+    ///   absent only when there are no such paths.
+    /// * `paths` - Physical paths with an eligible positive repayment.
+    /// * `total_paths` - Positive count of all physical paths, including antithetic partners.
+    pub fn with_wal(mut self, wal: Option<f64>, paths: usize, total_paths: usize) -> Result<Self> {
+        if total_paths == 0 {
+            return Err(Error::Validation(
+                "WAL needs a positive physical path count".into(),
+            ));
+        }
         self.wal = wal;
-        self
+        self.paths_with_principal = paths;
+        self.principal_path_fraction = paths as f64 / total_paths as f64;
+        self.validate_wal(total_paths)?;
+        Ok(self)
     }
 
-    /// Set the number of paths on which the tranche received principal.
-    ///
-    /// # Arguments
-    ///
-    /// * `paths` - Count of paths with any principal to the tranche.
-    #[must_use]
-    pub fn with_paths_with_principal(mut self, paths: usize) -> Self {
-        self.paths_with_principal = paths;
-        self
+    fn validate_wal(&self, total_paths: usize) -> Result<()> {
+        if self.paths_with_principal > total_paths
+            || self.wal.is_some() != (self.paths_with_principal > 0)
+            || self
+                .wal
+                .is_some_and(|years| !years.is_finite() || years < 0.)
+            || self.principal_path_fraction.to_bits()
+                != (self.paths_with_principal as f64 / total_paths as f64).to_bits()
+        {
+            return Err(Error::Validation(
+                "tranche WAL and contributing path coverage disagree".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// Set credit duration.
@@ -651,6 +680,34 @@ mod tests {
             serde_json::to_value(&tranche).expect("serialize")["seniority"],
             "senior"
         );
+    }
+
+    #[test]
+    fn wal_coverage_uses_physical_paths_and_rejects_inconsistent_reports() {
+        let usd = Money::from((100_i64, Currency::USD));
+        let tranche = || TranchePricingResult::new("A".to_string(), TrancheSeniority::Senior, usd);
+        let mut result = StochasticPricingResult::new(
+            usd,
+            Money::zero(Currency::USD),
+            4,
+            StructuredCreditPricingMode::monte_carlo(2).unwrap(),
+        );
+        let no_life = tranche().with_wal(None, 0, 4).unwrap();
+        assert_eq!(no_life.wal, None);
+        assert_eq!(no_life.principal_path_fraction, 0.0);
+        assert!(tranche().with_wal(None, 1, 4).is_err());
+        assert!(tranche().with_wal(Some(1.0), 0, 4).is_err());
+        assert!(tranche().with_wal(Some(1.0), 5, 4).is_err());
+        assert!(tranche().with_wal(Some(-1.0), 1, 4).is_err());
+        let row = tranche().with_wal(Some(1.0), 1, 4).unwrap();
+        assert_eq!(row.principal_path_fraction, 0.25);
+        result.tranche_results.push(row);
+        let mut wire = serde_json::to_value(&result).unwrap();
+        wire["tranche_results"][0]["principal_path_fraction"] = serde_json::json!(0.5);
+        assert!(serde_json::from_value::<StochasticPricingResult>(wire).is_err());
+        result.tranche_results[0].wal = None;
+        assert!(result.to_table().is_err());
+        assert!(serde_json::to_value(&result).is_err());
     }
 
     #[test]

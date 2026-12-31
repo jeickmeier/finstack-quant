@@ -52,7 +52,7 @@ fn test_default_spec_all_variants_serialize() {
     // Arrange
     let specs = vec![
         DefaultModelSpec::constant_cdr(0.02).expect("valid model"),
-        DefaultModelSpec::sda(100.0).expect("valid model"),
+        DefaultModelSpec::sda_age(100.0).expect("valid model"),
     ];
 
     for spec in specs {
@@ -70,8 +70,8 @@ fn test_default_spec_all_variants_serialize() {
 fn test_recovery_spec_all_variants_serialize() {
     // Arrange
     let specs = vec![
-        RecoveryModelSpec::with_lag(0.70, 12).expect("valid model"),
-        RecoveryModelSpec::with_lag(0.40, 18).expect("valid model"),
+        RecoveryModelSpec::constant(0.70, 12).expect("valid model"),
+        RecoveryModelSpec::constant(0.40, 18).expect("valid model"),
     ];
 
     for spec in specs {
@@ -98,7 +98,9 @@ fn test_clo_json_roundtrip() {
         100.0,
         TrancheSeniority::Senior,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         maturity_date(),
     )
     .unwrap();
@@ -136,7 +138,9 @@ fn test_rmbs_credit_model_serialization() {
         100.0,
         TrancheSeniority::Senior,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         maturity_date(),
     )
     .unwrap();
@@ -198,14 +202,14 @@ fn test_default_spec_json_format() {
 #[test]
 fn test_recovery_spec_json_format() {
     // Arrange
-    let spec = RecoveryModelSpec::with_lag(0.70, 12).expect("valid model");
+    let spec = RecoveryModelSpec::constant(0.70, 12).expect("valid model");
 
     // Act
     let json = serde_json::to_string(&spec).unwrap();
 
     // Assert: Check JSON structure
     assert!(json.contains("\"rate\""));
-    assert!(json.contains("\"recovery_lag\""));
+    assert!(json.contains("\"lag_months\""));
     assert!(json.contains("0.7"));
     assert!(json.contains("12"));
 }
@@ -291,7 +295,9 @@ fn build_full_feature_structured_credit() -> StructuredCredit {
             10.0,
             TrancheSeniority::Equity,
             Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.12 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(12, 2),
+            },
             legal,
         )
         .unwrap()
@@ -303,7 +309,7 @@ fn build_full_feature_structured_credit() -> StructuredCredit {
 
     let floating_coupon = finstack_quant_cashflows::builder::FloatingRateSpec {
         index_id: "SOFR-3M".into(),
-        forward_curve_id: CurveId::new("SOFR-3M"),
+        forward_curve_id: Some(CurveId::new("SOFR-3M")),
         spread_bp: rust_decimal::Decimal::try_from(150.0).expect("valid"),
         gearing: rust_decimal::Decimal::try_from(1.0).expect("valid"),
         gearing_includes_spread: true,
@@ -311,12 +317,10 @@ fn build_full_feature_structured_credit() -> StructuredCredit {
         all_in_floor_bp: Some(rust_decimal::Decimal::try_from(25.0).expect("valid")),
         all_in_cap_bp: Some(rust_decimal::Decimal::try_from(1200.0).expect("valid")),
         index_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 2,
         fixing_calendar_id: Some("usny".into()),
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     };
@@ -347,8 +351,8 @@ fn build_full_feature_structured_credit() -> StructuredCredit {
         .with_meta("book", "structured_credit");
 
     deal.credit_model.prepayment_spec = PrepaymentModelSpec::psa(175.0).expect("valid model");
-    deal.credit_model.default_spec = DefaultModelSpec::sda(125.0).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.55, 10).expect("valid model");
+    deal.credit_model.default_spec = DefaultModelSpec::sda_age(125.0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.55, 10).expect("valid model");
 
     deal.market_conditions = Some(
         finstack_quant_valuations::instruments::fixed_income::structured_credit::MarketConditions {
@@ -605,7 +609,9 @@ fn waterfall_rules_round_trip_and_price_through_json() {
             80.0,
             TrancheSeniority::Senior,
             Money::new(800_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.06 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(6, 2),
+            },
             mat,
         )
         .unwrap(),
@@ -615,7 +621,9 @@ fn waterfall_rules_round_trip_and_price_through_json() {
             100.0,
             TrancheSeniority::Equity,
             Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             mat,
         )
         .unwrap(),

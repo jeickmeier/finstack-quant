@@ -17,7 +17,7 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 ///
 ////// # See Also
 ///
-/// - [`Bond::accrual_config`] for accrual configuration
+/// - [`Bond::first_ex_dates`] for coupon entitlement
 /// - [`finstack_quant_cashflows::accrual`] for the accrual engine
 pub(crate) struct AccruedInterestCalculator;
 
@@ -39,7 +39,7 @@ impl MetricCalculator for AccruedInterestCalculator {
             };
 
             (
-                quote_ctx.accrued_at_quote_date,
+                quote_ctx.accrued_at_quote_date()?,
                 bond.discount_curve_id.to_owned(),
                 bond.cashflow_spec.day_count(),
                 maybe_flows,

@@ -861,7 +861,9 @@ mod tests {
             .drawn(usd(4_000_000.0))
             .issue_date(as_of)
             .maturity(as_of + time::Duration::days(5 * 365))
-            .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.05 })
+            .rate(finstack_quant_cashflows::builder::RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())

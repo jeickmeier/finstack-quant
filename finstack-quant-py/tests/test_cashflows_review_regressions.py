@@ -6,41 +6,70 @@ import pickle
 
 import pytest
 
-from finstack_quant.cashflows.accrual import AccrualConfig, accrued_interest_amount
+from finstack_quant.cashflows.accrual import accrued_interest
 from finstack_quant.cashflows.aggregation import PeriodAggregation
-from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule, Notional
+from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule
 from finstack_quant.core.cashflow import CashFlow, CashFlowAccrual
-from finstack_quant.core.dates import DayCount, DayCountContext
+from finstack_quant.core.dates import DayCount, DayCountContext, build_periods
 from finstack_quant.core.money import Money
 
 
+def test_fiscal_aggregation_preserves_exact_money_and_actuals_cutoff() -> None:
+    from decimal import Decimal
+
+    from finstack_quant.cashflows.aggregation import aggregate_by_period
+    from finstack_quant.core.dates import FiscalConfig, build_fiscal_periods
+    from finstack_quant.statements import ModelBuilder
+
+    plan = build_fiscal_periods("FY2025Q1..FY2025Q2", FiscalConfig(4, 1), "FY2025Q1")
+    amount = Money.from_decimal(Decimal("9007199254740992.01"), "USD")
+    report = aggregate_by_period([(dt.date(2024, 7, 1), amount)], plan)
+    assert report.plan == plan
+    assert report.get_period("FY2025Q1") is None
+    assert report.get_amount("FY2025Q2", "USD") == amount
+    assert report.to_arrow().to_records() == [
+        {"period": "FY2025Q2", "currency": "USD", "amount": "9007199254740992.01"}
+    ]
+
+    # Generic dictionary inputs must retain the calendar and the exact amount.
+    builder = ModelBuilder("report").periods("2025Q1..2025Q2")
+    builder.value("x", [("2025Q1", 1.0), ("2025Q2", 2.0)])
+    model = builder.build().with_meta("report", report)
+    assert json.loads(model.to_json())["meta"]["report"] == json.loads(report.to_json())
+
+
 def test_aggregation_rejects_mislabeled_money_currency() -> None:
-    wire = '{"2025Q1":{"USD":{"amount":"100","currency":"EUR"}}}'
+    plan = json.loads(build_periods("2025Q1..Q2").to_json())
+    row = {"period": "2025Q1", "currency": "USD", "amount": {"amount": "100", "currency": "EUR"}}
     with pytest.raises(ValueError, match=r"USD.*EUR"):
-        PeriodAggregation.from_json(wire)
+        PeriodAggregation.from_json(json.dumps({"plan": plan, "totals": [row]}))
 
 
 def test_aggregation_round_trip_preserves_currency_labels() -> None:
-    wire = json.dumps({
-        "2025Q1": {
-            "USD": {"amount": "100", "currency": "USD"},
-            "EUR": {"amount": "200", "currency": "EUR"},
-        }
-    })
+    plan = build_periods("2025Q1..Q2", "2025Q1")
+    rows = [
+        {"period": "2025Q1", "currency": "EUR", "amount": {"amount": "200", "currency": "EUR"}},
+        {"period": "2025Q1", "currency": "USD", "amount": {"amount": "100", "currency": "USD"}},
+    ]
+    for invalid in [rows[::-1], [rows[0], rows[0]], [{**rows[0], "period": "2025Q3"}]]:
+        with pytest.raises(ValueError, match=r"unique and ordered|outside the reporting plan"):
+            PeriodAggregation.from_json(json.dumps({"plan": json.loads(plan.to_json()), "totals": invalid}))
+    wire = json.dumps({"plan": json.loads(plan.to_json()), "totals": rows})
     totals = PeriodAggregation.from_json(wire)
     restored = PeriodAggregation.from_json(totals.to_json())
+    assert restored.plan == plan
     assert restored.get_amount("2025Q1", "USD") == Money(100, "USD")
     assert restored.get_amount("2025Q1", "EUR") == Money(200, "EUR")
     expected_records = [
-        {"period": "2025Q1", "currency": "USD", "amount": 100.0},
-        {"period": "2025Q1", "currency": "EUR", "amount": 200.0},
+        {"period": "2025Q1", "currency": "EUR", "amount": "200"},
+        {"period": "2025Q1", "currency": "USD", "amount": "100"},
     ]
     assert restored.to_pandas().to_dict("records") == expected_records
     assert restored.to_arrow().to_records() == expected_records
     assert restored.to_polars().to_dicts() == expected_records
 
 
-def test_dated_flows_rejects_same_invalid_economics_as_json() -> None:
+def test_get_settlements_rejects_same_invalid_economics_as_json() -> None:
     over_amortized_flow = CashFlow(
         dt.date(2025, 6, 15),
         Money(150, "USD"),
@@ -48,21 +77,18 @@ def test_dated_flows_rejects_same_invalid_economics_as_json() -> None:
         0.0,
         principal=(Money(-150, "USD"), dt.date(2025, 6, 15)),
     )
+    meta = CashFlowMeta(representation="contractual")
+    opening = {"opening_date": "2025-01-01", "balance": Money(100, "USD"), "through_date": "2025-06-15"}
     with pytest.raises(ValueError, match="repayments exceed outstanding"):
-        CashFlowSchedule.from_flows([over_amortized_flow], Notional.par(100, "USD"), DayCount.ACT_360)
-    # Build a valid schedule, shrink its notional in JSON, and verify from_json rejects it immediately.
-    valid = CashFlowSchedule.from_flows([over_amortized_flow], Notional.par(200, "USD"), DayCount.ACT_360)
-    for table in (valid.to_pandas(), valid.to_polars(), valid.to_arrow()):
-        with pytest.raises(ValueError, match="repayments exceed outstanding"):
-            CashFlowSchedule.from_flows(table, Notional.par(100, "USD"), DayCount.ACT_360)
+        CashFlowSchedule.from_flows([over_amortized_flow], opening, meta)
+    valid = CashFlowSchedule.from_flows([over_amortized_flow], {**opening, "balance": Money(200, "USD")}, meta)
     payload = json.loads(valid.to_json())
-    payload["notional"]["initial"]["amount"] = "100"
+    payload["opening"]["balance"]["amount"] = "100"
     with pytest.raises(ValueError, match="repayments exceed outstanding"):
         CashFlowSchedule.from_json(json.dumps(payload))
-    untracked = CashFlowSchedule.from_flows(
-        [over_amortized_flow], Notional.par(100, "USD"), DayCount.ACT_360, CashFlowMeta(untracked_principal=True)
-    )
-    assert untracked.dated_flows() == [(dt.date(2025, 6, 15), Money(150, "USD"))]
+    untracked = CashFlowSchedule.from_flows([over_amortized_flow], None, meta)
+    assert untracked.get_settlements("2025-06-15", True) == [(dt.date(2025, 6, 15), Money(150, "USD"))]
+    assert untracked.get_settlements("2025-06-15", False) == []
     with pytest.raises(ValueError, match="no tracked principal"):
         untracked.outstanding_by_date()
 
@@ -81,7 +107,7 @@ def test_cashflow_accrual_from_json_validates_interval() -> None:
         CashFlowAccrual.from_json(json.dumps(payload))
 
 
-def test_dated_flows_preserves_cash_and_omits_state_rows() -> None:
+def test_get_settlements_preserves_cash_and_omits_state_rows() -> None:
     date = dt.date(2025, 6, 15)
     schedule = CashFlowSchedule.from_flows(
         [
@@ -90,20 +116,21 @@ def test_dated_flows_preserves_cash_and_omits_state_rows() -> None:
             CashFlow(date, Money(0, "USD"), "pik", 0.0, principal=(Money(5, "USD"), date)),
             CashFlow(date, Money(0, "USD"), "defaulted_notional", 0.0, principal=(Money(-20, "USD"), date)),
         ],
-        Notional.par(100, "USD"),
-        DayCount.ACT_360,
+        {"opening_date": "2025-01-01", "through_date": "2025-06-15", "balance": Money(100, "USD")},
+        CashFlowMeta(representation="contractual"),
     )
-    assert schedule.dated_flows() == [(date, Money(10, "USD"))]
-    assert CashFlowSchedule.from_json(schedule.to_json()).dated_flows() == schedule.dated_flows()
-    assert json.loads(schedule.dated_flows()[0][1].to_json()) == {"amount": "10", "currency": "USD"}
+    assert schedule.get_settlements(date, True) == [(date, Money(10, "USD"))]
+    assert CashFlowSchedule.from_json(schedule.to_json()).get_settlements(date, True) == schedule.get_settlements(
+        date, True
+    )
+    assert json.loads(schedule.get_settlements(date, True)[0][1].to_json()) == {"amount": "10", "currency": "USD"}
 
 
 def _coupon_schedule(flow: CashFlow) -> CashFlowSchedule:
     return CashFlowSchedule.from_flows(
         [flow],
-        Notional.par(1_000, "USD"),
-        DayCount.ACT_360,
-        CashFlowMeta(issue_date=dt.date(2025, 1, 1), maturity=dt.date(2025, 7, 1)),
+        None,
+        CashFlowMeta(representation="contractual", issue_date=dt.date(2025, 1, 1), maturity=dt.date(2025, 7, 1)),
     )
 
 
@@ -186,6 +213,6 @@ def test_coupon_rate_round_trip_preserves_metadata_and_accrual(
     restored_schedule.validate()
     assert restored_schedule.to_json() == schedule.to_json()
     for value in (schedule, restored_schedule):
-        accrued = accrued_interest_amount(value, dt.date(2025, 4, 1), AccrualConfig())
+        accrued = accrued_interest(value, dt.date(2025, 4, 1), "USD", [])
         assert str(accrued.currency) == "USD"
         assert accrued.amount == pytest.approx(expected, abs=1e-12)

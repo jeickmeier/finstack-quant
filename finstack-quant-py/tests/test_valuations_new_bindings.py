@@ -77,6 +77,11 @@ def test_instrument_cashflows_deposit_reconciles_with_price() -> None:
     assert pr.price == pytest.approx(999_850.3675976588, abs=0.01)
     assert envelope.total_pv == pytest.approx(999_850.3675976588, abs=1e-6)
     assert list(df["pv"]) == pytest.approx([0, 20_538.349273193646, 979_312.0183244651], abs=1e-6)
+    funding = envelope.flows[0]
+    assert funding["native_amount"]["currency"] == "USD"
+    assert float(funding["native_amount"]["amount"]) == -1_000_000.0
+    assert funding["native_pv"] is None
+    assert funding.get("fx_rate") is None
 
 
 def test_cash_amount_adds_chosen_kinds_in_the_payment_window() -> None:
@@ -86,7 +91,7 @@ def test_cash_amount_adds_chosen_kinds_in_the_payment_window() -> None:
     flows = instrument_cashflows(inst_json, market, "2025-01-15", "discounting")
     interest = flows.cash_amount(["fixed"], "2025-01-15", "2025-06-15")
     assert str(interest.currency) == "USD"
-    assert interest.amount == pytest.approx(1_000_000.0 * 0.05 * 151 / 360, abs=1e-9)
+    assert interest.amount == pytest.approx(20_972.222222222223, abs=1e-9)
     # The 15 January draw is on the window's exclusive start, so only the repayment counts.
     assert flows.cash_amount(["notional", "fixed"], "2025-01-15", "2025-06-15").amount == pytest.approx(
         1_020_972.2222222222, abs=1e-6
@@ -174,7 +179,7 @@ def _revolving_credit_json(*, gearing: str | None = None, credit_curve: bool = F
             "issue_date": "2024-01-01",
             "maturity": "2027-01-01",
             "rate": (
-                {"fixed": {"rate": 0.05}}
+                {"fixed": {"rate": "0.05"}}
                 if gearing is None
                 else {
                     "floating": {
@@ -188,7 +193,7 @@ def _revolving_credit_json(*, gearing: str | None = None, credit_curve: bool = F
                         "cap_bp": None,
                         "index_cap_bp": None,
                         "fixing_calendar_id": None,
-                        "reset_frequency": {"count": 3, "unit": "months"},
+                        "compounding": "simple",
                         "reset_lag_days": 2,
                     }
                 }
@@ -370,7 +375,7 @@ def test_native_swap_pv_uses_each_currency_curve() -> None:
         FxSwap.example().to_builder().far_date("2024-12-31").far_rate(1.0).notional(Money(100_000_000, "EUR")).build()
     )
     envelope = instrument_cashflows(swap, market, origin, "discounting")
-    by_period = envelope.native_pv_by_period(build_periods("2024Q4..Q4").periods)
+    by_period = envelope.native_pv_by_period(build_periods("2024Q4..Q4"))
     assert by_period["2024Q4"]["USD"].amount == pytest.approx(95_000_000)
     assert by_period["2024Q4"]["EUR"].amount == pytest.approx(-98_000_000)
 

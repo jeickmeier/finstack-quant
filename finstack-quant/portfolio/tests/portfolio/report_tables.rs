@@ -299,9 +299,14 @@ fn positions_table_lists_positions_with_units_and_books() {
 fn cashflow_tables_export_events_issues_and_base_collapse() {
     let portfolio = deposit_portfolio();
     let market = market_with_usd();
-    let mut cashflows =
-        aggregate_full_cashflows(&portfolio, &market, &CashflowAggregationOptions::default())
-            .expect("cashflows");
+    let mut cashflows = aggregate_full_cashflows(
+        &portfolio,
+        &market,
+        portfolio.as_of,
+        true,
+        &CashflowAggregationOptions::default(),
+    )
+    .expect("cashflows");
     let events = cashflows.events.clone();
     assert!(!events.is_empty());
 

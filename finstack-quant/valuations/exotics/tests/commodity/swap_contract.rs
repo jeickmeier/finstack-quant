@@ -326,7 +326,7 @@ fn test_commodity_swap_cashflows() {
         .expect("should build");
 
     let flows = swap
-        .dated_cashflows(&market, as_of)
+        .get_settlements(&market, as_of, as_of, true)
         .expect("should get flows");
     let schedule = swap
         .cashflow_schedule(&market, as_of)

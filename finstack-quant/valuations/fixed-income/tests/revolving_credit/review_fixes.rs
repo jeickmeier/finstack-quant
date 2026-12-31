@@ -36,10 +36,10 @@ fn usd(amount: f64) -> Money {
     Money::new(amount, Currency::USD).expect("valid money fixture")
 }
 
-fn term_spec(index: &str, reset: Tenor) -> FloatingRateSpec {
+fn term_spec(index: &str) -> FloatingRateSpec {
     FloatingRateSpec {
         index_id: index.into(),
-        forward_curve_id: index.into(),
+        forward_curve_id: Some(index.into()),
         spread_bp: rust_decimal::Decimal::ZERO,
         gearing: rust_decimal::Decimal::ONE,
         gearing_includes_spread: true,
@@ -47,14 +47,12 @@ fn term_spec(index: &str, reset: Tenor) -> FloatingRateSpec {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: reset,
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 0,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
-        index_day_count: None,
+        index_day_count: Some(DayCount::Act360),
     }
 }
 
@@ -114,7 +112,10 @@ fn facility(
 }
 
 fn assert_principal_conserved(schedule: &finstack_quant_cashflows::builder::CashFlowSchedule) {
-    assert_eq!(schedule.get_notional().initial, usd(3_000_000.0));
+    assert_eq!(
+        schedule.get_opening().expect("tracked principal").balance,
+        usd(3_000_000.0)
+    );
     let balances = schedule.outstanding_by_date().expect("principal ledger");
     assert_eq!(balances.last().expect("terminal balance").1, usd(0.0));
     for flow in schedule
@@ -151,7 +152,9 @@ fn seasoned_stochastic_facility_prices_and_conserves_principal() {
         let mut f = facility(
             "RC-SEASONED",
             drawn,
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             stochastic(0.6, 0.25, Some(no_credit_config())),
             0.4,
         );
@@ -188,7 +191,9 @@ fn seasoned_stochastic_facility_prices_and_conserves_principal() {
     let f = facility(
         "RC-SEASONED-THETA",
         drawn,
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         drifting_stochastic(0.6, Some(no_credit_config())),
         0.4,
     );
@@ -225,7 +230,9 @@ fn stochastic_facility_with_credit_curve_requires_market_anchored_process() {
         .drawn(usd(3_000_000.0))
         .issue_date(COMMITMENT)
         .maturity(MATURITY)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -259,7 +266,9 @@ fn stochastic_facility_with_credit_curve_requires_market_anchored_process() {
         .drawn(usd(3_000_000.0))
         .issue_date(COMMITMENT)
         .maturity(MATURITY)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -324,7 +333,8 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
         .drawn(usd(10_000_000.0))
         .issue_date(COMMITMENT)
         .maturity(date!(2026 - 01 - 01))
-        .rate(RateSpec::Floating(term_spec("LENDER-COF", monthly)))
+        .rate(RateSpec::Floating(term_spec("LENDER-COF")))
+        .reset_frequency_opt(Some(monthly))
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -361,7 +371,8 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
         .drawn(usd(10_000_000.0))
         .issue_date(COMMITMENT)
         .maturity(date!(2026 - 01 - 01))
-        .rate(RateSpec::Floating(term_spec("LENDER-COF", monthly)))
+        .rate(RateSpec::Floating(term_spec("LENDER-COF")))
+        .reset_frequency_opt(Some(monthly))
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -437,7 +448,7 @@ fn stochastic_hull_white_rates_keep_the_index_basis() {
     let mut forward_mode = facility(
         "RC-BASIS-FWD",
         3_000_000.0,
-        RateSpec::Floating(term_spec("USD-SOFR-3M", Tenor::quarterly())),
+        RateSpec::Floating(term_spec("USD-SOFR-3M")),
         drifting_stochastic(0.6, Some(no_credit_config())),
         0.0,
     );
@@ -448,7 +459,7 @@ fn stochastic_hull_white_rates_keep_the_index_basis() {
     let mut hw_mode = facility(
         "RC-BASIS-HW",
         3_000_000.0,
-        RateSpec::Floating(term_spec("USD-SOFR-3M", Tenor::quarterly())),
+        RateSpec::Floating(term_spec("USD-SOFR-3M")),
         drifting_stochastic(0.6, Some(hull_white)),
         0.0,
     );
@@ -524,7 +535,7 @@ fn fitted_rates_report_the_as_of_grid_and_contractual_resets_separately() {
     let mut facility = facility(
         "RC-SEASONED-HW",
         3_000_000.0,
-        RateSpec::Floating(term_spec("USD-SOFR-3M", Tenor::quarterly())),
+        RateSpec::Floating(term_spec("USD-SOFR-3M")),
         stochastic(0.6, 0.25, Some(config)),
         0.4,
     );
@@ -605,7 +616,9 @@ fn leq_prices_the_draw_at_default() {
             .drawn(usd(400_000.0))
             .issue_date(start)
             .maturity(end)
-            .rate(RateSpec::Fixed { rate: 0.0 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            })
             .day_count(DayCount::Act365F)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
             .frequency(Tenor::annual())
@@ -676,7 +689,9 @@ fn stochastic_funding_leg_conserves_cash_for_small_draws() {
     let mut f = facility(
         "RC-SMALL-DRAWS",
         drawn,
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         stochastic(0.300_002, 1e-8, Some(no_credit_config())),
         0.4,
     );
@@ -737,7 +752,9 @@ fn recovery_exposure_changes_after_each_deterministic_event() {
             .drawn(usd(if is_draw { 0.0 } else { 100_000_000.0 }))
             .issue_date(start)
             .maturity(end)
-            .rate(RateSpec::Fixed { rate: 0.0 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            })
             .day_count(DayCount::Act365F)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
             .frequency(Tenor::monthly())

@@ -24,13 +24,11 @@ pub(crate) use fees::PyFeeSpec;
 pub(crate) use prepayment::PyPrepaymentModelSpec;
 pub(crate) use recovery::PyRecoveryModelSpec;
 pub(crate) use schedule::PyPrincipalExchange;
-pub(crate) use schedule::PyRollRule;
 pub(crate) use schedule::PyScheduleParams;
 
 use pyo3::prelude::*;
 
 pub(crate) fn add_classes(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_class::<PyRollRule>()?;
     module.add_class::<PyPrincipalExchange>()?;
     module.add_class::<PyCouponType>()?;
     module.add_class::<PyFloatingLegCompounding>()?;

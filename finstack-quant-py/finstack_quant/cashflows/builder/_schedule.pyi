@@ -7,14 +7,13 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.cashflows import OvernightCoupon
+from finstack_quant._wire._common import ScalarTimeSeriesDict
+from finstack_quant._wire.cashflows import CouponCalculation, Opening, OvernightCoupon
 from finstack_quant.cashflows.fixings import ProjectedFixing
 from finstack_quant.core.cashflow import CashFlow
-from finstack_quant.core.dates import DayCount
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.cashflows.builder._orchestrator import CashFlowBuilder
-from finstack_quant.cashflows.builder._specs.amortization import Notional
 from finstack_quant.reporting.accessors import CashFlowSchedulePlots
 
 class CashFlowMeta:
@@ -24,20 +23,21 @@ class CashFlowMeta:
     Examples
     --------
     >>> from finstack_quant.cashflows.builder import CashFlowMeta
-    >>> CashFlowMeta(calendar_ids=["usny"]).calendar_ids
+    >>> CashFlowMeta(representation="contractual", calendar_ids=["usny"]).calendar_ids
     ['usny']
     """
 
     def __init__(
         self,
         *,
-        representation: str = "contractual",
+        representation: str,
         calendar_ids: list[str] = ...,
         commitment: Money | None = None,
         issue_date: datetime.date | str | None = None,
         maturity: datetime.date | str | None = None,
         projected_fixings: list[ProjectedFixing] = ...,
-        untracked_principal: bool = False,
+        retained_fixings: ScalarTimeSeriesDict | None = None,
+        coupon_calculations: list[CouponCalculation] = ...,
         overnight_coupons: list[OvernightCoupon] = ...,
     ) -> None:
         """
@@ -46,8 +46,7 @@ class CashFlowMeta:
         Parameters
         ----------
         representation : str
-            One of ``"contractual"``, ``"projected"``, ``"placeholder"``,
-            ``"no_residual"``.
+            One of ``"contractual"``, ``"projected"`` or ``"no_residual"``.
         calendar_ids : list[str], optional
             Holiday calendar identifiers used by the schedule. Informational:
             no Rust engine reads it.
@@ -63,12 +62,15 @@ class CashFlowMeta:
             Raw rate or FX observations from canonical coupon projection, before
             spread/gearing/caps/floors; defaults to an empty list. Time rolls use
             them to materialize crossed resets while preserving existing fixings.
+        retained_fixings : ScalarTimeSeriesDict, optional
+            Single-index exact history used for earned interest on a facility,
+            including previous model observations. Absent by default.
         overnight_coupons : list[OvernightCoupon], optional
             Original overnight coupon terms, indexed by contractual period and
             settlement date, for replaying the published fixings up to a cutoff.
             Defaults to an empty list.
-        untracked_principal : bool, optional
-            Set to True for a native cash collection without a single tracked principal balance.
+        coupon_calculations : list[CouponCalculation], optional
+            Original parent coupon calculations and balance slices, empty when absent.
 
         Raises
         ------
@@ -81,6 +83,23 @@ class CashFlowMeta:
         >>> from finstack_quant.cashflows.builder import CashFlowMeta
         >>> CashFlowMeta(representation="projected").representation
         'projected'
+        """
+        ...
+
+    @property
+    def retained_fixings(self) -> ScalarTimeSeriesDict | None:
+        """Return the exact fixing history retained for facility interest.
+
+        Returns
+        -------
+        ScalarTimeSeriesDict or None
+            Series with actual and hypothetical observations kept separate,
+            or None when there is no facility history.
+
+        Raises
+        ------
+        ValueError
+            If the retained series cannot be serialized.
         """
         ...
 
@@ -101,18 +120,19 @@ class CashFlowMeta:
         ...
 
     @property
-    def untracked_principal(self) -> bool:
+    def coupon_calculations(self) -> list[CouponCalculation]:
         """
-        Whether the native cash collection omits a tracked principal account.
+        Return parent coupon calculations for audit and replay.
 
         Returns
         -------
-        bool
-            True when a scalar principal balance is unavailable.
+        list[CouponCalculation]
+            Original calculation inputs in producer order, empty when absent.
 
-        Notes
-        -----
-        Reading this field does not raise.
+        Raises
+        ------
+        ValueError
+            If the stored data cannot be serialized to the wire format.
         """
         ...
 
@@ -124,7 +144,7 @@ class CashFlowMeta:
         Returns
         -------
         str
-            One of ``"contractual"``, ``"projected"``, ``"placeholder"``,
+            One of ``"contractual"``, ``"projected"``,
             or ``"no_residual"``, describing the schedule's meaning
             relative to waterfall policy.
 
@@ -233,7 +253,7 @@ class CashFlowMeta:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import CashFlowMeta
-        >>> isinstance(CashFlowMeta().to_json(), str)
+        >>> isinstance(CashFlowMeta(representation="contractual").to_json(), str)
         True
         """
         ...
@@ -261,7 +281,7 @@ class CashFlowMeta:
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import CashFlowMeta
-        >>> value = CashFlowMeta()
+        >>> value = CashFlowMeta(representation="contractual")
         >>> CashFlowMeta.from_json(value.to_json()).to_json() == value.to_json()
         True
         """
@@ -292,22 +312,34 @@ class CashFlowSchedule(_FactoryOnly):
 
     Examples
     --------
+    >>> import finstack_quant.cashflows.builder as cfb
     >>> import datetime
     >>> from decimal import Decimal
     >>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
     >>> from finstack_quant.core.money import Money
     >>> from finstack_quant.core.dates import Tenor
     >>> params = ScheduleParams(
+    ...     stub="short_front",
+    ...     grid="natural",
+    ...     adjust_accrual_dates=False,
     ...     frequency=Tenor.parse("3M"),
     ...     day_count="act_360",
     ...     calendar_id="weekends_only",
     ...     business_day_convention="modified_following",
     ... )
+    >>> from finstack_quant.cashflows.builder import CouponType
     >>> schedule = (
     ...     CashFlowSchedule
     ...     .builder()
-    ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
-    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
+    ...     .principal(
+    ...         Money(1_000_000.0, "USD"),
+    ...         datetime.date(2025, 1, 15),
+    ...         datetime.date(2025, 1, 15),
+    ...         datetime.date(2026, 1, 15),
+    ...     )
+    ...     .principal_exchange(cfb.PrincipalExchange.INITIAL_AND_FINAL)
+    ...     .amortization(cfb.AmortizationSpec.NONE)
+    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params, coupon_type=CouponType.CASH))
     ...     .build()
     ... )
     >>> len(schedule.get_flows())
@@ -407,33 +439,20 @@ class CashFlowSchedule(_FactoryOnly):
         """
         ...
 
-    def get_notional(self) -> Notional:
+    def get_opening(self) -> Opening | None:
         """
-        Return the schedule notional.
+        Return the principal balance and coverage supplied by the schedule owner.
 
         Returns
         -------
-        Notional
-            The representative notional amount and amortization rule.
+        Opening | None
+            Opening date, Money balance before movements and inclusive coverage
+            end as a wire object, or None for an untracked collection.
 
-        Notes
-        -----
-        This method does not raise; it returns the stored or derived value.
-        """
-        ...
-
-    def get_day_count(self) -> DayCount:
-        """
-        Return the representative day-count convention.
-
-        Returns
-        -------
-        DayCount
-            The day-count convention recorded on the schedule.
-
-        Notes
-        -----
-        This method does not raise; it returns the stored or derived value.
+        Raises
+        ------
+        ValueError
+            If the stored data cannot be serialized to the wire format.
         """
         ...
 
@@ -457,14 +476,14 @@ class CashFlowSchedule(_FactoryOnly):
         """
         Validate all schedule-level and per-flow invariants.
 
-        Checks the representative notional, each flow, nondecreasing flow
+        Checks the optional opening balance, each flow, nondecreasing flow
         dates, and cross-flow economic invariants reconciling funding,
         outstanding balances, currencies, and recorded metadata.
 
         Raises
         ------
         ValueError
-            If the notional, any flow, the date ordering, or a cross-flow
+            If the opening, any flow, the date ordering, or a cross-flow
             economic invariant is violated.
         """
         ...
@@ -483,7 +502,7 @@ class CashFlowSchedule(_FactoryOnly):
         Raises
         ------
         ValueError
-            If a currency mismatch is found between flows and the notional.
+            If the schedule has no tracked balance or principal currencies disagree.
         """
         ...
 
@@ -529,22 +548,34 @@ class CashFlowSchedule(_FactoryOnly):
 
         Examples
         --------
+        >>> import finstack_quant.cashflows.builder as cfb
         >>> import datetime
         >>> from decimal import Decimal
         >>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
         >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.core.dates import Tenor
         >>> params = ScheduleParams(
+        ...     stub="short_front",
+        ...     grid="natural",
+        ...     adjust_accrual_dates=False,
         ...     frequency=Tenor.parse("3M"),
         ...     day_count="act_360",
         ...     calendar_id="weekends_only",
         ...     business_day_convention="modified_following",
         ... )
+        >>> from finstack_quant.cashflows.builder import CouponType
         >>> schedule = (
         ...     CashFlowSchedule
         ...     .builder()
-        ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
-        ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
+        ...     .principal(
+        ...         Money(1_000_000.0, "USD"),
+        ...         datetime.date(2025, 1, 15),
+        ...         datetime.date(2025, 1, 15),
+        ...         datetime.date(2026, 1, 15),
+        ...     )
+        ...     .principal_exchange(cfb.PrincipalExchange.INITIAL_AND_FINAL)
+        ...     .amortization(cfb.AmortizationSpec.NONE)
+        ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params, coupon_type=CouponType.CASH))
         ...     .build()
         ... )
         >>> round_tripped = CashFlowSchedule.from_json(schedule.to_json())
@@ -576,9 +607,8 @@ class CashFlowSchedule(_FactoryOnly):
         Parameters
         ----------
         outstanding : bool, default False
-            Append an ``outstanding`` column with the principal balance (float,
-            notional currency) after all economic principal events on or before
-            each payment date. Before the first event, use the initial notional.
+            Append ``closing_outstanding`` at each payment date after applying all
+            principal movements through that date. Requires tracked coverage.
 
         Returns
         -------
@@ -589,13 +619,12 @@ class CashFlowSchedule(_FactoryOnly):
             (nullable float), ``accrual`` (nullable JSON string),
             ``principal_delta`` (nullable JSON string), ``principal_date``
             (nullable ``Date32``), ``settlement_source`` (nullable JSON
-            string), and optionally ``outstanding``.
+            string), and optionally ``closing_outstanding``.
 
         Raises
         ------
         ValueError
-            If ``outstanding=True`` and principal flows mix currencies with
-            the notional.
+            If balances are requested without tracked coverage for the requested dates.
         """
         ...
 
@@ -606,9 +635,8 @@ class CashFlowSchedule(_FactoryOnly):
         Parameters
         ----------
         outstanding : bool, default False
-            Append an ``outstanding`` column with the principal balance (float,
-            notional currency) after all economic principal events on or before
-            each payment date. Before the first event, use the initial notional.
+            Append ``closing_outstanding`` at each payment date after applying all
+            principal movements through that date. Requires tracked coverage.
 
         Returns
         -------
@@ -619,13 +647,12 @@ class CashFlowSchedule(_FactoryOnly):
             (canonical JSON metadata string or ``None``), ``principal_delta``
             (canonical JSON money string or ``None``), ``principal_date``,
             ``settlement_source`` (canonical JSON provenance string or
-            ``None``), and optionally ``outstanding``.
+            ``None``), and optionally ``closing_outstanding``.
 
         Raises
         ------
         ValueError
-            If ``outstanding=True`` and principal flows mix currencies with
-            the notional.
+            If balances are requested without tracked coverage for the requested dates.
         ImportError
             If ``pandas`` is not installed.
         """
@@ -638,9 +665,8 @@ class CashFlowSchedule(_FactoryOnly):
         Parameters
         ----------
         outstanding : bool, default False
-            Append an ``outstanding`` column with the principal balance (float,
-            notional currency) after all economic principal events on or before
-            each payment date.
+            Append ``closing_outstanding`` at each payment date after applying all
+            principal movements through that date. Requires tracked coverage.
 
         Returns
         -------
@@ -650,8 +676,7 @@ class CashFlowSchedule(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``outstanding=True`` and principal flows mix currencies with
-            the notional.
+            If balances are requested without tracked coverage for the requested dates.
         ImportError
             If ``polars`` is not installed.
         """
@@ -664,9 +689,8 @@ class CashFlowSchedule(_FactoryOnly):
         Parameters
         ----------
         outstanding : bool, default False
-            Append an ``outstanding`` column with the principal balance (float,
-            notional currency) after all economic principal events on or before
-            each payment date.
+            Append ``closing_outstanding`` at each payment date after applying all
+            principal movements through that date. Requires tracked coverage.
 
         Returns
         -------
@@ -676,8 +700,7 @@ class CashFlowSchedule(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``outstanding=True`` and principal flows mix currencies with
-            the notional.
+            If balances are requested without tracked coverage for the requested dates.
         ImportError
             If ``pyarrow`` is not installed.
         """
@@ -686,24 +709,29 @@ class CashFlowSchedule(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
     def __arrow_c_schema__(self) -> Any: ...
     def _repr_html_(self) -> str | None: ...
-    def dated_flows(self) -> list[tuple[datetime.date, Money]]:
+    def get_settlements(self, cutoff: datetime.date | str, include_cutoff: bool) -> list[tuple[datetime.date, Money]]:
         """
-        Settlement cash entries of this schedule.
+        Select settlement cash independently of the source projection date.
+
+        Parameters
+        ----------
+        cutoff : datetime.date or str
+            Calendar date or ISO date string for the cash inclusion boundary.
+        include_cutoff : bool
+            Include payments on the cutoff when true. Later payments always qualify.
 
         Returns
         -------
         list[tuple[datetime.date, Money]]
-            Cash-settling rows in schedule order; PIK capitalizations and
-            default write-downs are omitted, as are zero-cash principal markers.
-            Native currencies are retained without conversion or netting.
+            Ordered payment dates and native amounts including zero cash rows.
+            Capitalizations and write-downs are excluded.
 
         Raises
         ------
         ValueError
-            If schedule amounts, accrual metadata, row currencies, or dates are
-            invalid. Single-currency principal paths must reconcile with the
-            opening notional. Composite principal paths in multiple currencies
-            receive structural validation without scalar balance reconciliation.
+            If the cutoff or source schedule is invalid.
+        TypeError
+            If the date cannot be read from the supplied object.
         """
         ...
 
@@ -720,6 +748,7 @@ class CashFlowSchedule(_FactoryOnly):
             Columns ``year``, ``currency``, ``principal_cash`` (draws,
             repayments and exchanges) and ``other_cash`` (coupons, fees,
             recoveries and settlements), sorted by year and then currency code.
+            Both cash columns contain exact decimal strings in major units.
 
         Raises
         ------
@@ -730,137 +759,78 @@ class CashFlowSchedule(_FactoryOnly):
 
     @staticmethod
     def from_flows(
-        flows: list[CashFlow] | pd.DataFrame | pl.DataFrame | Any,
-        notional: Notional,
-        day_count: DayCount,
-        meta: CashFlowMeta | None = None,
+        flows: list[CashFlow],
+        opening: Opening | None,
+        meta: CashFlowMeta,
     ) -> CashFlowSchedule:
         """
-        Build a schedule from ``CashFlow`` rows, a DataFrame, or an Arrow table.
-
-        ``CashFlow`` rows are valid by construction; each tabular row is built
-        as a ``CashFlow`` (and validated) before Rust
-        ``CashFlowSchedule::from_flows`` sorts them and validates the closing
-        principal balance on each economic date.
+        Assemble and validate a source schedule from classified cashflow rows.
 
         Parameters
         ----------
-        flows : list[CashFlow] or pandas.DataFrame or polars.DataFrame or Any
-            Typed rows, or a pandas/Polars DataFrame or Arrow table with columns
-            ``date``, ``amount`` (float, native currency units), ``currency``
-            (ISO code), ``kind`` (``CFKind`` label), ``accrual_factor`` (float
-            year fraction, required; ``0.0`` for non-coupon rows) and optional
-            ``reset_date``, ``rate`` (``NaN`` / ``None`` / ``null`` = absent),
-            ``accrual`` and ``principal_date`` (optional economic date),
-            ``principal_delta`` and ``settlement_source`` (canonical
-            JSON-compatible dicts or None). These optional columns preserve
-            the original row metadata.
-        notional : Notional
-            Representative notional stamped on the schedule.
-        day_count : DayCount
-            Representative day-count convention.
-        meta : CashFlowMeta, optional
-            Schedule metadata (default contractual and tracked, no calendars).
-            Pass the source schedule's ``get_meta()`` to retain its tracking
-            mode, issue date and other schedule-level terms on a table round trip.
+        flows : list[CashFlow]
+            Native events with explicit principal changes and economic dates.
+        opening : Opening | None
+            Opening date, pre-movement Money balance and inclusive through date.
+            Pass None to retain events without tracking a principal account.
+        meta : CashFlowMeta
+            Source representation and projection metadata.
 
         Returns
         -------
         CashFlowSchedule
-            Canonical schedule holding the sorted rows.
+            Complete validated schedule in canonical order.
 
         Raises
         ------
         ValueError
-            If a required frame column is missing, a currency code, kind
-            label or date cannot be parsed, or a frame row is not a valid
-            ``CashFlow`` (e.g. a negative or non-finite ``accrual_factor``,
-            or a reset date after the payment date), schedule dates are
-            invalid, or tracked principal movements use a different currency
-            from the opening notional or produce a negative closing balance.
+            If the rows, metadata or principal coverage are inconsistent.
         TypeError
-            If ``flows`` is neither a list of ``CashFlow`` nor a DataFrame.
+            If the rows are not CashFlow objects or metadata has the wrong type.
 
         Examples
         --------
         >>> import datetime
-        >>> from finstack_quant.cashflows.builder import CashFlowSchedule, Notional
+        >>> from finstack_quant.cashflows.builder import CashFlowSchedule, CashFlowMeta
         >>> from finstack_quant.core.cashflow import CashFlow, CFKind
-        >>> from finstack_quant.core.dates import DayCount
         >>> from finstack_quant.core.money import Money
         >>> flow = CashFlow(datetime.date(2025, 6, 15), Money(100.0, "USD"), CFKind.FIXED, 0.0)
-        >>> str(CashFlowSchedule.from_flows([flow], Notional.par(1_000.0, "USD"), DayCount.ACT_360).get_flows()[0].kind)
+        >>> meta = CashFlowMeta(representation="contractual")
+        >>> str(CashFlowSchedule.from_flows([flow], None, meta).get_flows()[0].kind)
         'fixed'
         """
         ...
 
     def __repr__(self) -> str: ...
 
-def merge_cashflow_schedules(
-    schedules: list[CashFlowSchedule],
-    notional: Notional,
-    day_count: DayCount,
-) -> CashFlowSchedule:
+def merge_cashflow_schedules(schedules: list[CashFlowSchedule]) -> CashFlowSchedule:
     """
-    Merge multiple schedules into one deterministic composite schedule.
+    Merge compatible untracked source schedules without introducing a balance.
 
     Parameters
     ----------
     schedules : list[CashFlowSchedule]
-        Schedules to combine.
-    notional : Notional
-        Representative notional stamped on the merged schedule.
-    day_count : DayCount
-        Day-count convention attached to the merged schedule.
+        Nonempty collection with compatible metadata and a common contractual
+        or no-residual representation.
 
     Returns
     -------
     CashFlowSchedule
-        The merged schedule. Flows from all inputs are combined and
-        re-sorted into canonical order. Metadata is merged: ``representation``
-        takes the most conservative value across inputs (``Projected``
-        dominates, then ``Placeholder``, ``Contractual``, ``NoResidual``);
-        ``calendar_ids`` is the sorted, deduplicated union; ``commitment``
-        and ``issue_date`` are kept only when every input agrees, otherwise
-        ``None``. Empty input yields an empty schedule with default metadata.
+        All native events in canonical order without a tracked principal account.
 
     Raises
     ------
-    TypeError
-        If an element of *schedules* is not a ``CashFlowSchedule``, or
-        *notional* / *day_count* are not the expected types.
     ValueError
-        If the notional is invalid or the merged tracked principal movements
-        do not reconcile with it on each economic date.
+        If schedules are empty, tracked, projected or incompatible.
+    TypeError
+        If any entry is not a CashFlowSchedule.
 
     Examples
     --------
-    >>> import datetime
-    >>> from decimal import Decimal
-    >>> from finstack_quant.cashflows.builder import (
-    ...     CashFlowSchedule,
-    ...     FixedCouponSpec,
-    ...     Notional,
-    ...     ScheduleParams,
-    ...     merge_cashflow_schedules,
-    ... )
-    >>> from finstack_quant.core.dates import DayCount, Tenor
-    >>> from finstack_quant.core.money import Money
-    >>> params = ScheduleParams(
-    ...     frequency=Tenor.parse("3M"),
-    ...     day_count="act_360",
-    ...     calendar_id="weekends_only",
-    ...     business_day_convention="modified_following",
-    ... )
-    >>> schedule = (
-    ...     CashFlowSchedule
-    ...     .builder()
-    ...     .principal(Money(1_000_000.0, "USD"), datetime.date(2025, 1, 15), datetime.date(2026, 1, 15))
-    ...     .fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params))
-    ...     .build()
-    ... )
-    >>> merged = merge_cashflow_schedules([schedule], Notional.par(1_000_000.0, "USD"), DayCount.ACT_360)
-    >>> len(merged.get_flows())
-    6
+    >>> from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule, merge_cashflow_schedules
+    >>> meta = CashFlowMeta(representation="no_residual")
+    >>> empty = CashFlowSchedule.from_flows([], None, meta)
+    >>> merge_cashflow_schedules([empty, empty]).get_flows()
+    []
     """
     ...

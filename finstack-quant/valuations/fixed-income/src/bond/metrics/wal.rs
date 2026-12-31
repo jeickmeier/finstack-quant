@@ -1,77 +1,40 @@
-//! Weighted Average Life (WAL) calculator for bonds.
+//! Payment-date life of scheduled bond par.
 
 use crate::bond::Bond;
-use finstack_quant_core::cashflow::CFKind;
+use finstack_quant_cashflows::aggregation::repayment_life;
+use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
-/// Calculates Weighted Average Life (WAL) for bonds.
-///
-/// WAL measures the average time until principal is repaid, weighted by the
-/// amount of principal returned at each date. For bullet bonds WAL equals
-/// the time to maturity; for amortizing bonds it is shorter.
-///
-/// # Formula
-///
-/// ```text
-/// WAL = Σ(Principal_i × Time_i) / Σ(Principal_i)
-/// ```
-///
-/// where `Principal_i` is the principal repayment at date `i` and `Time_i` is
-/// the year fraction from the valuation date to that payment using ACT/365F.
-///
-/// # Principal Flow Selection
-///
-/// The calculator uses the bond's full internal cashflow schedule and
-/// selects only `CFKind::Amortization` and positive `CFKind::Notional` flows.
-/// This correctly excludes coupons, PIK accruals, and the initial negative
-/// notional draw, giving an accurate principal-only WAL.
-///
-/// This differs from `CashFlowSchedule::wal`, which also counts prepayments
-/// and revolver repayments and times each repayment at its balance-effective
-/// date with its par amount. Here each flow is timed at its cash payment date
-/// with its cash amount, so the two disagree under a payment lag or a
-/// premium/OID redemption.
+/// ACT/365F years to eligible scheduled payments, weighted by retired par.
+/// This contractual path does not assume voluntary exercise. The bond's
+/// valuation-date entitlement determines whether today's payments remain
+/// outstanding. Redemption premiums and discounts change cash, not par.
 pub(crate) struct BondWalCalculator;
 
 impl MetricCalculator for BondWalCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let bond: &Bond = context.instrument_as()?;
         let schedule = bond.full_cashflow_schedule(&context.curves, context.as_of)?;
-
-        let mut weighted_sum = 0.0;
-        let mut total_principal = 0.0;
-
-        for cf in schedule.get_flows() {
-            if cf.get_date() <= context.as_of {
-                continue;
+        let mut repayments = Vec::new();
+        for flow in schedule.get_flows() {
+            if flow.get_kind().is_repayment_like()
+                && Bond::entitled_cashflow(flow, bond.ex_terms(), context.as_of)?
+                && let Some(delta) = flow.get_principal_delta()
+                && delta.amount_decimal() < rust_decimal::Decimal::ZERO
+            {
+                repayments.push((flow.get_date(), delta.checked_neg()));
             }
-
-            let principal = match cf.get_kind() {
-                CFKind::Amortization => cf.get_amount().amount(),
-                CFKind::Notional if cf.get_amount().amount() > 0.0 => cf.get_amount().amount(),
-                _ => continue,
-            };
-
-            if principal <= 0.0 {
-                continue;
-            }
-
-            // Propagate day-count failures: a silent 0.0 would zero-weight the
-            // flow and understate WAL with no diagnostic.
-            let years = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
-                context.as_of,
-                cf.get_date(),
-                finstack_quant_core::dates::DayCountContext::default(),
-            )?;
-
-            weighted_sum += principal * years;
-            total_principal += principal;
         }
-
-        if total_principal > 0.0 {
-            Ok(weighted_sum / total_principal)
-        } else {
-            Ok(0.0)
-        }
+        repayment_life(
+            repayments,
+            context.as_of,
+            bond.notional.currency(),
+            bond.includes_cashflows_on(context.as_of)?,
+        )?
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "bond WAL is unavailable without eligible scheduled par repayments".into(),
+            )
+        })
     }
 }

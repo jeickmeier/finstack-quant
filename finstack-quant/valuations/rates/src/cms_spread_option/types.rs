@@ -285,6 +285,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsSpreadOption
         crate::RATES
     );
 
+    fn last_payment_date(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        self.validate()?;
+        Ok(Some(self.payment_date))
+    }
+
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         self.validate()
     }
@@ -351,6 +360,39 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsSpreadOption
             .price_internal_raw(self, market, as_of)
     }
 
+    fn projected_fixing_observations(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        horizon: Date,
+    ) -> finstack_quant_core::Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
+        self.validate()?;
+        let mut projections = Vec::new();
+        if self.payment_date > as_of {
+            let closing = market.roll_fixing_publications(as_of, horizon);
+            for (tenor, id) in [
+                (self.long_cms_tenor, self.long_cms_fixing_index_id.as_ref()),
+                (
+                    self.short_cms_tenor,
+                    self.short_cms_fixing_index_id.as_ref(),
+                ),
+            ] {
+                if crate::cms_common::cms_fixing_published(&closing, horizon, self.expiry, id)
+                    && let Some(row) = self.reference_swap().projected_fixing(
+                        market,
+                        as_of,
+                        self.expiry,
+                        tenor,
+                        id,
+                    )?
+                {
+                    projections.push(row);
+                }
+            }
+        }
+        Ok(projections)
+    }
+
     /// Payoff settled in `(start_date, end_date]`: intrinsic value on both fixed
     /// CMS rates, or on the opening forward swap rates before they fix.
     fn period_cash_override(
@@ -388,10 +430,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsSpreadOption
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    CmsSpreadOption,
-    finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for CmsSpreadOption {}
 
 #[cfg(test)]
 mod tests {

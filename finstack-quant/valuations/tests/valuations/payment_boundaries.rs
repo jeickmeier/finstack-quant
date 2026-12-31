@@ -494,7 +494,7 @@ fn cds_tranche_keeps_earned_coupon_cash_due_today() {
 }
 
 #[test]
-fn mbs_pool_last_payment_is_settled_in_the_public_schedule() {
+fn mbs_pool_last_payment_is_retained_but_excluded_after_settlement() {
     use finstack_quant_cashflows::CashflowProvider;
     use finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::AgencyMbsPassthrough;
     use time::macros::date;
@@ -509,10 +509,19 @@ fn mbs_pool_last_payment_is_settled_in_the_public_schedule() {
         .insert(flat_discount("USD-OIS", previous))
         .expect("discount curve");
     assert_cash_conservation(&pool, &market, previous, payment);
+    let schedule = pool
+        .cashflow_schedule(&market, payment)
+        .expect("public schedule");
     assert!(
-        pool.cashflow_schedule(&market, payment)
-            .expect("public schedule")
-            .get_flows()
+        !schedule
+            .get_settlements(payment, true)
+            .expect("including payment")
+            .is_empty()
+    );
+    assert!(
+        schedule
+            .get_settlements(payment, false)
+            .expect("after payment")
             .is_empty()
     );
 }
@@ -639,7 +648,9 @@ fn commodity_forward_and_swap_keep_cash_due_today() {
         (&forward, forward.payment_date().expect("forward payment")),
         (
             &swap,
-            swap.dated_cashflows(&market, base).expect("swap schedule")[0].0,
+            swap.get_settlements(&market, base, base, true)
+                .expect("swap schedule")[0]
+                .0,
         ),
     ];
     for (instrument, payment) in cases {

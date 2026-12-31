@@ -4,7 +4,6 @@
 
 [host_types]
 AccountType = "finstack_quant.statements_analytics.AccountType"
-AccrualConfig = "finstack_quant.cashflows.accrual.AccrualConfig"
 Adjustment = "finstack_quant.statements.Adjustment"
 AdvanceRate = "finstack_quant.valuations.instruments.AdvanceRate"
 AgencyCmo = "finstack_quant.valuations.instruments.AgencyCmo"
@@ -225,7 +224,6 @@ EquityTotalReturnFuture = "finstack_quant.valuations.instruments.EquityTotalRetu
 EquityTotalReturnSwap = "finstack_quant.valuations.instruments.EquityTotalReturnSwap"
 Estimate = "finstack_quant.models.monte_carlo.Estimate"
 EvaluateSignalsFit = "finstack_quant.econ.EvaluateSignalsFit"
-ExCouponRule = "finstack_quant.cashflows.accrual.ExCouponRule"
 ExcessCollateral = "finstack_quant.margin.ExcessCollateral"
 ExcessReturnResult = "finstack_quant.portfolio.ExcessReturnResult"
 ExchangeOffer = "finstack_quant.models.credit.liability_management.ExchangeOffer"
@@ -552,7 +550,6 @@ RiskLadder = "finstack_quant.valuations.instruments.RiskLadder"
 RiskMeasure = "finstack_quant.models.factor.risk.RiskMeasure"
 RiskReplay = "finstack_quant.econ.RiskReplay"
 RobustFit = "finstack_quant.econ.RobustFit"
-RollRule = "finstack_quant.cashflows.builder.RollRule"
 RollingFit = "finstack_quant.econ.RollingFit"
 RollingGreeks = "finstack_quant.analytics.RollingGreeks"
 RollupSpec = "finstack_quant.statements.RollupSpec"

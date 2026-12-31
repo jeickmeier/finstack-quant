@@ -57,7 +57,7 @@ fn full_credit_model() -> CreditModelConfig {
         card: Some(CardPortfolioSpec::new(0.15, 0.18, 0.05)),
         prepayment_spec,
         default_spec,
-        recovery_spec: RecoveryModelSpec::with_lag(0.7, 3).expect("valid model"),
+        recovery_spec: RecoveryModelSpec::constant(0.7, 3).expect("valid model"),
     }
 }
 

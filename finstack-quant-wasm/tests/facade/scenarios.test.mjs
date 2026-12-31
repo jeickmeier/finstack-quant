@@ -340,14 +340,15 @@ test('floating horizons preserve opening-day and crossed fixings for every metho
     const snapshot = structuredClone(state);
     if (afterRelease) {
       snapshot.published_fixings = { 'USD-SOFR-3M': origin };
-      snapshot.series.push({
-        id: 'FIXING:USD-SOFR-3M',
-        currency: 'USD',
-        observations: [[origin, 0.075]],
-        interpolation: 'step',
-        extrapolation: 'error',
-      });
     }
+    const history = afterRelease ? [[origin, 0.075]] : [];
+    snapshot.series.push({
+      id: 'FIXING:USD-SOFR-3M',
+      currency: 'USD',
+      observations: history,
+      interpolation: 'step',
+      extrapolation: 'error',
+    });
     const market = JSON.stringify(snapshot);
     const bond = valuations.instruments.Bond.floating({
       id: 'HORIZON-FRN',
@@ -374,7 +375,17 @@ test('floating horizons preserve opening-day and crossed fixings for every metho
       JSON.stringify([envelope])
     );
     const rolledSeries = rolled.market.series.find((series) => series.id === 'FIXING:USD-SOFR-3M');
-    const fixing = rolledSeries?.observations.find(([date]) => date === issueDate);
+    assert.deepEqual(rolledSeries.observations, history);
+    const projected = rolledSeries.model_fixings ?? [];
+    for (const row of projected) {
+      assert.equal(row.index_id, 'USD-SOFR-3M');
+      assert.equal(row.source, 'USD-SOFR-3M');
+      assert.equal(row.as_of, origin);
+      assert.ok(!history.some(([date]) => date === row.date));
+    }
+    const fixing = [...history, ...projected.map(({ date, value }) => [date, value])].find(
+      ([date]) => date === issueDate
+    );
     if (reset === undefined) {
       assert.equal(fixing, undefined);
     } else {

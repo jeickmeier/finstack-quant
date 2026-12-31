@@ -380,7 +380,4 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Commo
     }
 }
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    CommoditySpotOption,
-    finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySpotOption {}

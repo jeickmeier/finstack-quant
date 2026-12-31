@@ -21,6 +21,29 @@ use finstack_quant_core::money::Money;
 
 use crate::bond::Bond;
 
+/// Select current coupon claims for one fixed-income settlement quote.
+///
+/// Include a detached claim even before its accrual starts. Retain delayed
+/// payments through settlement and reject an early-paid coupon throughout
+/// its contractual interval, including dates on or after its payment.
+pub(crate) fn settlement_accrual(
+    schedule: &CashFlowSchedule,
+    settlement: Date,
+    currency: finstack_quant_core::currency::Currency,
+    first_ex_dates: &[Option<Date>],
+) -> Result<Money> {
+    finstack_quant_cashflows::accrual::AccrualIndex::build_for(
+        schedule,
+        currency,
+        first_ex_dates,
+        |period, payment, first_ex| {
+            let first = period.get_start().min(first_ex.unwrap_or(payment));
+            first <= settlement && settlement < period.get_end().max(payment)
+        },
+    )?
+    .get_accrued(settlement)
+}
+
 /// Advance `as_of` by optional `settlement_days` on the settlement calendar and
 /// apply the given business-day convention, clamping the result to `issue_date`.
 ///
@@ -72,11 +95,14 @@ pub(crate) fn settlement_date(bond: &Bond, as_of: Date) -> Result<Date> {
         .settlement_convention
         .as_ref()
         .and_then(|convention| convention.settlement_calendar_id.as_deref())
-        .unwrap_or(&schedule.calendar_id);
+        .or_else(|| schedule.get_calendar_id().map(|id| id.as_str()))
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation("bond settlement requires a calendar".into())
+        })?;
     resolve_settlement_date(
         bond.settlement_days(),
         calendar_id,
-        schedule.business_day_convention,
+        schedule.get_business_day_convention(),
         bond.issue_date,
         as_of,
     )
@@ -93,14 +119,15 @@ pub(crate) fn settlement_date(bond: &Bond, as_of: Date) -> Result<Date> {
 ///
 /// Use this struct when computing YTM, Z-spread, DM, OAS, and other quote-derived
 /// metrics to ensure consistent handling of settlement conventions.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct QuoteDateContext {
     /// The date at which the market quote is interpreted.
     /// Equals `settlement_date(bond, as_of)` when `settlement_days` is set,
     /// otherwise equals `as_of`.
     pub(crate) quote_date: Date,
-    /// Accrued interest (in currency) computed at `quote_date`.
-    pub(crate) accrued_at_quote_date: f64,
+    /// Preserve the quotation result for clean conversions. A dirty model
+    /// price or spread from entitled cashflows can stand on its own.
+    accrued_at_quote_date: Result<f64>,
     /// Principal (in currency) a buyer settling on `quote_date` is still owed:
     /// the unit of par of a price per 100. Amortization paid by then is out and
     /// capitalized interest is in. `None` when the cash schedule tracks no
@@ -130,13 +157,14 @@ impl QuoteDateContext {
         as_of: Date,
     ) -> Result<Self> {
         let quote_date = settlement_date(bond, as_of)?;
-        let accrued_at_quote_date = finstack_quant_cashflows::accrual::accrued_interest_amount(
+        let accrued_at_quote_date = settlement_accrual(
             schedule,
             quote_date,
-            &bond.accrual_config(),
-        )?
-        .amount();
-        let quote_face = if schedule.get_meta().untracked_principal {
+            bond.notional.currency(),
+            &bond.first_ex_dates(schedule)?,
+        )
+        .map(|amount| amount.amount());
+        let quote_face = if schedule.get_opening().is_none() {
             None
         } else {
             // Cash dates, not economic ones: a redemption rolled past the quote
@@ -145,7 +173,14 @@ impl QuoteDateContext {
                 crate::balance_path::balance_on(
                     &recovery_principal_path(schedule)?,
                     quote_date,
-                    schedule.get_notional().initial,
+                    schedule
+                        .get_opening()
+                        .ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(
+                                "tracked principal required".into(),
+                            )
+                        })?
+                        .balance,
                 )
                 .amount(),
             )
@@ -187,12 +222,18 @@ impl QuoteDateContext {
             return Ok(market.clone());
         }
         let schedule = bond.full_cashflow_schedule(market, as_of)?;
-        finstack_quant_cashflows::fixings::project_fixings(
+        finstack_quant_cashflows::fixings::roll_valuation_fixings(
             market,
             &schedule.get_meta().projected_fixings,
             as_of,
             self.quote_date,
         )
+    }
+
+    /// Cash adjustment for a clean quote. Unsupported payment profiles
+    /// propagate their original error whenever a conversion needs them.
+    pub(crate) fn accrued_at_quote_date(&self) -> Result<f64> {
+        self.accrued_at_quote_date.clone()
     }
 
     /// Whole-position dirty amount of a clean price quoted per 100 of the
@@ -209,9 +250,9 @@ impl QuoteDateContext {
     ///
     /// # Errors
     ///
-    /// Returns a validation error when the cash schedule tracks no principal.
+    /// Returns an error for an unsupported current coupon or missing principal.
     pub(crate) fn dirty_from_clean_pct(&self, clean_price_pct: f64) -> Result<f64> {
-        Ok(clean_price_pct * self.face()? / 100.0 + self.accrued_at_quote_date)
+        Ok(clean_price_pct * self.face()? / 100.0 + self.accrued_at_quote_date()?)
     }
 
     /// Clean price per 100 of a dirty amount, the inverse of
@@ -223,9 +264,9 @@ impl QuoteDateContext {
     ///
     /// # Errors
     ///
-    /// Same as [`Self::price_pct`].
+    /// Returns an error for an unsupported current coupon or invalid quote face.
     pub(crate) fn clean_pct_from_dirty(&self, dirty: f64) -> Result<f64> {
-        self.price_pct(dirty - self.accrued_at_quote_date)
+        self.price_pct(dirty - self.accrued_at_quote_date()?)
     }
 
     /// Price per 100 of the principal outstanding at the quote date.
@@ -370,6 +411,9 @@ pub(crate) fn quote_dirty_at_as_of(
 /// prepayment, notional and revolving rows move the claim on their cash
 /// settlement date instead of their economic principal date.
 pub(crate) fn recovery_principal_path(schedule: &CashFlowSchedule) -> Result<Vec<(Date, Money)>> {
+    let mut claim = schedule.get_opening().copied().ok_or_else(|| {
+        finstack_quant_core::Error::Validation("recovery requires tracked principal".into())
+    })?;
     let flows = schedule
         .get_flows()
         .iter()
@@ -383,18 +427,22 @@ pub(crate) fn recovery_principal_path(schedule: &CashFlowSchedule) -> Result<Vec
                     | CFKind::RevolvingDraw
                     | CFKind::RevolvingRepayment
             ) {
+                // A rolled repayment still exposes the creditor until the
+                // settlement date. The underlying economic account ends on
+                // its original date and is never extended by this view.
+                if row
+                    .principal_delta
+                    .is_some_and(|delta| !delta.amount_decimal().is_zero())
+                {
+                    claim.through_date = claim.through_date.max(row.date);
+                }
                 row.principal_date = Some(row.date);
             }
             row.build()
         })
         .collect::<Result<_>>()?;
-    CashFlowSchedule::from_flows(
-        flows,
-        schedule.get_notional().clone(),
-        schedule.get_day_count(),
-        schedule.get_meta().clone(),
-    )?
-    .outstanding_by_date()
+    CashFlowSchedule::from_flows(flows, Some(claim), schedule.get_meta().clone())?
+        .outstanding_by_date()
 }
 
 #[cfg(test)]
@@ -425,6 +473,38 @@ mod tests {
 
     /// Forward and reverse carry use the same two ACT/365F days.
     /// Same-day settlement leaves the model PV unchanged.
+    #[test]
+    fn delayed_redemption_retains_recovery_exposure_after_principal_retirement() {
+        use finstack_quant_cashflows::builder::{CashFlowMeta, CashflowRepresentation, Opening};
+        let issue = date!(2024 - 06 - 30);
+        let maturity = date!(2025 - 06 - 30);
+        let payment = date!(2025 - 07 - 05);
+        let face = Money::from((100_i64, Currency::USD));
+        let redemption = CashFlowParams::new(payment, None, face, CFKind::Notional, 0.0, None)
+            .with_principal(Money::from((-100_i64, Currency::USD)), maturity)
+            .build()
+            .expect("redemption");
+        let schedule = CashFlowSchedule::from_flows(
+            vec![redemption],
+            Some(Opening {
+                opening_date: issue,
+                through_date: maturity,
+                balance: face,
+            }),
+            CashFlowMeta::new(CashflowRepresentation::Contractual),
+        )
+        .expect("tracked account");
+        assert_eq!(
+            recovery_principal_path(&schedule).unwrap(),
+            [(issue, face), (payment, Money::zero(Currency::USD))]
+        );
+        assert_eq!(
+            schedule.outstanding_at_dates(&[maturity]).unwrap(),
+            [Money::zero(Currency::USD)]
+        );
+        assert!(schedule.outstanding_at_dates(&[payment]).is_err());
+    }
+
     #[test]
     fn model_dirty_forward_values_by_settlement_df() {
         let as_of = date!(2025 - 01 - 01);
@@ -492,7 +572,7 @@ mod tests {
             )
             .expect("USD bond");
             let flows = bond
-                .dated_cashflows(&MarketContext::new(), before_coupon)
+                .get_settlements(&MarketContext::new(), before_coupon, before_coupon, true)
                 .expect("payments");
             assert!(flows.contains(&(good_friday, Money::from((20_i64, Currency::USD)))));
             assert!(flows.iter().any(|(date, _)| date.year() == 2032));
@@ -512,11 +592,13 @@ mod tests {
     #[test]
     fn settlement_rejects_unknown_calendar() {
         let mut bond = t2_bond();
-        if let crate::bond::CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec {
-            spec.schedule.calendar_id = "missing-calendar".into();
-        }
-        let err = settlement_date(&bond, date!(2025 - 01 - 02))
-            .expect_err("unknown settlement calendar must fail");
+        let crate::bond::CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec else {
+            panic!("expected fixed coupon")
+        };
+        let err = spec
+            .schedule
+            .update(|input| input.calendar_id = Some("missing-calendar".into()))
+            .expect_err("unknown calendar must fail at update");
         assert!(err.to_string().contains("missing-calendar"));
     }
 

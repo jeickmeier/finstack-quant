@@ -6,7 +6,7 @@
 
 use crate::mbs_passthrough::AgencyMbsPassthrough;
 use crate::mbs_passthrough::pricer::price_mbs;
-use finstack_quant_cashflows::builder::PrepaymentModelSpec;
+use finstack_quant_cashflows::builder::{PrepaymentCurve, PrepaymentModelSpec};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DateExt, DayCountContext};
 use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
@@ -23,31 +23,25 @@ use super::PREPAY_RATE_SENSITIVITY;
 /// (rates up) slows prepayment, a negative shift speeds it up. For a PSA
 /// model the `speed_multiplier` is scaled; for constant/lockout models the
 /// annual `cpr` is scaled.
-fn rate_shift_prepayment(model: &PrepaymentModelSpec, rate_shift: f64) -> PrepaymentModelSpec {
+fn rate_shift_prepayment(
+    model: &PrepaymentModelSpec,
+    rate_shift: f64,
+) -> Result<PrepaymentModelSpec> {
     let multiplier = (-PREPAY_RATE_SENSITIVITY * rate_shift).exp();
-    match model {
-        PrepaymentModelSpec::Psa { speed_multiplier } => PrepaymentModelSpec::Psa {
-            speed_multiplier: (speed_multiplier * multiplier).max(0.0),
-        },
-        PrepaymentModelSpec::Abs { speed } => PrepaymentModelSpec::Abs {
-            speed: (speed * multiplier).clamp(0.0, 1.0),
-        },
-        PrepaymentModelSpec::Vector { monthly_cpr } => PrepaymentModelSpec::Vector {
-            monthly_cpr: monthly_cpr
-                .iter()
-                .map(|cpr| (cpr * multiplier).clamp(0.0, 1.0))
-                .collect(),
-        },
-        PrepaymentModelSpec::Constant { cpr } => PrepaymentModelSpec::Constant {
-            cpr: (cpr * multiplier).clamp(0.0, 1.0),
-        },
-        PrepaymentModelSpec::CmbsLockout {
+    let shift = |rate: f64| (rate * multiplier).clamp(0.0, 1.0);
+    match model.curve() {
+        PrepaymentCurve::Psa { speed_multiplier } => {
+            PrepaymentModelSpec::psa(speed_multiplier * multiplier)
+        }
+        PrepaymentCurve::Abs { speed } => PrepaymentModelSpec::abs(shift(*speed)),
+        PrepaymentCurve::Vector { annual_cpr } => {
+            PrepaymentModelSpec::vector(annual_cpr.iter().copied().map(shift).collect())
+        }
+        PrepaymentCurve::Constant { cpr } => PrepaymentModelSpec::constant_cpr(shift(*cpr)),
+        PrepaymentCurve::Lockout {
             lockout_months,
             post_lockout_cpr,
-        } => PrepaymentModelSpec::CmbsLockout {
-            lockout_months: *lockout_months,
-            post_lockout_cpr: (post_lockout_cpr * multiplier).clamp(0.0, 1.0),
-        },
+        } => PrepaymentModelSpec::lockout(*lockout_months, shift(*post_lockout_cpr)),
     }
 }
 
@@ -79,7 +73,7 @@ pub fn rate_risk_pool(
         - bumped_curve.df_between_dates(as_of, end)?.ln())
         / horizon;
     let mut pool = mbs.clone();
-    pool.prepayment_spec = rate_shift_prepayment(&mbs.prepayment_spec, shift);
+    pool.prepayment_spec = rate_shift_prepayment(&mbs.prepayment_spec, shift)?;
     Ok(pool)
 }
 
@@ -328,10 +322,10 @@ mod tests {
         let base = PrepaymentModelSpec::psa(1.0).expect("valid model");
 
         // Rates up (+50 bp): prepayment slows → speed multiplier below base.
-        let up = rate_shift_prepayment(&base, 0.005);
+        let up = rate_shift_prepayment(&base, 0.005).expect("valid bump");
         let up_smm = up.smm(60).expect("smm");
         // Rates down (-50 bp): prepayment speeds up → above base.
-        let down = rate_shift_prepayment(&base, -0.005);
+        let down = rate_shift_prepayment(&base, -0.005).expect("valid bump");
         let down_smm = down.smm(60).expect("smm");
         let base_smm = base.smm(60).expect("smm");
 

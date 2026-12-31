@@ -286,7 +286,7 @@ impl Bond {
     /// ex-coupon window of a coupon, that coupon is excluded: a buyer settling
     /// in the ex-window does not receive the imminent coupon (market standard,
     /// e.g. UK gilts). Accrued interest is correspondingly negative in that
-    /// window (see [`finstack_quant_cashflows::accrual::accrued_interest_amount`]).
+    /// window (see [`finstack_quant_cashflows::accrual::accrued_interest`]).
     ///
     /// Internal pricing engines (discount, hazard, spread solvers) should use
     /// this instead of the public `CashflowProvider::dated_cashflows` which
@@ -405,10 +405,10 @@ impl Bond {
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
         as_of: finstack_quant_core::dates::Date,
     ) -> Result<Vec<(finstack_quant_core::dates::Date, f64)>> {
-        let ex_coupon = self.accrual_config().ex_coupon;
+        let ex_coupon = self.ex_terms();
         let mut flows = Vec::with_capacity(schedule.get_flows().len());
         for cf in schedule.get_flows() {
-            if cf.get_date() <= as_of || !Self::entitled_cashflow(cf, ex_coupon.as_ref(), as_of)? {
+            if cf.get_date() <= as_of || !Self::entitled_cashflow(cf, ex_coupon, as_of)? {
                 continue;
             }
             flows.push((cf.get_date(), cf.get_amount().amount()));
@@ -428,13 +428,11 @@ impl Bond {
             finstack_quant_core::money::Money,
         )>,
     > {
-        let ex_coupon = self.accrual_config().ex_coupon;
+        let ex_coupon = self.ex_terms();
         let mut flows = Vec::with_capacity(schedule.get_flows().len());
         for cf in schedule.get_flows() {
             let after_boundary = cf.get_date() > as_of || (include_as_of && cf.get_date() == as_of);
-            if !after_boundary
-                || !Self::entitled_cashflow(cf, ex_coupon.as_ref(), entitlement_date)?
-            {
+            if !after_boundary || !Self::entitled_cashflow(cf, ex_coupon, entitlement_date)? {
                 continue;
             }
             flows.push((cf.get_date(), cf.get_amount()));
@@ -444,7 +442,7 @@ impl Bond {
 
     pub(crate) fn entitled_cashflow(
         flow: &finstack_quant_core::cashflow::CashFlow,
-        ex_coupon: Option<&finstack_quant_cashflows::accrual::ExCouponRule>,
+        ex_coupon: Option<&crate::bond::BondSettlementConvention>,
         entitlement_date: finstack_quant_core::dates::Date,
     ) -> Result<bool> {
         if !Self::is_holder_cashflow(flow) {
@@ -453,7 +451,7 @@ impl Bond {
         if flow.get_kind().is_coupon()
             && let Some(rule) = ex_coupon
         {
-            return Ok(!rule.is_ex_coupon(flow.get_date(), entitlement_date)?);
+            return Ok(!rule.is_detached(flow.get_date(), entitlement_date)?);
         }
         Ok(true)
     }

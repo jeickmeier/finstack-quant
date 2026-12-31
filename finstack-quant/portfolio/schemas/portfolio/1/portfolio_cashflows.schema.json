@@ -189,22 +189,17 @@
       "oneOf": [
         {
           "const": "contractual",
-          "description": "Fixed or contractually scheduled future dated cash amounts.",
+          "description": "Fixed or contractually scheduled dated cash amounts.",
           "type": "string"
         },
         {
           "const": "projected",
-          "description": "Current-market or model-projected future dated cash amounts.",
-          "type": "string"
-        },
-        {
-          "const": "placeholder",
-          "description": "Intentionally empty because the contingent payoff policy is not modeled yet.",
+          "description": "Current-market or model-projected dated cash amounts.",
           "type": "string"
         },
         {
           "const": "no_residual",
-          "description": "Intentionally empty because no future dated cashflows remain.",
+          "description": "The owner explicitly asserts an empty represented event scope.",
           "type": "string"
         }
       ]
@@ -1665,7 +1660,7 @@
       "additionalProperties": {
         "$ref": "#/$defs/PortfolioCashflowPositionSummary"
       },
-      "description": "Per-position schedule metadata, including placeholder/no-residual intent.",
+      "description": "Metadata for represented positions, including explicit no-residual schedules.",
       "type": "object"
     }
   },

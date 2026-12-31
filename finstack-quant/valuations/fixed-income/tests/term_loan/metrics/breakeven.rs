@@ -34,7 +34,9 @@ fn quoted_loan_breakeven_holds_the_spread_the_quote_implies() {
         .notional_limit(Money::from((10_000_000_i64, Currency::USD)))
         .issue_date(as_of)
         .maturity(date!(2029 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.0 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(0, 1),
+        })
         .frequency(Tenor::semi_annual())
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .day_count(DayCount::Act360)

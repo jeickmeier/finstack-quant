@@ -6,84 +6,94 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
-/// ACT/365F weighted average time until the tranche receives its future principal.
-/// A retired tranche with no remaining repayments has zero years remaining.
+/// ACT/365F life of eligible principal repayments, in years. A cash premium
+/// or distribution above par does not increase the weight. No eligible
+/// positive repayment gives `None`, including on a retired tranche.
 ///
 /// # Arguments
 ///
-/// * `cashflows` - The waterfall's nonnegative principal payments and final stock
-///   in the tranche currency. Funding, interest and write-downs are excluded.
-/// * `as_of` - Valuation date. Only principal cash payments strictly after this date
-///   enter the weighted average.
+/// * `cashflows` - Waterfall receipts with matching classified principal
+///   effects. Funding, fees, interest, capitalization and losses are excluded.
+/// * `as_of` - Valuation date. Supplied same-day payments are eligible at zero time.
 ///
 /// # Errors
 ///
-/// Returns an error on an invalid repayment weight or currency, or when the
-/// waterfall projects a remaining balance but no future principal receipts.
-pub fn calculate_tranche_wal(cashflows: &TrancheCashflows, as_of: Date) -> Result<f64> {
-    match future_repayment_life(cashflows, as_of)? {
-        Some(years) => Ok(years),
-        None if cashflows.final_balance.amount_decimal().is_zero() => Ok(0.0),
-        None => Err(finstack_quant_core::Error::Validation(
-            "tranche WAL has no future principal repayment for its remaining balance".into(),
-        )),
-    }
+/// Returns an error on mismatched currencies or unclassified principal receipts.
+pub fn calculate_tranche_wal(cashflows: &TrancheCashflows, as_of: Date) -> Result<Option<f64>> {
+    tranche_repayment_life(cashflows, as_of, true)
 }
 
-pub(crate) fn future_repayment_life(
+pub(crate) fn tranche_repayment_life(
     cashflows: &TrancheCashflows,
     as_of: Date,
+    include_as_of: bool,
 ) -> Result<Option<f64>> {
+    let currency = cashflows.final_balance.currency();
+    cashflows.validate_currency(currency)?;
+    let classified = cashflows.detailed_flows.iter().filter(|flow| {
+        flow.get_kind().is_repayment_like()
+            && flow.get_amount().amount_decimal() > rust_decimal::Decimal::ZERO
+    });
+    // The waterfall books positive receipts in payment order. Require
+    // their paired par effects even for historical payments and sweeps.
+    if !classified
+        .map(|flow| (flow.get_date(), flow.get_amount()))
+        .eq(cashflows
+            .principal_flows
+            .iter()
+            .copied()
+            .filter(|(_, amount)| !amount.amount_decimal().is_zero()))
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "tranche WAL requires matching classified principal receipts".into(),
+        ));
+    }
     repayment_life(
-        cashflows.principal_flows.iter().copied(),
+        repaid_par(&cashflows.detailed_flows),
         as_of,
-        cashflows.final_balance.currency(),
-        false,
+        currency,
+        include_as_of,
     )
+}
+
+fn repaid_par(
+    flows: &[finstack_quant_core::cashflow::CashFlow],
+) -> impl Iterator<Item = (Date, finstack_quant_core::money::Money)> + '_ {
+    flows
+        .iter()
+        .filter(|flow| flow.get_kind().is_repayment_like())
+        .filter_map(|flow| {
+            let delta = flow.get_principal_delta()?;
+            (delta.amount_decimal() < rust_decimal::Decimal::ZERO)
+                .then(|| (flow.get_date(), delta.checked_neg()))
+        })
 }
 
 pub(crate) struct WalCalculator;
 
 impl MetricCalculator for WalCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        if let Some(details) = context.ext::<TrancheCashflows>() {
-            return calculate_tranche_wal(details, context.as_of);
-        }
-
-        if let Some(flows) = context.tagged_cashflows.as_ref() {
-            let repayments = flows
-                .iter()
-                .filter(|flow| flow.get_kind().is_repayment_like())
-                .filter_map(|flow| {
-                    let delta = flow.get_principal_delta()?;
-                    delta
-                        .amount_decimal()
-                        .is_sign_negative()
-                        .then(|| (flow.get_date(), delta.checked_neg()))
-                });
-            return repayment_life(
-                repayments,
+        let life = if let Some(details) = context.ext::<TrancheCashflows>() {
+            calculate_tranche_wal(details, context.as_of)?
+        } else if let Some(flows) = context.tagged_cashflows.as_ref() {
+            repayment_life(
+                repaid_par(flows),
                 context.as_of,
                 context.base_value.currency(),
-                false,
+                true,
             )?
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(
-                    "tranche WAL has no future tagged principal repayments".into(),
-                )
-            });
-        }
-
-        // WAL is defined on principal flows only. Aggregate positive flows
-        // (interest + principal, undifferentiated) would silently produce a
-        // wrong average life, so error instead of degrading.
-        Err(finstack_quant_core::Error::from(
-            finstack_quant_core::InputError::NotFound {
-                id: "detailed_tranche_cashflows or tagged_cashflows (WAL requires \
-                     principal-classified flows)"
-                    .to_string(),
-            },
-        ))
+        } else {
+            return Err(finstack_quant_core::Error::from(
+                finstack_quant_core::InputError::NotFound {
+                    id: "detailed_tranche_cashflows or tagged_cashflows (WAL requires principal-classified flows)".into(),
+                },
+            ));
+        };
+        life.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "tranche WAL is unavailable without eligible par repayments".into(),
+            )
+        })
     }
 }
 

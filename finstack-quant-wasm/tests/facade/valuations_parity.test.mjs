@@ -4,9 +4,8 @@
  * constructors, `ConventionRegistry`, the schema accessors and the
  * `ValuationResult` functions.
  *
- * Expected values come from `valuations_parity.json`, which
- * `finstack-quant-py/tests/test_valuations_wasm_parity.py` generates and
- * asserts through the Python binding, so each case is a cross-host fixture.
+ * Both hosts check `valuations_parity.json`. The independent recovery ledger
+ * in CASHFLOWS-011 documents the structured-credit Money amounts.
  *
  * Requires the wasm-pack web build: npm run build (mise run wasm-build).
  */
@@ -234,14 +233,14 @@ test('creditModel requires deterministic keys and refuses a key the model does n
         error.kind === 'validation' && /missing field `prepayment_spec`/.test(error.message)
     );
     assert.throws(
-      () => builder.creditModel({ recovery_spec: { rate: 0.5, recovery_lag: 6 } }),
+      () => builder.creditModel({ recovery_spec: { curve: 'constant', rate: 0.5, lag_months: 6 } }),
       (error) =>
         error.kind === 'validation' && /missing field `prepayment_spec`/.test(error.message)
     );
     builder.creditModel({
       prepayment_spec: { curve: 'constant', cpr: 0.1 },
       default_spec: { curve: 'constant', cdr: 0.02 },
-      recovery_spec: { rate: 0.5, recovery_lag: 6 },
+      recovery_spec: { curve: 'constant', rate: 0.5, lag_months: 6 },
     });
     assert.throws(
       () => builder.creditModel({ prepayment_spce: { curve: 'constant', cpr: 0.05 } }),
@@ -263,7 +262,7 @@ test('creditModel rejects invalid copula probabilities on input', () => {
         builder.creditModel({
           prepayment_spec: { curve: 'constant', cpr: 0.1 },
           default_spec: { curve: 'constant', cdr: 0.02 },
-          recovery_spec: { rate: 0.4, recovery_lag: 12 },
+          recovery_spec: { curve: 'constant', rate: 0.4, lag_months: 12 },
           stochastic_default_spec: { ...copula, base_cdr, correlation },
         }),
       (error) => error.kind === 'validation' && error.message.includes('finite number in [0, 1]')
@@ -902,8 +901,8 @@ test('instrument data-type constructors match Python', () => {
       .maturity('2031-01-15')
       .build();
   const tranches = [
-    tranche('A', 'senior', 72_000_000, 0.05),
-    tranche('E', 'equity', 8_000_000, 0.0),
+    tranche('A', 'senior', 72_000_000, '0.05'),
+    tranche('E', 'equity', 8_000_000, '0'),
   ];
   same(plain(tranches), data.tranches, 'tranches');
   same(

@@ -119,8 +119,12 @@ fn act365l_carry_and_theta_cross_coupon_denominators() {
         CashflowSpec::fixed(0.05, Tenor::semi_annual(), DayCount::Act365L).expect("finite coupon");
     bond.quote_compounding = finstack_quant_core::math::Compounding::SEMI_ANNUAL;
     if let CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec {
-        spec.schedule.business_day_convention =
-            finstack_quant_core::dates::BusinessDayConvention::Unadjusted;
+        spec.schedule
+            .update(|input| {
+                input.business_day_convention =
+                    finstack_quant_core::dates::BusinessDayConvention::Unadjusted
+            })
+            .expect("valid adjustment");
     }
     let market = MarketContext::new()
         .insert(flat_discount_curve("USD-OIS", 0.05, as_of))
@@ -546,7 +550,16 @@ fn icma_carry_uses_the_contractual_roll_day() {
         let CashflowSpec::Fixed(fixed) = &mut spec else {
             unreachable!("fixed constructor");
         };
-        fixed.schedule.end_of_month = end_of_month;
+        fixed
+            .schedule
+            .update(|input| {
+                input.grid = if end_of_month {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                }
+            })
+            .expect("valid schedule update");
         let mut bond = act365_semi_bond("ICMA-CARRY", 0.05, issue, maturity);
         bond.cashflow_spec = spec;
         let market = MarketContext::new()

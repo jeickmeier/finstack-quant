@@ -6,10 +6,9 @@ use rust_decimal::Decimal;
 
 use finstack_quant_cashflows::builder::{
     CashFlowBuilder, CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding,
-    FloatingRateSpec, OvernightIndexConstraintApplication, OvernightObservationSchedule, RollRule,
-    ScheduleParams,
+    FloatingRateSpec, OvernightObservationSchedule, ScheduleParams,
 };
-use finstack_quant_cashflows::fixings::materialize_fixings;
+use finstack_quant_cashflows::fixings::roll_fixings;
 use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
@@ -25,23 +24,23 @@ use serde_json::{Value, json};
 use time::Month;
 
 fn quarterly_act360() -> ScheduleParams {
-    ScheduleParams {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::ShortFront,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    })
+    .expect("valid schedule conventions")
 }
 
 fn sofr_rate(spread_bp: Decimal) -> FloatingRateSpec {
     FloatingRateSpec {
         index_id: "USD-SOFR".into(),
-        forward_curve_id: "USD-SOFR".into(),
+        forward_curve_id: Some("USD-SOFR".into()),
         spread_bp,
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -49,12 +48,12 @@ fn sofr_rate(spread_bp: Decimal) -> FloatingRateSpec {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: Some(
+            finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
+        ),
         reset_lag_days: 0,
         fixing_calendar_id: Some("sofr".into()),
-        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
         overnight_basis: Some(DayCount::Act360),
         index_day_count: None,
     }
@@ -86,8 +85,8 @@ fn flow_record(schedule: &CashFlowSchedule) -> Value {
         .iter()
         .map(|fixing| {
             json!({
-                "series_id": fixing.series_id, "date": fixing.date.to_string(),
-                "value_bits": fixing.value.map(f64::to_bits),
+                "index_id": fixing.index_id(), "date": fixing.date().to_string(),
+                "value_bits": fixing.value().to_bits(),
             })
         })
         .collect();
@@ -137,7 +136,8 @@ fn matrix_record(fixture: &Fixture, schedule: &CashFlowSchedule) -> Value {
         "payment_convention":"modified_following", "adjust_accrual_dates":false,
         "payment_lag_days":0, "term_reset_lag_business_days":2,
         "overnight_reset_lag":0, "spread_bp":200, "gearing":1,
-        "compounding":"in_arrears_lookback0",
+        "compounding":match fixture.case.leg { Leg::Term => "simple", Leg::Overnight => "in_arrears_lookback0" },
+        "fixing_calendar":"weekends_only", "publication_phase":"before_release",
         "curve_knots":[[0.0,0.03],[40.0,0.05]], "curve_interpolation":"log_linear",
         "series_currency":"USD", "series_interpolation":"linear",
     });
@@ -167,7 +167,7 @@ fn matrix_record(fixture: &Fixture, schedule: &CashFlowSchedule) -> Value {
 #[test]
 fn ccm_history_axes_preserve_complete_economics() {
     for leg in [Leg::Term, Leg::Overnight] {
-        let mut anchor = None;
+        let mut anchor: Option<Value> = None;
         let mut required_hash = None;
         for case in history_workloads::cases(leg) {
             let fixture = history_workloads::fixture(case, history_workloads::mixed_cutoff());
@@ -180,7 +180,20 @@ fn ccm_history_axes_preserve_complete_economics() {
             assert_eq!(content_hash(&fixture.market).unwrap(), market_before);
             let output = flow_record(&schedule);
             if let Some(expected) = &anchor {
-                assert_eq!(&output, expected);
+                assert_eq!(output["flow_bits"], expected["flow_bits"]);
+                assert_eq!(
+                    output["normalized_fixing_bits"],
+                    expected["normalized_fixing_bits"]
+                );
+                assert_eq!(
+                    output["schedule"]["meta"]["overnight_coupons"],
+                    expected["schedule"]["meta"]["overnight_coupons"]
+                );
+                // Grid anchors identify each contractual window. The independent
+                // schedule check above verifies each against its window start.
+                if case.pieces == 16 {
+                    assert_eq!(&output, expected);
+                }
             } else {
                 anchor = Some(output);
             }
@@ -265,23 +278,40 @@ fn ccm_history_cutoffs_and_irrelevant_history_preserve_selection() {
 fn short_builder(method: FloatingLegCompounding) -> CashFlowBuilder {
     let mut rate_spec = sofr_rate(dec!(0));
     rate_spec.index_id = "CCM-SHORT".into();
-    rate_spec.forward_curve_id = "CCM-SHORT".into();
+    rate_spec.forward_curve_id = Some("CCM-SHORT".into());
     rate_spec.fixing_calendar_id = Some("weekends_only".into());
-    rate_spec.compounding = Some(method);
+    if matches!(method, FloatingLegCompounding::Simple) {
+        rate_spec.overnight_basis = None;
+        rate_spec.overnight_index_constraints = None;
+        rate_spec.index_day_count = Some(DayCount::Act360);
+    }
+    rate_spec.compounding = method;
+    if method == FloatingLegCompounding::Simple {
+        rate_spec.overnight_basis = None;
+        rate_spec.overnight_index_constraints = None;
+        rate_spec.index_day_count = Some(DayCount::Act360);
+    }
     let mut params = quarterly_act360();
-    params.stub = StubKind::ShortBack;
+    params.set_stub(StubKind::ShortBack);
     let mut builder = CashFlowSchedule::builder();
     let _ = builder
         .principal(
             Money::new(1_000_000.0, Currency::USD).unwrap(),
             d(2025, Month::June, 2),
+            d(2025, Month::June, 2),
             d(2025, Month::June, 16),
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .floating_cf(FloatingCouponSpec {
             rate_spec,
             coupon_type: CouponType::Cash,
             schedule: params,
-        });
+        })
+        .expect("valid floating cf");
     builder
 }
 
@@ -361,6 +391,22 @@ fn short_record() -> Value {
     for schedule in [&output, &future_output] {
         assert_eq!(schedule.coupons().count(), 1);
         let coupon = schedule.coupons().next().unwrap();
+        let meta = schedule.get_meta();
+        let observations = &meta.overnight_coupons[0].observations;
+        assert_eq!(observations.len(), weights.len());
+        for (row, (quote, days)) in observations.iter().zip(weights) {
+            assert_eq!(row.published, row.observation_date <= cutoff);
+            assert!(row.model.is_none());
+            assert_eq!(f64::from(row.weight_days), days);
+            assert!((row.raw_rate - quote).abs() <= 1e-11);
+        }
+        assert_eq!(meta.projected_fixings.len(), 4);
+        for (fixing, day) in meta.projected_fixings.iter().zip([10, 11, 12, 13]) {
+            assert_eq!(fixing.date(), d(2025, Month::June, day));
+            assert_eq!(fixing.as_of(), cutoff);
+            assert_eq!(fixing.source(), "CCM-SHORT");
+            assert_eq!(fixing.index_id(), "CCM-SHORT");
+        }
         assert!((coupon.get_rate().unwrap() - expected_rate).abs() <= 1e-12);
         assert!((coupon.get_amount().amount() - expected).abs() <= 1e-8);
     }
@@ -377,6 +423,7 @@ fn short_record() -> Value {
     let missing_error = short_builder(FloatingLegCompounding::Simple)
         .build(Some(&short_market(vec![])), Some(cutoff))
         .unwrap_err();
+    assert!(missing_error.to_string().contains("FIXING:CCM-SHORT"));
     json!({"id":"same_day_future_and_missing_history", "market":market,
         "observations_and_weights":weights, "expected_amount":expected, "amount_bound_usd":1e-8,
         "output":flow_record(&output), "future_junk_output":flow_record(&future_output),
@@ -411,20 +458,36 @@ fn holiday_record() -> Value {
         .unwrap();
     let mut builder = CashFlowSchedule::builder();
     let output = builder
-        .principal(Money::new(1_000_000.0, Currency::USD).unwrap(), start, end)
+        .principal(
+            Money::new(1_000_000.0, Currency::USD).unwrap(),
+            start,
+            start,
+            end,
+        )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .floating_cf(FloatingCouponSpec {
             rate_spec: sofr_rate(dec!(0)),
             coupon_type: CouponType::Cash,
             schedule: quarterly_act360(),
         })
+        .expect("valid floating cf")
         .build(Some(&market), Some(end))
         .unwrap();
     // Independent ACT/360 four-day carry from Maundy Thursday.
     let expected = 555.5555555555555;
     assert!((output.coupons().next().unwrap().get_rate().unwrap() - 0.05).abs() <= 1e-12);
     assert_eq!(output.coupons().count(), 1);
-    assert_eq!(output.get_meta().projected_fixings.len(), 1);
-    assert_eq!(output.get_meta().projected_fixings[0].date, start);
+    assert!(output.get_meta().projected_fixings.is_empty());
+    let rows = &output.get_meta().overnight_coupons[0].observations;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].observation_date, start);
+    assert_eq!(rows[0].weight_days, 4);
+    assert!(rows[0].published);
+    assert!(rows[0].model.is_none());
     assert!((output.coupons().next().unwrap().get_amount().amount() - expected).abs() <= 1e-8);
     json!({"id":"sofr_good_friday_four_day_carry", "market":market,"expected_amount":expected,"amount_bound_usd":1e-8,"output":flow_record(&output)})
 }
@@ -514,15 +577,24 @@ fn convention_records() -> Vec<Value> {
             .build(Some(&market), Some(d(2025,june,16))).unwrap();
         let compiled = OvernightObservationSchedule::compile(d(2025,june,2),d(2025,june,16),method,
             calendar_by_id_strict("weekends_only").unwrap()).unwrap();
-        assert_eq!(compiled.observations().len(),expected_slices.len());
-        for (actual,(date,days)) in compiled.observations().iter().zip(&expected_slices) {
+        assert_eq!(compiled.get_observations().len(),expected_slices.len());
+        for (actual,(date,days)) in compiled.get_observations().iter().zip(&expected_slices) {
             assert_eq!(actual.observation_date,*date);
             assert_eq!(i64::from(actual.weight_days),*days);
         }
         let coupon=output.coupons().next().unwrap();
         assert!((coupon.get_rate().unwrap() - expected_rate).abs() <= 1e-12);
         assert_eq!(output.coupons().count(),1);
-        assert_eq!(output.get_meta().projected_fixings.len(),observed.len());
+        assert!(output.get_meta().projected_fixings.is_empty());
+        let rows=&output.get_meta().overnight_coupons[0].observations;
+        assert_eq!(rows.len(),expected_slices.len());
+        for (row,(date,days)) in rows.iter().zip(&expected_slices) {
+            assert!(row.published);
+            assert!(row.model.is_none());
+            assert_eq!(row.observation_date,*date);
+            assert_eq!(i64::from(row.weight_days),*days);
+            assert_eq!(row.raw_rate,observed[date]);
+        }
         assert!((coupon.get_amount().amount()-expected).abs() <= 1e-8);
         let reference:Vec<_> = expected_slices.iter().map(|(date,days)| json!({"date":date.to_string(),"weight_days":days,"raw_rate":observed[date]})).collect();
         json!({"id":id,"method":method,"market":market,"explicit_observation_reference":reference,
@@ -551,7 +623,7 @@ fn roll_record(leg: Leg) -> Value {
         .unwrap();
     history_workloads::check(&fixture, &initial);
     let horizon = d(2025, Month::October, 15);
-    let realized = materialize_fixings(
+    let realized = roll_fixings(
         &fixture.market,
         &initial.get_meta().projected_fixings,
         fixture.as_of,
@@ -570,8 +642,8 @@ fn roll_record(leg: Leg) -> Value {
         .unwrap();
     let advanced = fixture.builder.build(Some(&rolled), Some(horizon)).unwrap();
     // Both markets retain the original contractual economics after materialization.
-    history_workloads::check(&fixture, &direct);
-    history_workloads::check(&fixture, &advanced);
+    history_workloads::check_at(&fixture, &direct, horizon);
+    history_workloads::check_at(&fixture, &advanced, horizon);
     assert_eq!(direct.get_flows().len(), advanced.get_flows().len());
     for (left, right) in direct.get_flows().iter().zip(advanced.get_flows()) {
         assert_eq!(
@@ -592,8 +664,18 @@ fn roll_record(leg: Leg) -> Value {
             value.to_bits()
         );
     }
-    let origin_fixings:Vec<_> = initial.get_meta().projected_fixings.iter().filter(|fixing| fixture.as_of <= fixing.date && fixing.date <= horizon)
-        .map(|fixing| json!({"date":fixing.date.to_string(),"value_bits":fixing.value.map(f64::to_bits)})).collect();
+    let selected: Vec<_> = initial
+        .get_meta()
+        .projected_fixings
+        .iter()
+        .filter(|fixing| (fixture.as_of..horizon).contains(&fixing.date()))
+        .collect();
+    assert_eq!(
+        preserved.model_fixings().iter().collect::<Vec<_>>(),
+        selected
+    );
+    let origin_fixings:Vec<_> = preserved.model_fixings().iter()
+        .map(|fixing| json!({"date":fixing.date().to_string(),"value_bits":fixing.value().to_bits()})).collect();
     assert!(!origin_fixings.is_empty());
     json!({"id":format!("{}_materialize_roll_rebuild",leg.index()),"origin":fixture.as_of.to_string(),"horizon":horizon.to_string(),
         "curve_base_before":curve_base_before.to_string(),"curve_base_after":curve_base_after.to_string(),"roll_days":318,

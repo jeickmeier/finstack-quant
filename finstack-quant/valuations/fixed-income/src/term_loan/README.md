@@ -8,6 +8,13 @@ borrower call schedules.
 single funded notional and a coupon; a term loan has a *commitment limit*, a
 draw path, and fees on both drawn and undrawn balances.
 
+Term loans own the optional `reset_frequency` of a floating term rate. Each
+earning period uses one benchmark observation. A loan paying every six months
+and resetting every three months has two distinct coupons on the same payment
+date. Both use the six-month quotation clock. With no separate reset cadence,
+one observation covers the payment period. Overnight and fixed coupons reject
+a separate term reset cadence.
+
 ## Public surface
 
 Import path:
@@ -95,16 +102,12 @@ Notes that bite:
   in `[0, 1]`. The wire field `"fraction": "0.025"` repays 2.5% at each
   coupon boundary. `PercentOfRemainingPerPeriod` uses the declining balance.
   `PercentOfOriginalPerPeriod` uses original principal.
-- Every `FloatingRateSpec` field is honored. The loan-level `calendar_id`
-  drives the payment schedule and business-day adjustment; the spec's
-  `fixing_calendar_id` (the loan calendar when unset) drives the reset lag and
-  overnight observations. Overnight index floors and caps apply to each daily
-  fixing unless `overnight_index_constraints` is `period`.
-- For a simple term rate, `rate.floating.reset_frequency` controls when the
-  index fixes and `frequency` controls when the coupon settles. On $100m
-  with two 30/360 quarters fixed at 2% and 6%, the semiannual cash coupon is
-  $2m. At the end of the first quarter the loan has earned $500k. A PIK election
-  capitalizes the $2m on the semiannual capitalization date.
+- The loan calendar drives the payment schedule. The named fixing calendar
+  drives the term reset lag or overnight observations. An omitted fixing
+  calendar selects the registered benchmark calendar or weekdays for a custom index.
+- A simple term coupon has one observation over its original accrual period.
+  The benchmark determines its own projection tenor. Overnight methods require
+  an explicit choice of daily or period index bounds and zero reset lag.
 - `settlement_days` defaults to **2** as the quote anchor, not the LSTA
   par-trade convention (T+7, with delayed compensation beyond T+7). Set
   `settlement_days: 7` when marking to the LSTA par target:

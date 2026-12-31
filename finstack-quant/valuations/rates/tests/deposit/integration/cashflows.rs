@@ -21,7 +21,7 @@ fn test_cashflow_redemption_amount() {
         .build();
 
     // Execute
-    let flows = dep.dated_cashflows(&ctx, base).unwrap();
+    let flows = dep.get_settlements(&ctx, base, base, true).unwrap();
 
     // USD simple interest for 181 ACT/360 days at 4% (sub-cent precision).
     assert_eq!(flows.len(), 3);
@@ -45,7 +45,7 @@ fn test_cashflow_conservation_of_value() {
     // discounts every scheduled flow including the T+0 initial exchange. The
     // holder-view `value` excludes flows on `as_of` and would differ by the
     // initial notional.
-    let flows = dep.dated_cashflows(&ctx, base).unwrap();
+    let flows = dep.get_settlements(&ctx, base, base, true).unwrap();
 
     // Initial principal, maturity interest, and maturity principal.
     assert_eq!(flows.len(), 3, "Expected classified maturity cashflows");
@@ -93,7 +93,7 @@ fn test_cashflow_with_zero_rate() {
         .build();
 
     // Execute
-    let flows = dep.dated_cashflows(&ctx, base).unwrap();
+    let flows = dep.get_settlements(&ctx, base, base, true).unwrap();
 
     // Validate - with zero rate, redemption = notional
     assert_eq!(flows[1].1.amount(), 0.0);
@@ -112,7 +112,7 @@ fn test_cashflow_dates_ordered() {
         .build();
 
     // Execute
-    let flows = dep.dated_cashflows(&ctx, base).unwrap();
+    let flows = dep.get_settlements(&ctx, base, base, true).unwrap();
 
     // Validate - dates should be in order
     assert!(flows[0].0 < flows[1].0);
@@ -136,8 +136,8 @@ fn test_cashflow_notional_scales() {
         .build();
 
     // Execute
-    let flows_1m = dep_1m.dated_cashflows(&ctx, base).unwrap();
-    let flows_2m = dep_2m.dated_cashflows(&ctx, base).unwrap();
+    let flows_1m = dep_1m.get_settlements(&ctx, base, base, true).unwrap();
+    let flows_2m = dep_2m.get_settlements(&ctx, base, base, true).unwrap();
 
     // USD principal and 3% simple interest for 181 ACT/360 days.
     for (flows, funding, interest, principal) in [
@@ -162,7 +162,7 @@ fn test_cashflow_currency_consistency() {
         .build();
 
     // Execute
-    let flows = dep.dated_cashflows(&ctx, base).unwrap();
+    let flows = dep.get_settlements(&ctx, base, base, true).unwrap();
 
     // Validate - all flows should be in EUR
     for (_, amount) in flows {

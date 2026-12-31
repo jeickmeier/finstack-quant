@@ -855,33 +855,20 @@ impl finstack_quant_cashflows::CashflowScheduleSource for DiscountedCashFlow {
     /// flow, so it belongs in valuation output, not a cash ladder. As a
     /// consequence, discounting this schedule does **not** reconcile to
     /// [`Instrument::base_value`], which typically derives most of its PV
-    /// from the terminal value. The `Act365F` day count below is schedule
-    /// metadata only; pricing discounts on ACT/365.25 (see
-    /// `Self::year_fraction`).
+    /// from the terminal value.
     fn raw_cashflow_schedule(
         &self,
         _curves: &MarketContext,
-        as_of: Date,
+        _as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let flows = self
-            .flows
-            .iter()
-            .filter(|(date, _)| *date >= as_of)
-            .copied()
-            .collect();
-
+        let flows = self.flows.clone();
         finstack_quant_cashflows::schedule_from_dated_flows(
             flows,
             finstack_quant_core::cashflow::CFKind::Fixed,
-            finstack_quant_core::dates::DayCount::Act365F,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                    ..Default::default()
-                },
-                ..Default::default()
-            },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+            ),
         )
     }
 }

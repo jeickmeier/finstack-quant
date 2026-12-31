@@ -420,17 +420,16 @@ are priced in the default leg, not here.
 
 ### Rate conventions
 
-`RateSpec::Fixed` uses the contractual rate. Floating facilities project
-term forwards for term indices (`USD-SOFR-3M`, EURIBOR) and compound daily
-overnight fixings when the index is a registered overnight RFR (`USD-SOFR-OIS`)
-or `FloatingRateSpec.compounding` is set. Reset lag is applied on the
-reset grid. A term fixing is a deposit over the index's own tenor, so one reset
-gives one index rate to every coupon it covers, whatever the payment frequency;
-a custom index with no registered tenor runs from its reset to the next. Gearing, spread, and all-in floors/caps apply after the index rate
-in both cases. On an overnight index the index floor and cap apply to each daily
-fixing before compounding, unless `overnight_index_constraints` is `period`,
-which bounds the compounded rate once. `index_tenor` and a non-default
-`fallback` are rejected: resets always project from the forward curve.
+Fixed rates are annual decimal strings. Floating facilities select simple term
+or overnight compounding explicitly. A term facility sets its independent
+reset cadence in the facility-level `reset_frequency` field. Omitting it gives
+one reset per payment period. One term observation applies to every coupon
+covered by its reset. Registered indices determine their own deposit tenor.
+For a custom variable-term index the deposit runs to the next reset.
+
+Overnight coupons explicitly select daily or period index bounds. Daily bounds
+clamp each observation before compounding and period bounds clamp the completed
+index once. Gearing, spread and all-in bounds then determine the annual rate.
 
 ## Metrics
 

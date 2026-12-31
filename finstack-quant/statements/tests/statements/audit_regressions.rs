@@ -259,7 +259,9 @@ fn amortizing_loan(periods: &str, currency: Currency) -> ModelBuilder {
         .notional_limit(Money::from((1_000_000_i64, currency)))
         .issue_date(date!(2025 - 01 - 15))
         .maturity(date!(2026 - 01 - 15))
-        .rate(RateSpec::Fixed { rate: 0.12 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(12, 2),
+        })
         .frequency(Tenor::monthly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)

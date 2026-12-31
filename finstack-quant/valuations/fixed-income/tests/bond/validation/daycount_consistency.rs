@@ -48,25 +48,27 @@ fn create_bond_with_daycount(
         .cashflow_spec(CashflowSpec::Fixed(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: rust_decimal::Decimal::try_from(coupon).expect("valid coupon"),
-            schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                frequency: Tenor::semi_annual(),
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: Tenor::semi_annual(),
 
-                day_count,
+                    day_count,
 
-                business_day_convention:
-                    finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                    business_day_convention:
+                        finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
 
-                calendar_id: "weekends_only".into(),
+                    calendar_id: Some("weekends_only".into()),
 
-                stub: finstack_quant_core::dates::StubKind::None,
+                    stub: finstack_quant_core::dates::StubKind::None,
 
-                end_of_month: false,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
 
-                payment_lag_days: 0,
+                    payment_lag_days: 0,
 
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+                    adjust_accrual_dates: false,
+                },
+            )
+            .expect("valid schedule conventions"),
         }))
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .discount_curve_id("USD-OIS".into())

@@ -9,7 +9,7 @@ use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, HolidayCalendar, Tenor,
     adjust, calendar_by_id_strict,
 };
-use finstack_quant_core::market_data::fixings::fixing_series_id;
+
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
@@ -108,6 +108,8 @@ pub struct OvernightCouponProjectionInput<'a> {
 /// First-order stochastic exposure of one overnight observation.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OvernightObservationExposure {
+    /// True only for rates projected by the opening curve, excluding exact observations.
+    pub projected: bool,
     /// Date on which the overnight rate is observed and fixed.
     pub observation_start: Date,
     /// End of the overnight rate interval.
@@ -153,35 +155,33 @@ pub struct OvernightCouponProjection {
     pub observation_exposures: Vec<OvernightObservationExposure>,
 }
 
-fn projected_fixing(series_id: &str, date: Date, rate: f64) -> ProjectedFixing {
-    ProjectedFixing {
-        series_id: series_id.to_owned(),
-        date,
-        value: Some(rate),
-    }
-}
-
 impl OvernightCouponProjection {
-    /// Iterator of raw daily/observation [`ProjectedFixing`] records for `index_id`.
-    ///
-    /// Computes the canonical `FIXING:{index_id}` series key once and yields one
-    /// fixing entry per element of [`Self::observation_exposures`].
+    /// Raw projections used by the coupon, excluding exact observations.
     ///
     /// # Arguments
     ///
-    /// * `index_id` - Contractual overnight index or forward-curve identifier.
-    pub fn projected_fixings<'a>(
-        &'a self,
+    /// * `index_id` - Contractual overnight benchmark without the fixing namespace.
+    /// * `as_of` - Opening valuation date of this coupon projection.
+    /// * `source` - Identifier of the selected projection curve.
+    pub fn projected_fixings(
+        &self,
         index_id: &str,
-    ) -> impl Iterator<Item = ProjectedFixing> + 'a {
-        let series_id = fixing_series_id(index_id);
-        self.observation_exposures.iter().map(move |observation| {
-            projected_fixing(
-                &series_id,
-                observation.observation_start,
-                observation.projected_rate,
-            )
-        })
+        as_of: Date,
+        source: &str,
+    ) -> Result<Vec<ProjectedFixing>> {
+        self.observation_exposures
+            .iter()
+            .filter(|row| row.projected)
+            .map(|row| {
+                ProjectedFixing::new(
+                    index_id,
+                    row.observation_start,
+                    row.projected_rate,
+                    as_of,
+                    source,
+                )
+            })
+            .collect()
     }
 
     /// Cash coupon from a compounded overnight projection plus an arithmetic spread.
@@ -422,7 +422,7 @@ pub fn project_overnight_coupon(
 ///   `need_observation_exposures` only for individual risk loadings.
 /// * `projected_fixings` - Optional schedule buffer. Appends the raw annualized
 ///   decimal rate for each observation of `input.fixing_id` in accrual order,
-///   including realized rates and repeated cutoff dates. Unchanged on error.
+///   excluding exact observations. Unchanged on error.
 pub fn project_overnight_coupon_daily(
     input: OvernightCouponProjectionInput<'_>,
     mut projected_fixings: Option<&mut Vec<ProjectedFixing>>,
@@ -539,7 +539,11 @@ fn project_coupon(
     let mut factor_second_derivative = 0.0_f64;
     let mut fixing_date = None;
     let mut observation_factors = input.need_observation_exposures.then(Vec::new);
-    let mut export = projected_fixings.map(|rows| (rows, fixing_series_id(input.fixing_id)));
+    let mut export = projected_fixings;
+    let source = match input.curve {
+        OvernightProjectionCurve::Forward(curve) => curve.id().as_str(),
+        OvernightProjectionCurve::Discount(curve) => curve.id().as_str(),
+    };
     let mut date = window_start;
     while date < window_end {
         let next_business_day = date.add_business_days(1, input.fixing_calendar)?;
@@ -676,8 +680,16 @@ fn project_coupon(
                  {compound_factor}"
             )));
         }
-        if let Some((rows, series_id)) = &mut export {
-            rows.push(projected_fixing(series_id, obs_start, rate));
+        if fixing.is_none()
+            && let Some(rows) = &mut export
+        {
+            rows.push(ProjectedFixing::new(
+                input.fixing_id,
+                obs_start,
+                rate,
+                input.as_of,
+                source,
+            )?);
         }
         if let Some(ref mut factors) = observation_factors {
             factors.push((
@@ -722,6 +734,7 @@ fn project_coupon(
                         rate_sensitivity,
                     ),
                 )| OvernightObservationExposure {
+                    projected: rate_sensitivity != 0.0,
                     observation_start,
                     observation_end,
                     projected_rate,

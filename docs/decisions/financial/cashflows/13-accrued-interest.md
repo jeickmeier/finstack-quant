@@ -1,18 +1,20 @@
 # CASHFLOWS-013 — Cash-coupon quotation allocation and ex-coupon boundaries
 
 - Decision status: **Accepted — complete cash-coupon quotation and entitlement-boundary package, 2026-11-09**.
-- Implementation status: **Observed; reconciliation pending**, scoped to `accrual.rs`, original-parent handoffs and actual consumer/host paths.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact/date examples and read-only source/primary/consumer reviews are reported below; they do not qualify complete bond, loan, accounting or exercise methods.
+- Implementation status: **Cash quotation implemented 2026-12-30.** Settlement entitlement belongs to the instrument. Product-specific earning and exercise remain separate.
+- Validation status: **Bounded Rust evidence.** All 17 quotation unit cases and the composite, calendar, boundary, and performance regression panels passed in the cashflows crate run. Further integration and host coverage are listed below without claiming independent product qualification.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice and input domain
 
-The observed implementation reconstructs accrued interest from schedule coupon amounts and accrual metadata, not instrument rate specifications. Its default configuration is Linear, includes PIK, has no ex-coupon rule and no supplied frequency. Interest-like kinds and optional PIK participate; fees do not. ACT/ACT ICMA may require caller frequency. Explicit issue metadata is required whenever coupons exist, even when flow accrual metadata supplies dates. The accepted replacement below selects a narrower, explicit cash-quotation operator using original parent authority.
+The quotation operator allocates a complete cash coupon over its original
+contractual period. Callers assert a native currency and supply the first
+settlement without each coupon, or explicitly choose cum treatment. A quote on
+projected cash remains a forecast at its source snapshot.
 
 ## Accepted decision: original-parent cash quotation and inclusive first-ex dates
 
-Accepted on **2026-11-09** after complete whole-record review. Runtime/caller/host
-reconciliation and independent complete-path qualification remain pending. Inherit accepted
+Accepted on **2026-11-09** after complete whole-record review. This decision inherits
 [001's immutable complete period/context](01-schedule-periods.md#accepted-decision-contractual-periods-calendars-and-day-count-context),
 [005's original-parent cash amount authority](05-coupon-cash-and-pik.md#accepted-decision-parent-coupon-accrual-exact-splits-and-capitalization),
 [007/008's partial-information boundary](08-floating-replay.md#accepted-decision-parent-bound-replay-exact-full-settlement-and-explicit-timing-ownership),
@@ -20,7 +22,7 @@ reconciliation and independent complete-path qualification remain pending. Inher
 and [core012's monetary restoration](../core-conventions/012-money-decimal-precision.md#accepted-decision-monetary-precision-rounding-and-currency-identity).
 The formulas below allocate a supplied full cash coupon for quotation. They do
 not measure actual earned interest, accounting recognition or a termination
-claim. No runtime changes are authorized here.
+claim.
 
 1. **Choose linear cash-coupon quotation as the single generic operator.**
    Allocate each qualified original cash coupon C using its contractual accrual
@@ -231,40 +233,57 @@ importing production functions, checked:
 These are bounded arithmetic/contract examples, not executed production index,
 host, market-settlement or accounting tests.
 
-## Observed period and amount preparation
+## Implementation and evidence
 
-1. Validate schedule and coupon currency against initial notional. Group same-payment rows only when accrual start/end, day count, calendar, nominal reference coupon and termination flag match. Sum cash and PIK separately; use the first positive supplied accrual factor as the bucket's factor.
-2. Use explicit accrual start/end where available; otherwise infer first start from issue and later starts from the preceding bucket's end, with payment date as end. Ignore nonpositive-length periods. This fallback is an assumption for ad hoc schedules, not equivalent to full contractual metadata.
-3. Reconstruct outstanding at each segment start. For related segments sharing payment/day-count/calendar/reference-period identity, remember the earliest coupon start so ex-coupon entitlement covers all segments, including segments not yet begun.
-4. Coupon total `C` includes PIK according to configuration. Skip zero totals. Full fraction `A` is stored positive accrual factor or calculated day count; skip nonpositive `A`. Store opening notional `N` for compounded accrual.
+The [Rust quotation engine](../../../../finstack-quant/cashflows/src/accrual/engine.rs)
+exposes `accrued_interest` and `AccrualIndex::build` with an explicit currency
+and optional first-ex dates. The empty date list elects all-cum treatment.
+The index freezes the source schedule. Builder payments retain their
+[original calculations](../../../../finstack-quant/cashflows/src/builder/coupon_calculation.rs),
+including full periods crossing nominal coupon dates and principal changes.
+Term resets with distinct cash amounts retain their original payment period
+for quotation and their individual observation periods for earned interest.
+A standalone complete cash coupon supplies its own whole clock. A detached
+segment or an incomplete composite cannot supply a whole payment.
+A coupon paid before accrual end is valid in its source schedule and unsupported
+for this quotation.
 
-## Observed active window, day count and ex-coupon logic
+The [bond owner](../../../../finstack-quant/valuations/fixed-income/src/bond/types/construction.rs)
+resolves calendar conventions into inclusive dates for both quotation and
+entitlement. [Statements](../../../../finstack-quant/statements/src/capital_structure/period_flows.rs)
+request instrument-owned earned cash. [Loan exercise](../../../../finstack-quant/valuations/fixed-income/src/term_loan/pricing/call.rs)
+uses balance and observation history. For a clean quote, the
+[fixed-income settlement owner](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/settlement.rs)
+selects current payment periods from the validated ledger with the Rust
+`AccrualIndex::build_for` predicate. This includes early detachment before
+accrual starts and unpaid lagged coupons. Early-paid periods remain unsupported
+through their accrual interval, including on and after early payment.
+A model-only dirty price from entitled cashflows requires no clean conversion.
+The [loan boundary tests](../../../../finstack-quant/valuations/fixed-income/src/term_loan/metrics/irr_helpers.rs)
+cover both payment directions. The [revolver posting case](../../../../finstack-quant/valuations/fixed-income/tests/fixed-income/principal_postings.rs)
+distinguishes a 1.6 coupon, its 1.066666666666667 quote and 1.2 earned at cutoff.
+[Python](../../../../finstack-quant-py/src/bindings/cashflows/accrual.rs) and
+[WASM](../../../../finstack-quant-wasm/src/api/cashflows/accrual.rs) pass
+currency and dates to the same Rust implementation and return its Money.
 
-A coupon is active while `coupon_start <= as_of < payment_date`. Completed accrual can therefore remain fully accrued during a payment lag. If payment precedes accrual end, the active window ends at payment. For each segment, clip elapsed endpoint into its bounds. For ACT/365L use stored full fraction times actual elapsed/full days; otherwise rescale `elapsed = stored_A × daycount_elapsed/daycount_full` when full day count is finite positive. Clamp elapsed into `[0,A]`.
+- [Quotation unit cases](../../../../finstack-quant/cashflows/src/accrual/tests.rs)
+  cover signed cancellation, restoration and underflow, ICMA, the minimum date,
+  early detachment, lagged payment, currency and empty-set behavior.
+- [Composite parent regressions](../../../../finstack-quant/cashflows/tests/cashflows/builder/compiler_regressions.rs)
+  exercise an intra-period draw and a zero-balance prefix.
+- [The independent step-bond ledger](../../../../goldens/data/cashflows/generate_step_bond.py)
+  was regenerated with QuantLib 1.44.1 to include accrual end and first-ex dates.
+  All prior fields for all 480 rows matched exactly. The [Rust consumer](../../../../goldens/rust/tests/cashflows/step_bond.rs)
+  checks 337 eligible quotations and 143 unsupported early settlements alongside
+  all payment, rate and balance targets. This scope does not certify accounting,
+  legal entitlement, full pricing or exercise methodology.
+- The [BUS/252 panel](../../../../finstack-quant/cashflows/tests/e2e_invariants/fixtures/bus252.in)
+  uses 181 independent QuantLib Federal Reserve and weekends-only business-day
+  counts. The calendar bases are 250 and 252. Each declared prefix and endpoint
+  is admitted as its shortest decimal, followed by high-precision division and
+  a single half-even restoration to the monetary range.
 
-Ex-date is payment minus `days_before_coupon`: business days when a calendar ID is supplied, calendar days otherwise; maximum 366 days. Require ex-date strictly after the whole coupon's start. Settlement exactly on ex-date retains entitlement: ex-coupon applies only for `ex_date < as_of < payment_date`. In that interval use `e = elapsed−A ≤ 0`, including future balance segments with zero elapsed. Before ex-coupon, future segments are skipped. This subtracts the entire selected coupon entitlement over the relevant payment, not only the segment active on settlement.
+## Product-specific references
 
-## Observed accrual formulas
-
-- Linear: `AI=C×e/A`.
-- Compounded: require `N>0` (otherwise return zero), set `q=C/N`, require finite `q>-1`. If `|q|<1e-12`, use linear. Otherwise with `f=e/A`, ordinary accrual is `N×expm1(f×ln1p(q))`; ex-coupon accrual for `f<0` is `−N×expm1(−f×ln1p(q))`.
-
-The compounded ex-coupon branch represents negative growth over the remaining fraction. It is not computed as elapsed compound growth minus the full coupon. Aggregate active segments with Neumaier compensation and reject nonfinite coupon totals/formula results/final totals. Coupon-rate fields are not used to recompute `C`.
-
-## Alternatives and limitations
-
-Observed Linear and Compounded are distinct choices; the latter is a fractional growth assumption over an already-known coupon total, not daily overnight replay. Accepted [CASHFLOWS-008](08-floating-replay.md#accepted-decision-parent-bound-replay-exact-full-settlement-and-explicit-timing-ownership) removes its former generic partial monetary method; actual partial payoff remains owner-selected. The observed bucket logic does not compare differing positive factors on otherwise identical rows; the first factor wins. The accepted package removes these inference/default/compounding paths rather than certifying them as universal accrued-interest conventions.
-
-## Evidence
-
-- [accrual.rs](../../../../finstack-quant/cashflows/src/accrual.rs), [contractual accrual helpers](../../../../finstack-quant/cashflows/src/builder/periods.rs).
-- Located hand-formula tests in accrual source: `ex_coupon_negative_ai_linear_value`, `record_date_retains_coupon_and_next_settlement_rebates_interest`, `compounded_accrual_positive_golden`, `compounded_accrual_ex_window_negative_golden`, plus invalid logarithm domain, future-leap denominator, ICMA frequency and coincident-payment identity checks. [compiler_regressions.rs](../../../../finstack-quant/cashflows/tests/cashflows/builder/compiler_regressions.rs) covers forfeiture across principal segments.
 - [UK DMO formulae, fourth edition18December2024](https://www.dmo.gov.uk/media/334d05fo/yldeqns_v4.pdf), sectionTHREE(1)(i), printed17, gives specified standard-period cum/rebate formulas; following pages treat stubs/indexation separately. [DMO About Gilts](https://www.dmo.gov.uk/responsibilities/gilt-market/about-gilts/) identifies its last-cum equality, payment-date reset and final-period restrictions. These support those product clauses, not all original-parent ratios or this library's generic Money profile.
 - [LSE rules effective5February2024](https://docs.londonstockexchange.com/sites/default/files/documents/rules-of-the-london-stock-exchange-effective-5-february-2024.pdf), printed52, rules3110.1–3110.3, distinguishes gilt/non-gilt equality. This is a verified frozen rule version, not a claim about current compliance. The [primary reference entries](../../../REFERENCES.md#uk-dmo-gilt-accrued-interest) record the precise scope. [ICMA](../../../REFERENCES.md#icma-rule-book) and [ISDA2006](../../../REFERENCES.md#isda-2006-definitions) remain general pointers, not page-level certification of generic Compounded or PIK defaults.
-- Actual [bond quote conversion](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/quote_conversions/yield_price.rs), [term-loan exercise claims](../../../../finstack-quant/valuations/fixed-income/src/term_loan/pricing/call.rs) and [statements debt accrual](../../../../finstack-quant/statements/src/capital_structure/period_flows.rs) consume the current index/default configuration. [Python](../../../../finstack-quant-py/src/bindings/cashflows/accrual.rs) and [WASM](../../../../finstack-quant-wasm/src/api/cashflows/accrual.rs) currently infer/wrap currency around float calculations. These are static handoff findings, not executed reproductions.
-- No production tests or independent complete-market accrued-interest benchmark executed; the bounded references above are reported separately.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).

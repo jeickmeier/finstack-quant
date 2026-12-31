@@ -3,7 +3,7 @@
 //! proportional allocation and summation, well below the USD and GBP minor units.
 
 use super::engine::*;
-use crate::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+use crate::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::cashflow::{CashFlow, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::currency::Currency;
@@ -13,54 +13,6 @@ use time::Month;
 
 fn make_date(y: i32, m: u8, d: u8) -> Date {
     Date::from_calendar_date(y, Month::try_from(m).unwrap(), d).unwrap()
-}
-
-#[test]
-fn zero_accrual_factor_is_a_literal_zero_length_accrual() {
-    // Record CORE-CONVENTIONS-015 #9: zero is never "missing, derive it".
-    let start = make_date(2025, 1, 1);
-    let end = make_date(2025, 7, 1);
-    let coupon = CashFlowParams::new(
-        end,
-        None,
-        Money::from((50_i64, Currency::USD)),
-        CFKind::Fixed,
-        0.0,
-        Some(0.1),
-    )
-    .with_accrual(
-        CashFlowAccrual::new(
-            start,
-            end,
-            DayCount::Act360,
-            None,
-            finstack_quant_core::dates::DayCountContextState::new(
-                None,
-                None,
-                None,
-                None,
-                Some(true),
-            )
-            .expect("valid context"),
-        )
-        .expect("valid accrual"),
-    )
-    .build()
-    .expect("valid cashflow");
-    let schedule = CashFlowSchedule::from_flows(
-        vec![coupon],
-        Notional::par(1_000.0, Currency::USD).expect("notional"),
-        DayCount::Act360,
-        CashFlowMeta {
-            issue_date: Some(start),
-            ..Default::default()
-        },
-    )
-    .expect("valid schedule fixture");
-    let accrued =
-        accrued_interest_amount(&schedule, make_date(2025, 4, 1), &AccrualConfig::default())
-            .expect("accrued");
-    assert_eq!(accrued.amount(), 0.0);
 }
 
 fn coupon_row(
@@ -86,21 +38,10 @@ fn coupon_row(
         .expect("valid cashflow")
 }
 
-fn coupon_schedule(
-    flows: Vec<CashFlow>,
-    day_count: DayCount,
-    issue_date: Option<Date>,
-) -> CashFlowSchedule {
-    CashFlowSchedule::from_flows(
-        flows,
-        Notional::par(1_000_000.0, Currency::USD).expect("par amount"),
-        day_count,
-        CashFlowMeta {
-            issue_date,
-            ..Default::default()
-        },
-    )
-    .expect("valid coupon schedule")
+fn coupon_schedule(flows: Vec<CashFlow>, issue_date: Option<Date>) -> CashFlowSchedule {
+    let mut meta = CashFlowMeta::new(crate::builder::CashflowRepresentation::Contractual);
+    meta.issue_date = issue_date;
+    CashFlowSchedule::from_flows(flows, None, meta).expect("standalone original cash coupons")
 }
 
 fn semiannual_schedule(day_count: DayCount, issue_date: Option<Date>) -> CashFlowSchedule {
@@ -113,288 +54,17 @@ fn semiannual_schedule(day_count: DayCount, issue_date: Option<Date>) -> CashFlo
             coupon_row(start, mid, day_count, 0.5, amount),
             coupon_row(mid, end, day_count, 0.5, amount),
         ],
-        day_count,
         issue_date,
     )
-}
-
-#[test]
-fn accrual_window_bounds_preserve_full_scan_order_and_values() {
-    let jan1 = make_date(2025, 1, 1);
-    let may1 = make_date(2025, 5, 1);
-    let jun1 = make_date(2025, 6, 1);
-    let jun28 = make_date(2025, 6, 28);
-    let jul1 = make_date(2025, 7, 1);
-    let aug30 = make_date(2025, 8, 30);
-    let sep1 = make_date(2025, 9, 1);
-    let oct1 = make_date(2025, 10, 1);
-    let dec1 = make_date(2025, 12, 1);
-    let flows = [
-        (
-            may1,
-            jun1,
-            jun1,
-            (may1, jun1),
-            25_000_i64,
-            0.08493150684931507,
-        ),
-        (jan1, jul1, jul1, (jan1, jul1), 25_000, 0.4958904109589041),
-        (jun28, jul1, jul1, (jan1, jul1), 25_000, 0.00821917808219178),
-        // A zero prefix must still set the later segment's whole-coupon start.
-        (jan1, aug30, sep1, (jan1, sep1), 0, 0.6602739726027397),
-        (
-            aug30,
-            sep1,
-            sep1,
-            (jan1, sep1),
-            25_000,
-            0.005479452054794521,
-        ),
-        (oct1, dec1, dec1, (oct1, dec1), 25_000, 0.16712328767123288),
-    ]
-    .into_iter()
-    .map(|(start, end, payment, reference, amount, factor)| {
-        let original = CashFlowAccrual::new(
-            reference.0,
-            reference.1,
-            DayCount::Act365F,
-            None,
-            finstack_quant_core::dates::DayCountContextState::new(
-                None,
-                None,
-                None,
-                Some(reference),
-                Some(false),
-            )
-            .expect("context"),
-        )
-        .expect("original accrual");
-        CashFlowParams::new(
-            payment,
-            None,
-            Money::from((amount, Currency::USD)),
-            CFKind::Fixed,
-            factor,
-            None,
-        )
-        .with_accrual(
-            CashFlowAccrual::new(
-                start,
-                end,
-                DayCount::Act365F,
-                None,
-                finstack_quant_core::dates::DayCountContextState::new(
-                    None,
-                    None,
-                    None,
-                    Some(reference),
-                    Some(false),
-                )
-                .expect("valid context"),
-            )
-            .expect("valid accrual")
-            .with_coupon_period(&original)
-            .expect("coupon parent"),
-        )
-        .build()
-        .expect("valid cashflow")
-    })
-    .collect();
-    let schedule = CashFlowSchedule::from_flows(
-        flows,
-        Notional::par(1_000_000.0, Currency::USD).unwrap(),
-        DayCount::Act365F,
-        CashFlowMeta {
-            issue_date: Some(jan1),
-            maturity: Some(dec1),
-            ..Default::default()
-        },
-    )
-    .expect("valid schedule fixture");
-
-    // Independent ACT/365F ledger. Each row has a cum-coupon and
-    // seven-day ex-coupon quote plus the production candidate window.
-    let quotes = [
-        (
-            make_date(2025, 6, 29),
-            [67863.151672237, 17863.151672237],
-            1..3,
-        ),
-        (jan1, [0.0, 0.0], 0..3),
-        (
-            make_date(2025, 8, 26),
-            [24382.716049382718, -617.283950617284],
-            2..3,
-        ),
-        (jun1, [57247.686606188756; 2], 1..3),
-        (jul1, [18621.399176954732; 2], 2..3),
-        (make_date(2025, 5, 15), [62092.90539673319; 2], 0..3),
-        (sep1, [0.0; 2], 3..3),
-        (make_date(2025, 10, 15), [5737.704918032787; 2], 3..4),
-        (
-            make_date(2025, 6, 29),
-            [67863.151672237, 17863.151672237],
-            1..3,
-        ),
-        (Date::MIN, [0.0; 2], 0..0),
-        (Date::MAX, [0.0; 2], 4..4),
-    ];
-    for (column, cfg) in [AccrualConfig::default(), ex_coupon_cfg(7)]
-        .into_iter()
-        .enumerate()
-    {
-        let index = AccrualIndex::build(&schedule, &cfg).unwrap();
-        assert_eq!(index.period_inputs.len(), 4);
-        assert_eq!(
-            index.suffix_min_coupon_start.len(),
-            index.period_inputs.len()
-        );
-        assert!(
-            index
-                .period_inputs
-                .windows(2)
-                .all(|pair| { pair[0].payment_date <= pair[1].payment_date })
-        );
-        assert!(
-            index
-                .period_inputs
-                .windows(2)
-                .any(|pair| pair[0].accrual.get_start() > pair[1].accrual.get_start())
-        );
-        assert!(
-            index
-                .suffix_min_coupon_start
-                .windows(2)
-                .all(|pair| pair[0] <= pair[1])
-        );
-        assert_eq!(index.suffix_min_coupon_start, [jan1, jan1, jan1, oct1]);
-        assert_eq!(index.period_inputs[2].accrual.get_start(), jan1);
-        for (as_of, expected, range) in &quotes {
-            let actual = index.candidate_range(*as_of, *as_of);
-            assert_eq!(&actual, range);
-            let full = active_periods(
-                &index.period_inputs,
-                index.period_inputs.len(),
-                *as_of,
-                &cfg,
-            )
-            .unwrap();
-            let bounded = active_periods(
-                &index.period_inputs[actual.clone()],
-                actual.len(),
-                *as_of,
-                &cfg,
-            )
-            .unwrap();
-            assert_eq!(full.len(), bounded.len());
-            for ((left, left_elapsed), (right, right_elapsed)) in full.iter().zip(&bounded) {
-                assert!(std::ptr::eq(*left, *right));
-                assert_eq!(left_elapsed.to_bits(), right_elapsed.to_bits());
-            }
-            let indexed = index.accrued_at(*as_of).unwrap();
-            let direct = accrued_interest_amount(&schedule, *as_of, &cfg).unwrap();
-            assert_eq!(direct, indexed);
-            assert!(
-                (indexed.amount() - expected[column]).abs() < 1e-9,
-                "{as_of} {indexed:?}"
-            );
-            assert!((direct.amount() - expected[column]).abs() < 1e-9);
-        }
-    }
-
-    let empty = CashFlowSchedule::from_flows(
-        Vec::new(),
-        schedule.get_notional().clone(),
-        DayCount::Act365F,
-        schedule.get_meta().clone(),
-    )
-    .expect("valid schedule fixture");
-    let index = AccrualIndex::build(&empty, &AccrualConfig::default()).unwrap();
-    assert!(index.period_inputs.is_empty());
-    assert!(index.suffix_min_coupon_start.is_empty());
-    assert_eq!(
-        index.accrued_at(Date::MIN).unwrap().amount().to_bits(),
-        0.0_f64.to_bits()
-    );
-    assert_eq!(
-        index.accrued_at(Date::MAX).unwrap().amount().to_bits(),
-        0.0_f64.to_bits()
-    );
 }
 
 #[test]
 fn original_accrual_dates_are_sufficient_without_an_issue_date() {
     let schedule = semiannual_schedule(DayCount::Thirty360, None);
     assert!(schedule.get_meta().issue_date.is_none());
-    let ai = accrued_interest_amount(&schedule, make_date(2025, 4, 1), &AccrualConfig::default())
+    let ai = accrued_interest(&schedule, make_date(2025, 4, 1), Currency::USD, &[])
         .expect("original clock");
     assert_eq!(ai.amount(), 12_500.0);
-}
-
-#[test]
-fn accrual_index_rejects_unsorted_schedule() {
-    // Deliberately corrupt only this rejection fixture. Caller-supplied
-    // rows are canonicalized on admission and cannot create this state.
-    let mut schedule = semiannual_schedule(DayCount::Thirty360, Some(make_date(2025, 1, 1)));
-    schedule.flows.reverse();
-    AccrualIndex::build(&schedule, &AccrualConfig::default())
-        .expect_err("public accrual entry validates schedule order");
-}
-
-#[test]
-fn same_day_groups_merge_nonadjacent_segments_across_the_inline_limit() {
-    let payment = make_date(2025, 7, 1);
-    let next = make_date(2025, 8, 1);
-    // Distinct signed cash amounts keep the two components of the first
-    // group separated even after canonical amount and accrual-factor ordering.
-    let start = make_date(2025, 1, 1);
-    let day_count = DayCount::Thirty360;
-    let rows = [
-        (start, payment, 0.5, 24999_i64),
-        (start, payment, 0.2, 25000),
-        (start, payment, 0.3, 25000),
-        (start, payment, 0.4, 25000),
-        (start, payment, 0.1, 25000),
-        (start, payment, 0.5, 25001),
-        (make_date(2025, 2, 1), next, 0.5, 25000),
-    ];
-    let flows = rows
-        .into_iter()
-        .map(|(from, to, factor, cash)| {
-            coupon_row(
-                from,
-                to,
-                day_count,
-                factor,
-                Money::from((cash, Currency::USD)),
-            )
-        })
-        .collect();
-    let schedule = coupon_schedule(flows, day_count, None);
-    let cfg = AccrualConfig::default();
-    let index = AccrualIndex::build(&schedule, &cfg).unwrap();
-    let groups: Vec<_> = index
-        .period_inputs
-        .iter()
-        .map(|p| (p.payment_date, p.total_yf, p.coupon_total))
-        .collect();
-    assert_eq!(
-        groups,
-        [
-            (payment, 0.5, 50_000.0),
-            (payment, 0.1, 25_000.0),
-            (payment, 0.2, 25_000.0),
-            (payment, 0.3, 25_000.0),
-            (payment, 0.4, 25_000.0),
-            (next, 0.5, 25_000.0),
-        ]
-    );
-    let as_of = make_date(2025, 4, 1);
-    assert_eq!(
-        index.accrued_at(as_of).unwrap(),
-        accrued_interest_amount(&schedule, as_of, &cfg).unwrap()
-    );
-    assert!((index.accrued_at(as_of).unwrap().amount() - 83333.33333333333).abs() < 1e-9);
 }
 
 #[test]
@@ -459,9 +129,9 @@ fn same_date_distinct_accrual_identities_sum_independently() {
         .build()
         .expect("valid cashflow"),
     ];
-    let schedule = coupon_schedule(flows, DayCount::Thirty360, Some(issue));
+    let schedule = coupon_schedule(flows, Some(issue));
 
-    let accrued = accrued_interest_amount(&schedule, as_of, &AccrualConfig::default())
+    let accrued = accrued_interest(&schedule, as_of, Currency::USD, &[])
         .expect("both legs accrue")
         .amount();
     let expected = 22866.666666666668;
@@ -512,21 +182,24 @@ fn bare_coupon_after_a_known_period_requires_its_own_clock() {
             .build()
             .expect("valid cashflow"),
         ],
-        Notional::par(100.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act360,
+        Some(crate::builder::Opening {
+            opening_date: time::macros::date!(2020 - 01 - 01),
+            balance: finstack_quant_core::money::Money::new(100.0, Currency::USD)
+                .expect("valid notional fixture"),
+            through_date: time::macros::date!(2030 - 12 - 31),
+        }),
         CashFlowMeta {
             issue_date: Some(issue),
-            ..Default::default()
+            ..crate::builder::CashFlowMeta::new(crate::builder::CashflowRepresentation::Contractual)
         },
     )
     .expect("schedule with a bare coupon");
-    let error =
-        accrued_interest_amount(&schedule, make_date(2025, 3, 2), &AccrualConfig::default())
-            .expect_err("bare coupon");
+    let error = accrued_interest(&schedule, make_date(2025, 3, 2), Currency::USD, &[])
+        .expect_err("bare coupon");
     assert!(
         error
             .to_string()
-            .contains("requires its contractual accrual period")
+            .contains("requires its original contractual accrual period")
     );
 }
 
@@ -542,10 +215,10 @@ fn an_ex_date_before_the_coupon_start_detaches_the_whole_coupon() {
             coupon_row(issue, payment, day_count, 0.5, cash),
             coupon_row(later_start, payment, day_count, 0.008333333333333333, cash),
         ],
-        day_count,
         Some(issue),
     );
-    let index = AccrualIndex::build(&schedule, &ex_coupon_cfg(7)).expect("index");
+    let index = AccrualIndex::build(&schedule, Currency::USD, &[Some(make_date(2025, 6, 24)); 2])
+        .expect("index");
     // The ex-date is June 24. Of the 181-day coupon 7, 5 and 2 days remain, and
     // of the 3-day coupon starting June 28 all, all and 2 remain. Before the
     // ex-date the first coupon has 173 days earned and the second none.
@@ -556,21 +229,25 @@ fn an_ex_date_before_the_coupon_start_detaches_the_whole_coupon() {
         (29, -16_942.90976058932),
     ] {
         let as_of = make_date(2025, 6, day);
-        let direct = accrued_interest_amount(&schedule, as_of, &ex_coupon_cfg(7)).expect("direct");
+        let direct = accrued_interest(
+            &schedule,
+            as_of,
+            Currency::USD,
+            &[Some(make_date(2025, 6, 24)); 2],
+        )
+        .expect("direct");
         assert!(
             (direct.amount() - expected).abs() < 1e-9,
             "June {day}: {direct}"
         );
-        assert_eq!(index.accrued_at(as_of).expect("indexed"), direct);
+        assert_eq!(index.get_accrued(as_of).expect("indexed"), direct);
     }
 }
 
 #[test]
 fn issue_date_does_not_replace_the_original_coupon_start() {
     let schedule = semiannual_schedule(DayCount::Thirty360, Some(make_date(2024, 12, 1)));
-    let accrued =
-        accrued_interest_amount(&schedule, make_date(2025, 4, 1), &AccrualConfig::default())
-            .unwrap();
+    let accrued = accrued_interest(&schedule, make_date(2025, 4, 1), Currency::USD, &[]).unwrap();
     // The contractual January 1–July 1 coupon is half earned on April 1.
     assert!((accrued.amount() - 12_500.0).abs() < 1e-9);
 }
@@ -583,23 +260,14 @@ fn ex_coupon_test_schedule() -> CashFlowSchedule {
     semiannual_schedule(DayCount::Thirty360, Some(make_date(2025, 1, 1)))
 }
 
-fn ex_coupon_cfg(days: u32) -> AccrualConfig {
-    AccrualConfig {
-        ex_coupon: Some(ExCouponRule {
-            days_before_coupon: days,
-            calendar_id: None,
-        }),
-    }
-}
-
 #[test]
 fn ex_coupon_negative_ai_linear_value() {
     // The record date is June 24; settlement June 25 trades ex-coupon.
     // AI = −C × (total − elapsed) / total = −25_000 × 6/180.
     let schedule = ex_coupon_test_schedule();
-    let cfg = ex_coupon_cfg(7);
+    let cfg = [Some(make_date(2025, 6, 24)), None];
 
-    let accrued = accrued_interest_amount(&schedule, make_date(2025, 6, 25), &cfg)
+    let accrued = accrued_interest(&schedule, make_date(2025, 6, 25), Currency::USD, &cfg)
         .expect("accrued")
         .amount();
     let expected = -833.3333333333334;
@@ -613,101 +281,21 @@ fn ex_coupon_negative_ai_linear_value() {
 fn ex_date_trades_ex_coupon_and_prior_day_retains_coupon() {
     let schedule = ex_coupon_test_schedule();
     {
-        let cfg = ex_coupon_cfg(7);
-        let cum_cfg = AccrualConfig::default();
+        let cfg = [Some(make_date(2025, 6, 24)), None];
+        let cum_cfg = [];
         let prior = make_date(2025, 6, 23);
         let ex_date = make_date(2025, 6, 24);
-        let actual = accrued_interest_amount(&schedule, prior, &cfg)
+        let actual = accrued_interest(&schedule, prior, Currency::USD, &cfg)
             .expect("cum-coupon AI")
             .amount();
-        let cum = accrued_interest_amount(&schedule, prior, &cum_cfg)
+        let cum = accrued_interest(&schedule, prior, Currency::USD, &cum_cfg)
             .expect("unadjusted cum-coupon AI")
             .amount();
         assert!((actual - cum).abs() < 1e-9);
         assert!((actual - 23888.88888888889).abs() < 1e-9);
-        let ex = accrued_interest_amount(&schedule, ex_date, &cfg).expect("ex-date AI");
+        let ex = accrued_interest(&schedule, ex_date, Currency::USD, &cfg).expect("ex-date AI");
         assert!((ex.amount() - (-972.2222222222222)).abs() < 1e-9);
     }
-}
-
-#[test]
-fn gilt_ex_date_counts_business_days_and_trades_ex_inclusive() {
-    let issue = make_date(2025, 1, 1);
-    let payment = make_date(2025, 7, 1);
-    let rule = ExCouponRule {
-        days_before_coupon: 6,
-        calendar_id: Some("gblo".into()),
-    };
-    let ex_date = rule.ex_date(payment).expect("ex-coupon date");
-    assert_eq!(ex_date, make_date(2025, 6, 23));
-    assert!(
-        !rule
-            .is_ex_coupon(payment, make_date(2025, 6, 20))
-            .expect("prior business day cum-coupon")
-    );
-    assert!(
-        rule.is_ex_coupon(payment, ex_date)
-            .expect("ex-date trades ex-coupon")
-    );
-    assert!(
-        rule.is_ex_coupon(payment, make_date(2025, 6, 24))
-            .expect("next business day")
-    );
-    assert!(
-        !rule
-            .is_ex_coupon(payment, payment)
-            .expect("payment boundary")
-    );
-
-    let schedule = CashFlowSchedule::from_flows(
-        vec![
-            CashFlowParams::new(
-                payment,
-                None,
-                Money::from((25_000_i64, Currency::GBP)),
-                CFKind::Fixed,
-                0.5,
-                Some(0.05),
-            )
-            .with_accrual(
-                CashFlowAccrual::new(
-                    issue,
-                    payment,
-                    DayCount::ActActIsma,
-                    None,
-                    finstack_quant_core::dates::DayCountContextState::new(
-                        None,
-                        Some(Tenor::semi_annual()),
-                        None,
-                        Some((issue, payment)),
-                        Some(false),
-                    )
-                    .expect("valid context"),
-                )
-                .expect("valid accrual"),
-            )
-            .build()
-            .expect("valid cashflow"),
-        ],
-        Notional::par(1_000_000.0, Currency::GBP).expect("notional"),
-        DayCount::ActActIsma,
-        crate::builder::CashFlowMeta {
-            issue_date: Some(issue),
-            ..Default::default()
-        },
-    )
-    .expect("valid schedule fixture");
-    let cfg = AccrualConfig {
-        ex_coupon: Some(rule),
-    };
-    let prior = accrued_interest_amount(&schedule, make_date(2025, 6, 20), &cfg)
-        .expect("AI")
-        .amount();
-    assert!((prior - 23480.662983425413).abs() < 1e-9);
-    let on_ex = accrued_interest_amount(&schedule, ex_date, &cfg)
-        .expect("ex-date AI")
-        .amount();
-    assert!((on_ex - (-1104.9723756906078)).abs() < 1e-9);
 }
 
 #[test]
@@ -715,9 +303,9 @@ fn ex_coupon_boundary_day_before_ex_date_accrues_positively() {
     // 2025-06-23 is one day before the ex-date: normal positive accrual.
     // elapsed = 172/360 (30/360), AI = 25_000 × 172/180.
     let schedule = ex_coupon_test_schedule();
-    let cfg = ex_coupon_cfg(7);
+    let cfg = [Some(make_date(2025, 6, 24)), None];
 
-    let accrued = accrued_interest_amount(&schedule, make_date(2025, 6, 23), &cfg)
+    let accrued = accrued_interest(&schedule, make_date(2025, 6, 23), Currency::USD, &cfg)
         .expect("accrued")
         .amount();
     let expected = 23888.88888888889;
@@ -732,9 +320,9 @@ fn ex_coupon_boundary_day_before_period_end() {
     // 2025-06-30 = period end − 1 day, deep in the ex window:
     // AI = −25_000 × 1/180 (one 30/360 day of remaining stub).
     let schedule = ex_coupon_test_schedule();
-    let cfg = ex_coupon_cfg(7);
+    let cfg = [Some(make_date(2025, 6, 24)), None];
 
-    let accrued = accrued_interest_amount(&schedule, make_date(2025, 6, 30), &cfg)
+    let accrued = accrued_interest(&schedule, make_date(2025, 6, 30), Currency::USD, &cfg)
         .expect("accrued")
         .amount();
     let expected = -138.88888888888889;
@@ -744,163 +332,10 @@ fn ex_coupon_boundary_day_before_period_end() {
     );
 }
 
-// Year-fraction basis consistency (payment lag / BDC-shifted period ends)
-
-/// Accrual clock whose end is not the instrument's termination date.
-fn accrual(start: Date, end: Date, day_count: DayCount) -> CashFlowAccrual {
-    let context = DayCountContextState::new(None, None, None, None, Some(false)).expect("context");
-    CashFlowAccrual::new(start, end, day_count, None, context).expect("valid accrual period")
-}
-
-/// Period reconstructed from payment dates (end = 2025-07-05, e.g. a
-/// payment lag) while the builder accrual factor 0.5 covers the true
-/// accrual period [2025-01-01, 2025-07-01).
-fn lagged_period_inputs() -> PeriodInputs {
-    PeriodInputs {
-        accrual: accrual(
-            make_date(2025, 1, 1),
-            make_date(2025, 7, 5),
-            DayCount::Thirty360,
-        ),
-        payment_date: make_date(2025, 7, 5),
-        coupon_total: 25_000.0,
-        total_yf: 0.5,
-    }
-}
-
-#[test]
-fn elapsed_rescaled_and_clamped_when_exceeding_builder_accrual_factor() {
-    let inputs = lagged_period_inputs();
-    let periods = [inputs.clone()];
-    let cfg = AccrualConfig::default();
-
-    // 2025-07-03: 30/360 elapsed = 182/360 > total_yf = 0.5.
-    // dc_total = 184/360, so elapsed is rescaled to 0.5 × 182/184.
-    let (active, elapsed) = active_periods(&periods, periods.len(), make_date(2025, 7, 3), &cfg)
-        .expect("ok")
-        .into_iter()
-        .next()
-        .expect("active period");
-
-    let expected = 0.4945652173913043;
-    assert!(
-        (elapsed - expected).abs() < 1e-12,
-        "rescaled elapsed: expected {expected}, got {elapsed}"
-    );
-    assert!(
-        elapsed <= inputs.total_yf,
-        "elapsed must not exceed total_yf"
-    );
-
-    let accrued = active.accrue(elapsed).expect("accrued");
-    assert!((accrued - 24728.260869565216).abs() < 1e-9);
-    assert!(
-        accrued <= inputs.coupon_total,
-        "accrued {accrued} must not exceed full coupon {}",
-        inputs.coupon_total
-    );
-}
-
-#[test]
-fn elapsed_rescaled_even_when_raw_day_count_is_below_builder_accrual_factor() {
-    let inputs = PeriodInputs {
-        accrual: accrual(
-            make_date(2025, 1, 1),
-            make_date(2025, 7, 1),
-            DayCount::Act365F,
-        ),
-        payment_date: make_date(2025, 7, 1),
-        coupon_total: 37_500.0,
-        total_yf: 0.75,
-    };
-    let periods = [inputs];
-    let cfg = AccrualConfig::default();
-
-    let (_active, elapsed) = active_periods(&periods, periods.len(), make_date(2025, 4, 1), &cfg)
-        .expect("ok")
-        .into_iter()
-        .next()
-        .expect("active period");
-    let expected = 0.3729281767955801;
-
-    assert!(
-        (elapsed - expected).abs() < 1e-12,
-        "elapsed should be scaled from raw day count to builder accrual factor, got {elapsed}"
-    );
-}
-
-#[test]
-fn ex_window_stub_never_positive_under_payment_lag() {
-    let inputs = lagged_period_inputs();
-    let periods = [inputs];
-    let cfg = ex_coupon_cfg(7); // ex-date 2025-06-28
-
-    let (active, elapsed_yf) = active_periods(&periods, periods.len(), make_date(2025, 7, 3), &cfg)
-        .expect("ok")
-        .into_iter()
-        .next()
-        .expect("active period");
-
-    assert!(
-        elapsed_yf <= 0.0,
-        "ex-window elapsed_yf must be ≤ 0, got {elapsed_yf}"
-    );
-    let accrued = active.accrue(elapsed_yf).expect("accrued");
-    assert!((elapsed_yf - (-0.005434782608695652)).abs() < 1e-12);
-    assert!((accrued - (-271.7391304347826)).abs() < 1e-9);
-    assert!(accrued <= 0.0, "ex-window AI must be ≤ 0, got {accrued}");
-}
-
-// Linear cash coupon quotation
-
-fn coupon_inputs() -> PeriodInputs {
-    PeriodInputs {
-        accrual: accrual(
-            make_date(2025, 1, 1),
-            make_date(2025, 7, 1),
-            DayCount::Thirty360,
-        ),
-        payment_date: make_date(2025, 7, 1),
-        coupon_total: 25_000.0,
-        total_yf: 0.5,
-    }
-}
-
-#[test]
-fn accrual_rejects_non_finite_formula_results() {
-    let inputs = PeriodInputs {
-        coupon_total: f64::MAX,
-        ..coupon_inputs()
-    };
-    assert!(inputs.accrue(1.0).is_err());
-}
-
-#[test]
-fn accrual_index_rejects_non_finite_aggregate() {
-    let inputs = PeriodInputs {
-        coupon_total: f64::MAX,
-        ..coupon_inputs()
-    };
-    let coupon_start = inputs.accrual.get_start();
-    let index = AccrualIndex {
-        period_inputs: vec![inputs; 3],
-        suffix_min_coupon_start: vec![coupon_start; 3],
-        currency: Currency::USD,
-        cfg: AccrualConfig::default(),
-    };
-    let error = index
-        .accrued_at(make_date(2025, 6, 30))
-        .expect_err("finite individual accruals must not produce a non-finite total");
-    assert!(
-        error.to_string().contains("compensated sum overflowed"),
-        "unexpected error: {error}"
-    );
-}
-
 #[test]
 fn act_act_isma_uses_the_frequency_retained_on_its_cash_coupon() {
     let schedule = semiannual_schedule(DayCount::ActActIsma, None);
-    let ai = accrued_interest_amount(&schedule, make_date(2025, 4, 1), &AccrualConfig::default())
+    let ai = accrued_interest(&schedule, make_date(2025, 4, 1), Currency::USD, &[])
         .expect("ICMA original context");
     assert!((ai.amount() - 12430.939226519336).abs() < 1e-9);
 }
@@ -911,7 +346,7 @@ fn direct_and_indexed_accrual_net_complete_coupons_exactly() {
 
     let end = make_date(2025, 7, 15);
     let mid = make_date(2025, 4, 15);
-    let cfg = AccrualConfig::default();
+    let cfg = [];
     let ccy = Currency::USD;
     let max = rust_decimal::Decimal::MAX;
     for (amounts, expected) in [
@@ -924,7 +359,11 @@ fn direct_and_indexed_accrual_net_complete_coupons_exactly() {
             [rust_decimal::Decimal::MIN, dec!(-1), max],
             Some(dec!(-0.5)),
         ),
-        ([max, dec!(1), dec!(0)], None),
+        (
+            [max, dec!(1), dec!(0)],
+            Some(dec!(39614081257132168796771975168)),
+        ),
+        ([max, max, max], None),
     ] {
         let flows = amounts
             .into_iter()
@@ -938,87 +377,237 @@ fn direct_and_indexed_accrual_net_complete_coupons_exactly() {
                 )
             })
             .collect();
-        let schedule = coupon_schedule(flows, DayCount::Thirty360, None);
-        let direct = accrued_interest_amount(&schedule, mid, &cfg);
-        let index = AccrualIndex::build(&schedule, &cfg);
+        let schedule = coupon_schedule(flows, None);
+        let direct = accrued_interest(&schedule, mid, Currency::USD, &cfg);
+        let index = AccrualIndex::build(&schedule, Currency::USD, &cfg);
         let Some(expected) = expected else {
-            // The full coupon must fit even when its midpoint quote would fit.
+            // Only the net requested quote must fit.
             assert!(direct.is_err());
-            assert!(index.is_err());
+            assert!(index.unwrap().get_accrued(mid).is_err());
             continue;
         };
         let direct = direct.expect("direct");
-        let indexed = index.expect("index").accrued_at(mid).expect("indexed");
+        let indexed = index.expect("index").get_accrued(mid).expect("indexed");
         assert_eq!(direct, Money::from_decimal(expected, ccy));
         assert_eq!(indexed, direct);
     }
 }
 
-#[test]
-fn ex_window_longer_than_the_coupon_detaches_it_before_it_starts() {
-    let inputs = PeriodInputs {
-        accrual: accrual(
-            make_date(2025, 1, 1),
-            make_date(2025, 2, 1),
-            DayCount::Act365F,
-        ),
-        payment_date: make_date(2025, 2, 1),
-        coupon_total: 4_166.67,
-        total_yf: 0.08333333333333333,
-    };
-    let periods = [inputs];
-    let cfg = ex_coupon_cfg(45);
-
-    // Forty-five days before February 1 is December 18.
-    let elapsed = |as_of| {
-        active_periods(&periods, periods.len(), as_of, &cfg)
-            .expect("elapsed")
-            .into_iter()
-            .map(|(_, elapsed)| elapsed)
-            .collect::<Vec<_>>()
-    };
-    assert!(elapsed(make_date(2024, 12, 17)).is_empty());
-    for as_of in [make_date(2024, 12, 18), make_date(2025, 1, 1)] {
-        assert_eq!(elapsed(as_of), [-0.08333333333333333]);
-    }
-}
-
-#[test]
-fn accrual_config_rejects_unknown_json_fields() {
-    for removed in [
-        r#"{"frequency":null}"#,
-        r#"{"frequency":{"count":6,"unit":"months"}}"#,
-    ] {
-        let error =
-            serde_json::from_str::<AccrualConfig>(removed).expect_err("the coupon owns frequency");
-        assert!(error.to_string().contains("frequency"));
-    }
-    let err = serde_json::from_str::<AccrualConfig>(r#"{"strict_issue_date":true}"#)
-        .expect_err("unknown top-level accrual field must be rejected");
-    assert!(err.to_string().contains("strict_issue_date"));
-
-    let nested = serde_json::from_str::<AccrualConfig>(
-        r#"{"ex_coupon":{"days_before_coupon":7,"bogus":1}}"#,
+fn period(payment: Date, amount: Money, day_count: DayCount) -> CashFlow {
+    let original = CashFlowAccrual::new(
+        make_date(2025, 1, 10),
+        make_date(2025, 1, 20),
+        day_count,
+        None,
+        DayCountContextState::default(),
     )
-    .expect_err("unknown nested ex-coupon field must be rejected");
-    assert!(nested.to_string().contains("bogus"));
+    .expect("ten-day period");
+    CashFlowParams::new(
+        payment,
+        None,
+        amount,
+        CFKind::Fixed,
+        0.027777777777777776,
+        None,
+    )
+    .with_accrual(original)
+    .build()
+    .expect("cash coupon")
 }
 
 #[test]
-fn ex_coupon_rule_rejects_days_above_366() {
-    let rule = ExCouponRule {
-        days_before_coupon: 367,
-        calendar_id: None,
-    };
-    let err = rule
-        .ex_date(make_date(2025, 7, 1))
-        .expect_err("days_before_coupon > 366 must be rejected");
-    assert!(err.to_string().contains("366"));
+fn inclusive_detachment_carries_until_payment_even_when_it_precedes_accrual() {
+    let cash = Money::from((100_i64, Currency::USD));
+    let pay = make_date(2025, 1, 22);
+    let schedule = coupon_schedule(vec![period(pay, cash, DayCount::Act360)], None);
+    let first_ex = [Some(make_date(2025, 1, 5))];
+    let index = AccrualIndex::build(&schedule, Currency::USD, &first_ex).unwrap();
+    // CASHFLOWS-013 independent references. 4 of 10 days are earned on January 14.
+    for (day, cum, ex) in [
+        (4, 0, 0),
+        (5, 0, -100),
+        (7, 0, -100),
+        (10, 0, -100),
+        (14, 40, -60),
+        (20, 100, 0),
+        (21, 100, 0),
+        (22, 0, 0),
+    ] {
+        let t = make_date(2025, 1, day);
+        let quote = accrued_interest(&schedule, t, Currency::USD, &[Some(pay)]).unwrap();
+        assert!((quote.amount() - f64::from(cum)).abs() < 1e-12);
+        let direct = accrued_interest(&schedule, t, Currency::USD, &first_ex).unwrap();
+        assert_eq!(direct, index.get_accrued(t).unwrap());
+        assert!((direct.amount() - f64::from(ex)).abs() < 1e-12);
+    }
+    let earliest =
+        accrued_interest(&schedule, Date::MIN, Currency::USD, &[Some(Date::MIN)]).unwrap();
+    assert_eq!(earliest, Money::from((-100_i64, Currency::USD)));
+}
 
-    // 366 itself is accepted (one leap year).
-    let rule_ok = ExCouponRule {
-        days_before_coupon: 366,
-        calendar_id: None,
-    };
-    assert!(rule_ok.ex_date(make_date(2025, 7, 1)).is_ok());
+#[test]
+fn complete_admission_precedes_date_shortcuts() {
+    let zero = Money::zero(Currency::USD);
+    let schedule = coupon_schedule(
+        vec![period(make_date(2025, 1, 22), zero, DayCount::Act360)],
+        None,
+    );
+    assert!(accrued_interest(&schedule, Date::MAX, Currency::EUR, &[]).is_err());
+    assert!(accrued_interest(&schedule, Date::MAX, Currency::USD, &[Some(Date::MAX)]).is_err());
+    assert!(AccrualIndex::build(&schedule, Currency::USD, &[None, None]).is_err());
+    let early = coupon_schedule(
+        vec![period(make_date(2025, 1, 19), zero, DayCount::Act360)],
+        None,
+    );
+    assert!(AccrualIndex::build(&early, Currency::USD, &[]).is_err());
+    let empty = coupon_schedule(vec![], None);
+    assert_eq!(
+        accrued_interest(&empty, Date::MIN, Currency::GBP, &[]).unwrap(),
+        Money::zero(Currency::GBP)
+    );
+}
+
+#[test]
+fn quote_restores_only_the_net_entitlement() {
+    use rust_decimal::Decimal;
+    // CASHFLOWS-013: 0.4u alone rounds away, 0.4u + 0.4u restores to u.
+    let unit = Money::from_decimal(Decimal::new(1, 28), Currency::USD);
+    let coupon = period(make_date(2025, 1, 22), unit, DayCount::Act360);
+    let single = coupon_schedule(vec![coupon.clone()], None);
+    let two = coupon_schedule(vec![coupon.clone(), coupon], None);
+    let t = make_date(2025, 1, 14);
+    assert!(accrued_interest(&single, t, Currency::USD, &[]).is_err());
+    assert_eq!(accrued_interest(&two, t, Currency::USD, &[]).unwrap(), unit);
+    let ex = accrued_interest(
+        &single,
+        make_date(2025, 1, 11),
+        Currency::USD,
+        &[Some(Date::MIN)],
+    )
+    .unwrap();
+    assert_eq!(ex, Money::from_decimal(Decimal::new(-1, 28), Currency::USD));
+}
+
+#[test]
+fn zero_measure_requires_zero_cash() {
+    let start = make_date(2024, 2, 28);
+    let end = make_date(2024, 2, 29);
+    for amount in [0_i64, 100] {
+        let clock = CashFlowAccrual::new(
+            start,
+            end,
+            DayCount::Nl365,
+            None,
+            DayCountContextState::default(),
+        )
+        .unwrap();
+        let row = CashFlowParams::new(
+            end,
+            None,
+            Money::from((amount, Currency::USD)),
+            CFKind::Fixed,
+            0.0,
+            None,
+        )
+        .with_accrual(clock)
+        .build()
+        .unwrap();
+        let schedule = coupon_schedule(vec![row], None);
+        let result = accrued_interest(&schedule, start, Currency::USD, &[]);
+        if amount == 0 {
+            assert_eq!(result.unwrap(), Money::zero(Currency::USD));
+        } else {
+            assert!(result.is_err());
+        }
+    }
+}
+
+#[test]
+fn coincident_cash_components_have_separate_entitlements() {
+    let row = period(
+        make_date(2025, 1, 22),
+        Money::from((100_i64, Currency::USD)),
+        DayCount::Act360,
+    );
+    let cash = coupon_schedule(vec![row.clone(), row], None);
+    let dates = [None, Some(make_date(2025, 1, 10))];
+    let index = AccrualIndex::build(&cash, Currency::USD, &dates).expect("two independent parents");
+    assert_eq!(
+        index.get_accrued(make_date(2025, 1, 10)).unwrap(),
+        Money::from((-100_i64, Currency::USD))
+    );
+    assert_eq!(
+        index.get_accrued(make_date(2025, 1, 20)).unwrap(),
+        Money::from((100_i64, Currency::USD))
+    );
+}
+
+#[test]
+fn product_selection_uses_selected_entitlements_and_validates_the_whole_ledger() {
+    let payment = make_date(2025, 1, 22);
+    let first_ex = make_date(2025, 1, 14);
+    let selected = period(
+        payment,
+        Money::from((100_i64, Currency::USD)),
+        DayCount::Act360,
+    );
+    let earlier = period(
+        make_date(2025, 1, 21),
+        Money::from((60_i64, Currency::USD)),
+        DayCount::Act360,
+    );
+    let ledger = coupon_schedule(vec![earlier, selected.clone()], None);
+    let index = AccrualIndex::build_for(
+        &ledger,
+        Currency::USD,
+        &[None, Some(first_ex)],
+        |_, p, _| p == payment,
+    )
+    .expect("one selected coupon");
+    // Four of ten days elapsed, but the buyer forfeits all USD 100 on the first ex date.
+    let expected = -60.0;
+    assert!((index.get_accrued(first_ex).unwrap().amount() - expected).abs() < 1e-12);
+    assert!(
+        AccrualIndex::build_for(&ledger, Currency::USD, &[None], |_, p, _| p == payment).is_err()
+    );
+
+    let foreign = period(
+        make_date(2025, 1, 21),
+        Money::zero(Currency::GBP),
+        DayCount::Act360,
+    );
+    let mixed = coupon_schedule(vec![foreign, selected], None);
+    assert!(AccrualIndex::build_for(&mixed, Currency::USD, &[], |_, p, _| p == payment).is_err());
+}
+
+#[test]
+fn segmented_rows_cannot_stand_in_for_the_original_coupon() {
+    let start = make_date(2025, 1, 10);
+    let end = make_date(2025, 1, 20);
+    let parent = CashFlowAccrual::new(
+        start,
+        end,
+        DayCount::Act360,
+        None,
+        DayCountContextState::default(),
+    )
+    .unwrap();
+    let component = parent
+        .subperiod(start, make_date(2025, 1, 15))
+        .unwrap()
+        .with_coupon_period(&parent)
+        .unwrap();
+    let row = CashFlowParams::new(
+        end,
+        None,
+        Money::from((10_i64, Currency::USD)),
+        CFKind::Fixed,
+        0.013888888888888888,
+        None,
+    )
+    .with_accrual(component)
+    .build()
+    .unwrap();
+    let schedule = coupon_schedule(vec![row], None);
+    assert!(AccrualIndex::build(&schedule, Currency::USD, &[]).is_err());
 }

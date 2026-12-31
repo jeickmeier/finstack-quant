@@ -338,10 +338,10 @@ class AssetPool:
             Trapped excess spread held at closing; unchanged when omitted.
         original_balance : Money, optional
             Original (cut-off) pool balance the cumulative-loss triggers,
-            clean-up call factor and loss curves are stated against; when
-            omitted the engine reconstructs it as the current balance plus
-            the cumulative defaults, prepayments and scheduled amortization.
-            Must be at least the current balance (``ValueError`` at pricing).
+            clean-up call factor and target default curves use. Target curves
+            require an explicit positive amount, which can be below current
+            par after replenishment. Other uses reconstruct omitted balances
+            from current par and cumulative pool tallies.
 
         Returns
         -------

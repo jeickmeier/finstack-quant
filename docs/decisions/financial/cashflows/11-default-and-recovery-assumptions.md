@@ -1,8 +1,8 @@
 # CASHFLOWS-011 — Default curves, original-balance loss targets and recovery severity
 
 - Decision status: **Accepted — complete default-target, capacity and recovery-authority package, 2026-11-09**.
-- Implementation status: **Observed; reconciliation pending**, scoped to default/recovery assumptions and actual consumer/host handoffs.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact/high-precision examples and read-only primary-source/consumer reviews are reported below; these do not qualify an asset default/recovery engine.
+- Implementation status: **Implemented** in the Rust assumption models, structured-credit consumers and Python and WASM bindings.
+- Validation status: **Focused Rust model, pool curve and recovery tests passed** for the cases below. Host fixtures are identified separately. No claim of collateral-specific calibration or full SDA qualification.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice and domain
@@ -11,14 +11,13 @@ Default assumptions return a monthly default rate using either annual conditiona
 
 ## Accepted decision: explicit default targets, strict capacity and one recovery authority
 
-Accepted on **2026-11-09** after complete whole-record review. Runtime/caller/host
-reconciliation and independent complete-path qualification remain pending. Inherit accepted
+Accepted on **2026-11-09** after complete whole-record review. Inherit accepted
 [010's checked survival conversion and model-clock boundaries](10-prepayment-and-mortality.md#accepted-decision-checked-monthly-mortality-explicit-model-clocks-and-benchmark-boundaries).
 The [SIFMA-hosted chapter SF](https://www.sifma.org/wp-content/uploads/2017/08/chsf.pdf)
 provides the SDA age-profile reference; this package does not implement its full
 mortgage cashflow methodology or attribute bespoke target/allocation rules to it.
 All assumptions remain binary64 model inputs, distinct from Money/principal
-posting. No runtime changes are authorized here.
+posting.
 
 1. **Separate conditional rates from original-reference targets.** Keep
    explicit Constant, renamed SdaAge, annual-CDR Vector, CumulativeLoss and Timing
@@ -239,7 +238,7 @@ importing production functions, checked:
   terminal F0.24. Weights[MAX,MAX] still define equal shares despite an
   overflowing ordinary sum. Weights[eta,1], T1, S=eta give month1 MDR near1/12
   even though its original-reference increment cannot be restored to binary64.
-- Primary recovery input1e-17 gives a recovery view rounded1; core012-compatible
+- Primary severity input1e-17 gives a recovery view rounded1; core012-compatible
   admitted Decimal severity1e-17 and Money par1e17 retain loss1. A10% loss target with reference severity50% implies
   gross defaults20%; actual recovery80% would instead realize4% net loss.
 - Calendar clamping is not invertible:31March2025 minus1M is28February, whose
@@ -252,38 +251,118 @@ For example, exact target Δ=1/12 exceeds supplied S=binary64(1/12), so the stri
 model check rejects that boundary even when actual eligible Money1/reference12
 would fit exactly. This is a disclosed ratio-representation limit.
 
-These bounded checks support the accepted distinctions; they are not executed
-production allocation/queue tests, complete asset cashflows or vendor comparisons.
+## Implementation and evidence
 
-## Observed default algorithms
+The [default model](../../../../finstack-quant/cashflows/src/builder/specs/default.rs)
+and [recovery model](../../../../finstack-quant/cashflows/src/builder/specs/recovery.rs)
+validate complete inputs before construction or restoration. Monthly queries use the
+validated data and cached exact timing total. Conditional CDR curves require
+`mdr(month, None)`. Target curves require `mdr(month, Some(available_fraction))`.
+Only `get_target` accepts endpoint zero.
 
-1. **Constant/Vector:** read annual decimal CDR and convert using [CASHFLOWS-010](10-prepayment-and-mortality.md). Vector month zero/one selects its first entry and tail months hold the last value. Checked conversion requires finite CDR in `[0,1]`.
-2. **SDA:** base annual CDR is `0.006×m/30` for `m≤30`; `0.006` through month 60; linear decline `0.006−(m−60)/60×(0.006−0.0003)` through month 120; `0.0003` thereafter. Multiply by nonnegative finite speed. Derived annual CDR over one errors. Month zero yields zero.
-3. **CumulativeLoss:** supplied monthly cumulative **net loss percentages of original principal**, not decimals, imply cumulative defaults `F(m)=loss_pct(m)/100/severity`, with `F(0)=0`. Severity must be finite in `(0,1]`; the curve must be nondecreasing and nonnegative under whole-spec validation. `F` may exceed one, intentionally allowing par build above original balance. Tail cumulative targets hold constant.
-4. **Timing:** total cumulative default rate is a decimal in `[0,1]`; annual timing entries are nonnegative percentages summing to 100 within `1e-6`. Each year's default share accrues linearly over its twelve months. `F(m)=clamp(total_default_rate×Σ annual_pct[y]/100×clamp(m−12y,0,12)/12,0,1)`.
-5. For either original-balance model, use `m=max(seasoning_month,1)`, `ΔF=max(F(m)−F(m−1),0)`. Conditional MDR is `clamp(ΔF/S,0,1)`, where default `S=1−F(m−1)` or explicit `mdr_with_survival` receives actual surviving balance/original balance. If `S≤f64::EPSILON`, return zero. Explicit `S` must be finite nonnegative but may exceed one. Capping at one limits defaults to available collateral.
+- [Rust curve tests](../../../../finstack-quant/cashflows/tests/cashflows/builder/curve_shapes.rs)
+  cover a direct increment hidden by rounded cumulative views, extreme scales,
+  strict represented capacity, replenishment, SDA peak survival and retained
+  primary severity. [Boundary tests](../../../../finstack-quant/cashflows/tests/e2e_invariants/tier2_boundaries/credit_rates.rs)
+  check relative-weight normalization, invalid future entries and the terminal
+  target. These tests and the recovery unknown-field test passed in the
+  cashflows integration run. That result covers the model cases only.
+- [Structured-credit allocation](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/pool_flow_source.rs)
+  requires a positive, explicit [original balance](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pool/asset_pool.rs)
+  for targets. It sizes successive increments on remaining eligible capacity.
+  Delinquency eligibility excludes occupied buckets and scales by charge-off
+  probability. The model rejects demand beyond available capacity. Target curves
+  cannot supply conditional stochastic default shocks.
+- [Recovery processing](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/recovery.rs)
+  admits the selected primary through the core Decimal conversion before
+  multiplication. Vector proceeds subtract the admitted loss from defaulted par.
+  The queue takes dated receipt amounts, including direct workout dates, and
+  checks sums before releasing claims. The [pool tests](../../../../finstack-quant/valuations/structured-credit/tests/structured_credit/unit/curve_shape_tests.rs)
+  exercise missing reference, replenishment, capacity and excessive lag.
+  All 853 executed structured-credit tests passed in the shared Rust run,
+  including first-period target allocation, queue atomicity, primary-severity
+  allocation and all eight pool curve cases.
+- [Python tests](../../../../finstack-quant-py/tests/test_cashflows_typed.py),
+  [WASM tests](../../../../finstack-quant-wasm/tests/facade/cashflows_parity.test.mjs)
+  and the [binding ledger](../../../../finstack-quant-py/parity_contract.toml)
+  cover explicit None/null, strict restoration, validated factories and
+  default-vintage views. The [independent reference table](../../../../goldens/data/cashflows/cashflows_independent.json)
+  supplies fixed monthly rates for both hosts. These references do not establish
+  a contractual default date, collateral suitability or vendor calibration.
+- The [benchmark wire calculation](10-prepayment-and-mortality.md#benchmark-rates-on-the-wire)
+  records the §7 scaling order and independent Decimal verification of the
+  150% SDA monthly default rates at months 1 and 31.
 
-`cumulative_default_fraction` validates the complete target model before returning `Some(F)` for original-balance variants; conditional variants return `None` without full validation. `mdr` directly evaluates the requested branch and does not call full `validate`: decreasing loss targets can be locally floored to zero or malformed future timing can escape a single local request. Callers needing a whole-curve guarantee must validate first.
+### Independent recovery ledger for the host agreement fixture
 
-## Observed recovery algorithm and controls
+The [valuation parity fixture](../../../../finstack-quant-wasm/tests/facade/valuations_parity.json)
+checks exact Money strings shared by Python and WASM. The calculation below
+isolates §15 in its `structured` CLO. Previously each asset's binary64 default
+was multiplied by binary64 0.4 before admission to Money. For the first
+cohort this booked USD 201517.74429247846. The approved order admits par
+and the primary rate separately. USD 503794.3607311961 at 40% yields exactly
+USD 201517.74429247844. The USD 0.00000000002 difference reaches A on
+1 April 2025.
 
-`RecoveryModelSpec {rate,recovery_lag,severity_vector}` has no automatic product default. Without a nonempty vector, `recovery_rate(month)=clamp(rate,0,1)`. With a vector it selects the same first-entry/tail-hold month convention and returns `clamp(1-severity,0,1)`. If selected vector lookup fails, the infallible method substitutes severity `1-rate`, silently reverting to base recovery. `validate` instead requires finite base rate in `[0,1]`, nonempty optional vector and all severities in `[0,1]`. Thus validation and direct evaluation have materially different invalid-input behavior; NaN base rate can remain NaN through the direct clamp path.
+An offline Python calculation used only `datetime`, `math` and 65-digit
+`decimal.Decimal`. It took these contract inputs directly, without loading
+engine results. The separate [60-digit survival check](../../../../finstack-quant-py/tests/test_valuations_wasm_parity.py)
+bounds the model error on pool balances, defaults and prepayments.
 
-`recovery_lag` is an unsigned month count stored for consumers. This file does not calculate a recovery cash date, discounted recovery value or outstanding-default balance. Recovery estimation in reporting PV is separately specified in [CASHFLOWS-015](15-credit-adjusted-pv.md).
+- Ten identical USD 10m bullet assets pay 8% ACT/360 from 1 January 2024.
+  Quarterly accrual dates are unadjusted. For annual decimal rates 0.02 and
+  0.10, the independent binary64 conversion `-expm1(log1p(-rate) / 4)` gives
+  quarterly default fraction `d = 0.005037943607311961` and prepayment
+  fraction `p = 0.025996253574703237`.
+- Let `M(x)` admit the shortest round-trip decimal of binary64 `x`.
+  With one asset opening at `b`, set `u = b - b*d` and `v = u - u*p`.
+  Carry `v` to the next quarter. The ten assets post defaults `10 M(b*d)`,
+  principal `10 [M(u) − M(v)]` and interest `10 M(b*0.08*t*(1-d/2))`
+  for `t = actual days / 360`. Bracketed differences and the sums of posted
+  amounts use Decimal. Multiply each posted default cohort by decimal 0.4.
+- Release on the first payment at least twelve months after the default
+  payment. Quarters 5–15 collect recoveries from quarters 1–11. The payment
+  on 4 January 2027 has its anniversary after the 3 January 2028 call, so
+  quarters 12–16 are still pending at redemption.
+- Total available adds interest, principal and released recoveries. A receives
+  all principal and released recoveries. This is the principal allocation,
+  payment and detail amount, with its negative recorded as principal delta.
+  Opening A starts at USD 60m, equals the requested principal and rolls
+  forward at the shortfall after payment. A cash adds coupon
+  `M(float(opening A)*0.05*t)`. The table excludes the separate call payment.
 
-## Rationale, alternatives and limitations
+| Quarter | Recovery | Total available | A principal | A cash | A shortfall |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 0 | 4603656.892982978 | 2586528.59151926 | 3344861.9248525933 | 57413471.40848074 |
+| 2 | 0 | 4461389.027376255 | 2506596.50478901 | 3232238.9906461971 | 54906874.90369173 |
+| 3 | 0 | 4344335.0952036476 | 2429134.5776812 | 3130722.4236728166 | 52477740.32601053 |
+| 4 | 0 | 4210081.1106339126 | 2354066.47428608 | 3024615.3784517702 | 50123673.85172445 |
+| 5 | 201517.74429247844 | 4242392.49575081924 | 2482835.96201246844 | 3109381.88515902414 | 47640837.88971198156 |
+| 6 | 195290.1951877506 | 4130235.3173336009 | 2406108.3124116506 | 3008235.5690732882 | 45234729.57730033096 |
+| 7 | 189255.09746236888 | 4020958.65143199768 | 2331751.79497719888 | 2909751.11735381428 | 42902977.78232313208 |
+| 8 | 183406.503747185344 | 3896698.043326293144 | 2259693.134067505344 | 2807897.850174967544 | 40643284.648255626736 |
+| 9 | 177738.65046596596 | 3741790.18125221156 | 2189861.31849498596 | 2697902.37659818129 | 38453423.329760640776 |
+| 10 | 172245.952155596024 | 3642867.549888236024 | 2122187.531547076024 | 2608196.076409328564 | 36331235.798213564752 |
+| 11 | 166922.99596180932 | 3546485.53056302182 | 2056605.08316988932 | 2520837.54059150708 | 34274630.715043675432 |
+| 12 | 161764.53630501744 | 3436887.67421378814 | 1993049.34424753744 | 2431002.95893976224 | 32281581.370796137992 |
+| 13 | 156765.489710982 | 3300258.9398644498 | 1931457.682912577 | 2334977.4500475287 | 30350123.687883560992 |
+| 14 | 151920.929801235704 | 3213009.179001428704 | 1871769.402824525704 | 2255361.243879720664 | 28478354.285059035288 |
+| 15 | 147226.082438315816 | 3128000.237956578816 | 1813925.683355835816 | 2177815.765887145676 | 26664428.601703199472 |
+| 16 | 0 | 2888658.6076355336 | 1615193.2006053 | 1955905.3438492853 | 25049235.401097899472 |
 
-Source comments identify SDA's ramp/plateau/decline and explain survival-aware original-balance default allocation. No approval evidence for these collateral assumptions was located. Conditional CDR and cumulative-loss/timing models are implemented alternatives, with different behavior after prepayment, amortization or par build. Hazard-curve calibration, empirical severity calibration and loss given default correlated with default timing are not supplied here.
+At the call, the ten binary64 sale amounts at 99% of remaining par sum in
+asset order to 59911409.227823995. The pending claims have value
+670631.6628819404 in model units. The last collateral interest less A and
+B coupons leaves 396086.59711958170, with B paying 7% ACT/360 on USD 30m.
+Adding those three binary64 proceeds and applying `M` gives USD
+60978127.48782552. The separate redemption pays A 25049235.401097899472,
+B 30000000 and equity 5928892.086727620528.
 
-## Evidence
+The §15 change affected 36 tranche payment fields, 11 accrual openings,
+16 recovery fields, eight totals available, eight allocations, 11 principal
+requests, eight principal payments, 12 shortfalls and two redemptions.
+The input deal, tolerances and independent financial goldens are unchanged.
 
-- [default.rs](../../../../finstack-quant/cashflows/src/builder/specs/default.rs), [recovery.rs](../../../../finstack-quant/cashflows/src/builder/specs/recovery.rs), [shared vector validation](../../../../finstack-quant/cashflows/src/builder/specs/mod.rs).
-- Inspected default unit test `cumulative_loss_preserves_defaults_after_par_build` explicitly expects cumulative defaults 1.4 for 70% net loss at 50% severity, with available-balance clipping. Inspected SDA landmark expectations in [credit_models.rs](../../../../finstack-quant/cashflows/tests/cashflows/builder/credit_models.rs); several derive the annual rate via the production inverse conversion. Located whole-curve validation and nonfinite-implied-default tests in default source.
+## Source scope
+
 - [SIFMA-hosted chapter SF](https://www.sifma.org/wp-content/uploads/2017/08/chsf.pdf), sectionC.4, printedSF20–22, supplies the SDA profile and final liquidation-window condition; C.5 states collateral applicability. Relevant pages are dated02/01/99 without asserting a uniform PDF edition. These clauses do not certify this library's original-reference target, capacity or recovery-input operators. The existing [reference entry](../../../REFERENCES.md#sifma-mbs-standard-formulas) identifies the precise support. [Fabozzi](../../../REFERENCES.md#fabozzi-fixed-income-handbook) remains a general pointer, not verified page-level authority for bespoke loss/timing assumptions.
-- [Structured-credit default source](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/pool_flow_source.rs) supplies inferred/current original-balance context and aggregates monthly rates. [Pool reference balance](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/pool.rs) reconstructs/restricts original balance in ways requiring par-build reconciliation. [Recovery pool flows](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/pool_flows.rs), [instrument flows](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows.rs) and [queue release](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/recovery.rs) own workout stamping, lag handling and release behavior. These are static consumer findings, not executed pricing reproductions.
-- Existing [Python default](../../../../finstack-quant-py/src/bindings/cashflows/builder/specs/default.rs) and [recovery](../../../../finstack-quant-py/src/bindings/cashflows/builder/specs/recovery.rs) factories/restored inputs validate. [WASM specs](../../../../finstack-quant-wasm/src/api/cashflows/specs.rs) and the [parity ledger](../../../../finstack-quant-py/parity_contract.toml) expose the corresponding operations and constructor exclusions. No production tests executed.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).

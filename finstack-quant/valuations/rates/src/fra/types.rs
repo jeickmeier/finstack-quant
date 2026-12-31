@@ -4,7 +4,7 @@ use finstack_quant_cashflows::builder::{
     CashFlowMeta, CashFlowSchedule, CashflowRepresentation, rate_publication_date, term_reset_date,
 };
 use finstack_quant_cashflows::fixings::ProjectedFixing;
-use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows};
+
 use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount};
@@ -432,18 +432,17 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ForwardRateAgreement {
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        let mut meta = CashFlowMeta {
-            representation: CashflowRepresentation::NoResidual,
-            ..Default::default()
-        };
+        let mut meta = CashFlowMeta::new(CashflowRepresentation::NoResidual);
         let mut flows = Vec::new();
         if let Some(cash) = self.settlement(curves, as_of)? {
             meta.representation = if cash.projected {
-                meta.projected_fixings.push(ProjectedFixing {
-                    series_id: fixing_series_id(self.forward_curve_id.as_str()),
-                    date: cash.fixing_date,
-                    value: Some(cash.rate),
-                });
+                meta.projected_fixings.push(ProjectedFixing::new(
+                    self.forward_curve_id.as_str(),
+                    cash.fixing_date,
+                    cash.rate,
+                    as_of,
+                    self.forward_curve_id.as_str(),
+                )?);
                 CashflowRepresentation::Projected
             } else {
                 CashflowRepresentation::Contractual
@@ -469,14 +468,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ForwardRateAgreement {
                 .build()?,
             );
         }
-        schedule_from_classified_flows(
-            flows,
-            self.day_count,
-            ScheduleBuildOpts {
-                notional_hint: self.notional()?,
-                meta,
-            },
-        )
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(flows, None, meta)
     }
 }
 

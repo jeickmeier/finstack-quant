@@ -144,7 +144,9 @@ test('rateTable and overnight fixings match Python', () => {
       index_id: 'USD-SOFR',
       forward_curve_id: 'USD-SOFR',
       spread_bp: '0',
-      reset_frequency: { count: 3, unit: 'months' },
+      gearing: '1',
+      gearing_includes_spread: true,
+      overnight_index_constraints: 'daily',
       reset_lag_days: 0,
       fixing_calendar_id: 'sofr',
       compounding: { compounded_in_arrears: { lookback_days: 0 } },
@@ -156,6 +158,8 @@ test('rateTable and overnight fixings match Python', () => {
     '2025-01-14'
   );
   assert.deepEqual([...column(table, 'weight_days')], [1, 1, 1, 1, 3]);
+  assert.deepEqual([...column(table, 'raw_rate')], [0.039, 0.0405, 0.042, 0.0435, 0.045]);
+  assert.ok(Math.abs(column(table, 'raw_growth').at(-1) - 0.0008335839765070544) < 1e-15);
   assert.ok(Math.abs(column(table, 'accrued_return').at(-1) - 0.0008335839765070544) < 1e-15);
 });
 

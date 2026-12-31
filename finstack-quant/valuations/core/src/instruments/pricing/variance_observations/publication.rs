@@ -1,9 +1,9 @@
 //! Publication and settlement evidence for variance contracts.
 
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
-use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows};
+
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams, SettlementSource};
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::scalars::SeriesAuthority;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
@@ -189,14 +189,12 @@ impl VariancePayment {
 /// # Arguments
 ///
 /// * `cash` - Actual payment date and signed currency amount, absent only after discharge.
-/// * `day_count` - Contract day count retained on the exported cashflow schedule.
 /// * `publication` - Official fixing identity and publication cutoff supporting settlement.
 /// * `id` - Contract identifier recorded on the settlement.
-/// * `currency` - Contractual settlement currency retained even after discharge.
+/// * `currency` - Contractual settlement currency required for an outstanding payment.
 /// * `as_of` - Effective information date at which the observations were admitted.
 pub fn variance_cashflow_schedule(
     cash: Option<(Date, Money)>,
-    day_count: DayCount,
     publication: &VariancePublication,
     id: &str,
     currency: finstack_quant_core::currency::Currency,
@@ -221,16 +219,14 @@ pub fn variance_cashflow_schedule(
         }
         None => (Vec::new(), CashflowRepresentation::NoResidual),
     };
-    schedule_from_classified_flows(
+    finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
         flows,
-        day_count,
-        ScheduleBuildOpts {
-            notional_hint: Some(Money::from((0_i64, currency))),
-            meta: CashFlowMeta {
-                untracked_principal: true,
-                representation,
-                ..Default::default()
-            },
+        None,
+        CashFlowMeta {
+            representation,
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
 }
@@ -306,7 +302,6 @@ mod tests {
         let publication = VariancePublication::released(date!(2025 - 01 - 08));
         let schedule = variance_cashflow_schedule(
             Some((date!(2025 - 01 - 10), Money::from((-29_i64, Currency::EUR)))),
-            DayCount::Act365F,
             &publication,
             "EUR-SWAP",
             Currency::EUR,
@@ -326,14 +321,13 @@ mod tests {
         assert!(serde_json::from_value::<CashFlowSchedule>(wire).is_err());
         let discharged = variance_cashflow_schedule(
             None,
-            DayCount::Act365F,
             &publication,
             "EUR-SWAP",
             Currency::EUR,
             date!(2025 - 01 - 08),
         )?;
         assert!(discharged.get_flows().is_empty());
-        assert_eq!(discharged.get_notional().initial.currency(), Currency::EUR);
+        assert!(discharged.get_opening().is_none());
         assert_eq!(
             discharged.get_meta().representation,
             CashflowRepresentation::NoResidual

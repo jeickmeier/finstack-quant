@@ -40,7 +40,9 @@ fn rmbs_instrument() -> StructuredCredit {
         100.0,
         TrancheSeniority::Senior,
         Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.04 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(4, 2),
+        },
         Date::from_calendar_date(2030, Month::January, 1).unwrap(),
     )
     .unwrap();

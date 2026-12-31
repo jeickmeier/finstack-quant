@@ -168,26 +168,24 @@ impl CdsTranchePricer {
     ) -> Result<CashFlowSchedule> {
         tranche.validate()?;
         if as_of >= tranche.maturity {
-            return finstack_quant_cashflows::schedule_from_classified_flows(
+            return finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
                 Vec::new(),
-                tranche.day_count,
-                finstack_quant_cashflows::ScheduleBuildOpts {
-                    notional_hint: Some(tranche.notional),
-                    meta: CashFlowMeta {
-                        overnight_coupons: Vec::new(),
-                        untracked_principal: false,
-                        projected_fixings: Vec::new(),
-                        representation:
-                            finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                        calendar_ids: tranche
-                            .calendar_id
-                            .iter()
-                            .map(ToString::to_string)
-                            .collect(),
-                        commitment: None,
-                        issue_date: tranche.contractual_start_date(as_of),
-                        maturity: Some(tranche.maturity),
-                    },
+                None,
+                CashFlowMeta {
+                    coupon_calculations: Vec::new(),
+                    retained_fixings: None,
+                    overnight_coupons: Vec::new(),
+                    projected_fixings: Vec::new(),
+                    representation:
+                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                    calendar_ids: tranche
+                        .calendar_id
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect(),
+                    commitment: None,
+                    issue_date: tranche.contractual_start_date(as_of),
+                    maturity: Some(tranche.maturity),
                 },
             );
         }
@@ -203,26 +201,24 @@ impl CdsTranchePricer {
             .map(|row| row.cashflow)
             .collect();
 
-        finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            tranche.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(tranche.notional),
-                meta: CashFlowMeta {
-                    overnight_coupons: Vec::new(),
-                    untracked_principal: false,
-                    projected_fixings: Vec::new(),
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                    calendar_ids: tranche
-                        .calendar_id
-                        .iter()
-                        .map(ToString::to_string)
-                        .collect(),
-                    commitment: None,
-                    issue_date: tranche.contractual_start_date(as_of),
-                    maturity: Some(tranche.maturity),
-                },
+            None,
+            CashFlowMeta {
+                coupon_calculations: Vec::new(),
+                retained_fixings: None,
+                overnight_coupons: Vec::new(),
+                projected_fixings: Vec::new(),
+                representation:
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                calendar_ids: tranche
+                    .calendar_id
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect(),
+                commitment: None,
+                issue_date: tranche.contractual_start_date(as_of),
+                maturity: Some(tranche.maturity),
             },
         )
     }
@@ -370,29 +366,32 @@ impl CdsTranchePricer {
         let periods: Vec<_> = self
             .generate_coupon_periods(tranche, as_of)?
             .into_iter()
-            .filter(|period| period.payment_date >= as_of)
+            .filter(|period| period.get_payment_date() >= as_of)
             .collect();
         let future_dates: Vec<_> = periods
             .iter()
-            .map(|p| p.accrual_end)
+            .map(|p| p.get_accrual_end())
             .filter(|date| *date > as_of)
             .collect();
         let losses = self.prepare_el_wd_curve(tranche, index_data_arc.as_ref(), &future_dates)?;
-        let known_count = periods.iter().filter(|p| p.accrual_end <= as_of).count();
+        let known_count = periods
+            .iter()
+            .filter(|p| p.get_accrual_end() <= as_of)
+            .count();
         let mut timing = Vec::with_capacity(periods.len());
         for period in &periods {
-            let period_start = period.accrual_start;
-            let protection_start = period_start.max(as_of).min(period.accrual_end);
+            let period_start = period.get_accrual_start();
+            let protection_start = period_start.max(as_of).min(period.get_accrual_end());
             let remaining_accrual = tranche.day_count.year_fraction(
                 protection_start,
-                period.accrual_end,
+                period.get_accrual_end(),
                 finstack_quant_core::dates::DayCountContext::default(),
             )?;
 
             let default_fraction = self.within_period_default_fraction(
                 index_data_arc.as_ref(),
                 protection_start,
-                period.accrual_end,
+                period.get_accrual_end(),
             )?;
 
             timing.push(PeriodTiming {

@@ -102,6 +102,8 @@ fn aggregate_full_cashflows_returns_a_structured_object_for_an_empty_portfolio()
         let result = aggregate_full_cashflows(
             &JsPortfolio::from_spec(JsValue::from(&spec)).expect("portfolio"),
             &JsMarketContext::from_json(JsValue::from(&market)).expect("market"),
+            JsValue::from_str("2024-01-15"),
+            JsValue::TRUE,
             None,
         )
         .unwrap();

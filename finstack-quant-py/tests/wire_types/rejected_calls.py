@@ -149,7 +149,7 @@ def call_with_a_misspelt_deal_credit_model_key() -> None:
 
 def call_with_a_facility_credit_model_key_that_does_not_exist() -> None:
     AssetBackedFacility.builder().credit_model({
-        "recovery_spec": {"rate": 0.4, "recovery_lag": 12},
+        "recovery_spec": {"curve": "constant", "rate": 0.4, "lag_months": 12},
         "loss_severity": 0.6,
     })
 

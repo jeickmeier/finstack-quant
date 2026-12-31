@@ -379,7 +379,7 @@
       "CashFlowBuilder",
       "CashFlowSchedule",
       "absToSmm",
-      "accruedInterestAmount",
+      "accruedInterest",
       "aggregateByPeriod",
       "amortizationSpecPercentOfOriginalPerPeriod",
       "amortizationSpecPercentOfRemainingPerPeriod",
@@ -391,18 +391,17 @@
       "couponTypeGetPikFraction",
       "couponTypeSplit",
       "defaultModelSpecConstantCdr",
-      "defaultModelSpecCumulativeDefaultFraction",
       "defaultModelSpecCumulativeLoss",
+      "defaultModelSpecGetTarget",
       "defaultModelSpecMdr",
-      "defaultModelSpecMdrWithSurvival",
-      "defaultModelSpecSda",
+      "defaultModelSpecSdaAge",
       "defaultModelSpecTiming",
       "defaultModelSpecValidate",
       "defaultModelSpecVector",
-      "exCouponRuleExDate",
-      "exCouponRuleIsExCoupon",
+      "feeBaseUndrawn",
       "feeSpecGetAccrualBasis",
       "feeSpecGetStub",
+      "feeSpecPeriodicBp",
       "floatingLegCompoundingIsOvernight",
       "floatingRateSpecOvernightFixings",
       "floatingRateSpecValidate",
@@ -410,21 +409,22 @@
       "mergeCashflowSchedules",
       "monthlyToAnnual",
       "notionalNew",
-      "notionalPar",
       "notionalValidate",
       "periodAggregationGetAmount",
       "periodAggregationGetPeriod",
       "prepaymentModelSpecAbs",
-      "prepaymentModelSpecCmbsWithLockout",
       "prepaymentModelSpecConstantCpr",
+      "prepaymentModelSpecLockout",
       "prepaymentModelSpecPsa",
       "prepaymentModelSpecSmm",
       "prepaymentModelSpecValidate",
       "prepaymentModelSpecVector",
-      "recoveryModelSpecRecoveryRate",
+      "recoveryModelSpecConstant",
+      "recoveryModelSpecGetLagMonths",
+      "recoveryModelSpecGetRate",
+      "recoveryModelSpecGetSeverity",
       "recoveryModelSpecValidate",
-      "recoveryModelSpecWithLag",
-      "recoveryModelSpecWithSeverityVector",
+      "recoveryModelSpecVector",
       "scheduleParamsValidate",
       "schema",
       "sculptDebt"
@@ -434,7 +434,7 @@
     "kind": "class",
     "constructor": false,
     "statics": ["build"],
-    "methods": ["accruedAt", "free", "getCurrency"],
+    "methods": ["free", "getAccrued", "getAccruedAfterPayments", "getCurrency"],
     "getters": []
   },
   "cashflows.CashFlowBuilder": {
@@ -454,7 +454,7 @@
       "floatMarginSteps",
       "floatingCf",
       "free",
-      "paymentSplitProgram",
+      "paymentSplitsUntil",
       "prepaymentApplicationOrder",
       "principal",
       "principalExchange",
@@ -469,13 +469,12 @@
     "methods": [
       "calendarYearLadder",
       "coupons",
-      "datedFlows",
       "dates",
       "free",
-      "getDayCount",
       "getFlows",
       "getMeta",
-      "getNotional",
+      "getOpening",
+      "getSettlements",
       "outstandingByDate",
       "toJson",
       "validate"
@@ -485,7 +484,7 @@
   "cashflows.absToSmm": {
     "kind": "function"
   },
-  "cashflows.accruedInterestAmount": {
+  "cashflows.accruedInterest": {
     "kind": "function"
   },
   "cashflows.aggregateByPeriod": {
@@ -521,19 +520,16 @@
   "cashflows.defaultModelSpecConstantCdr": {
     "kind": "function"
   },
-  "cashflows.defaultModelSpecCumulativeDefaultFraction": {
+  "cashflows.defaultModelSpecCumulativeLoss": {
     "kind": "function"
   },
-  "cashflows.defaultModelSpecCumulativeLoss": {
+  "cashflows.defaultModelSpecGetTarget": {
     "kind": "function"
   },
   "cashflows.defaultModelSpecMdr": {
     "kind": "function"
   },
-  "cashflows.defaultModelSpecMdrWithSurvival": {
-    "kind": "function"
-  },
-  "cashflows.defaultModelSpecSda": {
+  "cashflows.defaultModelSpecSdaAge": {
     "kind": "function"
   },
   "cashflows.defaultModelSpecTiming": {
@@ -545,10 +541,10 @@
   "cashflows.defaultModelSpecVector": {
     "kind": "function"
   },
-  "cashflows.exCouponRuleExDate": {
+  "cashflows.feeBaseUndrawn": {
     "kind": "function"
   },
-  "cashflows.exCouponRuleIsExCoupon": {
+  "cashflows.feeSpecPeriodicBp": {
     "kind": "function"
   },
   "cashflows.feeSpecGetAccrualBasis": {
@@ -578,9 +574,6 @@
   "cashflows.notionalNew": {
     "kind": "function"
   },
-  "cashflows.notionalPar": {
-    "kind": "function"
-  },
   "cashflows.notionalValidate": {
     "kind": "function"
   },
@@ -593,10 +586,10 @@
   "cashflows.prepaymentModelSpecAbs": {
     "kind": "function"
   },
-  "cashflows.prepaymentModelSpecCmbsWithLockout": {
+  "cashflows.prepaymentModelSpecConstantCpr": {
     "kind": "function"
   },
-  "cashflows.prepaymentModelSpecConstantCpr": {
+  "cashflows.prepaymentModelSpecLockout": {
     "kind": "function"
   },
   "cashflows.prepaymentModelSpecPsa": {
@@ -611,16 +604,22 @@
   "cashflows.prepaymentModelSpecVector": {
     "kind": "function"
   },
-  "cashflows.recoveryModelSpecRecoveryRate": {
+  "cashflows.recoveryModelSpecConstant": {
+    "kind": "function"
+  },
+  "cashflows.recoveryModelSpecGetLagMonths": {
+    "kind": "function"
+  },
+  "cashflows.recoveryModelSpecGetRate": {
+    "kind": "function"
+  },
+  "cashflows.recoveryModelSpecGetSeverity": {
     "kind": "function"
   },
   "cashflows.recoveryModelSpecValidate": {
     "kind": "function"
   },
-  "cashflows.recoveryModelSpecWithLag": {
-    "kind": "function"
-  },
-  "cashflows.recoveryModelSpecWithSeverityVector": {
+  "cashflows.recoveryModelSpecVector": {
     "kind": "function"
   },
   "cashflows.scheduleParamsValidate": {
@@ -6945,6 +6944,7 @@
       "prepaymentApplicationOrder",
       "quoteCompounding",
       "rate",
+      "resetFrequency",
       "scenarioPricingOverrides",
       "settlementDays",
       "stub",
@@ -6996,6 +6996,7 @@
       "quoteCompounding",
       "rate",
       "recoveryRate",
+      "resetFrequency",
       "scenarioPricingOverrides",
       "scheduledFees",
       "settlementDays",
@@ -10835,6 +10836,7 @@
       "prepaymentApplicationOrder",
       "quoteCompounding",
       "rate",
+      "resetFrequency",
       "scenarioPricingOverrides",
       "settlementDays",
       "stub",
@@ -10877,6 +10879,7 @@
       "quoteCompounding",
       "rate",
       "recoveryRate",
+      "resetFrequency",
       "scenarioPricingOverrides",
       "scheduledFees",
       "settlementDays",

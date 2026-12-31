@@ -65,6 +65,8 @@ py_getters!(PyTermLoan("TermLoan", module = "finstack_quant.valuations.instrumen
 
     frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
 
+    reset_frequency -> Option<PyTenor> = s.inner.reset_frequency.map(PyTenor::from_inner);
+
     quote_compounding -> PyCompounding = PyCompounding::from_inner(s.inner.quote_compounding);
 
     day_count -> PyDayCount = PyDayCount::from_inner(s.inner.day_count);
@@ -107,6 +109,10 @@ py_builder_setters!(PyTermLoanBuilder("TermLoanBuilder", module = "finstack_quan
     frequency(value: &Bound<'_, PyAny>) {
         let tenor = crate::bindings::core::dates::tenor::extract_tenor(value)?;
     } => |b| b.frequency(tenor);
+    #[pyo3(signature = (value))]
+    reset_frequency(value: Option<&Bound<'_, PyAny>>) {
+        let tenor = value.map(crate::bindings::core::dates::tenor::extract_tenor).transpose()?;
+    } => |b| b.reset_frequency_opt(tenor);
     quote_compounding(value: &Bound<'_, PyAny>) {
         let compounding = extract_compounding(value)?;
     } => |b| b.quote_compounding(compounding);

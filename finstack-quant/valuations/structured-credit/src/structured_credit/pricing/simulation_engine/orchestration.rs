@@ -10,7 +10,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::HolidayCalendar;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DateExt, DayCount, StubKind, adjust,
+    BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor, TenorUnit, adjust,
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
@@ -352,7 +352,7 @@ fn liquidate_at_legal_final(
         instrument
             .credit_model
             .recovery_spec
-            .recovery_rate(state.seasoning_months.max(1))?,
+            .get_rate(state.seasoning_months.max(1))?,
     );
     if proceeds <= 0.0 {
         return Ok(());
@@ -622,29 +622,50 @@ pub(crate) fn prepare_deal_simulation(
     use finstack_quant_cashflows::builder::{
         BuildPeriodsParams, build_periods, build_single_period,
     };
-    let schedule_params = finstack_quant_cashflows::builder::ScheduleParams {
-        frequency: instrument.frequency,
-        day_count: DayCount::Act360,
-        business_day_convention: convention,
-        calendar_id: calendar_id.into(),
-        stub: StubKind::ShortBack,
-        end_of_month: false,
-        payment_lag_days: 0,
-        adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-    };
-    let first_period = build_single_period(BuildPeriodsParams::from_schedule(
-        &schedule_params,
-        instrument.closing_date,
-        instrument.first_payment_date,
-        None,
-    ))?;
+    let schedule_params = finstack_quant_cashflows::builder::ScheduleParams::new(
+        finstack_quant_cashflows::builder::ScheduleParamsInput {
+            frequency: instrument.frequency,
+            // This shared grid supplies dates only. Each asset and tranche
+            // accrues on its own day count, including the first coupon.
+            day_count: DayCount::Act360,
+            business_day_convention: convention,
+            calendar_id: Some(calendar_id.into()),
+            stub: StubKind::ShortBack,
+            grid: finstack_quant_core::dates::GridMode::Natural,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+        },
+    )?;
+    // Closing and first payment specify one dated interval, even if it
+    // spans several regular coupons. The recurring grid starts only after it.
+    let first_days = (instrument.first_payment_date - instrument.closing_date).whole_days();
+    let first_period = build_single_period(BuildPeriodsParams {
+        frequency: Tenor::new(
+            u32::try_from(first_days).map_err(|_| {
+                finstack_quant_core::Error::Validation(
+                    "first payment must follow the structured credit closing date".into(),
+                )
+            })?,
+            TenorUnit::Days,
+        )?,
+        stub: StubKind::None,
+        ..BuildPeriodsParams::from_schedule(
+            &schedule_params,
+            instrument.closing_date,
+            instrument.first_payment_date,
+            None,
+            None,
+            Some(instrument.first_payment_date == instrument.maturity),
+        )
+    })?;
     let remaining_periods = if instrument.first_payment_date < instrument.maturity {
         build_periods(BuildPeriodsParams::from_schedule(
             &schedule_params,
             instrument.first_payment_date,
             instrument.maturity,
             None,
+            None,
+            Some(true),
         ))?
     } else {
         // A single contractual coupon has no schedule after its first payment.
@@ -655,17 +676,22 @@ pub(crate) fn prepare_deal_simulation(
         .collect();
     let state_anchor = all_periods
         .iter()
-        .map(|period| period.payment_date)
+        .map(|period| period.get_payment_date())
         .filter(|date| *date < as_of)
         .max()
         .unwrap_or(instrument.closing_date);
     let periods = all_periods
         .into_iter()
-        .filter(|period| period.payment_date >= as_of)
+        .filter(|period| period.get_payment_date() >= as_of)
         .collect();
 
     // Freeze the initial-state computation once; each path clones it.
-    let state_template = StateTemplate::new(pool, tranches, instrument.closing_date)?;
+    let state_template = StateTemplate::new(
+        pool,
+        tranches,
+        instrument.closing_date,
+        instrument.credit_model.recovery_spec.get_lag_months(),
+    )?;
 
     Ok(Some(PreparedDealSimulation {
         valuation_date: as_of,
@@ -723,7 +749,7 @@ pub(crate) fn simulate_prepared<S: PoolFlowSource + ?Sized>(
 }
 
 /// Execute the prepared period loop, optionally skipping per-period diagnostics,
-/// opening accrual records, and `detailed_flows` construction on uncaptured MC paths.
+/// opening accrual records, and non-repayment detail on uncaptured MC paths.
 pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
     instrument: &StructuredCredit,
     context: &MarketContext,
@@ -745,7 +771,7 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
         tranches,
         instrument.closing_date,
         prepared.state_anchor,
-        instrument.credit_model.recovery_spec.recovery_lag,
+        instrument.credit_model.recovery_spec.get_lag_months(),
     );
     state.observations = observations;
     state.collect_diagnostics = collect_diagnostics;
@@ -764,7 +790,7 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
     // Simulate period-by-period
     let mut redeemed = false;
     for (period, contractual_period) in prepared.periods.iter().enumerate() {
-        let pay_date = contractual_period.payment_date;
+        let pay_date = contractual_period.get_payment_date();
         if state.is_pool_exhausted() {
             state.prev_date = Some(state.prev_date.unwrap_or(as_of).max(as_of));
             break;
@@ -824,16 +850,16 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
             instrument,
             &prepared.waterfall,
             SimulationPeriod {
-                accrual_start: contractual_period.accrual_start,
-                accrual_end: contractual_period.accrual_end,
+                accrual_start: contractual_period.get_accrual_start(),
+                accrual_end: contractual_period.get_accrual_end(),
                 payment: pay_date,
                 valuation: as_of,
                 redemption: redemption_due,
             },
             context,
             contractual_months(
-                contractual_period.accrual_start,
-                contractual_period.accrual_end,
+                contractual_period.get_accrual_start(),
+                contractual_period.get_accrual_end(),
             )?,
             source,
         )?;
@@ -846,8 +872,11 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
                 instrument
                     .credit_model
                     .recovery_spec
-                    .recovery_rate(state.seasoning_months.max(1))?,
-            ) + state.recovery_queue.pending_amount(state.currency).amount()
+                    .get_rate(state.seasoning_months.max(1))?,
+            ) + state
+                .recovery_queue
+                .pending_amount(state.currency)?
+                .amount()
                 + state.principal_funding_account.amount()
                 + state.reserve_balance.amount()
                 + state.spread_account.amount()
@@ -1028,26 +1057,16 @@ fn drain_pending_recoveries_at_end(
     calendar: &dyn HolidayCalendar,
     convention: BusinessDayConvention,
 ) -> Result<Date> {
-    let mut pending = state.recovery_queue.drain_pending();
-    pending.sort_by_key(|(date, _, _)| *date);
+    let pending = state.recovery_queue.drain_pending();
     let last_date = state.prev_date.unwrap_or(state.closing_date);
-    let lag_months = i32::try_from(state.recovery_lag_months).map_err(|_| {
-        finstack_quant_core::Error::Validation(
-            "recovery lag exceeds supported calendar range".into(),
-        )
-    })?;
     let mut final_date = last_date;
-    for (default_date, amount, par) in pending {
+    for (due_date, amount, par) in pending {
         // Claims settling after the last period book their loss now under
         // at-liquidation recognition.
         if state.loss_recognition == LossRecognition::AtLiquidation {
-            state.cumulative_realized_loss += (par.amount() - amount.amount()).max(0.0);
+            state.cumulative_realized_loss += par.checked_sub(amount)?.amount().max(0.0);
         }
-        let release_date = adjust(
-            default_date.add_months(lag_months)?.max(last_date),
-            convention,
-            calendar,
-        )?;
+        let release_date = adjust(due_date.max(last_date), convention, calendar)?;
         final_date = final_date.max(release_date);
         distribute_terminal_principal(
             state,
@@ -1122,7 +1141,7 @@ mod duration_tests {
         // three months and the first 15 days of January.
         let monthly = DefaultModelSpec::constant_cdr(0.12)
             .expect("valid model")
-            .mdr(1)
+            .mdr(1, None)
             .expect("monthly rate");
         assert!((period_mortality(monthly, month) - 0.010_596_241_035_319).abs() < 1e-12);
         assert!((period_mortality(monthly, quarter) - 0.031_453_071_883_099).abs() < 1e-12);

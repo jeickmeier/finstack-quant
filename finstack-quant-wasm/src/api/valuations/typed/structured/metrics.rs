@@ -131,7 +131,7 @@ pub fn tranche_oas(
 ///
 /// The result is a plain JavaScript object with snake_case fields
 /// (`tranche_id`, `cells`; each cell carries `cpr`, `cdr`, `severity`,
-/// `price`, `wal`, `writedown`) — the same shape Python exposes through its
+/// `price`, `wal` (null without repayments), `writedown`) — the same shape Python exposes through its
 /// typed `ScenarioTable` wrapper. Pass it to `JSON.stringify` if a wire
 /// string is needed.
 /// @param deal - Borrowed typed StructuredCredit handle; load persisted envelopes once with StructuredCredit.fromJson before calling. The handle is not consumed.
@@ -174,7 +174,7 @@ pub fn tranche_scenario_table(
 /// this note and returned in `metrics`, so tranche sensitivities sum to the
 /// deal's. Returns a typed `TrancheMetrics` object — a plain JavaScript object
 /// with the same snake_case fields (`tranche_id`, `currency`, `pv`,
-/// `clean_price_pct`, `dirty_price_pct`, `accrued`, `factor`, `wal`, `ytm`,
+/// `clean_price_pct`, `dirty_price_pct`, `accrued`, `factor`, `wal` (null without repayments), `ytm`,
 /// `z_spread_bp`, `cs01`, `spread_duration`, `spread_convexity`,
 /// `effective_duration`, `effective_convexity`, `target_price_pct`, `dm_bp`
 /// for floaters, `metrics`) Python exposes through its typed `TrancheMetrics`

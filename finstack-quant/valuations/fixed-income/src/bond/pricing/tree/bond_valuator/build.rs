@@ -268,10 +268,10 @@ impl BondValuator {
             *last = exercise_outstanding(bond.maturity);
         }
         if let Some(ref call_put) = bond.call_put {
-            let accrual_cfg = bond.accrual_config();
             let accrual_index = finstack_quant_cashflows::accrual::AccrualIndex::build(
                 full_schedule,
-                &accrual_cfg,
+                bond.notional.currency(),
+                &bond.first_ex_dates(full_schedule)?,
             )?;
             for call in &call_put.calls {
                 let make_whole_reference = call
@@ -294,7 +294,7 @@ impl BondValuator {
                     // Interest accrues to the contractual date; a coupon paid by the
                     // settlement date is paid on this node beside the exercise.
                     let accrued_on_call = accrual_index
-                        .accrued_after_payments(exercise_date, settlement_date)?
+                        .get_accrued_after_payments(exercise_date, settlement_date)?
                         .amount();
                     let clean_call_price = if let (Some(spec), Some(reference_curve)) =
                         (&call.make_whole, &make_whole_reference)
@@ -352,7 +352,7 @@ impl BondValuator {
                     // Interest accrues to the contractual date; a coupon paid by the
                     // settlement date is paid on this node beside the exercise.
                     let accrued_on_put = accrual_index
-                        .accrued_after_payments(exercise_date, settlement_date)?
+                        .get_accrued_after_payments(exercise_date, settlement_date)?
                         .amount();
                     let dirty_put_price = clean_put_price + accrued_on_put;
                     put_barriers_by_date

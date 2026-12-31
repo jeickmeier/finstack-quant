@@ -63,7 +63,9 @@ fn clo(cdr: f64) -> StructuredCredit {
             60.0,
             TrancheSeniority::Senior,
             usd(60_000_000.0),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity(),
         )
         .expect("A"),
@@ -73,7 +75,9 @@ fn clo(cdr: f64) -> StructuredCredit {
             75.0,
             TrancheSeniority::Mezzanine,
             usd(15_000_000.0),
-            RateSpec::Fixed { rate: 0.07 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(7, 2),
+            },
             maturity(),
         )
         .expect("B"),
@@ -83,7 +87,9 @@ fn clo(cdr: f64) -> StructuredCredit {
             100.0,
             TrancheSeniority::Equity,
             usd(25_000_000.0),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity(),
         )
         .expect("E"),
@@ -109,7 +115,7 @@ fn clo(cdr: f64) -> StructuredCredit {
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.4, 12).expect("valid model");
     deal
 }
 
@@ -261,7 +267,9 @@ fn equity_metrics_of_a_class_that_receives_nothing_have_no_irr() {
     let mut deal = clo(0.0);
     for tranche in &mut deal.tranches.tranches {
         if tranche.seniority != TrancheSeniority::Equity {
-            tranche.coupon = RateSpec::Fixed { rate: 0.9 };
+            tranche.coupon = RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(9, 1),
+            };
         }
     }
     let metrics = deal

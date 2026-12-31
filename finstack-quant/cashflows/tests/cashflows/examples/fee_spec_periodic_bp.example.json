@@ -10,8 +10,9 @@
       },
       "day_count": "act_360",
       "business_day_convention": "modified_following",
-      "calendar_id": "USD",
-      "stub": "none"
+      "calendar_id": "usny",
+      "stub": "none",
+      "accrual_basis": "opening"
     }
   }
 }

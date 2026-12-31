@@ -1146,7 +1146,7 @@
       "oneOf": [
         {
           "const": "simple",
-          "description": "Simple term-rate projection: one fixing or forward over the period.\n\n`Coupon = Notional × (Forward_Rate + Spread) × DCF`. This is the\ndefault; a registered overnight RFR index rejects it.",
+          "description": "Simple term-rate projection: one fixing or forward over the period.\n\n`Coupon = Notional × (Forward_Rate + Spread) × DCF`. This is the\nsimple form assumes unit gearing. Registered overnight indices reject it.",
           "type": "string"
         },
         {
@@ -1164,7 +1164,7 @@
                 "lookback_days": {
                   "description": "Business days by which observation dates move backward while the\nday-count weights stay on the original accrual dates (\"lookback\nwithout observation shift\", ISDA 2021 / ARRC). `0` is plain\nin-arrears, the cleared-OIS convention.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -1190,7 +1190,7 @@
                 "shift_days": {
                   "description": "Business days to count back from each end of the accrual period.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -1216,7 +1216,7 @@
                 "cutoff_days": {
                   "description": "Business days before period end over which the rate is frozen.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }

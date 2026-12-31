@@ -256,14 +256,14 @@ fn weekend_maturity_keeps_the_contractual_coupon_roll() {
         )
         .unwrap();
         assert_eq!(periods.len(), 5);
-        assert_eq!(periods[0].unadjusted_start, date!(2026 - 05 - 04));
+        assert_eq!(periods[0].get_unadjusted_start(), date!(2026 - 05 - 04));
         assert!(
             periods
                 .iter()
-                .all(|period| period.unadjusted_end.day() == 4)
+                .all(|period| period.get_unadjusted_end().day() == 4)
         );
-        assert_eq!(periods[3].accrual_end, date!(2030 - 05 - 06));
-        assert_eq!(periods[4].accrual_end, date!(2031 - 05 - 05));
+        assert_eq!(periods[3].get_accrual_end(), date!(2030 - 05 - 06));
+        assert_eq!(periods[4].get_accrual_end(), date!(2031 - 05 - 05));
         assert!(swap.adjust_float_accrual_dates);
         assert_eq!(prepared.pillar_date, date!(2031 - 05 - 07));
     }

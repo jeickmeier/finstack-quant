@@ -77,7 +77,6 @@ LABEL_CLASSES: dict[str, str] = {
     "PairwiseOp": _VARIANT,
     "Rate": "a decimal rate in text",
     "RiskMeasure": "one of the two measures without parameters",
-    "RollRule": _VARIANT,
     "RoundingMode": _VARIANT,
     "Stage": _VARIANT,
     "StubKind": _VARIANT,

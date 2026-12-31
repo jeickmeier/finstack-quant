@@ -66,10 +66,12 @@ fn imm_20th_schedule_for_index_synthetic() {
         .to_synthetic_cds()
         .expect("valid to_synthetic_cds fixture");
     // Premium-leg payment dates; the CDS schedule needs no market data.
-    let schedule_dates: Vec<Date> = finstack_quant_cashflows::CashflowProvider::dated_cashflows(
+    let schedule_dates: Vec<Date> = finstack_quant_cashflows::CashflowProvider::get_settlements(
         &cds,
         &MarketContext::new(),
         as_of,
+        as_of,
+        true,
     )
     .unwrap()
     .into_iter()

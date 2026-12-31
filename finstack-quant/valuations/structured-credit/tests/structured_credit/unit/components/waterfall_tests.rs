@@ -315,7 +315,9 @@ fn abs_template_does_not_trap_junior_coupon() {
         70.0,
         TrancheSeniority::Senior,
         Money::new(70_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.04 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(4, 2),
+        },
         maturity,
     )
     .expect("senior");
@@ -325,7 +327,9 @@ fn abs_template_does_not_trap_junior_coupon() {
         90.0,
         TrancheSeniority::Mezzanine,
         Money::new(20_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.06 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
         maturity,
     )
     .expect("mezz");
@@ -335,7 +339,9 @@ fn abs_template_does_not_trap_junior_coupon() {
         100.0,
         TrancheSeniority::Equity,
         Money::new(10_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.0 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(0, 1),
+        },
         maturity,
     )
     .expect("equity");

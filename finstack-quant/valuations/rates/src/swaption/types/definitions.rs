@@ -139,13 +139,14 @@ impl BermudanSchedule {
                 frequency: fixed_frequency,
                 stub: StubKind::None,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: finstack_quant_core::dates::WEEKENDS_ONLY_ID,
-                end_of_month: false,
+                calendar_id: Some(finstack_quant_core::dates::WEEKENDS_ONLY_ID),
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 day_count: finstack_quant_core::dates::DayCount::Act365F,
                 payment_lag_days: 0,
+                end_is_termination_date: Some(true),
+                fixing_calendar_id: None,
                 reset_lag_days: None,
                 adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
             },
         )?;
         // Exercise dates are all coupon dates except the last one (maturity),
@@ -157,7 +158,7 @@ impl BermudanSchedule {
         exercise_dates.extend(
             periods
                 .into_iter()
-                .map(|period| period.payment_date)
+                .map(|period| period.get_payment_date())
                 .filter(|&date| date > first_exercise && date < swap_end),
         );
         Ok(Self::new(exercise_dates))

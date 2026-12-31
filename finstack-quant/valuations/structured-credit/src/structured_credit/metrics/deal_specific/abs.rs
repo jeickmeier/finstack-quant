@@ -61,18 +61,15 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsExcessSpre
                 None,
                 finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
             )?;
-            let accrual = tranche.day_count.year_fraction(
-                context.as_of,
-                end,
-                finstack_quant_core::dates::DayCountContext::default(),
-            )?;
-            let rate = tranche.coupon.rate_for_period(
-                context.as_of,
-                end,
-                accrual,
-                context.as_of,
-                &context.curves,
-            )?;
+            let rate = tranche
+                .coupon
+                .get_rate(tranche.term_request(
+                    context.as_of,
+                    end,
+                    context.as_of,
+                    Some(&context.curves),
+                )?)?
+                .as_f64();
             weighted_coupon += rate * tranche.current_balance.amount();
         }
         let servicing = abs

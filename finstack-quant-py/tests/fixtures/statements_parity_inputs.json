@@ -764,16 +764,19 @@
                 "fixed": {
                   "coupon_type": "cash",
                   "rate": "0.08",
-                  "frequency": {
+                  "schedule": {
+                    "frequency": {
                     "count": 6,
                     "unit": "months"
                   },
-                  "day_count": "30_360",
-                  "business_day_convention": "modified_following",
-                  "calendar_id": "usny",
-                  "stub": "short_front",
-                  "end_of_month": false,
-                  "payment_lag_days": 0
+                    "day_count": "30_360",
+                    "business_day_convention": "modified_following",
+                    "calendar_id": "usny",
+                    "stub": "short_front",
+                    "grid": "natural",
+                    "payment_lag_days": 0,
+                    "adjust_accrual_dates": false
+                  }
                 }
               },
               "quote_compounding": {
@@ -805,16 +808,19 @@
                 "fixed": {
                   "coupon_type": "cash",
                   "rate": "0.05",
-                  "frequency": {
+                  "schedule": {
+                    "frequency": {
                     "count": 6,
                     "unit": "months"
                   },
-                  "day_count": "30_360",
-                  "business_day_convention": "modified_following",
-                  "calendar_id": "usny",
-                  "stub": "short_front",
-                  "end_of_month": false,
-                  "payment_lag_days": 0
+                    "day_count": "30_360",
+                    "business_day_convention": "modified_following",
+                    "calendar_id": "usny",
+                    "stub": "short_front",
+                    "grid": "natural",
+                    "payment_lag_days": 0,
+                    "adjust_accrual_dates": false
+                  }
                 }
               },
               "quote_compounding": {
@@ -846,16 +852,19 @@
                 "fixed": {
                   "coupon_type": "cash",
                   "rate": "0.05",
-                  "frequency": {
+                  "schedule": {
+                    "frequency": {
                     "count": 6,
                     "unit": "months"
                   },
-                  "day_count": "30_360",
-                  "business_day_convention": "modified_following",
-                  "calendar_id": "usny",
-                  "stub": "short_front",
-                  "end_of_month": false,
-                  "payment_lag_days": 0
+                    "day_count": "30_360",
+                    "business_day_convention": "modified_following",
+                    "calendar_id": "usny",
+                    "stub": "short_front",
+                    "grid": "natural",
+                    "payment_lag_days": 0,
+                    "adjust_accrual_dates": false
+                  }
                 }
               },
               "quote_compounding": {

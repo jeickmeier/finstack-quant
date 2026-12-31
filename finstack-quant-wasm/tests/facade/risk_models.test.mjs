@@ -131,7 +131,9 @@ test('mortality distinguishes a positive subnormal rate from genuine underflow',
   assert.equal(cashflows.monthlyToAnnual(5e-324), 6e-323);
   assert.throws(
     () => cashflows.annualToMonthly(5e-324),
-    (error) => error.kind === 'computation' && /too small/.test(error.message)
+    (error) =>
+      error.kind === 'computation' &&
+      /positive mortality cannot be resolved at the requested frequency/.test(error.message)
   );
   for (const convert of [cashflows.annualToMonthly, cashflows.monthlyToAnnual]) {
     assert.equal(convert(-0), 0);
@@ -161,7 +163,7 @@ function pool(hazard, loading) {
     maturity,
     prepayment_spec: { curve: 'constant', cpr: 0.2 },
     default_spec: { curve: 'constant', cdr: 0 },
-    recovery_spec: { rate: 0, recovery_lag: 0 },
+    recovery_spec: { curve: 'constant', rate: 0, lag_months: 0 },
     stochastic_prepay_spec: {
       model: 'factor_correlated',
       base_spec: { curve: 'constant', cpr: 0.2 },
@@ -178,7 +180,7 @@ function pool(hazard, loading) {
     },
   });
   Object.assign(spec.pool.assets[0], { maturity, rate: 0 });
-  Object.assign(spec.tranches.tranches[0], { maturity, coupon: { fixed: { rate: 0 } } });
+  Object.assign(spec.tranches.tranches[0], { maturity, coupon: { fixed: { rate: '0' } } });
   return [valuations.instruments.StructuredCredit.fromJson(fixture.instrument), fixture.market];
 }
 

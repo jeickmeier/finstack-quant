@@ -6,8 +6,8 @@
 
 use crate::term_loan::types::TermLoan;
 use finstack_quant_cashflows::builder::{
-    CashFlowMeta, CashFlowSchedule, CashflowRepresentation, CouponType, FeeBase, FeeSpec,
-    PrincipalEventSpec, ScheduleParams,
+    AmortizationSpec, CashFlowMeta, CashFlowSchedule, CashflowRepresentation, CouponType, FeeBase,
+    FeeSpec, PrincipalEventSpec, ScheduleParams,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::dates::Date;
@@ -16,21 +16,21 @@ use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 
-pub(super) fn loan_schedule_params(loan: &TermLoan) -> ScheduleParams {
-    ScheduleParams {
+pub(super) fn loan_schedule_params(loan: &TermLoan) -> finstack_quant_core::Result<ScheduleParams> {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: loan.frequency,
         day_count: loan.day_count,
         business_day_convention: loan.business_day_convention,
-        calendar_id: loan
-            .calendar_id
-            .clone()
-            .unwrap_or_else(|| finstack_quant_core::dates::WEEKENDS_ONLY_ID.into()),
+        calendar_id: Some(
+            loan.calendar_id
+                .clone()
+                .unwrap_or_else(|| finstack_quant_core::dates::WEEKENDS_ONLY_ID.into()),
+        ),
         stub: loan.stub,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-    }
+    })
 }
 
 /// Generate the full crate-internal cashflow schedule for a term loan.
@@ -49,15 +49,12 @@ pub(crate) fn generate_cashflows(
 
 /// Unadjusted start date of each coupon period of `loan`, in order.
 pub(crate) fn coupon_period_starts(loan: &TermLoan) -> finstack_quant_core::Result<Vec<Date>> {
-    use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
-    let schedule = loan_schedule_params(loan);
-    let periods = build_periods(BuildPeriodsParams::from_schedule(
-        &schedule,
+    crate::loan_terms::loan_period_starts(
+        &loan_schedule_params(loan)?,
+        loan.frequency,
         loan.issue_date,
         loan.maturity,
-        None,
-    ))?;
-    Ok(periods.iter().map(|period| period.accrual_start).collect())
+    )
 }
 
 /// Generate the schedule of a term loan with dynamic schedule adjustments applied.
@@ -121,7 +118,7 @@ fn build_schedule(
                 loan.id, posting.effective_date, loan.issue_date, effective_maturity
             )));
         }
-        principal_events.push(posting.principal_event());
+        principal_events.push(posting.principal_event()?);
     }
     let mut fees: Vec<FeeSpec> = Vec::new();
 
@@ -196,23 +193,22 @@ fn build_schedule(
                 }
             }
 
-            principal_events.push(PrincipalEventSpec {
-                date: ev.date,
-                payment_date: ev.date,
-                delta: ev.amount,
-                settlement_cash: Some(cash_inflow.checked_neg()),
-                kind: CFKind::Notional,
-                cap_to_outstanding: false,
-                application_order: None,
-            });
+            principal_events.push(PrincipalEventSpec::new(
+                ev.date,
+                ev.date,
+                ev.amount,
+                cash_inflow.checked_neg(),
+                CFKind::Notional,
+            )?);
         }
     } else if loan.notional_limit.amount() != 0.0 {
         principal_events.push(PrincipalEventSpec::new(
             loan.issue_date,
             loan.issue_date,
             loan.notional_limit,
+            loan.notional_limit.checked_neg(),
             CFKind::Notional,
-        ));
+        )?);
     }
 
     // Upfront fee
@@ -230,19 +226,12 @@ fn build_schedule(
         }
     }
 
+    let mut sweeps = Vec::new();
     // Cash sweeps and event-driven proceeds sweeps (capped live to remaining balance)
     if let Some(cov) = &loan.covenants {
         for sweep in &cov.cash_sweeps {
             if sweep.amount.amount() > 0.0 && sweep.date <= effective_maturity {
-                principal_events.push(PrincipalEventSpec {
-                    date: sweep.date,
-                    payment_date: sweep.date,
-                    delta: sweep.amount.checked_neg(),
-                    settlement_cash: None,
-                    kind: CFKind::PrePayment,
-                    cap_to_outstanding: true,
-                    application_order: None,
-                });
+                sweeps.push((sweep.date, sweep.amount, None));
             }
         }
         for event in &cov.proceeds_events {
@@ -252,15 +241,7 @@ fn build_schedule(
                 if sweep.amount() > 0.0 {
                     let due = rule.due_date(event.date)?.min(effective_maturity);
                     if due > loan.issue_date && due <= effective_maturity {
-                        principal_events.push(PrincipalEventSpec {
-                            date: due,
-                            payment_date: due,
-                            delta: sweep.checked_neg(),
-                            settlement_cash: None,
-                            kind: CFKind::PrePayment,
-                            cap_to_outstanding: true,
-                            application_order: rule.application_order,
-                        });
+                        sweeps.push((due, sweep, rule.application_order));
                     }
                 }
             }
@@ -268,20 +249,7 @@ fn build_schedule(
     }
 
     // Accrual-period start grid used to validate coupon elections.
-    let accrual_starts: Vec<Date> = {
-        use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
-
-        let schedule = loan_schedule_params(loan);
-        build_periods(BuildPeriodsParams::from_schedule(
-            &schedule,
-            loan.issue_date,
-            loan.maturity,
-            None,
-        ))?
-        .into_iter()
-        .map(|period| period.accrual_start)
-        .collect()
-    };
+    let accrual_starts = coupon_period_starts(loan)?;
 
     // PIK toggles and dynamic coupon elections, together with paired PIK margin premiums (+bp on entry, -bp on reversion).
     let mut toggle_events = BTreeMap::<Date, (CouponType, Decimal)>::new();
@@ -330,20 +298,38 @@ fn build_schedule(
         }
     }
 
-    // Postings were appended first. The builder preserves their priority
-    // over contractual events sharing the same effective date.
+    // Term loans fund through explicit draws, so their opening stock is zero.
+    // Straight-line repayments divide the funded face above the balloon equally
+    // across the original grid, even when acceleration shortens the loan.
+    let amortization = match &loan.amortization {
+        AmortizationSpec::LinearTo { final_notional } => AmortizationSpec::WeightedSchedule {
+            start: None,
+            end: None,
+            weights: vec![1.0; accrual_starts.len()],
+            final_notional: Some(*final_notional),
+        },
+        terms => terms.clone(),
+    };
+
+    // Postings and draws share one exact same-date principal batch.
+    // Contractual sweeps use the remaining balance after that batch.
     let mut builder = CashFlowSchedule::builder();
     let _ = builder
         .principal(
             Money::from((0_i64, loan.currency)),
             loan.issue_date,
+            loan.issue_date,
             loan.maturity,
-        )
-        .early_end(effective_maturity)
-        .amortization(loan.amortization.clone())
-        .prepayment_application_order(loan.prepayment_application_order);
+        )?
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)?
+        .early_end(effective_maturity)?
+        .amortization(amortization)?
+        .prepayment_application_order(loan.prepayment_application_order)?;
     for event in principal_events {
-        let _ = builder.add_principal_event(event);
+        builder.add_principal_event(event)?;
+    }
+    for (date, limit, order) in sweeps {
+        builder.add_prepayment_sweep(date, limit, order)?;
     }
 
     // Merge static covenant margin steps, dynamic adjustment margin steps
@@ -370,7 +356,7 @@ fn build_schedule(
         &mut builder,
         &loan.rate,
         loan.coupon_type,
-        loan_schedule_params(loan),
+        loan_schedule_params(loan)?,
         Decimal::ZERO,
         combined_margin_deltas,
     )?;
@@ -381,11 +367,11 @@ fn build_schedule(
                 .into_iter()
                 .map(|(date, (coupon_type, _))| (date, coupon_type))
                 .collect(),
-        );
+        )?;
     }
 
     for fee in fees {
-        let _ = builder.fee(fee);
+        let _ = builder.fee(fee)?;
     }
     if let Some(ddtl) = &loan.ddtl
         && !ddtl.usage_fee_bp.is_zero()
@@ -402,24 +388,47 @@ fn build_schedule(
                 .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
                 .to_string(),
             stub: loan.stub,
-            accrual_basis: finstack_quant_cashflows::builder::FeeAccrualBasis::TimeWeightedAverage,
-        });
+            accrual_basis: finstack_quant_cashflows::builder::FeeAccrualBasis::Integrated,
+        })?;
     }
 
-    // Build via shared builder (use market for forwards)
-    let schedule = builder.build(Some(market), Some(as_of))?;
+    // Loan principal enters through draws. A boundary draw first participates
+    // in original-base payments on the next coupon boundary.
+    let mut plan = builder.compile_plan()?;
+    // A floating loan observes the registered publication day. This roll is
+    // independent of the unadjusted interest period and payment calendar.
+    if let finstack_quant_cashflows::builder::RateSpec::Floating(spec) = &loan.rate
+        && !spec.compounding.is_overnight()
+        && let Some(convention) = spec.get_term_market_convention()?
+    {
+        plan = plan.with_term_fixing_convention(convention)?;
+    }
+    if let Some(cadence) = loan.reset_frequency {
+        plan = plan.with_term_observation_starts(crate::loan_terms::loan_period_starts(
+            &loan_schedule_params(loan)?,
+            cadence,
+            loan.issue_date,
+            loan.maturity,
+        )?)?;
+    }
+    if matches!(
+        loan.amortization,
+        AmortizationSpec::PercentOfOriginalPerPeriod { .. }
+    ) {
+        plan = plan.with_funded_installments()?;
+    }
+    let schedule = plan.project_as_of(market, as_of)?;
     let commitment_fees = match &loan.ddtl {
         Some(ddtl) if !ddtl.commitment_fee_bp.is_zero() => {
             build_commitment_fee_flows(loan, ddtl, draw_stop, effective_maturity, &schedule)?
         }
         _ => Vec::new(),
     };
-    let (mut flows, notional, day_count, meta) = schedule.into_parts();
+    let (mut flows, opening, meta) = schedule.into_parts();
     flows.extend(commitment_fees);
     CashFlowSchedule::from_flows(
         flows,
-        notional,
-        day_count,
+        opening,
         CashFlowMeta {
             representation: CashflowRepresentation::Projected,
             ..meta
@@ -457,15 +466,21 @@ fn build_commitment_fee_flows(
 
     // Fees accrue on the loan's own period grid and are paid once per period
     // on its payment date; the availability window may start and end off it.
-    let schedule_params = loan_schedule_params(loan);
-    let period_params =
-        BuildPeriodsParams::from_schedule(&schedule_params, loan.issue_date, loan.maturity, None);
+    let schedule_params = loan_schedule_params(loan)?;
+    let period_params = BuildPeriodsParams::from_schedule(
+        &schedule_params,
+        loan.issue_date,
+        loan.maturity,
+        None,
+        None,
+        Some(true),
+    );
     let periods = build_periods_until(period_params, effective_maturity)?;
     let mut dates: Vec<Date> = vec![fee_start, fee_end];
     dates.extend(
         periods
             .iter()
-            .map(|period| period.accrual_end)
+            .map(|period| period.get_accrual_end())
             .filter(|end| *end > fee_start && *end < fee_end),
     );
     for sd in &ddtl.commitment_steps {
@@ -488,26 +503,14 @@ fn build_commitment_fee_flows(
     dates.sort();
     dates.dedup();
 
-    let out_path = schedule.outstanding_by_date()?;
-    let outstanding_at = |target: Date| -> Money {
-        let mut last = Money::from((0_i64, loan.currency));
-        for (d, amt) in &out_path {
-            if *d <= target {
-                last = *amt;
-            } else {
-                break;
-            }
-        }
-        last
-    };
-
+    let outstanding = schedule.outstanding_at_dates(&dates[..dates.len() - 1])?;
     let fee_rate = ddtl.commitment_fee_bp.as_f64() * 1e-4;
     let mut by_payment_date = std::collections::BTreeMap::<Date, f64>::new();
     let mut prev = dates[0];
-    for &d in dates.iter().skip(1) {
+    for (&d, balance) in dates.iter().skip(1).zip(outstanding) {
         let period = periods
             .iter()
-            .find(|period| period.accrual_start <= prev && d <= period.accrual_end)
+            .find(|period| period.get_accrual_start() <= prev && d <= period.get_accrual_end())
             .ok_or_else(|| {
                 finstack_quant_core::Error::Validation(format!(
                     "TermLoan '{}' commitment-fee interval [{prev}, {d}) lies outside a \
@@ -515,7 +518,7 @@ fn build_commitment_fee_flows(
                     loan.id, loan.issue_date, loan.maturity
                 ))
             })?;
-        let yf = period_accrual(period, prev, d, &period_params)?;
+        let yf = period_accrual(period, prev, d)?;
         // The sub-period is [prev, d), so a step-down effective on `d` must not
         // reduce the commitment base for the interval that ends on `d`.
         let limit = ddtl.limit_in_force_at(prev);
@@ -533,12 +536,12 @@ fn build_commitment_fee_flows(
                 (limit.amount() - drawn).max(0.0)
             }
             super::spec::CommitmentFeeBase::CommitmentMinusOutstanding => {
-                (limit.amount() - outstanding_at(prev).amount()).max(0.0)
+                (limit.amount() - balance.amount()).max(0.0)
             }
         };
         let fee_amt = base * fee_rate * yf;
         if fee_amt > 0.0 {
-            let payment_date = period.payment_date;
+            let payment_date = period.get_payment_date();
             *by_payment_date.entry(payment_date).or_default() += fee_amt;
         }
         prev = d;
@@ -650,7 +653,6 @@ mod tests {
     use super::*;
     use crate::loan_terms::DrawEvent;
     use crate::term_loan::{CommitmentFeeBase, DdtlSpec};
-    use finstack_quant_cashflows::builder::AmortizationSpec;
     use finstack_quant_cashflows::builder::RateSpec;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
@@ -663,7 +665,9 @@ mod tests {
         loan.maturity = date!(2025 - 03 - 01);
         loan.notional_limit = Money::from((1_000_000_i64, Currency::USD));
         loan.currency = Currency::USD;
-        loan.rate = RateSpec::Fixed { rate: 0.05 };
+        loan.rate = RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        };
         loan.frequency = Tenor::annual();
         loan.day_count = DayCount::Act365L;
         loan.stub = StubKind::None;

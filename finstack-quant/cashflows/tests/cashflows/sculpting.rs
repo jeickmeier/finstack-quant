@@ -1,8 +1,7 @@
 //! Integration tests for DSCR / target-coverage debt sculpting.
 
 use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, CouponType, FixedCouponSpec, FloatingRateSpec,
-    OvernightIndexConstraintApplication, RateSpec, RollRule, ScheduleParams,
+    CashFlowSchedule, CouponType, FixedCouponSpec, FloatingRateSpec, RateSpec, ScheduleParams,
 };
 use finstack_quant_cashflows::sculpting::{
     CfadsAlignment, SculptedDebtResult, SculptingBindingConstraint, SculptingConstraints,
@@ -31,17 +30,17 @@ fn usd(amount: f64) -> Money {
 }
 
 fn annual_30360() -> ScheduleParams {
-    ScheduleParams {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::annual(),
         day_count: DayCount::Thirty360,
         business_day_convention: BusinessDayConvention::Unadjusted,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::None,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    })
+    .expect("valid schedule conventions")
 }
 
 #[test]
@@ -68,7 +67,9 @@ fn constant_and_stepped_dscr_reproduce_exact_target_coverage_in_cashflow_builder
                 (d(2028, Month::January, 2), 1.40),
             ],
         },
-        rate: RateSpec::Fixed { rate: 0.08 },
+        rate: RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        },
         schedule: annual_30360(),
         periodic_fee_bp: Decimal::ZERO,
         constraints: SculptingConstraints::default(),
@@ -114,13 +115,18 @@ fn constant_and_stepped_dscr_reproduce_exact_target_coverage_in_cashflow_builder
     // Plugging the emitted AmortizationSpec back into CashFlowBuilder reproduces identical schedule
     let mut b = CashFlowSchedule::builder();
     let _ = b
-        .principal(res.sized_principal, issue, maturity)
+        .principal(res.sized_principal, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
         .amortization(res.amortization.clone())
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: Decimal::new(8, 2),
             schedule: annual_30360(),
-        });
+        })
+        .expect("valid fixed cf");
     let rebuilt = b.build(None, None).expect("rebuilt");
     assert_eq!(rebuilt.get_flows().len(), res.schedule.get_flows().len());
     assert_eq!(res.to_table().expect("table").get_row_count(), 4);
@@ -142,7 +148,9 @@ fn dip_in_cfads_enforces_non_negative_principal_and_dscr_floor() {
         ],
         cfads_alignment: CfadsAlignment::Exact,
         target_dscr: TargetDscrSpec::Constant { dscr: 1.0 },
-        rate: RateSpec::Fixed { rate: 0.10 },
+        rate: RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(10, 2),
+        },
         schedule: annual_30360(),
         periodic_fee_bp: Decimal::ZERO,
         constraints: SculptingConstraints {
@@ -192,7 +200,9 @@ fn max_debt_and_llcr_caps_apply_uniform_dscr_uplift_with_balloon_and_grace() {
         ],
         cfads_alignment: CfadsAlignment::Exact,
         target_dscr: TargetDscrSpec::Constant { dscr: 1.25 },
-        rate: RateSpec::Fixed { rate: 0.06 },
+        rate: RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
         schedule: annual_30360(),
         periodic_fee_bp: Decimal::ZERO,
         constraints: SculptingConstraints {
@@ -256,7 +266,19 @@ fn floating_rate_and_aggregate_by_period_sculpting_exact() {
         .extrapolation(ExtrapolationPolicy::Error)
         .build()
         .expect("fwd");
-    let market = MarketContext::new().insert(fwd).expect("market");
+    let market = MarketContext::new()
+        .insert(fwd)
+        .expect("market")
+        .insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:USD-SOFR-6M",
+                vec![(d(2024, Month::December, 30), 0.04)],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )
+            .expect("two business days before issue"),
+        );
 
     let req = SculptingRequest {
         issue_date: issue,
@@ -277,7 +299,7 @@ fn floating_rate_and_aggregate_by_period_sculpting_exact() {
         target_dscr: TargetDscrSpec::Constant { dscr: 1.30 },
         rate: RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR-6M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-6M"),
+            forward_curve_id: Some(CurveId::new("USD-SOFR-6M")),
             spread_bp: Decimal::from(200),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -285,44 +307,54 @@ fn floating_rate_and_aggregate_by_period_sculpting_exact() {
             index_cap_bp: None,
             all_in_floor_bp: None,
             all_in_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency: Tenor::semi_annual(),
-            index_tenor: Some(Tenor::semi_annual()),
-            reset_lag_days: 0,
+            overnight_index_constraints: None,
+            reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         }),
-        schedule: ScheduleParams {
+        schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::semi_annual(),
             day_count: DayCount::Thirty360,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: StubKind::ShortFront,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        },
+        })
+        .expect("valid schedule conventions"),
         periodic_fee_bp: Decimal::from(25),
         constraints: SculptingConstraints::default(),
         as_of: Some(issue),
     };
+
+    // A zero-lag reset on New Year's Day has no published term quote.
+    let mut holiday = req.clone();
+    if let RateSpec::Floating(spec) = &mut holiday.rate {
+        spec.reset_lag_days = 0;
+    }
+    let err = sculpt_debt(&holiday, Some(&market)).expect_err("non-publication day");
+    assert!(
+        err.to_string().contains("no publication on 2025-01-01"),
+        "{err}"
+    );
 
     let res = sculpt_debt(&req, Some(&market)).expect("floating sculpted");
     assert_eq!(res.periods.len(), 4);
     assert!((res.periods[0].cfads.amount() - 65.0).abs() < 1e-6);
     assert!((res.periods[2].cfads.amount() - 80.0).abs() < 1e-6);
     // Independent deposit strip using the QuantLib SOFR spot calendar,
-    // 30/360 log-linear factors and ACT/360 quotes. Discount semiannual
+    // 30/360 log-linear factors and ACT/360 quotes following the published
+    // 4% observation on Dec 30. Discount semiannual
     // services at the reset plus 200 bp and the 25 bp annual fee.
-    assert!((res.sized_principal.amount() - 205.22317561152659).abs() < 1e-9);
+    assert!((res.sized_principal.amount() - 205.25366311434246).abs() < 1e-9);
     for (p, expected_fee) in res.periods.iter().zip([
-        0.25652896951440823,
-        0.20206896286071657,
-        0.14585913445800303,
-        0.07424901413631223,
+        0.25656707889292807,
+        0.20208480010833207,
+        0.14585816553962314,
+        0.0742480099248304,
     ]) {
         assert!((p.fees.amount() - expected_fee).abs() < 1e-10);
         assert!(
@@ -332,59 +364,6 @@ fn floating_rate_and_aggregate_by_period_sculpting_exact() {
             p.actual_dscr
         );
     }
-
-    // A semiannual coupon can pay two quarterly resets. The Jan 1 holiday
-    // moves its first fixing to Jan 2 without moving the contractual accrual.
-    let mut request = req;
-    let RateSpec::Floating(rate) = &mut request.rate else {
-        unreachable!()
-    };
-    rate.reset_frequency = Tenor::quarterly();
-    request.as_of = Some(d(2025, Month::April, 2));
-    let market = market.insert_series(
-        ScalarTimeSeries::new(
-            "FIXING:USD-SOFR-6M",
-            vec![
-                (d(2025, Month::January, 2), 0.10),
-                (d(2025, Month::April, 1), 0.02),
-            ],
-            None,
-            SeriesInterpolation::Step,
-            SeriesExtrapolation::Error,
-        )
-        .expect("published resets"),
-    );
-    let seasoned = sculpt_debt(&request, Some(&market)).expect("quarterly resets");
-    let first = &seasoned.periods[0];
-    // 30/360 accrues one quarter at 10% + 200bp and one at 2% + 200bp.
-    // Reprice the same debt services with two quarterly observations per
-    // period and the first two fixings. USD 1e-10 allows rate rounding.
-    assert_eq!(seasoned.periods.len(), 4);
-    assert!((first.opening_balance.amount() - 203.07233842815182).abs() < 1e-9);
-    let interest = 8.122893537126073;
-    assert!((first.interest.amount() - interest).abs() < 1e-10);
-    assert!(
-        seasoned
-            .periods
-            .iter()
-            .all(|p| (p.actual_dscr.unwrap() - 1.30).abs() < 1e-5)
-    );
-
-    // Defer both reset components of the same coupon. USD 100 accrues
-    // USD 3 in the first quarter and USD 1 in the second.
-    request.constraints.non_negative_principal = false;
-    request.constraints.max_debt = Some(usd(100.0));
-    request.periodic_fee_bp = Decimal::ZERO;
-    request.cfads[0].1 = usd(0.0);
-    request.cfads[1].1 = usd(0.0);
-    let deferred = sculpt_debt(&request, Some(&market)).expect("capitalize both resets");
-    let first = &deferred.periods[0];
-    assert_eq!(first.interest, usd(0.0));
-    assert_eq!(first.actual_dscr, None);
-    assert!((first.capitalized_interest.amount() - 4.0).abs() < 1e-12);
-    assert_eq!(first.opening_balance, usd(100.0));
-    assert!((first.closing_balance.amount() - 104.0).abs() < 1e-12);
-    assert_eq!(deferred.periods.last().unwrap().closing_balance, usd(0.0));
 }
 
 fn millions(amount: i64) -> Money {
@@ -401,7 +380,9 @@ fn annual_request(cfads: &[Money], rate: f64, dscr: f64) -> SculptingRequest {
         cfads: (1..).map(year_end).zip(cfads.iter().copied()).collect(),
         cfads_alignment: CfadsAlignment::Exact,
         target_dscr: TargetDscrSpec::Constant { dscr },
-        rate: RateSpec::Fixed { rate },
+        rate: RateSpec::Fixed {
+            rate: finstack_quant_core::decimal::f64_to_decimal(rate).expect("exact fixture rate"),
+        },
         schedule: annual_30360(),
         periodic_fee_bp: Decimal::ZERO,
         constraints: SculptingConstraints::default(),

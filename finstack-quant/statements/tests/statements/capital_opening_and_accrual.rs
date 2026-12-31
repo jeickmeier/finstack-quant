@@ -3,8 +3,7 @@
 #![allow(clippy::expect_used)]
 
 use finstack_quant_cashflows::builder::{
-    AmortizationSpec, CashFlowMeta, CashFlowSchedule, CouponType, FloatingLegCompounding, Notional,
-    OvernightIndexConstraintApplication, RateSpec,
+    AmortizationSpec, CashFlowMeta, CashFlowSchedule, CouponType, FloatingLegCompounding, RateSpec,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
@@ -89,7 +88,9 @@ fn term_loan() -> TermLoan {
         .notional_limit(usd(10_000_000.0))
         .issue_date(date(2025, Month::January, 1))
         .maturity(date(2030, Month::January, 1))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -213,12 +214,16 @@ fn new_funding_and_redraws_close_on_balance_dates_not_cash_dates() {
     ];
     let schedule = CashFlowSchedule::from_flows(
         flows,
-        // The dated draw establishes the principal.
-        Notional::par(0.0, Currency::USD).expect("notional"),
-        DayCount::Act365F,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: time::macros::date!(2025 - 01 - 01),
+            balance: finstack_quant_core::money::Money::new(0.0, Currency::USD).expect("notional"),
+            through_date: time::macros::date!(2025 - 12 - 31),
+        }),
         CashFlowMeta {
             issue_date: Some(issue),
-            ..Default::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("valid schedule fixture");
@@ -301,11 +306,17 @@ fn principal_cash_and_face_are_reported_on_their_own_dates() {
                 20.0,
             ),
         ],
-        Notional::par(100.0, Currency::USD).expect("notional"),
-        DayCount::Act365F,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: time::macros::date!(2025 - 01 - 01),
+            balance: finstack_quant_core::money::Money::new(100.0, Currency::USD)
+                .expect("notional"),
+            through_date: time::macros::date!(2025 - 12 - 31),
+        }),
         CashFlowMeta {
             issue_date: Some(date(2024, Month::January, 1)),
-            ..Default::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("valid schedule fixture");
@@ -402,9 +413,9 @@ fn sofr_loan_reporting_excludes_rates_after_the_period_close() {
     loan.maturity = date!(2025 - 03 - 31);
     loan.frequency = Tenor::monthly();
     loan.stub = StubKind::ShortBack;
-    let mut spec = FloatingRateSpec {
+    let spec = FloatingRateSpec {
         index_id: "USD-SOFR".into(),
-        forward_curve_id: "USD-SOFR".into(),
+        forward_curve_id: Some("USD-SOFR".into()),
         spread_bp: 0.into(),
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -412,16 +423,16 @@ fn sofr_loan_reporting_excludes_rates_after_the_period_close() {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: Some(
+            finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
+        ),
         reset_lag_days: 0,
         fixing_calendar_id: Some("sofr".into()),
-        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
         overnight_basis: Some(DayCount::Act360),
         index_day_count: None,
     };
-    spec.reset_frequency = loan.frequency;
+
     loan.rate = RateSpec::Floating(spec);
     loan.notional_limit = usd(100_000_000.0);
     let cutoff = date!(2025 - 03 - 17);

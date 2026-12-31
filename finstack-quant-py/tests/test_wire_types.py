@@ -197,15 +197,7 @@ def _use(name: str, value: Any) -> None:
     if name.startswith("CASHFLOW_"):
         builder.cashflow_spec(value).build()
     else:
-        cashflow = {
-            "fixed": {
-                "rate": "0.05",
-                "frequency": {"count": 6, "unit": "months"},
-                "day_count": "30_360",
-                "business_day_convention": "following",
-                "calendar_id": "weekends_only",
-            }
-        }
+        cashflow = _load(ACCEPTED).CASHFLOW_WIRE
         builder.cashflow_spec(cashflow).instrument_pricing_overrides(value).build()
 
 

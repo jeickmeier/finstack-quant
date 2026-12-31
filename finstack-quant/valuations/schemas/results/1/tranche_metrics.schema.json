@@ -938,9 +938,12 @@
       "type": "string"
     },
     "wal": {
-      "description": "Weighted-average life (years).",
+      "description": "ACT/365F years to payment weighted by retired par, absent without qualifying repayments.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "wal_to_call": {
       "description": "Weighted-average life to the deal's assumed call (years); `None`\nwithout a `call_assumption` covering this tranche.",
@@ -978,7 +981,6 @@
     "pv",
     "accrued",
     "factor",
-    "wal",
     "z_spread_bp",
     "cs01",
     "spread_duration",

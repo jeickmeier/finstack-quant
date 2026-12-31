@@ -869,7 +869,7 @@
   "oneOf": [
     {
       "const": "none",
-      "description": "No amortization – principal remains constant until final redemption.",
+      "description": "No scheduled reduction. Other principal activity and redemption remain independent.",
       "type": "string"
     },
     {
@@ -897,13 +897,13 @@
     },
     {
       "additionalProperties": false,
-      "description": "Explicit schedule of remaining principal amounts after given economic dates.\nTargets include PIK capitalized and principal events effective on that date.\nA target may exceed initial or earlier remaining principal when funded by\nintervening draws or PIK, but must not exceed the live balance on its date\nby more than the principal prepaid so far. A prepayment reduces the next\npayments to a target, whatever [`PrepaymentApplicationOrder`] is selected.\nEach pair stores `(date, remaining_principal_after_date)`.",
+      "description": "Remaining principal after scheduled amortization, before any terminal redemption.\nTargets include PIK capitalized and principal events effective on that date.\nA target may exceed initial or earlier remaining principal when funded by\nintervening draws or PIK, but must not exceed the live balance on its date\nby more than the principal prepaid so far. A prepayment reduces the next\npayments to a target, whatever [`PrepaymentApplicationOrder`] is selected.\nEach pair stores `(date, remaining_principal_after_amortization)`.",
       "properties": {
         "step_remaining": {
           "additionalProperties": false,
           "properties": {
             "schedule": {
-              "description": "Ordered list of `(date, remaining_principal_after_date)`.",
+              "description": "Ordered list of `(date, remaining_principal_after_amortization)`.",
               "items": {
                 "maxItems": 2,
                 "minItems": 2,

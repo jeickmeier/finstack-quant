@@ -94,7 +94,9 @@ fn tranches() -> TrancheStructure {
         90.0,
         TrancheSeniority::Senior,
         usd(90_000_000.0),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         date!(2034 - 01 - 15),
     )
     .expect("senior");
@@ -104,7 +106,9 @@ fn tranches() -> TrancheStructure {
         100.0,
         TrancheSeniority::Equity,
         usd(10_000_000.0),
-        RateSpec::Fixed { rate: 0.0 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(0, 1),
+        },
         date!(2034 - 01 - 15),
     )
     .expect("equity");

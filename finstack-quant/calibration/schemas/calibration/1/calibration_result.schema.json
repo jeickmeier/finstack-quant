@@ -3595,6 +3595,36 @@
         }
       ]
     },
+    "ProjectedFixing": {
+      "additionalProperties": false,
+      "description": "A raw hypothetical observation frozen by a particular projection source.\nPublication data never uses this representation.",
+      "properties": {
+        "as_of": {
+          "$ref": "#/$defs/DateWire"
+        },
+        "date": {
+          "$ref": "#/$defs/DateWire"
+        },
+        "index_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source": {
+          "type": "string"
+        },
+        "value": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "index_id",
+        "date",
+        "value",
+        "as_of",
+        "source"
+      ],
+      "type": "object"
+    },
     "QuoteQuality": {
       "additionalProperties": false,
       "description": "Per-quote quality metrics from a calibration run.\n\nCaptures the market quote, the residual left after calibration, a local\nsigned sensitivity measure, and any typed unavailability reason.",
@@ -4477,6 +4507,13 @@
         "interpolation": {
           "$ref": "#/$defs/SeriesInterpolation",
           "description": "Interpolation method"
+        },
+        "model_fixings": {
+          "description": "Hypothetical observations are disjoint from published observations.",
+          "items": {
+            "$ref": "#/$defs/ProjectedFixing"
+          },
+          "type": "array"
         },
         "observations": {
           "description": "Observations as (date, value) pairs",

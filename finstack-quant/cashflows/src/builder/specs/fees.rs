@@ -6,11 +6,12 @@ use rust_decimal::Decimal;
 
 /// Fee specification for fixed-fee and periodic-basis-point programs.
 ///
-/// Sign policy: any non-zero fee amount is emitted. Negative fixed amounts and
+/// Every fixed instruction and periodic parent emits a row, including zero. Negative fixed amounts and
 /// negative `bp` quotes (rebates) flow through as negative fee cashflows for
 /// both variants.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[serde(remote = "Self")]
 pub enum FeeSpec {
     /// Fixed fee paid once on a specified date.
     Fixed {
@@ -20,7 +21,8 @@ pub enum FeeSpec {
         /// Fee amount in currency units.
         amount: Money,
     },
-    /// Periodic fee quoted in basis points and accrued over generated periods.
+    /// Annual basis points over the issue-to-maturity grid. Natural anchors,
+    /// unadjusted accrual, no end-of-month rule and zero payment lag apply.
     PeriodicBp {
         /// Economic balance used as the fee base.
         base: FeeBase,
@@ -40,19 +42,39 @@ pub enum FeeSpec {
         ///
         /// Use `"weekends_only"` when only weekend adjustment is required.
         calendar_id: String,
-        /// Stub-handling rule for irregular first or last fee periods
-        /// (`ShortFront` when omitted from the wire form).
-        #[serde(default = "finstack_quant_core::wire::stub_short_front")]
+        /// Required rule for irregular first or last fee periods.
         stub: StubKind,
         /// How the outstanding balance is sampled for fee calculation.
-        #[serde(default, skip_serializing_if = "FeeAccrualBasis::is_default")]
         accrual_basis: FeeAccrualBasis,
     },
 }
 
 impl FeeSpec {
-    /// Return the stub convention for a periodic fee. Its wire default is
-    /// `ShortFront`. A one-time fixed fee does not have a stub convention.
+    /// Validate a fee instruction before admission to a schedule.
+    ///
+    /// # Errors
+    ///
+    /// Rejects negative commitments, zero frequencies and unknown calendars.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        if let Self::PeriodicBp {
+            base,
+            frequency,
+            calendar_id,
+            ..
+        } = self
+        {
+            base.validate()?;
+            if frequency.count() == 0 {
+                return Err(finstack_quant_core::Error::Validation(
+                    "periodic fee frequency must be positive".into(),
+                ));
+            }
+            finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
+        }
+        Ok(())
+    }
+
+    /// Return the required periodic stub rule or None for a fixed fee.
     pub fn get_stub(&self) -> Option<StubKind> {
         match self {
             Self::PeriodicBp { stub, .. } => Some(*stub),
@@ -60,8 +82,7 @@ impl FeeSpec {
         }
     }
 
-    /// Return the balance-sampling convention for a periodic fee. Its wire
-    /// default is `PointInTime`. A one-time fixed fee does not accrue on a balance.
+    /// Return the required sampling basis or None for a fixed fee.
     pub fn get_accrual_basis(&self) -> Option<&FeeAccrualBasis> {
         match self {
             Self::PeriodicBp { accrual_basis, .. } => Some(accrual_basis),
@@ -72,38 +93,23 @@ impl FeeSpec {
 
 /// Controls how the outstanding balance is sampled during fee accrual.
 #[derive(
-    Clone,
-    Debug,
-    Default,
-    PartialEq,
-    Eq,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
+    Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum FeeAccrualBasis {
     /// Use the outstanding balance at the period's accrual start, after
     /// all principal movements effective on that day.
-    #[default]
-    PointInTime,
-    /// Accrue separately on each constant-balance interval using the fee's
-    /// contractual day count; principal changes apply from their effective date.
-    TimeWeightedAverage,
-}
-
-impl FeeAccrualBasis {
-    /// Returns true if this is the default variant (for serde skip_serializing_if).
-    fn is_default(&self) -> bool {
-        matches!(self, Self::PointInTime)
-    }
+    Opening,
+    /// Integrate constant economic balances against differences of the
+    /// original fee period's cumulative contractual accrual.
+    Integrated,
 }
 
 /// Fee base for periodic bp fees.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[serde(rename_all = "snake_case")]
+#[serde(remote = "Self")]
 pub enum FeeBase {
     /// Fee base is the drawn outstanding after amortization and PIK updates.
     Drawn,
@@ -115,6 +121,20 @@ pub enum FeeBase {
     },
 }
 
+impl FeeBase {
+    /// Validate the nonnegative commitment required by an undrawn fee.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        if let Self::Undrawn { commitment } = self
+            && commitment.amount_decimal() < Decimal::ZERO
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "undrawn fee commitment must be nonnegative".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Fee tier for utilization-based fee structures.
 ///
 /// The tier with the highest threshold not exceeding utilization applies, so
@@ -123,6 +143,7 @@ pub enum FeeBase {
 /// [`evaluate_fee_tiers`] rejects unordered tiers.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[serde(remote = "Self")]
 pub struct FeeTier {
     /// Utilization threshold (0.0 to 1.0). Fee applies when utilization >= this threshold.
     #[serde(with = "finstack_quant_core::wire::decimal")]
@@ -134,28 +155,63 @@ pub struct FeeTier {
     pub bp: Decimal,
 }
 
-/// Evaluate fee tiers to find the applicable rate for a given utilization.
-///
-/// Returns the fee rate from the highest tier where utilization >= threshold.
-/// If no tiers match or tiers are empty, returns 0.0.
+impl FeeTier {
+    fn validate(&self) -> finstack_quant_core::Result<()> {
+        validate_fraction(self.threshold, "fee threshold")
+    }
+}
+
+fn validate_fraction(value: Decimal, label: &str) -> finstack_quant_core::Result<()> {
+    if !(Decimal::ZERO..=Decimal::ONE).contains(&value) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{label} must be in [0, 1], got {value}"
+        )));
+    }
+    Ok(())
+}
+
+macro_rules! validated_fee_wire {
+    ($ty:ty) => {
+        impl serde::Serialize for $ty {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                self.validate().map_err(serde::ser::Error::custom)?;
+                Self::serialize(self, serializer)
+            }
+        }
+        impl<'de> serde::Deserialize<'de> for $ty {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let value = Self::deserialize(deserializer)?;
+                value.validate().map_err(serde::de::Error::custom)?;
+                Ok(value)
+            }
+        }
+    };
+}
+validated_fee_wire!(FeeBase);
+validated_fee_wire!(FeeSpec);
+validated_fee_wire!(FeeTier);
+
+/// Select the signed annual basis points applying to the whole utilization.
+/// The highest threshold at or below utilization wins. Empty tables and
+/// below-first values return None, distinct from an explicit zero quote.
 ///
 /// # Arguments
 ///
-/// * `tiers` - Slice of fee tiers, sorted by threshold strictly ascending
-/// * `utilization` - Current utilization rate (0.0 to 1.0) as Decimal
-///
-/// # Returns
-///
-/// The fee rate in basis points for the applicable tier, or 0.0 if no tier matches
+/// * `tiers` - Thresholds in [0, 1] in strictly increasing input order.
+/// * `utilization` - Owner-supplied decimal fraction in [0, 1].
 ///
 /// # Errors
 ///
-/// Returns [`finstack_quant_core::Error::Validation`] when tier thresholds are not
-/// strictly ascending (the tier-selection logic relies on this ordering).
+/// Rejects invalid utilization, out-of-domain thresholds and unordered tiers
+/// before selecting any rate.
 pub fn evaluate_fee_tiers(
     tiers: &[FeeTier],
     utilization: Decimal,
-) -> finstack_quant_core::Result<Decimal> {
+) -> finstack_quant_core::Result<Option<Decimal>> {
+    validate_fraction(utilization, "fee utilization")?;
+    for tier in tiers {
+        tier.validate()?;
+    }
     if let Some(w) = tiers.windows(2).find(|w| w[0].threshold >= w[1].threshold) {
         return Err(finstack_quant_core::Error::Validation(format!(
             "evaluate_fee_tiers: tier thresholds must be strictly ascending, \
@@ -167,8 +223,7 @@ pub fn evaluate_fee_tiers(
         .iter()
         .rev()
         .find(|tier| utilization >= tier.threshold)
-        .map(|tier| tier.bp)
-        .unwrap_or(Decimal::ZERO))
+        .map(|tier| tier.bp))
 }
 
 #[cfg(test)]
@@ -192,18 +247,23 @@ mod tests {
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
             calendar_id: "weekends_only".to_string(),
             stub: StubKind::ShortFront,
-            accrual_basis: FeeAccrualBasis::TimeWeightedAverage,
+            accrual_basis: FeeAccrualBasis::Integrated,
         };
         let mut value = serde_json::to_value(&spec).expect("serializable spec");
+        for key in ["stub", "business_day_convention", "accrual_basis"] {
+            let mut missing = value.clone();
+            missing["periodic_bp"].as_object_mut().unwrap().remove(key);
+            assert!(serde_json::from_value::<FeeSpec>(missing).is_err());
+        }
+        let mut obsolete = value.clone();
+        obsolete["periodic_bp"]["accrual_basis"] = serde_json::json!("point_in_time");
+        assert!(serde_json::from_value::<FeeSpec>(obsolete).is_err());
         let inner = value
             .get_mut("periodic_bp")
             .expect("externally tagged variant")
             .as_object_mut()
             .expect("struct variant body");
-        inner.insert(
-            "acrual_basis".to_string(),
-            serde_json::json!("point_in_time"),
-        );
+        inner.insert("acrual_basis".to_string(), serde_json::json!("opening"));
         let result: Result<FeeSpec, _> = serde_json::from_value(value);
         assert!(
             result.is_err(),
@@ -270,11 +330,48 @@ mod tests {
         ];
         assert_eq!(
             evaluate_fee_tiers(&ordered, dec!(0.6)).expect("ascending tiers"),
-            dec!(50)
+            Some(dec!(50))
         );
         assert_eq!(
             evaluate_fee_tiers(&ordered, dec!(0.1)).expect("ascending tiers"),
-            Decimal::ZERO
+            None
         );
+    }
+
+    #[test]
+    fn strict_tier_input_and_nullable_selection() {
+        let tiers = [
+            FeeTier {
+                threshold: dec!(0.25),
+                bp: dec!(-25.5),
+            },
+            FeeTier {
+                threshold: dec!(0.5),
+                bp: Decimal::ZERO,
+            },
+        ];
+        assert_eq!(
+            evaluate_fee_tiers(&tiers, dec!(0.25)).unwrap(),
+            Some(dec!(-25.5))
+        );
+        assert_eq!(
+            evaluate_fee_tiers(&tiers, dec!(0.5)).unwrap(),
+            Some(Decimal::ZERO)
+        );
+        assert_eq!(evaluate_fee_tiers(&tiers, Decimal::ZERO).unwrap(), None);
+        assert_eq!(evaluate_fee_tiers(&[], Decimal::ONE).unwrap(), None);
+        for invalid in [dec!(-0.001), dec!(1.001)] {
+            assert!(evaluate_fee_tiers(&[], invalid).is_err());
+            assert!(
+                evaluate_fee_tiers(
+                    &[FeeTier {
+                        threshold: invalid,
+                        bp: Decimal::ZERO
+                    }],
+                    Decimal::ZERO
+                )
+                .is_err()
+            );
+        }
     }
 }

@@ -181,7 +181,7 @@
           "periodic": 2
         },
         "prepayment": {
-          "kind": "cmbs_lockout",
+          "kind": "lockout",
           "rate": 0.1,
           "lockout_months": 60
         },

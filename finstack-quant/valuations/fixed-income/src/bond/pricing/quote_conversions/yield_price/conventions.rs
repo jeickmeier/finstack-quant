@@ -2,9 +2,7 @@
 
 use super::super::types::YieldCompounding;
 use crate::bond::Bond;
-use finstack_quant_cashflows::builder::{
-    BuildPeriodsParams, SchedulePeriod, build_periods, period_accrual,
-};
+use finstack_quant_cashflows::builder::{BuildPeriodsParams, SchedulePeriod, build_periods};
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
@@ -104,6 +102,8 @@ impl<'a> IcmaClock<'a> {
             bond.issue_date,
             bond.maturity,
             None,
+            None,
+            Some(true),
         ))
     }
 
@@ -114,16 +114,8 @@ impl<'a> IcmaClock<'a> {
     /// * `params` - Contractual schedule from issue to maturity.
     pub(crate) fn new(mut params: BuildPeriodsParams<'a>) -> finstack_quant_core::Result<Self> {
         params.day_count = finstack_quant_core::dates::DayCount::ActActIsma;
-        let mut periods = build_periods(params)?;
         params.adjust_accrual_dates = false;
-        for period in &mut periods {
-            period.accrual_start = period.unadjusted_start;
-            period.accrual_end = period.unadjusted_end;
-        }
-        // Time past maturity, such as a payment lag, continues the nominal grid.
-        if let Some(last) = periods.last_mut() {
-            last.accrual_end = Date::MAX;
-        }
+        let periods = build_periods(params)?;
         Ok(Self { params, periods })
     }
 
@@ -142,10 +134,15 @@ impl<'a> IcmaClock<'a> {
         }
         let mut years = NeumaierAccumulator::new();
         for period in &self.periods {
-            let start = start.max(period.accrual_start);
-            let end = end.min(period.accrual_end);
+            let start = start.max(period.get_accrual_start());
+            // Payment lags extend the terminal nominal grid beyond maturity.
+            let end = if period.get_unadjusted_end() == self.params.end {
+                end
+            } else {
+                end.min(period.get_unadjusted_end())
+            };
             if start < end {
-                years.add(period_accrual(period, start, end, &self.params)?)?;
+                years.add(period.nominal_accrual(start, end)?)?;
             }
         }
         years.get_total()
@@ -171,11 +168,11 @@ impl<'a> IcmaClock<'a> {
                 let mut matching_periods = self
                     .periods
                     .iter()
-                    .filter(|period| period.payment_date == date);
+                    .filter(|period| period.get_payment_date() == date);
                 let contractual_date = matching_periods
                     .next()
-                    .map_or(date, |period| period.unadjusted_end);
-                if matching_periods.any(|period| period.unadjusted_end != contractual_date)
+                    .map_or(date, |period| period.get_unadjusted_end());
+                if matching_periods.any(|period| period.get_unadjusted_end() != contractual_date)
                     || contractual_date <= as_of
                     || contractual_date > self.params.end
                 {
@@ -258,7 +255,7 @@ pub(crate) fn street_flow_times(
     as_of: Date,
 ) -> finstack_quant_core::Result<(TimedCashflows, YieldCompounding)> {
     use finstack_quant_cashflows::builder::{
-        BuildPeriodsParams, CouponType, RollRule, build_periods, period_accrual,
+        BuildPeriodsParams, CouponType, build_periods, period_accrual,
     };
     use finstack_quant_core::dates::{DateExt, DayCount};
 
@@ -274,10 +271,10 @@ pub(crate) fn street_flow_times(
     let schedule = &spec.schedule;
     if spec.coupon_type != CouponType::Cash
         || !matches!(
-            schedule.day_count,
+            schedule.get_day_count(),
             DayCount::Thirty360 | DayCount::ActActIsma
         )
-        || !matches!(schedule.roll_rule, RollRule::None)
+        || schedule.get_grid() == finstack_quant_core::dates::GridMode::QuarterlyImm
         || bond.custom_cashflows.is_some()
         || as_of < bond.issue_date
         || bond.maturity <= as_of
@@ -285,7 +282,7 @@ pub(crate) fn street_flow_times(
         return other_profile();
     }
     let Some(months) = schedule
-        .frequency
+        .get_frequency()
         .months()
         .and_then(|months| i32::try_from(months).ok())
     else {
@@ -295,39 +292,46 @@ pub(crate) fn street_flow_times(
         return other_profile();
     }
 
-    let mut params =
-        BuildPeriodsParams::from_schedule(schedule, bond.issue_date, bond.maturity, None);
+    let mut params = BuildPeriodsParams::from_schedule(
+        schedule,
+        bond.issue_date,
+        bond.maturity,
+        None,
+        None,
+        Some(true),
+    );
+    params.adjust_accrual_dates = false;
     let periods = build_periods(params)?;
     if bond.has_exercise_rights()
-        && !periods
-            .last()
-            .is_some_and(|terminal| flows.iter().any(|(date, _)| *date == terminal.payment_date))
+        && !periods.last().is_some_and(|terminal| {
+            flows
+                .iter()
+                .any(|(date, _)| *date == terminal.get_payment_date())
+        })
     {
         // An exercise path has a different contractual endpoint.
         return other_profile();
     }
     for period in &periods {
-        let regular_start = period.unadjusted_end.add_months(-months)?;
-        let regular_start = if schedule.end_of_month {
-            regular_start.end_of_month()
-        } else {
-            regular_start
-        };
-        if period.unadjusted_start != regular_start {
+        let regular_start = period.get_unadjusted_end().add_months(-months)?;
+        let regular_start =
+            if schedule.get_grid() == finstack_quant_core::dates::GridMode::EndOfMonth {
+                regular_start.end_of_month()
+            } else {
+                regular_start
+            };
+        if period.get_unadjusted_start() != regular_start {
             return other_profile();
         }
     }
-    let first = periods.partition_point(|period| period.unadjusted_end <= as_of);
-    let mut broken = *periods.get(first).ok_or_else(|| {
+    let first = periods.partition_point(|period| period.get_unadjusted_end() <= as_of);
+    let broken = periods.get(first).ok_or_else(|| {
         finstack_quant_core::Error::Validation(
             "Street yield requires a remaining contractual coupon interval".into(),
         )
     })?;
-    params.adjust_accrual_dates = false;
-    broken.accrual_start = broken.unadjusted_start;
-    broken.accrual_end = broken.unadjusted_end;
-    let full = period_accrual(&broken, broken.accrual_start, broken.accrual_end, &params)?;
-    let remaining = period_accrual(&broken, as_of, broken.accrual_end, &params)?;
+    let full = period_accrual(broken, broken.get_accrual_start(), broken.get_accrual_end())?;
+    let remaining = period_accrual(broken, as_of, broken.get_accrual_end())?;
     if !(full.is_finite() && remaining.is_finite() && remaining > 0.0 && remaining <= full) {
         return Err(finstack_quant_core::Error::Validation(
             "Street yield requires a positive broken coupon fraction on the contractual grid"
@@ -337,7 +341,7 @@ pub(crate) fn street_flow_times(
     let fraction = remaining / full;
     let frequency = f64::from(12 / months);
     let timed = street_payment_times(
-        periods.iter().map(|period| period.payment_date),
+        periods.iter().map(|period| period.get_payment_date()),
         flows,
         as_of,
         first,

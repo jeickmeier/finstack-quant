@@ -87,8 +87,13 @@ fn principal_tranche_receipts_retire_exact_face_including_z_accretion() {
         let schedule = build_reference_tranche_schedule(&reference, as_of, None).expect("schedule");
         // The production balance replay rejects overpayments and retains
         // sub-cent precision. A and B retire before Z switches to cash.
+        let horizon = schedule
+            .get_opening()
+            .expect("tracked tranche")
+            .through_date;
+        assert!(schedule.outstanding_at_dates(&[Date::MAX]).is_err());
         let balances = schedule
-            .outstanding_at_dates(&[as_of, Date::MAX])
+            .outstanding_at_dates(&[as_of, horizon])
             .expect("principal path");
         assert_eq!(balances, [opening, Money::zero(Currency::USD)], "{id}");
         let pik: Vec<_> = schedule

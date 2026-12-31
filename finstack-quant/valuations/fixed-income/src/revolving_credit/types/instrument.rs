@@ -36,7 +36,6 @@ impl RevolvingCredit {
         anchor: Date,
         up_to: Date,
     ) -> finstack_quant_core::Result<(Money, Vec<(Date, Money)>)> {
-        let ccy = self.commitment.currency();
         let events: Vec<&DrawRepayEvent> = events
             .into_iter()
             .filter(|e| e.date > anchor && e.date <= up_to)
@@ -71,8 +70,9 @@ impl RevolvingCredit {
                     balance, event, limit, lc,
                 )?;
             }
-            if balance.amount() + lc.amount() > limit.amount() + 1e-9 {
-                if lc.amount() > limit.amount() + 1e-9 {
+            let usage = balance.checked_sum_exact([lc])?;
+            if usage.amount_decimal() > limit.amount_decimal() {
+                if lc.amount_decimal() > limit.amount_decimal() {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "RevolvingCredit '{}': letters of credit {} exceed effective limit {} \
                          on {d}; LC overadvance cannot be cured by cash paydown",
@@ -89,14 +89,9 @@ impl RevolvingCredit {
                         )));
                     }
                     OveradvancePolicy::AutoPaydown => {
-                        let excess = (balance.amount() + lc.amount() - limit.amount())
-                            .max(0.0)
-                            .min(balance.amount());
-                        if excess > 1e-9 {
-                            let cure = Money::new(excess, ccy)?;
-                            balance = balance.checked_sub(cure)?;
-                            cures.push((d, cure));
-                        }
+                        let cure = usage.checked_sum_exact([limit.checked_neg()])?;
+                        balance = balance.checked_sum_exact([cure.checked_neg()])?;
+                        cures.push((d, cure));
                     }
                 }
             }
@@ -168,7 +163,7 @@ impl RevolvingCredit {
     pub fn effective_limit_at(&self, date: Date) -> Money {
         let commit = self.commitment_at(date);
         match self.borrowing_base_at(date) {
-            Some(bb) if bb.amount() < commit.amount() => bb,
+            Some(bb) if bb.amount_decimal() < commit.amount_decimal() => bb,
             _ => commit,
         }
     }
@@ -449,20 +444,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for RevolvingCredit
         Ok(())
     }
 
-    fn cashflow_export_terms(
-        &self,
-        market: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<
-        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms,
-    > {
-        use finstack_quant_cashflows::CashflowProvider;
-        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms::from_schedule(
-                self.cashflow_schedule(market, as_of)?,
-            )
-            .with_schedule_balances()
-    }
-
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::RevolvingCredit,
         crate::FIXED_INCOME
@@ -490,7 +471,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for RevolvingCredit
             deps.add_credit_curve(credit_curve_id.clone());
         }
         if let RateSpec::Floating(spec) = &self.rate {
-            deps.add_forward_curve(spec.forward_curve_id.clone());
+            if let Some(id) = &spec.forward_curve_id {
+                deps.add_forward_curve(id.clone());
+            }
             deps.add_series_id(finstack_quant_core::market_data::fixings::fixing_series_id(
                 spec.index_id.as_str(),
             ));
@@ -696,6 +679,9 @@ impl RevolvingCredit {
         &self,
     ) -> finstack_quant_core::Result<Vec<finstack_quant_core::dates::Date>> {
         let periods = crate::revolving_credit::schedule_projection::build_payment_periods(self)?;
-        Ok(periods.iter().map(|period| period.accrual_start).collect())
+        Ok(periods
+            .iter()
+            .map(|period| period.get_accrual_start())
+            .collect())
     }
 }

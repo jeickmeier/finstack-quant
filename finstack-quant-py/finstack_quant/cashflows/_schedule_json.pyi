@@ -15,9 +15,10 @@ def build_cashflow_schedule(
     """
     Build a typed ``CashFlowSchedule`` from a build spec.
 
-    A holder of JSON text loads the spec with ``json.loads`` and the market
-    with ``MarketContext.from_json``; ``to_json()`` on the result gives the
-    canonical schedule text.
+    Load the market with ``MarketContext.from_json`` and pass the spec as a
+    mapping. Reject duplicate keys when decoding JSON into the mapping, since
+    the mapping cannot retain them. Call ``to_json()`` on the result to get
+    the canonical schedule text.
 
     Parameters
     ----------
@@ -25,8 +26,10 @@ def build_cashflow_schedule(
         ``CashflowScheduleBuildSpec`` as a dict
         (``notional``, ``issue_date``, ``maturity``, ``coupon_program``,
         ``payment_program``, ``fees``, ``principal_events``,
-        ``principal_exchange``). Each principal event requires economic ``date``
-        and cash ``payment_date``; these dates may differ after payment adjustment.
+        ``principal_exchange``). Set ``notional.opening_date`` to the date before
+        whose movements the opening balance is measured. Every principal
+        event requires economic ``date``, settlement ``payment_date``, signed
+        ``delta``, signed ``cash`` and ``kind``. Positive cash is a receipt.
     market : MarketContext, optional
         Provides historical index fixings and the forward curves used to
         project outstanding resets.
@@ -55,7 +58,12 @@ def build_cashflow_schedule(
     --------
     >>> from finstack_quant.cashflows import build_cashflow_schedule
     >>> spec = {
-    ...     "notional": {"initial": {"amount": "1000000", "currency": "USD"}, "amort": "none"},
+    ...     "notional": {
+    ...         "initial": {"amount": "1000000", "currency": "USD"},
+    ...         "amort": "none",
+    ...         "opening_date": "2025-01-15",
+    ...     },
+    ...     "principal_exchange": "initial_and_final",
     ...     "issue_date": "2025-01-15",
     ...     "maturity": "2026-01-15",
     ...     "coupon_program": [
@@ -63,10 +71,16 @@ def build_cashflow_schedule(
     ...             "kind": "fixed",
     ...             "spec": {
     ...                 "rate": "0.05",
-    ...                 "frequency": {"count": 6, "unit": "months"},
-    ...                 "day_count": "30_360",
-    ...                 "calendar_id": "weekends_only",
-    ...                 "business_day_convention": "modified_following",
+    ...                 "coupon_type": "cash",
+    ...                 "schedule": {
+    ...                     "frequency": {"count": 6, "unit": "months"},
+    ...                     "day_count": "30_360",
+    ...                     "calendar_id": "weekends_only",
+    ...                     "business_day_convention": "modified_following",
+    ...                     "grid": "natural",
+    ...                     "stub": "none",
+    ...                     "adjust_accrual_dates": False,
+    ...                 },
     ...             },
     ...         }
     ...     ],

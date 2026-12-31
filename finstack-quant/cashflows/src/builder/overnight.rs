@@ -14,20 +14,26 @@
 //! the leg's coupon calendar before compounding, while this module keeps the
 //! contractual endpoints. Mirror convention changes in both.
 
+use super::coupon_amount::{exact, weight};
+use super::coupon_api::reserve;
 use finstack_quant_core::dates::{Date, DateExt, DayCount, HolidayCalendar};
-use finstack_quant_core::market_data::fixings::fixing_series_id;
-use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
+use finstack_quant_core::decimal::f64_to_decimal;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
+use finstack_quant_core::market_data::{
+    context::MarketContext, fixings::fixing_series_id, scalars::ScalarTimeSeries,
+};
+use finstack_quant_core::math::{growth::CompoundedGrowth, summation::NeumaierAccumulator};
 use finstack_quant_core::{Error, InputError, Result};
+use num_rational::BigRational;
+use rust_decimal::{Decimal, prelude::ToPrimitive};
 use std::sync::Arc;
 
 use super::index_conventions::RatePublication;
 use super::overnight_fixings::OvernightFixing;
 use super::rate_helpers::{
-    FloatingRateParams, apply_bp_bounds, calculate_floating_rate, observed_published_fixing,
-    project_overnight_rate,
+    RateControls, calculate_floating_rate, observed_published_fixing, project_overnight_rate,
 };
-use super::specs::{FloatingLegCompounding, OvernightIndexConstraintApplication};
+use super::specs::{FloatingLegCompounding, FloatingRateSpec, OvernightIndexConstraintApplication};
 use crate::fixings::ProjectedFixing;
 
 /// One dated observation, the coupon days it covers and the weight it carries.
@@ -57,37 +63,12 @@ pub struct OvernightObservationSlice {
 }
 
 impl OvernightObservationSlice {
-    /// This observation with its coverage stopped at an earlier coupon date.
-    ///
-    /// The weight shrinks to the coupon days still covered. Under observation
-    /// shift it does not change: the coupon takes the whole shifted block with
-    /// its first covered day. The fixing and its benchmark interval never change.
-    ///
-    /// # Arguments
-    ///
-    /// * `accrual_end` - Exclusive last coupon date, after `self.accrual_start`.
-    ///   A date on or after `self.accrual_end` returns the slice unchanged.
-    #[must_use]
-    pub fn through(&self, accrual_end: Date) -> Self {
-        if accrual_end >= self.accrual_end {
-            return *self;
+    fn weight_through(&self, end: Date) -> Result<u32> {
+        if end >= self.accrual_end || self.weight_end <= self.accrual_start {
+            return Ok(self.weight_days);
         }
-        // A shifted block ends on or before the coupon days it stands for.
-        if self.weight_end <= self.accrual_start {
-            return Self {
-                accrual_end,
-                ..*self
-            };
-        }
-        let uncovered = (self.accrual_end - accrual_end).whole_days();
-        Self {
-            accrual_end,
-            weight_end: accrual_end,
-            weight_days: self
-                .weight_days
-                .saturating_sub(u32::try_from(uncovered).unwrap_or(u32::MAX)),
-            ..*self
-        }
+        u32::try_from((end - self.accrual_start).whole_days())
+            .map_err(|_| Error::Validation("invalid overnight prefix weight".into()))
     }
 }
 
@@ -117,45 +98,184 @@ pub fn overnight_day_count_basis(day_count: DayCount) -> Result<f64> {
 /// before coupon spread, gearing, or all-in constraints. `Daily` constrains
 /// every observed rate before aggregation; `Period` constrains the aggregated
 /// period index rate once.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OvernightRateConstraints {
     /// Whether index bounds apply to each daily observation or to the final
     /// period index rate.
     pub application: OvernightIndexConstraintApplication,
-    /// Optional index floor in basis points; `Some(300.0)` means 3%.
-    pub index_floor_bp: Option<f64>,
-    /// Optional index cap in basis points; `Some(500.0)` means 5%.
-    pub index_cap_bp: Option<f64>,
+    /// Optional index floor in basis points. A value of 300 means 3%.
+    pub index_floor_bp: Option<Decimal>,
+    /// Optional index cap in basis points. A value of 500 means 5%.
+    pub index_cap_bp: Option<Decimal>,
 }
 
-/// Rates and weight returned by an overnight observation replay.
+impl OvernightRateConstraints {
+    /// Replay without an index floor or cap.
+    ///
+    /// # Arguments
+    ///
+    /// * `application` - Contractual placement of daily or period index bounds.
+    pub const fn unbounded(application: OvernightIndexConstraintApplication) -> Self {
+        Self {
+            application,
+            index_floor_bp: None,
+            index_cap_bp: None,
+        }
+    }
+
+    fn bounded(self, rate: Decimal) -> BigRational {
+        let mut value = exact(rate);
+        if let Some(floor) = self.index_floor_bp {
+            value = value.max(exact(floor) / num_bigint::BigInt::from(10000));
+        }
+        if let Some(cap) = self.index_cap_bp {
+            value = value.min(exact(cap) / num_bigint::BigInt::from(10000));
+        }
+        value
+    }
+}
+
+/// Native model growth and annualized decimal rates for an overnight prefix.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct OvernightRateReplay {
-    /// Annualized period index rate before any daily or period index bounds,
-    /// expressed as a decimal rate.
-    pub projected_rate: f64,
-    /// Annualized period index rate after the configured index bounds,
-    /// expressed as a decimal rate.
-    pub constrained_rate: f64,
-    /// Calendar days in the replayed observation-weight window. Zero, with zero
-    /// rates, while an observation shift leaves the window empty: a coupon that
-    /// starts between business days takes its first fixing on the next one.
-    pub weight_days: u32,
+    raw_growth: f64,
+    base_growth: f64,
+    raw_rate: Option<f64>,
+    base_rate: Option<f64>,
+    bounded_rate: Option<f64>,
+    weight_days: u32,
 }
 
-/// Shared arithmetic for incremental replay and full-period projection.
-#[derive(Debug, Clone, Copy)]
+impl OvernightRateReplay {
+    /// Index return before all contractual controls.
+    pub fn get_raw_growth(&self) -> f64 {
+        self.raw_growth
+    }
+    /// Index return after daily controls only.
+    pub fn get_base_growth(&self) -> f64 {
+        self.base_growth
+    }
+    /// Native base growth admitted to Decimal for monetary calculations.
+    ///
+    /// # Errors
+    ///
+    /// Refuses overflow or a nonzero growth increment rounded to zero.
+    pub fn get_monetary_growth(&self) -> Result<Decimal> {
+        admit(self.base_growth)
+    }
+    pub(super) fn contract_rate(
+        &self,
+        params: &RateControls,
+        application: OvernightIndexConstraintApplication,
+    ) -> Result<Decimal> {
+        let mut controls = *params;
+        if application == OvernightIndexConstraintApplication::Daily {
+            controls.index_floor_bp = None;
+            controls.index_cap_bp = None;
+        }
+        calculate_floating_rate(self.get_base_rate().ok_or_else(numerical_error)?, &controls)
+    }
+
+    /// Annualized raw decimal quote, absent at zero weight.
+    pub fn get_raw_rate(&self) -> Option<f64> {
+        self.raw_rate
+    }
+    /// Annualized base decimal quote, absent at zero weight.
+    pub fn get_base_rate(&self) -> Option<f64> {
+        self.base_rate
+    }
+    /// Final annualized index after index bounds, absent before completion.
+    pub fn get_bounded_rate(&self) -> Option<f64> {
+        self.bounded_rate
+    }
+    /// Calendar days of observation weight earned through the checkpoint.
+    pub fn get_weight_days(&self) -> u32 {
+        self.weight_days
+    }
+}
+
+fn admit(value: f64) -> Result<Decimal> {
+    let d = f64_to_decimal(value).map_err(|_| {
+        Error::Validation("overnight input must be finite and representable as Decimal".into())
+    })?;
+    if value != 0.0 && d.is_zero() {
+        return Err(numerical_error());
+    }
+    Ok(d)
+}
+
+fn numerical_error() -> Error {
+    Error::Computation("overnight growth or annualization cannot be resolved".into())
+}
+
+#[derive(Debug, Clone)]
+enum Growth {
+    Simple(NeumaierAccumulator),
+    Compound(CompoundedGrowth),
+}
+
+impl Growth {
+    fn value(&self) -> Result<f64> {
+        match self {
+            Self::Simple(sum) => sum.get_total(),
+            Self::Compound(product) => product
+                .finish("overnight growth")
+                .map_err(|_| numerical_error())
+                .map(|v| v.map_or(0.0, |x| x.total_return)),
+        }
+    }
+
+    fn add(&mut self, rate: f64, days: u32, basis: f64) -> Result<()> {
+        let before = self.value()?;
+        // Admitted Decimal rates times u32 weights cannot overflow binary64.
+        let increment = rate * f64::from(days) / basis;
+        match self {
+            Self::Simple(sum) => sum.add(increment)?,
+            Self::Compound(product) => {
+                if !increment.is_finite() || increment <= -1.0 {
+                    return Err(Error::Validation(
+                        "overnight compounded observation factor must be positive and finite"
+                            .into(),
+                    ));
+                }
+                product.step(increment);
+            }
+        }
+        let after = self.value()?;
+        // A tiny residual following near cancellation can have the wrong sign
+        // after weight conversion. Refuse an unresolved model result.
+        let ambiguous = before.is_sign_negative() != increment.is_sign_negative()
+            && after.abs() <= f64::EPSILON * before.abs().max(increment.abs());
+        if !after.is_finite()
+            || ambiguous
+            || (rate != 0.0 && (before.to_bits() == after.to_bits() || after == 0.0))
+            || (matches!(self, Self::Compound(_)) && after <= -1.0)
+        {
+            return Err(numerical_error());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Quote {
+    date: Date,
+    raw: f64,
+    admitted: Decimal,
+    base: f64,
+}
+
+#[derive(Clone, Debug)]
 struct AccumulatorCore {
     accrued_through: Date,
-    /// Weight of the finished observations, without `active_slice`.
+    contractual_end: Date,
     completed_weight: u32,
     day_count_basis: f64,
     constraints: OvernightRateConstraints,
-    is_simple: bool,
-    daily_constraints: bool,
-    projected_accumulator: f64,
-    constrained_accumulator: f64,
-    active_slice: Option<AccumulatedSlice>,
+    raw: Growth,
+    base: Option<Growth>,
+    last_quote: Option<Quote>,
+    active_weight: u32,
     next_slice_idx: usize,
 }
 
@@ -171,14 +291,6 @@ pub struct OvernightRateAccumulator {
     accrual_start: Date,
     contractual_end: Date,
     core: AccumulatorCore,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct AccumulatedSlice {
-    index: usize,
-    projected_rate: f64,
-    constrained_rate: f64,
-    weight_days: u32,
 }
 
 /// Calendar-compiled overnight observations for one contractual accrual period.
@@ -209,8 +321,8 @@ impl OvernightObservationSchedule {
     /// # Arguments
     ///
     /// * `accrual_start` - Inclusive contractual accrual start date.
-    /// * `accrual_end` - Exclusive contractual accrual end date; it must be on
-    ///   or after `accrual_start`.
+    /// * `accrual_end` - Exclusive contractual accrual end date; it must be strictly
+    ///   after `accrual_start`.
     /// * `method` - Overnight aggregation and observation-date convention.
     /// * `calendar` - Fixing calendar used for business-day lookback, lockout,
     ///   observation shift, and weekend or holiday carry.
@@ -222,7 +334,7 @@ impl OvernightObservationSchedule {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] for reversed dates, a term `method`,
+    /// Returns [`Error::Validation`] for nonpositive periods, a term `method`,
     /// convention day counts larger than `i32::MAX`, a lockout that leaves no
     /// preceding fixing, or a positive accrual period whose shifted observation
     /// window is empty because both endpoints fall in the same weekend or holiday
@@ -233,15 +345,7 @@ impl OvernightObservationSchedule {
         method: FloatingLegCompounding,
         calendar: &dyn HolidayCalendar,
     ) -> Result<Self> {
-        let blocks = ObservationBlocks::new(accrual_start, accrual_end, method, calendar)?;
-        let mut observations = Vec::with_capacity(blocks.len());
-        for index in 0..blocks.len() {
-            observations.push(blocks.slice(index)?);
-        }
-        if observations.is_empty() && accrual_start < accrual_end {
-            return Err(empty_observation_window(accrual_start, accrual_end));
-        }
-
+        let mut observations = compile_blocks(accrual_start, accrual_end, method, calendar)?;
         let lockout_start = lockout_start(observations.len(), method)?;
         if lockout_start < observations.len() {
             let source = observations[lockout_start - 1];
@@ -265,9 +369,8 @@ impl OvernightObservationSchedule {
     ///
     /// The compiled observations. A period that starts between business days
     /// carries the preceding business-day fixing, except under observation shift,
-    /// whose first covered day is the next business day. A zero-length accrual
-    /// window returns an empty slice.
-    pub fn observations(&self) -> &[OvernightObservationSlice] {
+    /// whose first covered day is the next business day.
+    pub fn get_observations(&self) -> &[OvernightObservationSlice] {
         &self.observations
     }
 
@@ -280,33 +383,43 @@ impl OvernightObservationSchedule {
         day_count_basis: f64,
         constraints: OvernightRateConstraints,
         mut observation_rate: F,
-    ) -> Result<Vec<OvernightFixing>>
+    ) -> Result<(Vec<OvernightFixing>, OvernightRateReplay)>
     where
-        F: FnMut(&OvernightObservationSlice) -> Result<(f64, bool)>,
+        F: FnMut(&OvernightObservationSlice) -> Result<(f64, bool, Option<ProjectedFixing>)>,
     {
         let mut core = self.accumulator(day_count_basis, constraints)?.core;
-        self.observations
+        let mut published = false;
+        let mut model = None;
+        let rows = self
+            .observations
             .iter()
             .map(|slice| {
-                let (raw_rate, published) = observation_rate(slice)?;
-                let rate = core.constrain_daily(raw_rate);
-                core.add(raw_rate, rate, slice.weight_days)?;
+                let quote = core.quote(slice, &mut |block| {
+                    let (rate, observed, source) = observation_rate(block)?;
+                    model = source;
+                    published = observed;
+                    Ok(rate)
+                })?;
+                core.commit(quote, slice.weight_days)?;
                 Ok(OvernightFixing {
                     observation_date: slice.observation_date,
+                    observation_end: slice.observation_end,
                     weight_start: slice.weight_start,
                     weight_end: slice.weight_end,
                     weight_days: slice.weight_days,
-                    rate,
+                    raw_rate: quote.raw,
+                    rate: quote.base,
                     published,
-                    growth_factor: 1.0 + rate * f64::from(slice.weight_days) / day_count_basis,
-                    accrued_return: core.accrued_return(),
+                    model: model.clone(),
+                    growth_factor: 1.0
+                        + quote.base * f64::from(slice.weight_days) / day_count_basis,
+                    accrued_return: core.base.as_ref().unwrap_or(&core.raw).value()?,
+                    raw_growth: core.raw.value()?,
                 })
             })
-            .collect()
-    }
-
-    pub(crate) fn accrual_period(&self) -> (Date, Date) {
-        (self.accrual_start, self.accrual_end)
+            .collect::<Result<Vec<_>>>()?;
+        core.accrued_through = self.accrual_end;
+        Ok((rows, core.result()?))
     }
 
     /// Start a cloneable incremental replay at the contractual accrual start.
@@ -325,8 +438,7 @@ impl OvernightObservationSchedule {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] when the basis is not positive and finite
-    /// or a supplied floor/cap is not finite.
+    /// Returns [`Error::Validation`] unless the basis is 360 or 365 days and any bounds are ordered.
     pub fn accumulator(
         &self,
         day_count_basis: f64,
@@ -339,6 +451,7 @@ impl OvernightObservationSchedule {
             contractual_end: self.accrual_end,
             core: AccumulatorCore::new(
                 self.accrual_start,
+                self.accrual_end,
                 day_count_basis,
                 constraints,
                 matches!(self.method, FloatingLegCompounding::SimpleAverage),
@@ -350,7 +463,7 @@ impl OvernightObservationSchedule {
     ///
     /// The update is transactional: if the callback or validation fails,
     /// `accumulator` retains its prior state. A clipped carry slice reuses its
-    /// observed one-day fixing as its calendar weight grows; the callback is
+    /// frozen fixing as its calendar weight grows. The callback is
     /// not invoked again for that slice.
     ///
     /// # Arguments
@@ -360,7 +473,7 @@ impl OvernightObservationSchedule {
     /// * `accrual_end` - New inclusive replay endpoint. It must not precede the
     ///   endpoint already stored in `accumulator` or exceed the contractual end.
     /// * `observation_rate` - Callback returning the decimal annual rate for a
-    ///   supplied dated observation slice.
+    ///   full immutable observation block, called once per distinct fixing date.
     ///
     /// # Returns
     ///
@@ -388,7 +501,7 @@ impl OvernightObservationSchedule {
                 "overnight accumulator belongs to a different observation schedule".to_string(),
             ));
         }
-        let mut next_core = accumulator.core;
+        let mut next_core = accumulator.core.clone();
         let result = self.advance_core(&mut next_core, accrual_end, &mut observation_rate)?;
         accumulator.core = next_core;
         Ok(result)
@@ -417,195 +530,178 @@ impl OvernightObservationSchedule {
             if full_slice.accrual_start >= accrual_end {
                 break;
             }
-            let continuing = core.active_slice.filter(|active| active.index == index);
-            // One fixing contributes one simple-interest factor, including weekend carry.
-            if let Some(active) = continuing {
-                core.remove(active);
-            }
-            let slice = full_slice.through(accrual_end);
-            let is_full = slice.weight_days == full_slice.weight_days;
-            let (rate, constrained) = if let Some(active) = continuing {
-                (active.projected_rate, active.constrained_rate)
-            } else {
-                let rate = observation_rate(&slice)?;
-                if !rate.is_finite() {
-                    return Err(Error::Validation(format!(
-                        "overnight observation {} returned a non-finite rate",
-                        full_slice.observation_date
-                    )));
-                }
-                (rate, core.constrain_daily(rate))
-            };
-            core.add(rate, constrained, slice.weight_days)?;
-            if is_full {
-                core.completed_weight += slice.weight_days;
-                core.active_slice = None;
+            let quote = core.quote(full_slice, observation_rate)?;
+            let days = full_slice.weight_through(accrual_end)?;
+            if days == full_slice.weight_days {
+                core.commit(quote, days)?;
+                core.active_weight = 0;
                 core.next_slice_idx = index + 1;
             } else {
-                core.active_slice = Some(AccumulatedSlice {
-                    index,
-                    projected_rate: rate,
-                    constrained_rate: constrained,
-                    weight_days: slice.weight_days,
-                });
-                core.next_slice_idx = index;
+                core.active_weight = days;
+                break;
             }
         }
-
         core.accrued_through = accrual_end;
         core.result()
     }
 }
 
 impl AccumulatorCore {
-    #[inline]
     fn new(
-        accrual_start: Date,
+        accrued_through: Date,
+        contractual_end: Date,
         day_count_basis: f64,
         constraints: OvernightRateConstraints,
         is_simple: bool,
     ) -> Self {
-        let initial_acc = if is_simple { 0.0 } else { 1.0 };
-        let daily_constraints = constraints.application
-            == OvernightIndexConstraintApplication::Daily
+        let raw = if is_simple {
+            Growth::Simple(NeumaierAccumulator::new())
+        } else {
+            Growth::Compound(CompoundedGrowth::new())
+        };
+        let daily = constraints.application == OvernightIndexConstraintApplication::Daily
             && (constraints.index_floor_bp.is_some() || constraints.index_cap_bp.is_some());
         Self {
-            accrued_through: accrual_start,
+            accrued_through,
+            contractual_end,
             completed_weight: 0,
             day_count_basis,
             constraints,
-            is_simple,
-            daily_constraints,
-            projected_accumulator: initial_acc,
-            constrained_accumulator: initial_acc,
-            active_slice: None,
+            base: daily.then(|| raw.clone()),
+            raw,
+            last_quote: None,
+            active_weight: 0,
             next_slice_idx: 0,
         }
     }
 
-    #[inline]
-    fn constrain_daily(&self, rate: f64) -> f64 {
-        if self.daily_constraints {
-            apply_bp_bounds(
-                rate,
-                self.constraints.index_floor_bp,
-                self.constraints.index_cap_bp,
-            )
-        } else {
-            rate
+    fn quote<F>(&mut self, block: &OvernightObservationSlice, read: &mut F) -> Result<Quote>
+    where
+        F: FnMut(&OvernightObservationSlice) -> Result<f64>,
+    {
+        let date = block.observation_date;
+        if let Some(q) = self.last_quote
+            && q.date == date
+        {
+            return Ok(q);
         }
+        let raw = read(block)?;
+        if !raw.is_finite() {
+            return Err(Error::Validation(format!(
+                "overnight observation {date} returned a non-finite rate"
+            )));
+        }
+        let admitted = admit(raw)?;
+        let value_days = (block.observation_end - date).whole_days();
+        if raw < 0.0 {
+            let days = num_bigint::BigInt::from(value_days);
+            let lower =
+                BigRational::from_float(-self.day_count_basis).ok_or_else(numerical_error)?;
+            if BigRational::from_float(raw).ok_or_else(numerical_error)? * &days <= lower
+                || exact(admitted) * days <= lower
+            {
+                return Err(Error::Validation(
+                    "overnight compounded observation factor must be positive and finite \
+                     over its benchmark value interval"
+                        .into(),
+                ));
+            }
+        }
+        let base = if self.base.is_some() {
+            self.constraints
+                .bounded(admitted)
+                .to_f64()
+                .ok_or_else(numerical_error)?
+        } else {
+            raw
+        };
+        let quote = Quote {
+            date,
+            raw,
+            admitted,
+            base,
+        };
+        self.last_quote = Some(quote);
+        Ok(quote)
     }
 
-    #[inline]
-    fn add(&mut self, projected_rate: f64, constrained_rate: f64, weight_days: u32) -> Result<()> {
-        let weight = f64::from(weight_days);
-        if self.is_simple {
-            self.projected_accumulator += projected_rate * weight;
-            if self.daily_constraints {
-                self.constrained_accumulator += constrained_rate * weight;
-            }
-        } else {
-            let projected_factor = 1.0 + projected_rate * weight / self.day_count_basis;
-            if self.daily_constraints {
-                let constrained_factor = 1.0 + constrained_rate * weight / self.day_count_basis;
-                if !projected_factor.is_finite()
-                    || !constrained_factor.is_finite()
-                    || projected_factor <= 0.0
-                    || constrained_factor <= 0.0
-                {
-                    return Err(Error::Validation(format!(
-                        "overnight compounded observation factor must be positive and finite, got projected={projected_factor}, constrained={constrained_factor}"
-                    )));
-                }
-                self.projected_accumulator *= projected_factor;
-                self.constrained_accumulator *= constrained_factor;
-            } else {
-                if !projected_factor.is_finite() || projected_factor <= 0.0 {
-                    return Err(Error::Validation(format!(
-                        "overnight compounded observation factor must be positive and finite, got projected={projected_factor}, constrained={projected_factor}"
-                    )));
-                }
-                self.projected_accumulator *= projected_factor;
+    fn commit(&mut self, q: Quote, days: u32) -> Result<()> {
+        // A cutoff, lookback or daily bound can move a factor to the gross
+        // boundary even when the actual loan quote was valid. Near that
+        // boundary check both authorities before rounding the increment.
+        if matches!(self.raw, Growth::Compound(_))
+            && q.raw.min(q.base) * f64::from(days) <= -0.5 * self.day_count_basis
+        {
+            let lower = BigRational::from_float(-self.day_count_basis)
+                .ok_or_else(numerical_error)?
+                / num_bigint::BigInt::from(days);
+            let invalid =
+                |value: f64| BigRational::from_float(value).is_none_or(|rate| rate <= lower);
+            if invalid(q.raw)
+                || exact(q.admitted) <= lower
+                || (self.base.is_some()
+                    && (invalid(q.base) || self.constraints.bounded(q.admitted) <= lower))
+            {
+                return Err(Error::Validation(
+                    "overnight compounded observation factor must be positive and finite".into(),
+                ));
             }
         }
+        self.raw.add(q.raw, days, self.day_count_basis)?;
+        if let Some(base) = &mut self.base {
+            base.add(q.base, days, self.day_count_basis)?;
+        }
+        self.completed_weight = self
+            .completed_weight
+            .checked_add(days)
+            .ok_or_else(numerical_error)?;
         Ok(())
     }
 
-    /// Index return accrued so far, after any daily bounds.
-    fn accrued_return(&self) -> f64 {
-        let accumulator = if self.daily_constraints {
-            self.constrained_accumulator
-        } else {
-            self.projected_accumulator
-        };
-        if self.is_simple {
-            accumulator / self.day_count_basis
-        } else {
-            accumulator - 1.0
-        }
-    }
-
-    #[inline]
-    fn remove(&mut self, slice: AccumulatedSlice) {
-        let weight = f64::from(slice.weight_days);
-        if self.is_simple {
-            self.projected_accumulator -= slice.projected_rate * weight;
-            if self.daily_constraints {
-                self.constrained_accumulator -= slice.constrained_rate * weight;
-            }
-        } else {
-            self.projected_accumulator /=
-                1.0 + slice.projected_rate * weight / self.day_count_basis;
-            if self.daily_constraints {
-                self.constrained_accumulator /=
-                    1.0 + slice.constrained_rate * weight / self.day_count_basis;
-            }
-        }
-    }
-
     fn result(&self) -> Result<OvernightRateReplay> {
-        let active = self.active_slice.map_or(0, |slice| slice.weight_days);
-        let weight_days = self.completed_weight + active;
-        if weight_days == 0 {
-            return Ok(OvernightRateReplay {
-                projected_rate: 0.0,
-                constrained_rate: 0.0,
-                weight_days: 0,
-            });
+        let mut prefix = self.clone();
+        if self.active_weight != 0 {
+            prefix.commit(
+                self.last_quote.ok_or_else(numerical_error)?,
+                self.active_weight,
+            )?;
         }
-        self.annualized_rates(weight_days)
-    }
-
-    fn annualized_rates(&self, weight_days: u32) -> Result<OvernightRateReplay> {
-        let total_days = f64::from(weight_days);
-        let projected_rate = annualize(
-            self.projected_accumulator,
-            self.is_simple,
-            total_days,
-            self.day_count_basis,
-        );
-        let constrained_rate = match self.constraints.application {
-            OvernightIndexConstraintApplication::Daily if self.daily_constraints => annualize(
-                self.constrained_accumulator,
-                self.is_simple,
-                total_days,
-                self.day_count_basis,
-            ),
-            OvernightIndexConstraintApplication::Daily => projected_rate,
-            OvernightIndexConstraintApplication::Period => apply_bp_bounds(
-                projected_rate,
-                self.constraints.index_floor_bp,
-                self.constraints.index_cap_bp,
-            ),
+        let weight_days = prefix.completed_weight;
+        let raw_growth = prefix.raw.value()?;
+        let base_growth = prefix.base.as_ref().unwrap_or(&prefix.raw).value()?;
+        let annualize = |growth: f64| -> Result<Option<f64>> {
+            if weight_days == 0 {
+                return Ok(None);
+            }
+            let r = growth * (self.day_count_basis / f64::from(weight_days));
+            if !r.is_finite() || (r == 0.0 && growth != 0.0) {
+                return Err(numerical_error());
+            }
+            Ok(Some(r))
         };
-        if !projected_rate.is_finite() || !constrained_rate.is_finite() {
-            return Err(Error::Validation(
-                "overnight aggregation produced a non-finite period rate".into(),
-            ));
-        }
+        let raw_rate = annualize(raw_growth)?;
+        let base_rate = annualize(base_growth)?;
+        let bounded_rate = if self.accrued_through != self.contractual_end {
+            None
+        } else if self.constraints.application == OvernightIndexConstraintApplication::Period
+            && (self.constraints.index_floor_bp.is_some()
+                || self.constraints.index_cap_bp.is_some())
+        {
+            Some(
+                self.constraints
+                    .bounded(admit(base_rate.ok_or_else(numerical_error)?)?)
+                    .to_f64()
+                    .ok_or_else(numerical_error)?,
+            )
+        } else {
+            base_rate
+        };
         Ok(OvernightRateReplay {
-            projected_rate,
-            constrained_rate,
+            raw_growth,
+            base_growth,
+            raw_rate,
+            base_rate,
+            bounded_rate,
             weight_days,
         })
     }
@@ -625,8 +721,8 @@ impl OvernightRateAccumulator {
     /// # Returns
     ///
     /// The projected and constrained annualized rates plus accumulated
-    /// observation-weight days. A newly created accumulator returns zero rates
-    /// and zero weight.
+    /// observation-weight days. A newly created accumulator returns zero growth
+    /// and weight, with unavailable annual rates.
     ///
     /// # Errors
     ///
@@ -636,127 +732,79 @@ impl OvernightRateAccumulator {
     }
 }
 
-/// Business-day blocks of one accrual period, each paired with its fixing.
-///
-/// A block runs from one fixing business day to the next. The first block holds
-/// the accrual start, so it begins before a start that is not a business day.
-/// Under observation shift that leading block is left out: counted back from
-/// inside it, the window already starts at the next block's fixing.
-struct ObservationBlocks<'a> {
-    calendar: &'a dyn HolidayCalendar,
-    accrual_start: Date,
-    accrual_end: Date,
-    /// Business days from the first possible observation to the accrual end.
-    days: Vec<Date>,
-    /// Position in `days` of the first block.
-    first: usize,
-    /// Business days from a fixing to the block it covers.
-    offset: usize,
-    /// Whether the weight comes from the block at the fixing date.
-    shifted: bool,
-}
-
-impl<'a> ObservationBlocks<'a> {
-    fn new(
-        accrual_start: Date,
-        accrual_end: Date,
-        method: FloatingLegCompounding,
-        calendar: &'a dyn HolidayCalendar,
-    ) -> Result<Self> {
-        if accrual_end < accrual_start {
-            return Err(Error::Validation(format!(
-                "overnight accrual end {accrual_end} precedes start {accrual_start}"
-            )));
+// Walk fixing and accrual calendars in parallel. The shifted window counts
+// whole blocks, including the full block for a clipped last accrual day.
+fn compile_blocks(
+    start: Date,
+    end: Date,
+    method: FloatingLegCompounding,
+    calendar: &dyn HolidayCalendar,
+) -> Result<Vec<OvernightObservationSlice>> {
+    if start >= end {
+        return Err(Error::Validation(
+            "overnight accrual end precedes or equals start".into(),
+        ));
+    }
+    let (offset, shifted) = match method {
+        FloatingLegCompounding::Simple => return Err(Error::Validation(
+            "overnight observation schedule requires an overnight compounding method, got simple"
+                .into(),
+        )),
+        FloatingLegCompounding::CompoundedInArrears { lookback_days } => (lookback_days, false),
+        FloatingLegCompounding::CompoundedWithObservationShift { shift_days } => {
+            (shift_days, shift_days > 0)
         }
-        let (offset, shifted) = match method {
-            FloatingLegCompounding::Simple => {
-                return Err(Error::Validation(
-                    "overnight observation schedule requires an overnight compounding \
-                     method, got simple"
-                        .to_string(),
-                ));
-            }
-            FloatingLegCompounding::CompoundedInArrears { lookback_days } => (lookback_days, false),
-            FloatingLegCompounding::CompoundedWithObservationShift { shift_days } => {
-                (shift_days, shift_days > 0)
-            }
-            FloatingLegCompounding::CompoundedWithRateCutoff { .. }
-            | FloatingLegCompounding::SimpleAverage => (0, false),
+        FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days } => {
+            i32::try_from(cutoff_days)
+                .map_err(|_| Error::Validation("cutoff exceeds i32::MAX".into()))?;
+            (0, false)
+        }
+        FloatingLegCompounding::SimpleAverage => (0, false),
+    };
+    let offset = i32::try_from(offset)
+        .map_err(|_| Error::Validation("overnight observation offset exceeds i32::MAX".into()))?;
+    let mut current = if calendar.is_business_day(start)? {
+        start
+    } else {
+        start.add_business_days(if shifted { 1 } else { -1 }, calendar)?
+    };
+    if current >= end {
+        return Err(empty_observation_window(start, end));
+    }
+    if i64::from(offset) > (current - Date::MIN).whole_days() {
+        return Err(Error::Validation(
+            "overnight observation offset outside date range".into(),
+        ));
+    }
+    let mut observation_date = if offset == 0 {
+        current
+    } else {
+        current.add_business_days(-offset, calendar)?
+    };
+    let mut observations = Vec::new();
+    while current < end {
+        if observations.len() == 100_000 {
+            return Err(Error::Validation(
+                "overnight coupon exceeds 100000 observations".into(),
+            ));
+        }
+        let observation_end = observation_date.add_business_days(1, calendar)?;
+        let next = if offset == 0 {
+            observation_end
+        } else {
+            current.add_business_days(1, calendar)?
         };
-        // One more day covers a start between business days.
-        let lead = i32::try_from(offset)
-            .ok()
-            .and_then(|offset| offset.checked_add(1))
-            .ok_or_else(|| {
-                Error::Validation(format!(
-                    "overnight observation offset of {offset} business days exceeds i32::MAX"
-                ))
-            })?;
-        let mut cursor = accrual_start.add_business_days(-lead, calendar)?;
-        let span = u64::try_from((accrual_end - cursor).whole_days()).unwrap_or(0);
-        let mut days = Vec::with_capacity(usize::try_from(span * 5 / 7 + 8).unwrap_or(0));
-        while cursor < accrual_end {
-            if calendar.is_business_day(cursor)? {
-                days.push(cursor);
-            }
-            cursor += time::Duration::days(1);
-        }
-        let next = days.partition_point(|day| *day < accrual_start);
-        let leading_block = !shifted
-            && accrual_start < accrual_end
-            && days.get(next).copied() != Some(accrual_start);
-        Ok(Self {
-            calendar,
-            accrual_start,
-            accrual_end,
-            first: next.saturating_sub(usize::from(leading_block)),
-            days,
-            offset: usize::try_from(offset).unwrap_or(usize::MAX),
-            shifted,
-        })
-    }
-
-    fn len(&self) -> usize {
-        self.days.len() - self.first
-    }
-
-    fn block_end(&self, position: usize, start: Date) -> Result<Date> {
-        match self.days.get(position + 1).copied() {
-            Some(next) => Ok(next),
-            None => start.add_business_days(1, self.calendar),
-        }
-    }
-
-    fn slice(&self, index: usize) -> Result<OvernightObservationSlice> {
-        let position = self.first + index;
-        let outside = || {
-            Error::Validation(format!(
-                "overnight observation {index} is outside [{}, {})",
-                self.accrual_start, self.accrual_end
-            ))
-        };
-        let block_start = *self.days.get(position).ok_or_else(outside)?;
-        let observed = position.checked_sub(self.offset).ok_or_else(outside)?;
-        let observation_date = *self.days.get(observed).ok_or_else(outside)?;
-        let observation_end = self.block_end(observed, observation_date)?;
-        let accrual_start = block_start.max(self.accrual_start);
-        let accrual_end = self
-            .days
-            .get(position + 1)
-            .map_or(self.accrual_end, |next| (*next).min(self.accrual_end));
-        let (weight_start, weight_end) = if self.shifted {
+        let accrual_start = current.max(start);
+        let accrual_end = next.min(end);
+        let (weight_start, weight_end) = if shifted {
             (observation_date, observation_end)
         } else {
             (accrual_start, accrual_end)
         };
-        let weight_days =
-            u32::try_from((weight_end - weight_start).whole_days()).map_err(|_| {
-                Error::Validation(format!(
-                    "overnight observation weight {weight_start}..{weight_end} is not a \
-                     positive number of days"
-                ))
-            })?;
-        Ok(OvernightObservationSlice {
+        let weight_days = u32::try_from((weight_end - weight_start).whole_days())
+            .map_err(|_| numerical_error())?;
+        reserve(&mut observations, 1)?;
+        observations.push(OvernightObservationSlice {
             observation_date,
             observation_end,
             accrual_start,
@@ -764,8 +812,11 @@ impl<'a> ObservationBlocks<'a> {
             weight_start,
             weight_end,
             weight_days,
-        })
+        });
+        current = next;
+        observation_date = observation_end;
     }
+    Ok(observations)
 }
 
 fn empty_observation_window(accrual_start: Date, accrual_end: Date) -> Error {
@@ -779,7 +830,7 @@ fn lockout_start(total_slices: usize, method: FloatingLegCompounding) -> Result<
     let FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days } = method else {
         return Ok(total_slices);
     };
-    let lockout = usize::try_from(cutoff_days).unwrap_or(usize::MAX);
+    let lockout = usize::try_from(cutoff_days).map_err(|_| numerical_error())?;
     if lockout > 0 && lockout >= total_slices {
         return Err(Error::Validation(
             "lockout must leave at least one preceding fixing".into(),
@@ -792,24 +843,10 @@ fn validate_replay_config(
     day_count_basis: f64,
     constraints: OvernightRateConstraints,
 ) -> Result<()> {
-    if !day_count_basis.is_finite() || day_count_basis <= 0.0 {
+    if !matches!(day_count_basis, 360.0 | 365.0) {
         return Err(Error::Validation(format!(
-            "overnight replay day_count_basis must be positive and finite, got {day_count_basis}"
+            "overnight replay day_count_basis must be 360 or 365, got {day_count_basis}"
         )));
-    }
-    validate_constraints(constraints)
-}
-
-fn validate_constraints(constraints: OvernightRateConstraints) -> Result<()> {
-    for (name, bound) in [
-        ("index_floor_bp", constraints.index_floor_bp),
-        ("index_cap_bp", constraints.index_cap_bp),
-    ] {
-        if bound.is_some_and(|value| !value.is_finite()) {
-            return Err(Error::Validation(format!(
-                "overnight replay {name} must be finite when supplied"
-            )));
-        }
     }
     if let (Some(floor), Some(cap)) = (constraints.index_floor_bp, constraints.index_cap_bp)
         && floor > cap
@@ -821,201 +858,199 @@ fn validate_constraints(constraints: OvernightRateConstraints) -> Result<()> {
     Ok(())
 }
 
-#[inline]
-fn annualize(accumulator: f64, is_simple: bool, total_days: f64, basis: f64) -> f64 {
-    if is_simple {
-        accumulator / total_days
-    } else {
-        (accumulator - 1.0) * basis / total_days
+/// One information cut for builder emission and the exported fixing table.
+pub(super) struct OvernightIndexRates<'a> {
+    spec: &'a FloatingRateSpec,
+    market: &'a MarketContext,
+    publication: RatePublication,
+    history: Option<&'a ScalarTimeSeries>,
+    curve: Option<Arc<ForwardCurve>>,
+    as_of: Date,
+    published_today: bool,
+}
+
+impl<'a> OvernightIndexRates<'a> {
+    pub(super) fn new(
+        spec: &'a FloatingRateSpec,
+        market: &'a MarketContext,
+        cutoff: Date,
+    ) -> Result<Self> {
+        let as_of = market.get_information_date(cutoff);
+        let index = spec.index_id.as_str();
+        let history = match market.get_series(fixing_series_id(index)) {
+            Ok(series) => Some(series),
+            Err(Error::Input(InputError::NotFound { .. })) => None,
+            Err(err) => return Err(err),
+        };
+        Ok(Self {
+            spec,
+            market,
+            publication: RatePublication::resolve(index)?,
+            history,
+            curve: None,
+            as_of,
+            published_today: market.get_fixing_published(index, as_of),
+        })
     }
-}
 
-/// Published fixings and forward projections of one overnight index at a valuation cutoff.
-pub(crate) struct OvernightIndexRates<'a> {
-    pub(crate) index_id: &'a str,
-    pub(crate) publication: RatePublication,
-    pub(crate) fixings: Option<&'a ScalarTimeSeries>,
-    pub(crate) curve: Option<&'a ForwardCurve>,
-    pub(crate) as_of: Date,
-    pub(crate) published_today: bool,
-}
-
-impl OvernightIndexRates<'_> {
-    /// Fixing published by the cutoff, or `None` when the observation is still to be projected.
-    pub(crate) fn observed(&self, value_date: Date) -> Result<Option<f64>> {
-        observed_published_fixing(
-            value_date,
-            self.publication.date(value_date)?,
-            self.fixings,
-            self.index_id,
+    pub(super) fn resolve(
+        &mut self,
+        slice: &OvernightObservationSlice,
+        basis: f64,
+        projections: Option<&mut Vec<ProjectedFixing>>,
+    ) -> Result<(f64, bool, Option<ProjectedFixing>)> {
+        let index = self.spec.index_id.as_str();
+        let date = slice.observation_date;
+        if let Some(rate) = observed_published_fixing(
+            date,
+            self.publication.date(date)?,
+            self.history,
+            index,
             self.as_of,
             self.published_today,
-        )
-    }
-
-    fn rate(&self, slice: &OvernightObservationSlice, day_count_basis: f64) -> Result<f64> {
-        if let Some(fixing) = self.observed(slice.observation_date)? {
-            return Ok(fixing);
+        )? {
+            let model = self
+                .history
+                .and_then(|series| series.model_fixing(date))
+                .cloned();
+            return Ok((rate, model.is_none(), model));
         }
-        let curve = self.curve.ok_or_else(|| InputError::NotFound {
-            id: format!(
-                "forward curve for unpublished {} observation on {}",
-                self.index_id, slice.observation_date
-            ),
-        })?;
-        project_overnight_rate(
-            curve,
-            slice.observation_date,
-            slice.observation_end,
-            day_count_basis,
-        )
+        let curve = match &self.curve {
+            Some(curve) => curve,
+            None => {
+                let id = self.spec.get_forward_curve_id()?;
+                let curve = self.market.get_forward(id).map_err(|err| match err {
+                    Error::Input(InputError::MissingCurve { .. }) => {
+                        Error::Input(InputError::NotFound {
+                            id: format!(
+                                "forward curve for unpublished {index} observation on {date} \
+                                 (valuation date: {}): {err}",
+                                self.as_of
+                            ),
+                        })
+                    }
+                    other => other,
+                })?;
+                self.curve.insert(curve)
+            }
+        };
+        let rate = project_overnight_rate(curve, date, slice.observation_end, basis)?;
+        if let Some(rows) = projections {
+            reserve(rows, 1)?;
+            rows.push(ProjectedFixing::new(
+                index,
+                date,
+                rate,
+                self.as_of,
+                curve.id().as_str(),
+            )?);
+        }
+        Ok((rate, false, None))
     }
 }
 
-#[inline]
-fn overnight_period_rate_adjustment(
-    final_index_rate: f64,
-    application: OvernightIndexConstraintApplication,
-    params: &FloatingRateParams,
-) -> f64 {
-    let has_period_index_bounds = application == OvernightIndexConstraintApplication::Period
-        && (params.index_floor_bp.is_some() || params.index_cap_bp.is_some());
-    let has_all_in_bounds = params.all_in_floor_bp.is_some() || params.all_in_cap_bp.is_some();
-    if !has_period_index_bounds && !has_all_in_bounds {
-        return 0.0;
-    }
-    let mut affine_params = params.clone();
-    affine_params.index_floor_bp = None;
-    affine_params.index_cap_bp = None;
-    affine_params.all_in_floor_bp = None;
-    affine_params.all_in_cap_bp = None;
-    let mut final_params = params.clone();
-    if application == OvernightIndexConstraintApplication::Daily {
-        final_params.index_floor_bp = None;
-        final_params.index_cap_bp = None;
-    }
-    (calculate_floating_rate(final_index_rate, &final_params)
-        - calculate_floating_rate(final_index_rate, &affine_params))
-        / params.gearing
+/// Frozen observations and settlement authorities for one original coupon.
+#[derive(Debug, Clone)]
+pub(crate) struct OvernightProjection {
+    schedule: OvernightObservationSchedule,
+    basis: f64,
+    constraints: OvernightRateConstraints,
+    full_growth: Decimal,
+    observation_years: BigRational,
+    pub(crate) rate: Decimal,
+    pub(crate) rows: Vec<OvernightFixing>,
 }
 
-/// Inputs for multi-segment overnight projection across intraperiod balance changes.
-pub(crate) struct MultiSegmentOvernightInput<'a> {
-    pub(crate) rate_params: &'a FloatingRateParams,
-    pub(crate) observations: &'a OvernightObservationSchedule,
-    pub(crate) day_count_basis: f64,
-    pub(crate) constraints: OvernightRateConstraints,
-    pub(crate) parent_fraction: f64,
-}
-
-/// Index result of one balance segment of a coupon.
-#[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct SegmentIndex {
-    pub(crate) constrained_rate: f64,
-    pub(crate) projected_rate: f64,
-    /// Index growth, in coupon years times rate, of a segment that is zero years
-    /// long under the coupon day count, such as the 30th to the 31st on 30/360.
-    /// No annual rate can carry it. Zero for every other segment.
-    pub(crate) growth_without_time: f64,
-}
-
-/// Project the raw and constrained index rate of each balance segment of a coupon.
-pub(crate) fn project_multisegment_overnight(
-    input: &MultiSegmentOvernightInput<'_>,
-    index_rates: &OvernightIndexRates<'_>,
-    segments: impl ExactSizeIterator<Item = (Date, f64)>,
-    projected_fixings: &mut Vec<ProjectedFixing>,
-) -> Result<Vec<SegmentIndex>> {
-    let mut accumulator = input
-        .observations
-        .accumulator(input.day_count_basis, input.constraints)?;
-    // Resolve every observation first, so missing market data is reported before a rate error.
-    let observations = input.observations.observations();
-    let series_id = fixing_series_id(index_rates.index_id);
-    let mut raw_rates: Vec<f64> = Vec::with_capacity(observations.len());
-    let mut last_date = None;
-    let mut full_weight = 0_u32;
-    projected_fixings.reserve(observations.len());
-    for slice in observations {
-        full_weight += slice.weight_days;
-        // Lockout repeats the last observation.
-        if let Some(rate) = raw_rates.last().copied()
-            && last_date == Some(slice.observation_date)
+impl OvernightProjection {
+    pub(crate) fn resolve(
+        schedule: OvernightObservationSchedule,
+        basis: f64,
+        constraints: OvernightRateConstraints,
+        params: &RateControls,
+        mut index_rates: OvernightIndexRates<'_>,
+        projected_fixings: &mut Vec<ProjectedFixing>,
+    ) -> Result<Self> {
+        let mut staged = Vec::new();
+        // Resolve missing observations before any compounded-factor errors.
+        let mut quotes = Vec::new();
+        reserve(&mut quotes, schedule.get_observations().len())?;
+        for chunk in schedule
+            .get_observations()
+            .chunk_by(|a, b| a.observation_date == b.observation_date)
         {
-            raw_rates.push(rate);
-            continue;
+            quotes.push(index_rates.resolve(&chunk[0], basis, Some(&mut staged))?);
         }
-        let rate = index_rates.rate(slice, input.day_count_basis)?;
-        raw_rates.push(rate);
-        last_date = Some(slice.observation_date);
-        projected_fixings.push(ProjectedFixing {
-            series_id: series_id.clone(),
-            date: slice.observation_date,
-            value: Some(rate),
-        });
-    }
-    let mut raw_rates = raw_rates.into_iter();
-    if full_weight == 0 {
-        let (accrual_start, accrual_end) = input.observations.accrual_period();
-        return Err(empty_observation_window(accrual_start, accrual_end));
-    }
-
-    let mut rates = Vec::with_capacity(segments.len());
-    let mut previous_constrained = 0.0;
-    let mut previous_projected = 0.0;
-    for (seg_end, seg_yf) in segments {
-        let replay = input
-            .observations
-            // Replay asks for each observation once, in order.
-            .advance(&mut accumulator, seg_end, |_| {
-                raw_rates.next().ok_or_else(|| {
-                    Error::Validation(
-                        "compiled overnight observation is missing its raw fixing".into(),
-                    )
-                })
-            })?;
-        let elapsed =
-            input.parent_fraction * (f64::from(replay.weight_days) / f64::from(full_weight));
-        let constrained = replay.constrained_rate * elapsed;
-        let projected = replay.projected_rate * elapsed;
-        rates.push(if seg_yf == 0.0 {
-            SegmentIndex {
-                growth_without_time: constrained - previous_constrained,
-                ..SegmentIndex::default()
-            }
-        } else {
-            SegmentIndex {
-                constrained_rate: (constrained - previous_constrained) / seg_yf,
-                projected_rate: (projected - previous_projected) / seg_yf,
-                growth_without_time: 0.0,
-            }
-        });
-        previous_constrained = constrained;
-        previous_projected = projected;
+        let mut quotes = quotes.into_iter();
+        let (rows, full) = schedule.accrue_each(basis, constraints, |_| {
+            quotes.next().ok_or_else(numerical_error)
+        })?;
+        let full_growth = full.get_monetary_growth()?;
+        let observation_years = BigRational::new(
+            full.weight_days.into(),
+            if basis.to_bits() == 360.0_f64.to_bits() {
+                360.into()
+            } else {
+                365.into()
+            },
+        );
+        let rate = full.contract_rate(params, constraints.application)?;
+        reserve(projected_fixings, staged.len())?;
+        projected_fixings.extend(staged);
+        Ok(Self {
+            schedule,
+            basis,
+            constraints,
+            full_growth,
+            observation_years,
+            rate,
+            rows,
+        })
     }
 
-    let final_index_rate = accumulator.result()?.constrained_rate;
-    let adjustment = overnight_period_rate_adjustment(
-        final_index_rate,
-        input.constraints.application,
-        input.rate_params,
-    );
-    for segment in &mut rates {
-        segment.constrained_rate += adjustment;
+    /// Apply the full-parent clock bridge and residual to exact prefix differences.
+    pub(crate) fn allocate(
+        &self,
+        gearing: Decimal,
+        parent_fraction: f64,
+        segments: impl ExactSizeIterator<Item = (Date, Decimal)>,
+    ) -> Result<Vec<BigRational>> {
+        let mut accumulator = self.schedule.accumulator(self.basis, self.constraints)?;
+        let mut unique = self
+            .rows
+            .chunk_by(|a, b| a.observation_date == b.observation_date);
+        let gearing_per_year = exact(gearing) / &self.observation_years;
+        let scale = &gearing_per_year * exact(weight(parent_fraction)?);
+        let residual = exact(self.rate) - gearing_per_year * exact(self.full_growth);
+        let mut previous = exact(Decimal::ZERO);
+        let mut contributions = Vec::new();
+        reserve(&mut contributions, segments.len())?;
+        for (end, alpha) in segments {
+            let growth = if end == self.schedule.accrual_end {
+                exact(self.full_growth)
+            } else {
+                let prefix = self.schedule.advance(&mut accumulator, end, |_| {
+                    unique
+                        .next()
+                        .map(|chunk| chunk[0].raw_rate)
+                        .ok_or_else(numerical_error)
+                })?;
+                exact(prefix.get_monetary_growth()?)
+            };
+            contributions.push(&scale * (&growth - previous) + &residual * exact(alpha));
+            previous = growth;
+        }
+        Ok(contributions)
     }
-    Ok(rates)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::builder::{
-        AmortizationSpec, CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingRateSpec,
-        RollRule, ScheduleParams,
+        AmortizationSpec, CashFlowSchedule, CouponType, FloatingCouponSpec, ScheduleParams,
     };
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};
-    use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::scalars::{SeriesExtrapolation, SeriesInterpolation};
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::CurveId;
@@ -1031,7 +1066,7 @@ mod tests {
             coupon_type: CouponType::Cash,
             rate_spec: FloatingRateSpec {
                 index_id: "USD-SOFR".into(),
-                forward_curve_id: CurveId::new("USD-SOFR"),
+                forward_curve_id: Some(CurveId::new("USD-SOFR")),
                 spread_bp: Decimal::ZERO,
                 gearing: Decimal::ONE,
                 gearing_includes_spread: true,
@@ -1039,26 +1074,24 @@ mod tests {
                 index_cap_bp,
                 all_in_floor_bp: None,
                 all_in_cap_bp: None,
-                overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-                reset_frequency: Tenor::quarterly(),
-                index_tenor: None,
+                overnight_index_constraints: Some(OvernightIndexConstraintApplication::Daily),
                 reset_lag_days: 0,
-                fixing_calendar_id: Some("usny".into()),
-                compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
-                overnight_basis: None,
+                fixing_calendar_id: Some("sofr".into()),
+                compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+                overnight_basis: Some(DayCount::Act360),
                 index_day_count: None,
             },
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(crate::builder::ScheduleParamsInput {
                 frequency: Tenor::quarterly(),
                 day_count: DayCount::Act360,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "usny".into(),
+                calendar_id: Some("usny".into()),
                 stub: StubKind::ShortFront,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
         }
     }
 
@@ -1071,19 +1104,212 @@ mod tests {
         as_of: Date,
     ) -> (Result<CashFlowSchedule>, Result<CashFlowSchedule>) {
         let single = CashFlowSchedule::builder()
-            .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+            .principal(
+                Money::from((1_000_000_i64, Currency::USD)),
+                issue,
+                issue,
+                maturity,
+            )
+            .expect("valid principal")
+            .principal_exchange(crate::builder::PrincipalExchange::InitialAndFinal)
+            .expect("valid principal exchange")
+            .amortization(crate::builder::AmortizationSpec::None)
+            .expect("valid amortization")
             .floating_cf(spec.clone())
+            .expect("valid floating cf")
             .build(Some(market), Some(as_of));
 
         let multi = CashFlowSchedule::builder()
-            .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+            .principal(
+                Money::from((1_000_000_i64, Currency::USD)),
+                issue,
+                issue,
+                maturity,
+            )
+            .expect("valid principal")
+            .principal_exchange(crate::builder::PrincipalExchange::InitialAndFinal)
+            .expect("valid principal exchange")
             .amortization(AmortizationSpec::CustomPrincipal {
                 items: vec![(mid_amort, Money::from((100_000_i64, Currency::USD)))],
             })
+            .expect("valid amortization")
             .floating_cf(spec)
+            .expect("valid floating cf")
             .build(Some(market), Some(as_of));
 
         (single, multi)
+    }
+
+    #[test]
+    fn growing_principal_uses_compound_rate_and_caps_only_the_reference() {
+        use crate::builder::{PrincipalEventSpec, PrincipalExchange};
+        use finstack_quant_core::cashflow::CFKind;
+        let start = d(2025, Month::January, 6);
+        let draw = d(2025, Month::January, 7);
+        let end = d(2025, Month::January, 8);
+        // Clause 12–13. These annual ACT/360 quotes give two single-day
+        // increments of 0.1 and 0.2. Compound-rate allocation gives 54,
+        // whereas compounding unpaid interest with principal would give 52.
+        let market = MarketContext::new().insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:USD-SOFR",
+                vec![(start, 36.0), (draw, 72.0)],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )
+            .expect("two observations"),
+        );
+        for (cap, units, cash) in [
+            (None, [0.1, 0.22], 54.0),
+            (Some(Decimal::ZERO), [-0.06, 0.06], 6.0),
+        ] {
+            let mut spec = sofr_spec(None);
+            spec.rate_spec.all_in_cap_bp = cap;
+            let schedule = CashFlowSchedule::builder()
+                .principal(Money::from((100_i64, Currency::USD)), start, start, end)
+                .expect("opening balance")
+                .principal_exchange(PrincipalExchange::InitialAndFinal)
+                .expect("principal exchanges")
+                .amortization(AmortizationSpec::None)
+                .expect("bullet")
+                .add_principal_event(
+                    PrincipalEventSpec::new(
+                        draw,
+                        draw,
+                        Money::from((100_i64, Currency::USD)),
+                        Money::from((-100_i64, Currency::USD)),
+                        CFKind::Notional,
+                    )
+                    .expect("draw"),
+                )
+                .expect("draw event")
+                .floating_cf(spec)
+                .expect("coupon")
+                .build(Some(&market), Some(d(2025, Month::January, 9)))
+                .expect("two-day coupon");
+            let calc = &schedule.get_meta().coupon_calculations[0];
+            assert_eq!(calc.contributions.len(), 2);
+            for (part, expected) in calc.contributions.iter().zip(units) {
+                assert!((part.unit_growth.to_f64().expect("growth") - expected).abs() < 1e-15);
+            }
+            if cap.is_some() {
+                assert_eq!(calc.rate, Decimal::ZERO);
+            }
+            let row = schedule.coupons().next().expect("cash row");
+            assert!((row.get_amount().amount() - cash).abs() < 1e-12);
+        }
+    }
+
+    // Independent 60-digit Decimal reference, flat SOFR 4.30% on ACT/360.
+    // Both parents and shifted windows span 91 days. Block counts by weight
+    // (1, 2, 3, 4 days) are (47, 2, 12, 1) and (50, 0, 11, 2).
+    // USD 1m pays down by 100k. The first segment earns the three shifted
+    // blocks (1,1,1) over five days or (1,4,1) over three days, respectively
+    // 2.5803081789% and 8.6015409151% annualized. No segment clock rebasing.
+    #[test]
+    fn shifted_sofr_paydowns_keep_the_full_parent_clock() {
+        let spring: &[(Month, &[u8])] = &[
+            (Month::April, &[30]),
+            (
+                Month::May,
+                &[
+                    1, 2, 3, 6, 7, 8, 9, 10, 13, 14, 15, 16, 17, 20, 21, 22, 23, 24, 28, 29, 30, 31,
+                ],
+            ),
+            (
+                Month::June,
+                &[
+                    3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 17, 18, 20, 21, 24, 25, 26, 27, 28,
+                ],
+            ),
+            (
+                Month::July,
+                &[
+                    1, 2, 3, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 29,
+                ],
+            ),
+        ];
+        let winter: &[(Month, &[u8])] = &[
+            (
+                Month::January,
+                &[16, 17, 21, 22, 23, 24, 27, 28, 29, 30, 31],
+            ),
+            (
+                Month::February,
+                &[
+                    3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 18, 19, 20, 21, 24, 25, 26, 27, 28,
+                ],
+            ),
+            (
+                Month::March,
+                &[
+                    3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 17, 18, 19, 20, 21, 24, 25, 26, 27, 28, 31,
+                ],
+            ),
+            (Month::April, &[1, 2, 3, 4, 7, 8, 9, 10, 11, 14, 15, 16]),
+        ];
+        for (issue, paydown, end, fixing_days, first_growth, cash) in [
+            (
+                d(2024, Month::May, 2),
+                d(2024, Month::May, 7),
+                d(2024, Month::August, 1),
+                spring,
+                0.0003583761359633702,
+                9870.534403149876,
+            ),
+            (
+                d(2025, Month::January, 21),
+                d(2025, Month::January, 24),
+                d(2025, Month::April, 22),
+                winter,
+                0.0007167950762608882,
+                9906.363328987484,
+            ),
+        ] {
+            let mut spec = sofr_spec(None);
+            let mut conventions = spec.schedule.get_input();
+            conventions.frequency = Tenor::semi_annual();
+            spec.schedule = ScheduleParams::new(conventions).expect("single parent");
+            spec.rate_spec.compounding =
+                FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 };
+            let fixings = fixing_days
+                .iter()
+                .flat_map(|&(month, days)| {
+                    days.iter()
+                        .map(move |&day| (d(issue.year(), month, day), 0.043))
+                })
+                .collect();
+            let market = MarketContext::new().insert_series(
+                ScalarTimeSeries::new(
+                    "FIXING:USD-SOFR",
+                    fixings,
+                    None,
+                    SeriesInterpolation::Step,
+                    SeriesExtrapolation::Error,
+                )
+                .expect("historical observations"),
+            );
+            let (_, schedule) = build_single_and_multi(issue, end, paydown, spec, &market, end);
+            let schedule = schedule.expect("shifted coupon with paydown");
+            let [parent] = schedule.get_meta().coupon_calculations.as_slice() else {
+                panic!("expected one parent")
+            };
+            assert_eq!(parent.contributions.len(), 2);
+            let first = &parent.contributions[0];
+            assert_eq!(first.end, paydown);
+            assert!(
+                (first.unit_growth.to_f64().expect("finite contribution") - first_growth).abs()
+                    < 1e-16
+            );
+            let coupon = schedule
+                .get_flows()
+                .iter()
+                .find(|flow| flow.get_kind() == finstack_quant_core::cashflow::CFKind::Floating)
+                .expect("cash coupon");
+            assert!((coupon.get_amount().amount() - cash).abs() < 1e-9);
+            assert!(schedule.get_meta().projected_fixings.is_empty());
+        }
     }
 
     #[test]
@@ -1209,7 +1435,7 @@ mod tests {
             .insert_series(lockout_series);
         let mut cutoff_spec = sofr_spec(None);
         cutoff_spec.rate_spec.compounding =
-            Some(FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 1 });
+            FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 1 };
         let (single_lockout, multi_lockout) = build_single_and_multi(
             thu,
             mon,

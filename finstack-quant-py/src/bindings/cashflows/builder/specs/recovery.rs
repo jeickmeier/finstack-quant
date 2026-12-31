@@ -1,7 +1,7 @@
 //! Spec-type bindings for `finstack_quant_cashflows::builder`.
 
 use crate::bindings::dataframe_utils::{integer, real, reals};
-use crate::bindings::macros::{py_getters, wire_methods};
+use crate::bindings::macros::wire_methods;
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::RecoveryModelSpec;
 use pyo3::prelude::*;
@@ -30,40 +30,41 @@ wire_methods!(
 
 #[pymethods]
 impl PyRecoveryModelSpec {
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.recovery", "RecoveryModelSpec.__init__")]
-    #[new]
-    #[pyo3(text_signature = "(rate, recovery_lag)")]
-    fn new(
+    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.recovery", "RecoveryModelSpec.constant")]
+    #[staticmethod]
+    fn constant(
         #[pyo3(from_py_with = real)] rate: f64,
-        #[pyo3(from_py_with = integer)] recovery_lag: u32,
+        #[pyo3(from_py_with = integer)] lag_months: u32,
     ) -> PyResult<Self> {
-        RecoveryModelSpec::with_lag(rate, recovery_lag)
+        RecoveryModelSpec::constant(rate, lag_months)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.recovery", "RecoveryModelSpec.with_severity_vector")]
-    #[pyo3(text_signature = "($self, severity_vector)")]
-    fn with_severity_vector(
-        &self,
-        #[pyo3(from_py_with = reals)] severity_vector: Vec<f64>,
+    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.recovery", "RecoveryModelSpec.vector")]
+    #[staticmethod]
+    fn vector(
+        #[pyo3(from_py_with = reals)] severity_by_month: Vec<f64>,
+        #[pyo3(from_py_with = integer)] lag_months: u32,
     ) -> PyResult<Self> {
-        self.inner
-            .clone()
-            .with_severity_vector(severity_vector)
+        RecoveryModelSpec::vector(severity_by_month, lag_months)
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.recovery", "RecoveryModelSpec.recovery_rate")]
-    #[pyo3(text_signature = "($self, seasoning_months)")]
-    fn recovery_rate(
-        &self,
-        #[pyo3(from_py_with = integer)] seasoning_months: u32,
-    ) -> PyResult<f64> {
-        self.inner
-            .recovery_rate(seasoning_months)
-            .map_err(core_to_py)
+    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.recovery", "RecoveryModelSpec.get_rate")]
+    fn get_rate(&self, #[pyo3(from_py_with = integer)] default_month: u32) -> PyResult<f64> {
+        self.inner.get_rate(default_month).map_err(core_to_py)
+    }
+
+    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.recovery", "RecoveryModelSpec.get_severity")]
+    fn get_severity(&self, #[pyo3(from_py_with = integer)] default_month: u32) -> PyResult<f64> {
+        self.inner.get_severity(default_month).map_err(core_to_py)
+    }
+
+    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.recovery", "RecoveryModelSpec.get_lag_months")]
+    fn get_lag_months(&self) -> u32 {
+        self.inner.get_lag_months()
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.recovery", "RecoveryModelSpec.validate")]
@@ -74,11 +75,3 @@ impl PyRecoveryModelSpec {
 }
 
 crate::bindings::macros::serde_repr!(PyRecoveryModelSpec, "RecoveryModelSpec");
-
-py_getters!(PyRecoveryModelSpec("RecoveryModelSpec", module = "finstack_quant.cashflows.builder._specs.recovery") |s| {
-    rate -> f64 = s.inner.rate;
-
-    recovery_lag -> u32 = s.inner.recovery_lag;
-
-    severity_vector -> Option<Vec<f64>> = s.inner.severity_vector.clone();
-});

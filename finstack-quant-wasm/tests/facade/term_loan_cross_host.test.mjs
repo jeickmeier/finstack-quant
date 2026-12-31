@@ -47,10 +47,33 @@ test('cashflow balances match the values pinned for both hosts', () => {
     PINNED.as_of,
     PINNED.model
   );
-  assert.equal(envelope.flows.length, PINNED.balances.length);
-  envelope.flows.forEach((row, index) => {
-    const [begin, end] = PINNED.balances[index];
-    assert.ok(Math.abs(row.beginning_balance - begin) <= Math.max(REL * Math.abs(begin), 1e-6));
-    assert.ok(Math.abs(row.ending_balance - end) <= Math.max(REL * Math.abs(end), 1e-6));
+  // Quarterly repayments of 2.5% of remaining face, then final redemption.
+  assert.deepEqual(envelope.opening, {
+    opening_date: '2024-01-01',
+    balance: { amount: '0', currency: 'USD' },
+    through_date: '2029-01-01',
+  });
+  const rows = envelope.flows.filter((row) => Number(row.principal_delta?.amount) < 0);
+  assert.equal(rows.length, PINNED.closing_principal.length);
+  // The balance after the last installment is the redemption cash.
+  // Both movements share the same economic close under CASHFLOWS-012.
+  const [installment, redemption] = rows.slice(-2);
+  assert.equal(installment.kind, 'amortization');
+  assert.equal(redemption.kind, 'notional');
+  assert.equal(installment.principal_date, '2029-01-01');
+  assert.equal(redemption.principal_date, '2029-01-01');
+  assert.ok(
+    Math.abs(Number(redemption.native_amount.amount) - PINNED.terminal_redemption) <=
+      Math.max(REL * Math.abs(PINNED.terminal_redemption), 1e-6)
+  );
+  rows.forEach((row, index) => {
+    const closing = PINNED.closing_principal[index];
+    assert.equal(row.closing_outstanding.currency, 'USD');
+    assert.ok(
+      Math.abs(Number(row.closing_outstanding.amount) - closing) <=
+        Math.max(REL * Math.abs(closing), 1e-6)
+    );
+    assert.equal(row.beginning_balance, undefined);
+    assert.equal(row.ending_balance, undefined);
   });
 });

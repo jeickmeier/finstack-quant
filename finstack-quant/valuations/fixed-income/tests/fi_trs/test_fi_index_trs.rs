@@ -6,7 +6,7 @@
 use crate::support::trs::*;
 use crate::support::trs_market::*;
 use finstack_quant_cashflows::CashflowProvider;
-use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
+use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::currency::Currency::*;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -18,17 +18,17 @@ use finstack_quant_valuations_test_support::assertions::assert_money_approx_eq;
 use rust_decimal::Decimal;
 
 fn quarterly_act360() -> ScheduleParams {
-    ScheduleParams {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::ShortFront,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    })
+    .expect("valid schedule conventions")
 }
 
 // Construction and Validation Tests
@@ -416,7 +416,7 @@ fn test_fi_index_trs_cashflow_schedule_generation() {
     let trs = TestFIIndexTrsBuilder::new().end(d(2025, 12, 28)).build();
 
     // Act
-    let flows = trs.dated_cashflows(&market, as_of).unwrap();
+    let flows = trs.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // Assert
     // 1 year quarterly = 4 payments
@@ -443,7 +443,7 @@ fn test_fi_index_trs_cashflow_schedule_dates_ordered() {
     let trs = TestFIIndexTrsBuilder::new().build();
 
     // Act
-    let flows = trs.dated_cashflows(&market, as_of).unwrap();
+    let flows = trs.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // Assert - Dates should be strictly increasing
     for i in 1..flows.len() {
@@ -1032,7 +1032,9 @@ fn fi_trs_keeps_completed_unpaid_period_in_pv() {
 
     let (mut trs, market) = seasoned_fi_trs(Some(100.0));
     let mut params = quarterly_act360();
-    params.payment_lag_days = 2;
+    params
+        .update(|input| input.payment_lag_days = 2)
+        .expect("valid schedule update");
     trs.schedule = TrsScheduleSpec::from_params(d(2025, 1, 2), d(2025, 4, 2), params);
     use finstack_quant_core::market_data::scalars::{
         ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
@@ -1087,7 +1089,9 @@ fn fi_trs_weekend_reset_reads_the_next_business_day() {
 
     let (mut trs, market) = seasoned_fi_trs(None);
     let mut params = quarterly_act360();
-    params.calendar_id = "nyse".into();
+    params
+        .update(|input| input.calendar_id = Some("nyse".into()))
+        .expect("valid schedule update");
     trs.schedule = TrsScheduleSpec::from_params(d(2024, 11, 15), d(2025, 5, 15), params);
     trs.fixing_series_id = Some("HY-HISTORY".into());
     let market = market
@@ -1144,8 +1148,8 @@ fn test_fi_index_trs_theta_across_a_financing_reset() {
                 .get_meta()
                 .projected_fixings
                 .iter()
-                .filter(|fixing| fixing.series_id == "FIXING:USD-SOFR-3M")
-                .map(|fixing| fixing.date)
+                .filter(|fixing| fixing.index_id() == "USD-SOFR-3M")
+                .map(|fixing| fixing.date())
                 .min();
             // Term SOFR fixes two business days before the 2025-01-06 period start.
             assert_eq!(first_reset, Some(time::macros::date!(2025 - 01 - 02)));

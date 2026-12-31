@@ -91,7 +91,9 @@ fn clo_deal(
             80.0,
             TrancheSeniority::Senior,
             Money::new(80_000_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity(),
         )
         .expect("senior"),
@@ -101,7 +103,9 @@ fn clo_deal(
             92.0,
             TrancheSeniority::Mezzanine,
             Money::new(12_000_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.08 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(8, 2),
+            },
             maturity(),
         )
         .expect("mezz"),
@@ -111,7 +115,9 @@ fn clo_deal(
             100.0,
             TrancheSeniority::Equity,
             Money::new(8_000_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity(),
         )
         .expect("equity"),
@@ -132,7 +138,7 @@ fn clo_deal(
     .expect("valid structured-credit dates")
     .with_calendar_id("nyse");
     sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+    sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
     let deterministic_prepay =
         StochasticPrepaySpec::Deterministic(sc.credit_model.prepayment_spec.clone());
     sc.instrument_pricing_overrides

@@ -28,7 +28,9 @@ fn loan() -> TermLoan {
         .notional_limit(Money::new(100.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 04))
         .maturity(date!(2027 - 01 - 04))
-        .rate(RateSpec::Fixed { rate: 0.08 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)

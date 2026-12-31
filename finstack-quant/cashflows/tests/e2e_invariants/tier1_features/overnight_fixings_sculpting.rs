@@ -1,26 +1,25 @@
 //! Tier 1 happy-path tests for Areas 6, 7, and 8:
 //! 6. Overnight Engine, Floating Replay & Rate Index Conventions
 //! 7. Debt Sculpting (`sculpt_debt`, `SculptingRequest`, `SculptedDebtResult`)
-//! 8. Fixings (`materialize_fixings`, `project_fixings`)
+//! 8. Fixings (`materialize_fixings`, `roll_fixings`)
 
 use finstack_quant_cashflows::builder::{
-    CashFlowMeta, CashFlowSchedule, CompiledFloatingCoupon, CouponType, FixedCouponSpec,
-    FloatingCouponEconomics, FloatingCouponPeriod, FloatingCouponReplayState, FloatingCouponSpec,
-    FloatingLegCompounding, FloatingRateObservation, FloatingRateParams, FloatingRateSpec,
-    Notional, OvernightIndexConstraintApplication, OvernightObservationSchedule,
-    OvernightRateConstraints, RATE_INDEX_CONVENTIONS_JSON, RateSpec, RollRule, ScheduleParams,
-    apply_bp_bounds, calculate_floating_rate, observed_index_fixing, overnight_day_count_basis,
-    project_index_rate, project_overnight_rate, rate_publication_date, term_index_interval,
-    term_reset_date, validate_projection_tenor,
+    BuildPeriodsParams, CashFlowSchedule, CompiledFloatingCoupon, CouponType, FixedCouponSpec,
+    FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
+    OvernightIndexConstraintApplication, OvernightObservationSchedule, OvernightRateConstraints,
+    OvernightRateSource, RATE_INDEX_CONVENTIONS_JSON, RateControls, RateSpec, ScheduleParams,
+    TermObservation, build_single_period, calculate_floating_rate, observed_index_fixing,
+    overnight_day_count_basis, project_index_rate, project_overnight_rate, rate_publication_date,
+    term_index_interval, term_reset_date, validate_projection_tenor,
 };
-use finstack_quant_cashflows::fixings::{ProjectedFixing, materialize_fixings, project_fixings};
+use finstack_quant_cashflows::fixings::{ProjectedFixing, materialize_fixings, roll_fixings};
 use finstack_quant_cashflows::sculpting::{
     CfadsAlignment, SculptingBindingConstraint, SculptingConstraints, SculptingRequest,
     TargetDscrSpec, sculpt_debt,
 };
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DayCount, DayCountContext, StubKind, Tenor, WEEKENDS_ONLY,
+    BusinessDayConvention, Date, DayCount, StubKind, Tenor, WEEKENDS_ONLY,
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{
@@ -40,7 +39,7 @@ use super::super::support::{
 fn sofr_rate(spread_bp: Decimal) -> FloatingRateSpec {
     FloatingRateSpec {
         index_id: "USD-SOFR".into(),
-        forward_curve_id: "USD-SOFR".into(),
+        forward_curve_id: Some("USD-SOFR".into()),
         spread_bp,
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -48,12 +47,12 @@ fn sofr_rate(spread_bp: Decimal) -> FloatingRateSpec {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: Some(
+            finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
+        ),
         reset_lag_days: 0,
         fixing_calendar_id: Some("sofr".into()),
-        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
         overnight_basis: Some(DayCount::Act360),
         index_day_count: None,
     }
@@ -62,7 +61,7 @@ fn sofr_rate(spread_bp: Decimal) -> FloatingRateSpec {
 fn euribor_3m_rate(spread_bp: Decimal) -> FloatingRateSpec {
     FloatingRateSpec {
         index_id: "EUR-EURIBOR-3M".into(),
-        forward_curve_id: "EUR-EURIBOR-3M".into(),
+        forward_curve_id: Some("EUR-EURIBOR-3M".into()),
         spread_bp,
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -70,12 +69,10 @@ fn euribor_3m_rate(spread_bp: Decimal) -> FloatingRateSpec {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: Some(Tenor::quarterly()),
+        overnight_index_constraints: None,
         reset_lag_days: 2,
         fixing_calendar_id: Some("target2".into()),
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     }
@@ -89,22 +86,28 @@ fn build_sofr_schedule(
 ) -> CashFlowSchedule {
     let mut b = CashFlowSchedule::builder();
     let _ = b
-        .principal(usd_i(1_000_000), issue, mat)
+        .principal(usd_i(1_000_000), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .floating_cf(FloatingCouponSpec {
             rate_spec: sofr_rate(dec!(100)),
             coupon_type: CouponType::Cash,
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::quarterly(),
                 day_count: DayCount::Act360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: "usny".into(),
+                calendar_id: Some("usny".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        });
+            })
+            .expect("valid schedule conventions"),
+        })
+        .expect("valid floating cf");
     b.build(Some(market), Some(as_of))
         .expect("build SOFR schedule")
 }
@@ -154,16 +157,16 @@ fn tier1_overnight_all_four_methods_incremental_matches_oneshot() {
         ),
     ];
     let constraint_sets = [
-        OvernightRateConstraints::default(),
+        OvernightRateConstraints::unbounded(OvernightIndexConstraintApplication::Period),
         OvernightRateConstraints {
             application: OvernightIndexConstraintApplication::Daily,
-            index_floor_bp: Some(350.0),
-            index_cap_bp: Some(450.0),
+            index_floor_bp: Some(rust_decimal::Decimal::from(350)),
+            index_cap_bp: Some(rust_decimal::Decimal::from(450)),
         },
         OvernightRateConstraints {
             application: OvernightIndexConstraintApplication::Period,
-            index_floor_bp: Some(350.0),
-            index_cap_bp: Some(450.0),
+            index_floor_bp: Some(rust_decimal::Decimal::from(350)),
+            index_cap_bp: Some(rust_decimal::Decimal::from(450)),
         },
     ];
 
@@ -178,7 +181,7 @@ fn tier1_overnight_all_four_methods_incremental_matches_oneshot() {
     for (method, raw, daily) in methods {
         let sched = OvernightObservationSchedule::compile(start, end, method, &WEEKENDS_ONLY)
             .expect("compile overnight schedule");
-        assert_eq!(sched.observations().len(), 10);
+        assert_eq!(sched.get_observations().len(), 10);
         for (constraints, bounded) in constraint_sets.into_iter().zip([raw, daily, raw]) {
             let mut one_acc = sched
                 .accumulator(360.0, constraints)
@@ -196,27 +199,33 @@ fn tier1_overnight_all_four_methods_incremental_matches_oneshot() {
                     .expect("daily incremental advance");
             }
             for result in [oneshot, incremental] {
-                assert_eq!(result.weight_days, 14);
+                assert_eq!(result.get_weight_days(), 14);
                 assert!(
-                    (result.projected_rate - raw).abs() < 1e-13,
+                    (result.get_raw_rate().expect("positive weight") - raw).abs() < 1e-13,
                     "raw {method:?}"
                 );
                 assert!(
-                    (result.constrained_rate - bounded).abs() < 1e-13,
+                    (result.get_bounded_rate().expect("complete parent") - bounded).abs() < 1e-13,
                     "bounded {method:?}"
                 );
             }
             assert!(
-                (incremental.projected_rate - oneshot.projected_rate).abs() < 1e-13,
+                (incremental.get_raw_rate().expect("positive weight")
+                    - oneshot.get_raw_rate().expect("positive weight"))
+                .abs()
+                    < 1e-13,
                 "method {method:?} projected mismatch: {} vs {}",
-                incremental.projected_rate,
-                oneshot.projected_rate
+                incremental.get_raw_rate().expect("positive weight"),
+                oneshot.get_raw_rate().expect("positive weight")
             );
             assert!(
-                (incremental.constrained_rate - oneshot.constrained_rate).abs() < 1e-13,
+                (incremental.get_bounded_rate().expect("complete parent")
+                    - oneshot.get_bounded_rate().expect("complete parent"))
+                .abs()
+                    < 1e-13,
                 "method {method:?} constrained mismatch: {} vs {}",
-                incremental.constrained_rate,
-                oneshot.constrained_rate
+                incremental.get_bounded_rate().expect("complete parent"),
+                oneshot.get_bounded_rate().expect("complete parent")
             );
         }
     }
@@ -252,9 +261,9 @@ fn tier1_overnight_fixings_show_weights_and_accrued_return() {
     );
     let spec = |method, floor_bp: Option<Decimal>, cap_bp: Option<Decimal>| FloatingRateSpec {
         index_id: "TEST-ON".into(),
-        forward_curve_id: "TEST-ON".into(),
+        forward_curve_id: Some("TEST-ON".into()),
         fixing_calendar_id: Some("weekends_only".into()),
-        compounding: Some(method),
+        compounding: method,
         index_floor_bp: floor_bp,
         index_cap_bp: cap_bp,
         ..sofr_rate(dec!(0))
@@ -295,7 +304,7 @@ fn tier1_overnight_fixings_show_weights_and_accrued_return() {
         .overnight_fixings(start, end, &market, end)
         .expect("published fixings")
         .rows;
-    let friday = rows[4];
+    let friday = &rows[4];
     assert_eq!(friday.observation_date, d(2025, Month::January, 10));
     assert!((friday.growth_factor - 1.000375).abs() < 1e-15);
     assert!((friday.accrued_return - 0.0008335839765070544).abs() < 1e-15);
@@ -329,22 +338,28 @@ fn tier1_overnight_fixings_agree_with_the_built_coupon() {
 
     let mut builder = CashFlowSchedule::builder();
     let _ = builder
-        .principal(usd_i(1_000_000), start, end)
+        .principal(usd_i(1_000_000), start, start, end)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .floating_cf(FloatingCouponSpec {
             rate_spec: spec,
             coupon_type: CouponType::Cash,
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::weekly(),
                 day_count: DayCount::Act360,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        });
+            })
+            .expect("valid schedule conventions"),
+        })
+        .expect("valid floating cf");
     let schedule = builder
         .build(Some(&market), Some(as_of))
         .expect("weekly coupon");
@@ -593,124 +608,116 @@ fn tier1_compiled_floating_coupon_term_and_overnight_lifecycle() {
     let start = d(2025, Month::January, 6);
     let end = d(2025, Month::January, 20);
     let pay = d(2025, Month::January, 22);
-    let af = 0.03888888888888889;
-
-    // 1. Term CompiledFloatingCoupon with Split cash/PIK.
-    let term = CompiledFloatingCoupon::compile(
-        FloatingCouponPeriod {
-            accrual_start: start,
-            accrual_end: end,
-            payment_date: pay,
-            day_count: DayCount::Act360,
-            day_count_context: DayCountContext::default(),
-            accrual_factor: af,
-        },
-        FloatingCouponEconomics {
-            cash_fraction: 0.7,
-            pik_fraction: 0.3,
-            rate_params: FloatingRateParams {
-                spread_bp: 100.0,
-                gearing: 1.0,
-                gearing_includes_spread: true,
-                ..Default::default()
-            },
-        },
-        FloatingRateObservation::Term {
-            reset_date: d(2025, Month::January, 2),
-        },
-        Vec::new(),
-    )
-    .expect("compile term coupon");
-
-    assert_eq!(term.period().accrual_start, start);
-    assert!((term.economics().cash_fraction - 0.7).abs() < 1e-15);
-    assert!(matches!(
-        term.observation(),
-        FloatingRateObservation::Term { .. }
-    ));
-
-    let mut term_state = FloatingCouponReplayState::default();
-    assert!(!term_state.is_live());
-    term.observe_term(&mut term_state, 0.04)
-        .expect("observe term");
-    assert_eq!(term_state.term_index_rate(), Some(0.04));
-    term.capture_notional(&mut term_state, 1_000_000.0)
-        .expect("capture notional");
-    assert!(term_state.is_live());
-    assert_eq!(term_state.notional(), Some(1_000_000.0));
-
-    assert_eq!(
-        term.accrued_amount(&term_state, start).expect("at start"),
-        0.0
-    );
-    let mid_accr = term
-        .accrued_amount(&term_state, d(2025, Month::January, 13))
-        .expect("mid accrued");
-    let expected_mid = 972.2222222222222;
-    assert!((mid_accr - expected_mid).abs() < 1e-9);
-    assert_eq!(term.accrued_amount(&term_state, pay).expect("at pay"), 0.0);
-
-    let settlement = term.settle(&term_state).expect("settle term");
-    let expected_total = 1944.4444444444443;
-    assert!((settlement.all_in_rate - 0.05).abs() < 1e-12);
-    assert!((settlement.total_amount - expected_total).abs() < 1e-10);
-    assert!((settlement.cash_amount - 1361.111111111111).abs() < 1e-10);
-    assert!((settlement.pik_amount - 583.3333333333334).abs() < 1e-10);
-
-    // 2. Overnight CompiledFloatingCoupon with Daily bounds.
-    let ov_sched = OvernightObservationSchedule::compile(
+    use rust_decimal::prelude::ToPrimitive;
+    let mut schedule = quarterly_act360();
+    schedule
+        .update(|input| {
+            input.payment_lag_days = 2;
+            input.stub = StubKind::ShortBack;
+        })
+        .unwrap();
+    let period = build_single_period(BuildPeriodsParams::from_schedule(
+        &schedule,
         start,
         end,
-        FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
-        &WEEKENDS_ONLY,
+        None,
+        None,
+        Some(true),
+    ))
+    .unwrap();
+    let spec = FloatingRateSpec {
+        index_id: "USD-SOFR-3M".into(),
+        forward_curve_id: None,
+        fixing_calendar_id: Some("weekends_only".into()),
+        ..euribor_3m_rate(dec!(100))
+    };
+    let term = CompiledFloatingCoupon::compile(
+        period,
+        spec,
+        CouponType::split(dec!(0.7)).unwrap(),
+        Currency::USD,
+        None,
     )
-    .expect("compile overnight");
-    let ov = CompiledFloatingCoupon::compile(
-        FloatingCouponPeriod {
-            accrual_start: start,
-            accrual_end: end,
-            payment_date: pay,
-            day_count: DayCount::Act360,
-            day_count_context: DayCountContext::default(),
-            accrual_factor: af,
-        },
-        FloatingCouponEconomics {
-            cash_fraction: 1.0,
-            pik_fraction: 0.0,
-            rate_params: FloatingRateParams {
-                spread_bp: 50.0,
-                gearing: 1.0,
-                gearing_includes_spread: true,
-                index_floor_bp: Some(300.0),
-                index_cap_bp: Some(500.0),
-                ..Default::default()
-            },
-        },
-        FloatingRateObservation::Overnight {
-            schedule: ov_sched,
-            day_count_basis: 360.0,
-            application: OvernightIndexConstraintApplication::Daily,
-        },
-        Vec::new(),
+    .unwrap();
+    assert_eq!(term.get_period().get_accrual_start(), start);
+    assert_eq!(term.get_period().get_payment_date(), pay);
+    assert_eq!(term.get_coupon_type().get_cash_fraction(), dec!(0.7));
+    assert!(term.get_overnight_schedule().is_none());
+    let mut term_state = term.new_state();
+    assert!(term_state.get_notional().is_none());
+    let observation = TermObservation::from_model(
+        term.get_rate_spec(),
+        Currency::USD,
+        &period,
+        d(2025, Month::January, 2),
+        0.04,
     )
-    .expect("compile overnight coupon");
+    .unwrap();
+    term.observe_term(&mut term_state, observation).unwrap();
+    assert_eq!(term_state.get_term_observation().unwrap().raw_rate, 0.04);
+    term.capture_notional(&mut term_state, usd_i(1_000_000))
+        .unwrap();
+    assert_eq!(term_state.get_notional(), Some(usd_i(1_000_000)));
+    let settlement = term.get_settlement(&term_state).unwrap();
+    let prefix = period.slice(start, d(2025, Month::January, 13)).unwrap();
+    let (mid, _, _) = finstack_quant_cashflows::builder::coupon_amount(
+        usd_i(1_000_000),
+        settlement.all_in_rate,
+        &prefix,
+        term.get_coupon_type(),
+    )
+    .unwrap();
+    assert!((mid.amount() - 972.2222222222222).abs() < 1e-9);
+    let expected_total = 1944.4444444444443;
+    assert!((settlement.all_in_rate.to_f64().unwrap() - 0.05).abs() < 1e-12);
+    assert!((settlement.total_amount.amount() - expected_total).abs() < 1e-10);
+    assert!((settlement.cash_amount.amount() - 1361.111111111111).abs() < 1e-10);
+    assert!((settlement.pik_delta.amount() - 583.3333333333334).abs() < 1e-10);
 
-    let mut ov_state = FloatingCouponReplayState::default();
-    ov.capture_notional(&mut ov_state, 1_000_000.0)
-        .expect("capture notional");
+    let ov = CompiledFloatingCoupon::compile(
+        period,
+        FloatingRateSpec {
+            index_floor_bp: Some(dec!(300)),
+            index_cap_bp: Some(dec!(500)),
+            fixing_calendar_id: Some("weekends_only".into()),
+            ..sofr_rate(dec!(50))
+        },
+        CouponType::Cash,
+        Currency::USD,
+        None,
+    )
+    .unwrap();
+    let mut ov_state = ov.new_state();
+    ov.capture_notional(&mut ov_state, usd_i(1_000_000))
+        .unwrap();
     let mid = d(2025, Month::January, 13);
-    ov.advance_overnight(&mut ov_state, mid, |_| Ok(0.02))
-        .expect("advance to mid");
-    // Daily floor 300bp clamps 2% to 3%, + 50bp spread = 3.5%.
-    let ov_mid_accr = ov.accrued_amount(&ov_state, mid).expect("ov mid accrued");
-    // Four overnight periods and a three-day weekend at the 3% daily floor.
-    assert!((ov_mid_accr - 680.680568287664).abs() < 1e-7);
-    ov.advance_overnight(&mut ov_state, end, |_| Ok(0.02))
-        .expect("advance to end");
-    let ov_settle = ov.settle(&ov_state).expect("settle overnight");
+    ov.advance_overnight(&mut ov_state, mid, |_| {
+        Ok((0.02, OvernightRateSource::Observed))
+    })
+    .unwrap();
+    assert_eq!(
+        ov.get_overnight_prefix(&ov_state)
+            .unwrap()
+            .get_weight_days(),
+        7
+    );
+    assert!(ov.get_settlement(&ov_state).is_err());
+    ov.advance_overnight(&mut ov_state, end, |_| {
+        Ok((0.02, OvernightRateSource::Observed))
+    })
+    .unwrap();
+    let ov_settle = ov.get_settlement(&ov_state).unwrap();
     // Two weeks on the same calendar at 2% raw and 3% bounded plus 50 bp.
-    assert!((ov_settle.projected_index_rate - 0.020006747337021864).abs() < 1e-13);
-    assert!((ov_settle.all_in_rate - 0.03501518297700655).abs() < 1e-13);
+    assert!(
+        (ov.get_overnight_prefix(&ov_state)
+            .unwrap()
+            .get_raw_rate()
+            .unwrap()
+            - 0.020006747337021864)
+            .abs()
+            < 1e-13
+    );
+    assert!((ov_settle.all_in_rate.to_f64().unwrap() - 0.03501518297700655).abs() < 1e-13);
 }
 
 #[test]
@@ -724,24 +731,36 @@ fn tier1_rate_helpers_calculate_and_project_conventions() {
         365.0
     );
 
-    // apply_bp_bounds floor & cap ordering.
-    assert!((apply_bp_bounds(0.01, Some(200.0), Some(500.0)) - 0.02).abs() < 1e-15);
-    assert!((apply_bp_bounds(0.08, Some(200.0), Some(500.0)) - 0.05).abs() < 1e-15);
-    assert!((apply_bp_bounds(-0.01, None, None) - (-0.01)).abs() < 1e-15);
-
     // calculate_floating_rate gearing_includes_spread = true vs false.
-    let p_inc = FloatingRateParams {
-        spread_bp: 150.0,
-        gearing: 1.5,
+    let p_inc = RateControls {
+        spread_bp: rust_decimal::Decimal::new(1500, 1),
+        gearing: rust_decimal::Decimal::new(15, 1),
         gearing_includes_spread: true,
-        ..Default::default()
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
     };
-    let p_exc = FloatingRateParams {
+    let p_exc = RateControls {
         gearing_includes_spread: false,
         ..p_inc
     };
-    assert!((calculate_floating_rate(0.04, &p_inc) - 0.0825).abs() < 1e-15);
-    assert!((calculate_floating_rate(0.04, &p_exc) - 0.075).abs() < 1e-15);
+    assert!(
+        (calculate_floating_rate(0.04, &p_inc)
+            .expect("contractual rate")
+            .as_f64()
+            - 0.0825)
+            .abs()
+            < 1e-15
+    );
+    assert!(
+        (calculate_floating_rate(0.04, &p_exc)
+            .expect("contractual rate")
+            .as_f64()
+            - 0.075)
+            .abs()
+            < 1e-15
+    );
 
     // project_index_rate, project_overnight_rate, validate_projection_tenor.
     let base = d(2025, Month::January, 1);
@@ -760,7 +779,9 @@ fn tier1_rate_helpers_calculate_and_project_conventions() {
     validate_projection_tenor("USD-SOFR-3M", None, &fwd_with_tenor).expect("matching tenor");
 
     let idx_r = project_index_rate(&fwd_flat, base, d(2025, Month::April, 1), 0.25).expect("idx");
-    let flt_r = calculate_floating_rate(idx_r, &p_exc);
+    let flt_r = calculate_floating_rate(idx_r, &p_exc)
+        .expect("contractual rate")
+        .as_f64();
     let expected_simple = 0.04525407689444579;
     assert!((idx_r - expected_simple).abs() < 1e-12);
     assert!((flt_r - 0.08288111534166868).abs() < 1e-12);
@@ -775,11 +796,11 @@ fn tier1_rate_helpers_calculate_and_project_conventions() {
     assert!((ov_365 - 0.045_627_851_681_318_82).abs() < 1e-12);
     assert!(ov_365 > ov_360);
 
-    // Verify canonical presets.
+    // Validate explicit method selections.
     let sofr = sofr_rate(dec!(125));
     let sonia = FloatingRateSpec {
         index_id: "GBP-SONIA".into(),
-        forward_curve_id: "GBP-SONIA".into(),
+        forward_curve_id: Some("GBP-SONIA".into()),
         spread_bp: dec!(75),
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -787,12 +808,12 @@ fn tier1_rate_helpers_calculate_and_project_conventions() {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
-        reset_frequency: Tenor::annual(),
-        index_tenor: None,
+        overnight_index_constraints: Some(
+            finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
+        ),
         reset_lag_days: 0,
         fixing_calendar_id: Some("gblo".into()),
-        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
         overnight_basis: Some(DayCount::Act365F),
         index_day_count: None,
     };
@@ -800,9 +821,9 @@ fn tier1_rate_helpers_calculate_and_project_conventions() {
     sofr.validate().expect("sofr valid");
     sonia.validate().expect("sonia valid");
     euribor.validate().expect("euribor valid");
-    assert!(sofr.compounding.expect("sofr comp").is_overnight());
-    assert!(sonia.compounding.expect("sonia comp").is_overnight());
-    assert_eq!(euribor.compounding, None);
+    assert!(sofr.compounding.is_overnight());
+    assert!(sonia.compounding.is_overnight());
+    assert_eq!(euribor.compounding, FloatingLegCompounding::Simple);
 }
 
 // ---------------------------------------------------------------------------
@@ -818,16 +839,41 @@ fn tier1_materialize_fixings_realizes_crossed_overnight_and_term_schedules() {
 
     let market = flat_forward_market("USD-SOFR", old_date, 0.045, DayCount::Act360)
         .insert(ForwardCurve::flat("USD-SOFR-3M", old_date, 0.048, DayCount::Act360).expect("3m"))
-        .expect("insert 3m");
+        .expect("insert 3m")
+        .insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:USD-SOFR",
+                vec![],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )
+            .unwrap(),
+        )
+        .insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:USD-SOFR-3M",
+                vec![],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )
+            .unwrap(),
+        );
 
     let s_ov = build_sofr_schedule(issue, mat, &market, old_date);
     let mut b_term = CashFlowSchedule::builder();
     let _ = b_term
-        .principal(usd_i(1_000_000), issue, mat)
+        .principal(usd_i(1_000_000), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .floating_cf(FloatingCouponSpec {
             rate_spec: FloatingRateSpec {
                 index_id: "USD-SOFR-3M".into(),
-                forward_curve_id: CurveId::new("USD-SOFR-3M"),
+                forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
                 spread_bp: dec!(100),
                 gearing: Decimal::ONE,
                 gearing_includes_spread: true,
@@ -835,23 +881,22 @@ fn tier1_materialize_fixings_realizes_crossed_overnight_and_term_schedules() {
                 all_in_floor_bp: None,
                 all_in_cap_bp: None,
                 index_cap_bp: None,
-                overnight_index_constraints: Default::default(),
-                reset_frequency: Tenor::quarterly(),
-                index_tenor: Some(Tenor::quarterly()),
+                overnight_index_constraints: None,
                 reset_lag_days: 2,
                 fixing_calendar_id: Some("usny".into()),
-                compounding: None,
+                compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
                 overnight_basis: None,
                 index_day_count: None,
             },
             coupon_type: CouponType::Cash,
             schedule: quarterly_act360(),
-        });
+        })
+        .expect("valid floating cf");
     let s_term = b_term
         .build(Some(&market), Some(old_date))
         .expect("build term schedule");
 
-    let rolled = materialize_fixings(
+    let rolled = roll_fixings(
         &market,
         [&s_ov, &s_term]
             .into_iter()
@@ -924,78 +969,34 @@ fn tier1_materialize_fixings_realizes_crossed_overnight_and_term_schedules() {
 }
 
 #[test]
-fn tier1_project_fixings_overwrites_unpublished_but_retains_published() {
-    let old_date = d(2025, Month::January, 6);
-    let new_date = d(2025, Month::January, 15);
-    let past_val_date = d(2025, Month::January, 2); // pub Jan 3 < old_date (already published)
-    let crossed_val_date = d(2025, Month::January, 8); // pub Jan 9 in (old_date, new_date)
-
+fn tier1_roll_rejects_unpublished_history_without_revising_it() {
+    let old = d(2025, Month::January, 6);
+    let day = d(2025, Month::January, 7);
+    let new = d(2025, Month::January, 10);
     let market = MarketContext::new().insert_series(
         ScalarTimeSeries::new(
             "FIXING:USD-SOFR",
-            vec![(past_val_date, 0.041), (crossed_val_date, 0.099)],
+            vec![(day, 0.099)],
             None,
             SeriesInterpolation::Step,
             SeriesExtrapolation::Error,
         )
-        .expect("seeded series"),
+        .unwrap(),
     );
-
-    let sched = CashFlowSchedule::from_flows(
-        vec![],
-        Notional::par(1.0, Currency::USD).expect("par"),
-        DayCount::Act360,
-        CashFlowMeta {
-            projected_fixings: vec![
-                ProjectedFixing {
-                    series_id: "FIXING:USD-SOFR".into(),
-                    date: past_val_date,
-                    value: Some(0.050),
-                },
-                ProjectedFixing {
-                    series_id: "FIXING:USD-SOFR".into(),
-                    date: crossed_val_date,
-                    value: Some(0.052),
-                },
-            ],
-            ..Default::default()
-        },
-    )
-    .expect("schedule");
-
-    // materialize_fixings RETAINS pre-existing unpublished 0.099.
-    let mat_ctx = materialize_fixings(
-        &market,
-        &sched.get_meta().projected_fixings,
-        old_date,
-        new_date,
-    )
-    .expect("materialize_fixings");
-    let mat_s = mat_ctx.get_series("FIXING:USD-SOFR").expect("mat series");
-    assert_eq!(mat_s.get_value_exact(past_val_date).expect("past"), 0.041);
+    let rows = [ProjectedFixing::new("USD-SOFR", day, 0.052, old, "USD-OIS").unwrap()];
+    assert!(roll_fixings(&market, &rows, old, new).is_err());
     assert_eq!(
-        mat_s.get_value_exact(crossed_val_date).expect("crossed"),
+        market
+            .get_series("FIXING:USD-SOFR")
+            .unwrap()
+            .get_value_exact(day)
+            .unwrap(),
         0.099
-    );
-
-    // project_fixings OVERWRITES unpublished 0.099 with 0.052 while RETAINING published 0.041!
-    let proj_ctx = project_fixings(
-        &market,
-        &sched.get_meta().projected_fixings,
-        old_date,
-        new_date,
-    )
-    .expect("project_fixings");
-    let proj_s = proj_ctx.get_series("FIXING:USD-SOFR").expect("proj series");
-    assert_eq!(proj_s.get_value_exact(past_val_date).expect("past"), 0.041);
-    assert_eq!(
-        proj_s.get_value_exact(crossed_val_date).expect("crossed"),
-        0.052
     );
 }
 
 #[test]
-fn tier1_project_fixings_direct_slice_and_series_metadata_preservation() {
+fn tier1_roll_fixings_direct_slice_and_series_metadata_preservation() {
     let old_date = d(2025, Month::January, 6);
     let new_date = d(2025, Month::January, 9);
 
@@ -1010,29 +1011,58 @@ fn tier1_project_fixings_direct_slice_and_series_metadata_preservation() {
         .expect("EUR-ESTR series"),
     );
 
+    let market = market
+        .insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:CHF-SARON",
+                vec![],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )
+            .unwrap(),
+        )
+        .insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:CUSTOM-IDX",
+                vec![],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )
+            .unwrap(),
+        );
     let observations = vec![
         // EUR-ESTR T+1 on target2: Jan 7 -> pub Jan 8 < Jan 9 (crossed!)
-        ProjectedFixing {
-            series_id: "FIXING:EUR-ESTR".into(),
-            date: d(2025, Month::January, 7),
-            value: Some(0.031),
-        },
+        ProjectedFixing::new(
+            "EUR-ESTR",
+            d(2025, Month::January, 7),
+            0.031,
+            old_date,
+            "EUR-ESTR",
+        )
+        .unwrap(),
         // CHF-SARON T+0: Jan 8 -> pub Jan 8 < Jan 9 (crossed!)
-        ProjectedFixing {
-            series_id: "FIXING:CHF-SARON".into(),
-            date: d(2025, Month::January, 8),
-            value: Some(0.012),
-        },
+        ProjectedFixing::new(
+            "CHF-SARON",
+            d(2025, Month::January, 8),
+            0.012,
+            old_date,
+            "CHF-SARON",
+        )
+        .unwrap(),
         // Custom unregistered index T+0: Jan 7 -> pub Jan 7 < Jan 9 (crossed!)
-        ProjectedFixing {
-            series_id: "FIXING:CUSTOM-IDX".into(),
-            date: d(2025, Month::January, 7),
-            value: Some(0.065),
-        },
+        ProjectedFixing::new(
+            "CUSTOM-IDX",
+            d(2025, Month::January, 7),
+            0.065,
+            old_date,
+            "CUSTOM-IDX",
+        )
+        .unwrap(),
     ];
 
-    let rolled =
-        project_fixings(&market, &observations, old_date, new_date).expect("project_fixings");
+    let rolled = roll_fixings(&market, &observations, old_date, new_date).expect("roll_fixings");
 
     let estr = rolled.get_series("FIXING:EUR-ESTR").expect("ESTR");
     assert_eq!(estr.currency(), Some(Currency::EUR));
@@ -1067,44 +1097,29 @@ fn tier1_publication_phase_roll_pre_vs_post_release() {
     let mon = d(2025, Month::January, 6); // SOFR publication date for fri
     let old_date = d(2025, Month::January, 2);
 
-    let sched = CashFlowSchedule::from_flows(
-        vec![],
-        Notional::par(1.0, Currency::USD).expect("par"),
-        DayCount::Act360,
-        CashFlowMeta {
-            projected_fixings: vec![ProjectedFixing {
-                series_id: "FIXING:USD-SOFR".into(),
-                date: fri,
-                value: Some(0.044),
-            }],
-            ..Default::default()
-        },
-    )
-    .expect("sched");
+    let rows = [ProjectedFixing::new("USD-SOFR", fri, 0.044, old_date, "USD-OIS").unwrap()];
 
     // Pre-release: USD-SOFR NOT published on old_date -> rolling to mon leaves fri unmaterialized.
     let pre_market = MarketContext::new();
-    let pre_rolled = materialize_fixings(
-        &pre_market,
-        &sched.get_meta().projected_fixings,
-        old_date,
-        mon,
-    )
-    .expect("pre-release roll");
+    let pre_rolled = roll_fixings(&pre_market, &rows, old_date, mon).expect("pre-release roll");
     assert!(!pre_rolled.get_fixing_published("USD-SOFR", mon));
     assert_input_not_found(pre_rolled.get_series("FIXING:USD-SOFR"), "FIXING:USD-SOFR");
 
     // Post-release: USD-SOFR published on old_date -> publication phase rolls to mon -> fri materialized!
     let post_market = MarketContext::new()
+        .insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:USD-SOFR",
+                vec![],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )
+            .unwrap(),
+        )
         .with_published_fixings(old_date, vec!["USD-SOFR".into()])
         .expect("with_published_fixings");
-    let post_rolled = materialize_fixings(
-        &post_market,
-        &sched.get_meta().projected_fixings,
-        old_date,
-        mon,
-    )
-    .expect("post-release roll");
+    let post_rolled = roll_fixings(&post_market, &rows, old_date, mon).expect("post-release roll");
     assert!(post_rolled.get_fixing_published("USD-SOFR", mon));
     assert_eq!(
         post_rolled
@@ -1119,34 +1134,11 @@ fn tier1_publication_phase_roll_pre_vs_post_release() {
     // USD-SOFR is published on old_date while EUR-ESTR is NOT published on old_date!
     // Rolling to mon (publication date for Fri Jan 3 on both sofr & target2) MUST materialize
     // USD-SOFR and carry published=true, while leaving EUR-ESTR unpublished and unmaterialized!
-    let dual_sched = CashFlowSchedule::from_flows(
-        vec![],
-        Notional::par(1.0, Currency::USD).expect("par"),
-        DayCount::Act360,
-        CashFlowMeta {
-            projected_fixings: vec![
-                ProjectedFixing {
-                    series_id: "FIXING:USD-SOFR".into(),
-                    date: fri,
-                    value: Some(0.044),
-                },
-                ProjectedFixing {
-                    series_id: "FIXING:EUR-ESTR".into(),
-                    date: fri,
-                    value: Some(0.031),
-                },
-            ],
-            ..Default::default()
-        },
-    )
-    .expect("dual sched");
-    let dual_rolled = materialize_fixings(
-        &post_market,
-        &dual_sched.get_meta().projected_fixings,
-        old_date,
-        mon,
-    )
-    .expect("dual phase roll");
+    let dual = [
+        rows[0].clone(),
+        ProjectedFixing::new("EUR-ESTR", fri, 0.031, old_date, "EUR-OIS").unwrap(),
+    ];
+    let dual_rolled = roll_fixings(&post_market, &dual, old_date, mon).expect("dual phase roll");
     assert!(dual_rolled.get_fixing_published("USD-SOFR", mon));
     assert!(!dual_rolled.get_fixing_published("EUR-ESTR", mon));
     assert_eq!(
@@ -1162,169 +1154,49 @@ fn tier1_publication_phase_roll_pre_vs_post_release() {
 
 #[test]
 fn tier1_multi_schedule_roll_deduplicates_consistent_fixings_and_merges_with_history() {
-    let d1 = d(2025, Month::January, 2);
-    let d2 = d(2025, Month::January, 6);
-    let d3 = d(2025, Month::January, 7);
-
-    let market = MarketContext::new().insert_series(
-        ScalarTimeSeries::new(
-            "FIXING:USD-SOFR",
-            vec![(d1, 0.040)],
-            None,
-            SeriesInterpolation::Step,
-            SeriesExtrapolation::Error,
-        )
-        .expect("history"),
-    );
-
-    let mk = |items: Vec<(Date, Option<f64>)>| {
-        CashFlowSchedule::from_flows(
-            vec![],
-            Notional::par(1.0, Currency::USD).expect("par"),
-            DayCount::Act360,
-            CashFlowMeta {
-                projected_fixings: items
-                    .into_iter()
-                    .map(|(date, value)| ProjectedFixing {
-                        series_id: "FIXING:USD-SOFR".into(),
-                        date,
-                        value,
-                    })
-                    .collect(),
-                ..Default::default()
-            },
-        )
-        .expect("sched")
-    };
-
-    let s1 = mk(vec![(d2, None), (d3, Some(0.046))]);
-    let s2 = mk(vec![(d2, Some(0.045)), (d3, None)]);
-    let s3 = mk(vec![(d2, Some(0.045)), (d3, Some(0.046))]);
-
-    let rolled = materialize_fixings(
-        &market,
-        [&s1, &s2, &s3]
-            .into_iter()
-            .flat_map(|s| &s.get_meta().projected_fixings),
-        d(2025, Month::January, 3),
-        d(2025, Month::January, 10),
-    )
-    .expect("multi-schedule materialize");
-    let obs = rolled
-        .get_series("FIXING:USD-SOFR")
-        .expect("series")
-        .observations();
-    assert_eq!(obs, vec![(d1, 0.040), (d2, 0.045), (d3, 0.046)]);
-
-    // Idempotent second roll.
-    let rolled_again = materialize_fixings(
-        &rolled,
-        [&s1, &s2, &s3]
-            .into_iter()
-            .flat_map(|s| &s.get_meta().projected_fixings),
-        d(2025, Month::January, 3),
-        d(2025, Month::January, 10),
-    )
-    .expect("idempotent roll");
-    assert_eq!(
-        rolled_again
-            .get_series("FIXING:USD-SOFR")
-            .expect("series")
-            .observations(),
-        obs
-    );
-
-    // Interleaved two-pointer sorted merge guard (M5 M6):
-    // Existing series holds [Jan 2, Jan 8, Jan 14]; additions supply [Jan 7 (between), Jan 8 (equal), Jan 10 (between)].
-    // Trailing Jan 14 MUST be preserved in exact ascending sorted order for BOTH materialize and project!
-    let jan2 = d(2025, Month::January, 2);
+    let old = d(2025, Month::January, 6);
     let jan7 = d(2025, Month::January, 7);
     let jan8 = d(2025, Month::January, 8);
     let jan10 = d(2025, Month::January, 10);
     let jan14 = d(2025, Month::January, 14);
-    let interleaved_market = MarketContext::new().insert_series(
+    let market = MarketContext::new().insert_series(
         ScalarTimeSeries::new(
             "FIXING:USD-SOFR",
-            vec![(jan2, 0.040), (jan8, 0.099), (jan14, 0.055)],
+            vec![(jan8, 0.099), (jan14, 0.055)],
             None,
             SeriesInterpolation::Step,
             SeriesExtrapolation::Error,
         )
-        .expect("interleaved history"),
+        .unwrap(),
     );
-    let additions = vec![
-        ProjectedFixing {
-            series_id: "FIXING:USD-SOFR".into(),
-            date: jan10,
-            value: Some(0.048),
-        },
-        ProjectedFixing {
-            series_id: "FIXING:USD-SOFR".into(),
-            date: jan7,
-            value: Some(0.046),
-        },
-        ProjectedFixing {
-            series_id: "FIXING:USD-SOFR".into(),
-            date: jan8,
-            value: Some(0.047),
-        },
+    let quote =
+        |date, value| ProjectedFixing::new("USD-SOFR", date, value, old, "USD-OIS").unwrap();
+    let required = [
+        ("USD-SOFR".into(), jan10),
+        ("USD-SOFR".into(), jan7),
+        ("USD-SOFR".into(), jan8),
+        ("USD-SOFR".into(), jan7),
     ];
-    let add_sched = CashFlowSchedule::from_flows(
-        vec![],
-        Notional::par(1.0, Currency::USD).expect("par"),
-        DayCount::Act360,
-        CashFlowMeta {
-            projected_fixings: additions.clone(),
-            ..Default::default()
-        },
-    )
-    .expect("add sched");
-    let roll_old = d(2025, Month::January, 6);
-    let roll_new = d(2025, Month::January, 15);
-
-    // materialize_fixings retains existing Jan 8 (0.099) and preserves trailing Jan 14 (0.055)!
-    let mat_inter = materialize_fixings(
-        &interleaved_market,
-        &add_sched.get_meta().projected_fixings,
-        roll_old,
-        roll_new,
-    )
-    .expect("interleaved materialize");
-    assert_eq!(
-        mat_inter
-            .get_series("FIXING:USD-SOFR")
-            .expect("mat series")
-            .observations(),
-        vec![
-            (jan2, 0.040),
-            (jan7, 0.046),
-            (jan8, 0.099),
-            (jan10, 0.048),
-            (jan14, 0.055),
-        ]
-    );
-
-    // project_fixings overwrites unpublished Jan 8 (0.099 -> 0.047) and preserves trailing Jan 14!
-    let proj_inter = project_fixings(&interleaved_market, &additions, roll_old, roll_new)
-        .expect("interleaved project");
-    assert_eq!(
-        proj_inter
-            .get_series("FIXING:USD-SOFR")
-            .expect("proj series")
-            .observations(),
-        vec![
-            (jan2, 0.040),
-            (jan7, 0.046),
-            (jan8, 0.047),
-            (jan10, 0.048),
-            (jan14, 0.055),
-        ]
-    );
+    let rows = [
+        quote(jan10, 0.048),
+        quote(jan7, 0.046),
+        quote(jan8, 0.047),
+        quote(jan7, 0.046),
+    ];
+    let merged = materialize_fixings(&market, &required, &rows).unwrap();
+    let repeated = materialize_fixings(&merged, &required, &rows).unwrap();
+    for m in [&merged, &repeated] {
+        let series = m.get_series("FIXING:USD-SOFR").unwrap();
+        assert_eq!(
+            series.observations(),
+            vec![(jan7, 0.046), (jan8, 0.099), (jan10, 0.048), (jan14, 0.055)]
+        );
+        assert_eq!(
+            series.model_fixings(),
+            &[quote(jan7, 0.046), quote(jan10, 0.048)]
+        );
+    }
 }
-
-// ---------------------------------------------------------------------------
-// Area 7: Debt Sculpting (5 isolated happy-path tests)
-// ---------------------------------------------------------------------------
 
 #[test]
 fn tier1_sculpt_fixed_constant_and_stepped_dscr_closed_form_match() {
@@ -1344,7 +1216,9 @@ fn tier1_sculpt_fixed_constant_and_stepped_dscr_closed_form_match() {
         cfads,
         cfads_alignment: CfadsAlignment::Exact,
         target_dscr: TargetDscrSpec::Constant { dscr: 1.30 },
-        rate: RateSpec::Fixed { rate: 0.08 },
+        rate: RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        },
         schedule: annual_30360(),
         periodic_fee_bp: Decimal::ZERO,
         constraints: SculptingConstraints::default(),
@@ -1392,13 +1266,18 @@ fn tier1_sculpt_fixed_constant_and_stepped_dscr_closed_form_match() {
     // Plugging res_step.amortization into CashFlowBuilder reproduces exact schedule (dates, kinds, exact Decimal amounts)!
     let mut b = CashFlowSchedule::builder();
     let _ = b
-        .principal(res_step.sized_principal, issue, mat)
+        .principal(res_step.sized_principal, issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
         .amortization(res_step.amortization.clone())
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.08),
             schedule: annual_30360(),
-        });
+        })
+        .expect("valid fixed cf");
     let rebuilt = b.build(None, None).expect("rebuilt");
     assert_eq!(
         rebuilt.get_flows().len(),
@@ -1458,7 +1337,9 @@ fn tier1_sculpt_aggregate_by_period_monthly_cfads_into_quarterly_debt() {
         cfads,
         cfads_alignment: CfadsAlignment::AggregateByPeriod,
         target_dscr: TargetDscrSpec::Constant { dscr: 1.25 },
-        rate: RateSpec::Fixed { rate: 0.06 },
+        rate: RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
         schedule: quarterly_act360(),
         periodic_fee_bp: Decimal::ZERO,
         constraints: SculptingConstraints::default(),
@@ -1585,7 +1466,9 @@ fn tier1_sculpt_llcr_with_external_discount_curve_and_brent_uplift() {
         ],
         cfads_alignment: CfadsAlignment::Exact,
         target_dscr: TargetDscrSpec::Constant { dscr: 1.20 },
-        rate: RateSpec::Fixed { rate: 0.07 },
+        rate: RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(7, 2),
+        },
         schedule: annual_30360(),
         periodic_fee_bp: Decimal::ZERO,
         constraints: SculptingConstraints {
@@ -1626,7 +1509,9 @@ fn tier1_sculpt_to_table_all_columns_and_conservation() {
         ],
         cfads_alignment: CfadsAlignment::Exact,
         target_dscr: TargetDscrSpec::Constant { dscr: 1.25 },
-        rate: RateSpec::Fixed { rate: 0.06 },
+        rate: RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
         schedule: annual_30360(),
         periodic_fee_bp: dec!(25),
         constraints: SculptingConstraints {
@@ -1705,7 +1590,10 @@ fn tier1_sculpt_to_table_all_columns_and_conservation() {
 
     // Lagging settlement leaves contractual coverage and balances unchanged.
     let mut lagged_req = req;
-    lagged_req.schedule.payment_lag_days = 2;
+    lagged_req
+        .schedule
+        .update(|input| input.payment_lag_days = 2)
+        .expect("valid schedule update");
     let res_lag = sculpt_debt(&lagged_req, None).expect("lagged sculpt");
     let table_lag = res_lag.to_table().expect("lagged to_table");
     assert_sculpt_table_matches_periods(&table_lag, &res_lag.periods, "USD");

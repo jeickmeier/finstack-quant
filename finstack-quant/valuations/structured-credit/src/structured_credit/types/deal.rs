@@ -71,7 +71,7 @@ pub struct CreditModelConfig {
     /// Optional stochastic recovery model for `price_stochastic`:
     /// `MarketCorrelated` recoveries move with the systematic factor (and
     /// disperse per name), so a path with heavy defaults also recovers
-    /// less. `None` keeps recoveries constant at `recovery_spec.rate`.
+    /// less. `None` keeps recoveries constant at the supplied flat recovery.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stochastic_recovery_spec: Option<finstack_quant_models::correlation::RecoverySpec>,
 
@@ -541,7 +541,7 @@ impl StructuredCreditBuilder {
     /// # Arguments
     ///
     /// * `value` - Recovery specification (constant or market-correlated);
-    ///   without one, recoveries stay at `recovery_spec.rate`.
+    ///   without one, recoveries stay at the supplied flat recovery.
     pub fn stochastic_recovery_spec(
         mut self,
         value: finstack_quant_models::correlation::RecoverySpec,
@@ -593,7 +593,7 @@ mod builder_credit_model_tests {
     fn field_setters_edit_the_staged_credit_model() {
         let prepayment = PrepaymentModelSpec::constant_cpr(0.123).expect("valid model");
         let default = DefaultModelSpec::constant_cdr(0.045).expect("valid model");
-        let recovery = RecoveryModelSpec::with_lag(0.55, 6).expect("valid model");
+        let recovery = RecoveryModelSpec::constant(0.55, 6).expect("valid model");
         let builder = StructuredCredit::builder()
             .prepayment_spec(prepayment.clone())
             .default_spec(default.clone());

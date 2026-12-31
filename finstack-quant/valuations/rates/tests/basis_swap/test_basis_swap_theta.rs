@@ -21,7 +21,7 @@ fn d(y: i32, m: u8, day: u8) -> Date {
 
 const CALENDAR_ID: &str = "usny";
 
-fn market() -> MarketContext {
+fn market(released: usize) -> MarketContext {
     let disc = DiscountCurve::builder("USD-OIS")
         .base_date(d(2025, 1, 2))
         .knots(vec![
@@ -104,11 +104,11 @@ fn market() -> MarketContext {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .unwrap();
-    // Provide fixings for theta calculations and seasoned swaps.
-    // These cover quarterly reset dates for multi-year swaps (2025-2028).
+    // Each opening snapshot includes only the contractual quarterly resets
+    // already released at its selected information cutoff.
     let fix_3m = finstack_quant_core::market_data::scalars::ScalarTimeSeries::new(
         "FIXING:USD-SOFR-3M",
-        vec![
+        [
             (d(2025, 1, 2), 0.02),
             (d(2025, 4, 2), 0.021),
             (d(2025, 7, 2), 0.022),
@@ -121,7 +121,8 @@ fn market() -> MarketContext {
             (d(2027, 4, 2), 0.024),
             (d(2027, 7, 2), 0.024),
             (d(2027, 10, 4), 0.024),
-        ],
+        ][..released]
+            .to_vec(),
         None,
         finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
@@ -129,7 +130,7 @@ fn market() -> MarketContext {
     .expect("fixings series");
     let fix_1m = finstack_quant_core::market_data::scalars::ScalarTimeSeries::new(
         "FIXING:USD-SOFR-1M",
-        vec![
+        [
             (d(2025, 1, 2), 0.019),
             (d(2025, 4, 2), 0.020),
             (d(2025, 7, 2), 0.021),
@@ -142,7 +143,8 @@ fn market() -> MarketContext {
             (d(2027, 4, 2), 0.023),
             (d(2027, 7, 2), 0.023),
             (d(2027, 10, 4), 0.023),
-        ],
+        ][..released]
+            .to_vec(),
         None,
         finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
@@ -206,7 +208,7 @@ fn make_swap(id: &str, start: Date, end: Date, spread_bp: Decimal) -> BasisSwap 
 #[test]
 fn theta_is_finite() {
     // Basic test that theta calculation produces finite result
-    let ctx = market();
+    let ctx = market(0);
     let as_of = d(2025, 1, 2);
     let swap = make_swap("THETA-FINITE", d(2025, 1, 2), d(2026, 1, 2), Decimal::ZERO);
 
@@ -227,7 +229,7 @@ fn theta_is_finite() {
 fn theta_matches_pv_change() {
     let as_of = d(2025, 1, 2);
     // Both index resets are published on the start date.
-    let ctx = market()
+    let ctx = market(1)
         .with_published_fixings(as_of, vec!["USD-SOFR-3M".into(), "USD-SOFR-1M".into()])
         .unwrap();
     let swap = make_swap(
@@ -259,7 +261,7 @@ fn theta_matches_pv_change() {
 #[test]
 fn theta_sign_convention() {
     // Test theta sign: typically positive (gain value as time passes due to discounting)
-    let ctx = market();
+    let ctx = market(0);
     let as_of = d(2025, 1, 2);
     let swap = make_swap(
         "THETA-SIGN",
@@ -290,7 +292,7 @@ fn theta_sign_convention() {
 #[test]
 fn theta_decreases_near_maturity() {
     // Test that theta magnitude decreases as maturity approaches
-    let ctx = market();
+    let ctx = market(0);
     let swap = make_swap(
         "THETA-NEAR-MAT",
         d(2025, 1, 2),
@@ -312,7 +314,7 @@ fn theta_decreases_near_maturity() {
     // Theta near maturity
     let res_late = swap
         .price_with_metrics(
-            &ctx,
+            &market(4),
             d(2025, 12, 2),
             &[MetricId::Theta],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
@@ -333,7 +335,7 @@ fn theta_decreases_near_maturity() {
 #[test]
 fn theta_at_par() {
     // Test theta for at-par swap (zero NPV)
-    let ctx = market();
+    let ctx = market(0);
     let as_of = d(2025, 1, 2);
     // First, find the par spread
     let swap_zero = make_swap(
@@ -378,7 +380,7 @@ fn theta_at_par() {
 #[test]
 fn theta_with_long_maturity() {
     // Test theta for long-dated swap
-    let ctx = market();
+    let ctx = market(0);
     let as_of = d(2025, 1, 2);
     let swap = make_swap("THETA-LONG", d(2025, 1, 2), d(2028, 1, 2), Decimal::ZERO);
 
@@ -404,7 +406,6 @@ fn theta_with_long_maturity() {
 #[test]
 fn theta_consistency_across_dates() {
     // Test that theta remains consistent when valuating at different dates
-    let ctx = market();
     let swap = make_swap(
         "THETA-CONSISTENCY",
         d(2025, 1, 2),
@@ -412,9 +413,15 @@ fn theta_consistency_across_dates() {
         Decimal::ZERO,
     );
 
-    let dates = vec![d(2025, 1, 2), d(2025, 2, 2), d(2025, 3, 2), d(2025, 4, 2)];
+    let dates = [
+        (d(2025, 1, 2), 0),
+        (d(2025, 2, 2), 1),
+        (d(2025, 3, 2), 1),
+        (d(2025, 4, 2), 1),
+    ];
 
-    for date in dates {
+    for (date, released) in dates {
+        let ctx = market(released);
         let res = swap
             .price_with_metrics(
                 &ctx,
@@ -441,7 +448,6 @@ fn theta_multi_year() {
     // Instead, we test that daily theta matches actual 1-day PV change
     // at several points during the swap's life.
 
-    let ctx = market();
     let swap = make_swap(
         "THETA-MULTI-YEAR",
         d(2025, 1, 2),
@@ -453,12 +459,13 @@ fn theta_multi_year() {
     // Avoid dates near coupon payments where PV has discontinuities
     // Independent cashflow sums with 5 bp on the primary leg,
     // using the published resets and log-linear curve ratios above.
-    for (today, expected) in [
-        (d(2025, 1, 15), 2.610806593358575),
-        (d(2025, 5, 15), 2.3984679890054394),
-        (d(2026, 1, 15), 1.7801257907995023),
-        (d(2027, 1, 15), 0.9110251980619068),
+    for (today, released, expected) in [
+        (d(2025, 1, 15), 1, 2.610806593358575),
+        (d(2025, 5, 15), 2, 2.3984679890054394),
+        (d(2026, 1, 15), 5, 1.7801257907995023),
+        (d(2027, 1, 15), 9, 0.9110251980619068),
     ] {
+        let ctx = market(released);
         let res = swap
             .price_with_metrics(
                 &ctx,
@@ -476,7 +483,7 @@ fn theta_multi_year() {
 #[test]
 fn theta_zero_at_maturity() {
     // Test that theta approaches zero at maturity
-    let ctx = market();
+    let ctx = market(4);
     let maturity = d(2025, 12, 31);
     let swap = make_swap("THETA-AT-MAT", d(2025, 1, 2), maturity, Decimal::ZERO);
 

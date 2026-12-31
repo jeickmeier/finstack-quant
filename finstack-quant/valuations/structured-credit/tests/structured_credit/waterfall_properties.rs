@@ -39,7 +39,9 @@ fn run_waterfall(waterfall: &Waterfall, interest: i64) -> WaterfallDistribution 
         100.0,
         TrancheSeniority::Senior,
         Money::new(100_000_000.0, currency).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         date!(2030 - 01 - 01),
     )
     .expect("tranche");

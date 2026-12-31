@@ -1,5 +1,5 @@
 //! Economic regressions for simplicity-review corrections.
-use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::{
     cashflow::{CFKind, CashFlowParams},
     currency::Currency,
@@ -39,18 +39,25 @@ fn tied_custom_coupon_intervals_choose_shorter_frequency() {
     });
     let schedule = CashFlowSchedule::from_flows(
         flows,
-        Notional::par(1000.0, Currency::USD).expect("notional"),
-        DayCount::Act365F,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: date!(2024 - 10 - 01),
+            balance: finstack_quant_core::money::Money::new(1000.0, Currency::USD)
+                .expect("notional"),
+            through_date: dates[2],
+        }),
         CashFlowMeta {
             issue_date: Some(date!(2024 - 10 - 01)),
             maturity: Some(dates[2]),
-            ..CashFlowMeta::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("valid schedule fixture");
     let bond = finstack_quant_valuations::instruments::fixed_income::bond::Bond::from_cashflows(
         "TIED",
         schedule,
+        DayCount::Act365F,
         finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         "USD-OIS",
         None,

@@ -54,10 +54,12 @@ pub(crate) fn quoted_dirty_from_clean_px(
     let settlement = loan.settlement_date(as_of)?;
     let outstanding = schedule.outstanding_at_dates(&[settlement])?[0].amount();
     let pending_principal = crate::balance_path::principal_due_unpaid(schedule, settlement);
-    let accrued = finstack_quant_cashflows::accrual::accrued_interest_amount(
+    // A loan clean quote buys the funded balance plus current cash interest.
+    let accrued = crate::bond::pricing::settlement::settlement_accrual(
         schedule,
         settlement,
-        &loan.accrual_config(),
+        loan.currency,
+        &[],
     )?
     .amount();
     Money::from_model_value(
@@ -318,4 +320,59 @@ pub(super) fn exercisable_call_candidates(
             ))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::term_loan::cashflows::generate_cashflows;
+    use finstack_quant_cashflows::builder::AmortizationSpec;
+    use finstack_quant_core::{currency::Currency, market_data::context::MarketContext};
+    use time::macros::date;
+
+    #[test]
+    fn clean_quote_selects_current_loan_claims_without_masking_early_payment() {
+        let mut loan = TermLoan::example().expect("quarterly fixed loan");
+        loan.issue_date = date!(2020 - 05 - 28);
+        loan.maturity = date!(2021 - 11 - 28);
+        loan.notional_limit = Money::from((36_000_i64, Currency::USD));
+        loan.amortization = AmortizationSpec::None;
+        loan.settlement_days = 0;
+        loan.validate().expect("valid loan");
+        let schedule = generate_cashflows(&loan, &MarketContext::new(), loan.issue_date)
+            .expect("contractual schedule");
+        // ACT/360 at 6% on USD 36,000 accrues USD 6 a day. August 2020 pays
+        // on the 28th after 92 days. In 2021 the same 92-day period pays on
+        // Monday 30 August, overlapping two days of the next coupon.
+        for (date, expected) in [
+            (date!(2020 - 08 - 27), 36_546.0),
+            (date!(2020 - 08 - 28), 36_000.0),
+            (date!(2020 - 08 - 29), 36_006.0),
+            (date!(2021 - 02 - 28), 36_000.0),
+            (date!(2021 - 03 - 01), 36_006.0),
+            (date!(2021 - 08 - 28), 36_552.0),
+            (date!(2021 - 08 - 29), 36_558.0),
+            (date!(2021 - 08 - 30), 36_012.0),
+        ] {
+            let dirty = quoted_dirty_from_clean_px(&loan, &schedule, date, 100.0)
+                .expect("supported settlement");
+            assert!((dirty.amount() - expected).abs() < 1e-8, "{date}");
+        }
+
+        // Modified following rolls Sunday 28 February back to Friday 26.
+        // The original period is unsupported both before and after payment.
+        for date in [
+            date!(2021 - 02 - 25),
+            date!(2021 - 02 - 26),
+            date!(2021 - 02 - 27),
+        ] {
+            let error = quoted_dirty_from_clean_px(&loan, &schedule, date, 100.0)
+                .expect_err("early payment within settlement period");
+            assert!(
+                error
+                    .to_string()
+                    .contains("ending by payment on 2021-02-26")
+            );
+        }
+    }
 }

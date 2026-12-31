@@ -73,7 +73,16 @@ fn coupon_resetting_and_paying_inside_the_window_uses_the_realized_fixing() {
     spec.rate_spec.reset_lag_days = 0;
     let instrument: Arc<dyn Instrument> = Arc::new(bond);
 
-    let market_t0 = market(as_of_t0);
+    let market_t0 = market(as_of_t0).insert_series(
+        ScalarTimeSeries::new(
+            "FIXING:USD-SOFR-3M",
+            vec![],
+            Some(Currency::USD),
+            SeriesInterpolation::Step,
+            SeriesExtrapolation::Error,
+        )
+        .unwrap(),
+    );
     // The 2024-10-02 fixing published at 7.5%, far from the 3% projection.
     let mut market_t1 = market(as_of_t1);
     market_t1

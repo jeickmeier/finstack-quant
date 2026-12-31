@@ -25,7 +25,9 @@ fn test_ytm_discount_loan() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(as_of)
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.03 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(3, 2),
+        })
         .frequency(Tenor::semi_annual())
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .day_count(DayCount::Act360)
@@ -74,7 +76,9 @@ fn test_ytm_uses_quoted_clean_price_pct_when_present() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(as_of)
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::semi_annual())
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .day_count(DayCount::Act360)
@@ -157,7 +161,9 @@ fn test_ytm_quoted_price_applies_to_outstanding_not_commitment() {
         .notional_limit(Money::new(commitment, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(maturity)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::semi_annual())
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .day_count(DayCount::Act360)
@@ -225,7 +231,7 @@ fn test_ytm_current_period_coupon_uses_fixing() {
             .maturity(date!(2026 - 01 - 01))
             .rate(RateSpec::Floating(FloatingRateSpec {
                 index_id: "USD-SOFR-3M".into(),
-                forward_curve_id: CurveId::from("USD-SOFR-3M"),
+                forward_curve_id: Some(CurveId::from("USD-SOFR-3M")),
                 spread_bp: Decimal::from(300),
                 gearing: Decimal::ONE,
                 gearing_includes_spread: true,
@@ -233,12 +239,10 @@ fn test_ytm_current_period_coupon_uses_fixing() {
                 all_in_floor_bp: None,
                 all_in_cap_bp: None,
                 index_cap_bp: None,
-                overnight_index_constraints: Default::default(),
-                reset_frequency: Tenor::quarterly(),
-                index_tenor: None,
+                overnight_index_constraints: None,
                 reset_lag_days: 0,
                 fixing_calendar_id: None,
-                compounding: None,
+                compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
                 overnight_basis: None,
                 index_day_count: None,
             }))

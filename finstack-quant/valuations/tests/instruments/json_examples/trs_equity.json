@@ -20,14 +20,15 @@
       "schedule": {
         "end": "2025-01-01",
         "params": {
+          "adjust_accrual_dates": false,
           "business_day_convention": "following",
           "calendar_id": "weekends_only",
           "day_count": "act_360",
-          "end_of_month": false,
           "frequency": {
             "count": 3,
             "unit": "months"
           },
+          "grid": "natural",
           "payment_lag_days": 0,
           "stub": "none"
         },

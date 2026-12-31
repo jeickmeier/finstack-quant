@@ -6,7 +6,7 @@ use super::super::state::*;
 use crate::bond::pricing::return_floor::realized_distributions;
 use crate::bond::{Bond, CashflowSpec};
 use finstack_quant_core::cashflow::CFKind;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree;
@@ -58,14 +58,16 @@ impl ReplayTemplate {
             ));
         }
         let terminal_step = times.len() - 1;
-        let step_dates = times
-            .iter()
-            .map(|time| {
-                let day_position = time * 365.0;
-                let rounded = day_position.round();
-                if (day_position - rounded).abs() <= 1.0e-10 {
+        let span = grid_span_days(&times)?;
+        let step_dates = (0..times.len())
+            .map(|step| {
+                let position = step.checked_mul(span).ok_or_else(|| {
+                    Error::Validation("bond hazard LSMC grid size exceeds range".into())
+                })?;
+                if position.is_multiple_of(terminal_step) {
+                    let days = position / terminal_step;
                     as_of
-                        .checked_add(Duration::days(rounded as i64))
+                        .checked_add(Duration::days(days as i64))
                         .map(Some)
                         .ok_or_else(|| {
                             Error::Validation(
@@ -79,7 +81,6 @@ impl ReplayTemplate {
             })
             .collect::<Result<Vec<_>>>()?;
         let discount = market.get_discount(&bond.discount_curve_id)?;
-        let grid_day_count = DayCount::Act365F;
         // Only a generated par redemption depends on the live path balance.
         // Authored cash (including premium or discount) and principal movements
         // replay independently on their own dates, even if one row pays at par.
@@ -201,9 +202,7 @@ impl ReplayTemplate {
 
         let mut exercise = vec![Vec::new(); times.len()];
         for item in exercise_by_date.into_values() {
-            let event_time =
-                grid_day_count.year_fraction(as_of, item.date, DayCountContext::default())?;
-            exercise[nearest_step(&times, event_time)].push(item);
+            exercise[exact_grid_step(&times, as_of, item.date)?].push(item);
         }
         let mut decision_steps = vec![0, terminal_step];
         decision_steps.extend(
@@ -253,7 +252,7 @@ impl ReplayTemplate {
             if coupon.pays_cash {
                 floating_payment_ids[coupon.payment_step].push(id);
             }
-            if coupon.capitalizes && coupon.compiled.period().accrual_end >= as_of {
+            if coupon.capitalizes && coupon.compiled.get_period().get_accrual_end() >= as_of {
                 floating_balance_ids[coupon.effective_end_step].push(id);
             }
         }
@@ -302,7 +301,9 @@ impl ReplayTemplate {
     /// Principal immediately before the origin's contractual events. The
     /// replay then applies same-day PIK/amortization before exercise while
     /// leaving a same-day final redemption as the holder's terminal claim.
-    fn build_initial_outstanding(inputs: &TemplateInputs<'_>) -> Result<f64> {
+    fn build_initial_outstanding(
+        inputs: &TemplateInputs<'_>,
+    ) -> Result<finstack_quant_core::money::Money> {
         let TemplateInputs {
             bond,
             as_of,
@@ -313,7 +314,7 @@ impl ReplayTemplate {
         // Start immediately before the origin's contractual events. The replay
         // then applies same-day PIK/amortization before exercise while leaving
         // a same-day final redemption available as the holder's terminal claim.
-        let mut initial_outstanding = bond.notional.amount();
+        let mut initial_outstanding = bond.notional;
         for flow in schedule.get_flows().iter().filter(|flow| {
             flow.get_balance_date()
                 .is_some_and(|balance| balance < as_of)
@@ -323,16 +324,15 @@ impl ReplayTemplate {
             }
             let terminal_redemption = is_terminal_redemption(flow, final_redemption_date);
             if let Some(delta) = static_balance_delta(flow, terminal_redemption) {
-                initial_outstanding += delta;
+                initial_outstanding = initial_outstanding.checked_sum_exact([delta])?;
             }
         }
-        if !initial_outstanding.is_finite() || initial_outstanding < -1.0e-8 {
+        if initial_outstanding.amount_decimal() < rust_decimal::Decimal::ZERO {
             return Err(Error::Validation(format!(
                 "Bond '{}' has invalid principal immediately before {as_of}: {initial_outstanding}",
                 bond.id.as_str()
             )));
         }
-        initial_outstanding = initial_outstanding.max(0.0);
 
         Ok(initial_outstanding)
     }
@@ -469,7 +469,6 @@ impl ReplayTemplate {
             final_redemption_date,
             ..
         } = *inputs;
-        let grid_day_count = DayCount::Act365F;
         let entitled_cashflows = if include_as_of_cash {
             bond.pricing_dated_cashflows_from_schedule_inclusive(schedule, as_of, as_of)?
         } else {
@@ -497,12 +496,7 @@ impl ReplayTemplate {
                 // not a second draw into the modeled balance.
                 continue;
             }
-            let event_time = if flow.get_date() >= as_of {
-                grid_day_count.year_fraction(as_of, flow.get_date(), DayCountContext::default())?
-            } else {
-                0.0
-            };
-            let step = nearest_step(times, event_time);
+            let step = exact_grid_step(times, as_of, flow.get_date())?;
             let terminal_redemption = is_terminal_redemption(flow, final_redemption_date);
             if flow.get_kind() == CFKind::Pik
                 && final_redemption_date.is_some_and(|redemption| {
@@ -512,7 +506,8 @@ impl ReplayTemplate {
                             .is_some_and(|balance| balance > redemption)
                 })
             {
-                static_redemption_pik += static_balance_delta(flow, false).unwrap_or(0.0);
+                static_redemption_pik +=
+                    static_balance_delta(flow, false).map_or(0., |delta| delta.amount());
             }
             if flow.get_date() >= as_of
                 && flow.get_kind().is_cash_settlement()
@@ -530,14 +525,7 @@ impl ReplayTemplate {
                         }
                     });
                 if entitled {
-                    let event_minus_step = event_time - times[step];
-                    if event_minus_step.abs() > 1.0e-10 {
-                        return Err(Error::Validation(format!(
-                            "Bond '{}' cashflow date {} is not an exact node on the daily ACT/365F rates-credit grid (offset {event_minus_step}); rebuild calibration with build_daily_bond_rates_credit_targets",
-                            bond.id.as_str(),
-                            flow.get_date()
-                        )));
-                    }
+                    let event_minus_step = 0.;
                     static_cash[step].push(CashEvent {
                         kind: flow.get_kind(),
                         amount_at_step: flow.get_amount().amount(),

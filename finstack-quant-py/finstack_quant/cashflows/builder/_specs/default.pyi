@@ -10,7 +10,7 @@ class DefaultModelSpec(_FactoryOnly):
     """
     Default rate model used to project defaults across a pool or portfolio.
 
-    Constructed via named factories (:meth:`constant_cdr`, :meth:`sda`,
+    Constructed via named factories (:meth:`constant_cdr`, :meth:`sda_age`,
     :meth:`vector`, ...) mirroring the Rust curve presets.
 
     Examples
@@ -26,7 +26,7 @@ class DefaultModelSpec(_FactoryOnly):
         """
         Charts of this default model.
 
-        ``model.plot(months)`` draws monthly default rates by seasoning.
+        ``model.plot(months)`` draws conditional monthly default rates by seasoning.
         See :class:`~finstack_quant.reporting.accessors.DefaultModelSpecPlots`.
 
         Returns
@@ -71,14 +71,14 @@ class DefaultModelSpec(_FactoryOnly):
         ...
 
     @staticmethod
-    def sda(speed_multiplier: float) -> DefaultModelSpec:
+    def sda_age(speed_multiplier: float) -> DefaultModelSpec:
         """
-        SDA (Standard Default Assumption) seasoning curve.
+        Construct the SDA age profile without collateral or liquidation-window rules.
 
         Parameters
         ----------
         speed_multiplier : float
-            Nonnegative multiple of the 100% SDA curve (``1.0`` = 100% SDA).
+            Multiple in [0, 500/3] of the age profile, where 1.0 means 100% SDA.
 
         Returns
         -------
@@ -94,19 +94,19 @@ class DefaultModelSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import DefaultModelSpec
-        >>> DefaultModelSpec.sda(1.0) is not None
+        >>> DefaultModelSpec.sda_age(1.0) is not None
         True
         """
         ...
 
     @staticmethod
-    def vector(monthly_cdr: list[float]) -> DefaultModelSpec:
+    def vector(annual_cdr: list[float]) -> DefaultModelSpec:
         """
         Set annual default rates by seasoning month and hold the last rate to maturity.
 
         Parameters
         ----------
-        monthly_cdr : list[float]
+        annual_cdr : list[float]
             Nonempty sequence of annual rates in ``[0, 1]``, starting at month one.
 
         Returns
@@ -117,7 +117,7 @@ class DefaultModelSpec(_FactoryOnly):
         Raises
         ------
         TypeError
-            If ``monthly_cdr`` is not a sequence of numbers.
+            If ``annual_cdr`` is not a sequence of numbers.
         ValueError
             If the sequence is empty or any rate is nonfinite or outside ``[0, 1]``.
 
@@ -125,7 +125,7 @@ class DefaultModelSpec(_FactoryOnly):
         --------
         >>> import json
         >>> from finstack_quant.cashflows.builder import DefaultModelSpec
-        >>> json.loads(DefaultModelSpec.vector([0.01, 0.02]).to_json())["monthly_cdr"]
+        >>> json.loads(DefaultModelSpec.vector([0.01, 0.02]).to_json())["annual_cdr"]
         [0.01, 0.02]
         """
         ...
@@ -155,7 +155,7 @@ class DefaultModelSpec(_FactoryOnly):
             If ``cumulative_net_loss_pct`` is not a sequence of numbers.
         ValueError
             If losses are empty, decreasing, negative or nonfinite, severity
-            lies outside ``(0, 1]``, or implied defaults are nonfinite.
+            lies outside ``(0, 1]``, or the month horizon exceeds unsigned 32-bit range.
 
         Examples
         --------
@@ -213,84 +213,53 @@ class DefaultModelSpec(_FactoryOnly):
         """
         ...
 
-    def mdr(self, seasoning_months: int) -> float:
+    def mdr(self, month: int, available_fraction: float | None) -> float:
         """
-        Monthly default rate (MDR) for the supplied seasoning.
+        Return monthly default probability on eligible exposure.
 
         Parameters
         ----------
-        seasoning_months : int
-            Months since origination or pool start (1-indexed, ``>= 1``).
+        month : int
+            Applied model month, starting at one.
+        available_fraction : float | None
+            Pass None for conditional curves. For targets supply eligible default
+            exposure divided by positive original par, which can exceed one.
 
         Returns
         -------
         float
-            The single-month default rate implied by this model at the
-            given seasoning.
+            Monthly default probability in [0, 1].
 
         Raises
         ------
+        TypeError
+            If the required context is omitted or an input has the wrong type.
+        OverflowError
+            If the month is outside unsigned 32-bit integers.
         ValueError
-            If ``seasoning_months`` is ``0`` or the underlying curve parameters
-            are invalid, such as a negative SDA speed multiplier, or a positive
-            timing result is too small to represent.
-        """
-        ...
-
-    def mdr_with_survival(self, seasoning_months: int, surviving_balance_fraction: float) -> float:
-        """
-        Monthly default rate on the balance actually surviving to the month.
-
-        Mirrors Rust ``DefaultModelSpec::mdr_with_survival``. Identical to
-        :meth:`mdr` for the constant, SDA and vector curves. Cumulative-loss
-        and timing curves state defaults as a share of the original balance,
-        so their month's default share is divided by
-        ``surviving_balance_fraction``; applying the result to the current
-        balance reproduces the curve's defaults regardless of amortization
-        and prepayments.
-
-        Parameters
-        ----------
-        seasoning_months : int
-            Months since origination or pool start (1-indexed, ``>= 1``).
-        surviving_balance_fraction : float
-            Current pool balance divided by the balance the curve is expressed
-            against, as a finite non-negative decimal (may exceed 1.0 after
-            par build).
-
-        Returns
-        -------
-        float
-            Monthly default rate as a decimal in ``[0, 1]``. A timing curve
-            returns zero in months with no scheduled defaults.
-
-        Raises
-        ------
-        ValueError
-            If ``seasoning_months`` is ``0``, ``surviving_balance_fraction`` is
-            negative or non-finite, the curve parameters are invalid, scheduled
-            defaults exceed the surviving balance, or a positive timing result
-            is too small to represent.
+            If month is zero, context is inapplicable, missing or invalid,
+            demand exceeds available capacity or a nonzero target rate underflows.
+        RuntimeError
+            If a positive annual conditional rate is too small to convert to monthly mortality.
 
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import DefaultModelSpec
-        >>> spec = DefaultModelSpec.timing(0.10, [50.0, 50.0])
-        >>> assert abs(spec.mdr_with_survival(6, 1.0) - 0.004166666666666667) < 1e-12
-        >>> assert abs(spec.mdr_with_survival(6, 0.5) - 0.008333333333333333) < 1e-12
+        >>> DefaultModelSpec.timing(0.24, [1, 3]).mdr(1, 1.0)
+        0.005
         """
         ...
 
-    def cumulative_default_fraction(self, seasoning_months: int) -> float | None:
+    def get_target(self, month: int) -> float | None:
         """
         Cumulative defaults through a seasoning month as a fraction of the
         original balance.
 
-        Mirrors Rust ``DefaultModelSpec::cumulative_default_fraction``.
+        Mirrors Rust ``DefaultModelSpec::get_target``.
 
         Parameters
         ----------
-        seasoning_months : int
+        month : int
             Number of months since origination; month 0 is before any default.
 
         Returns
@@ -303,14 +272,15 @@ class DefaultModelSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the curve parameters are invalid or a positive timing target is
-            too small to represent.
+            If the requested cumulative target overflows or underflows to zero.
+        OverflowError
+            If the month is outside unsigned 32-bit integers.
 
         Examples
         --------
         >>> from finstack_quant.cashflows.builder import DefaultModelSpec
-        >>> assert abs(DefaultModelSpec.timing(0.10, [50.0, 50.0]).cumulative_default_fraction(12) - 0.05) < 1e-14
-        >>> DefaultModelSpec.constant_cdr(0.02).cumulative_default_fraction(12) is None
+        >>> assert abs(DefaultModelSpec.timing(0.10, [50.0, 50.0]).get_target(12) - 0.05) < 1e-14
+        >>> DefaultModelSpec.constant_cdr(0.02).get_target(12) is None
         True
         """
         ...

@@ -527,8 +527,7 @@ fn custom_unregistered_instrument_computes_carry() {
     assert!((total_usd - expected_carry).abs() < 1e-10);
 }
 
-#[test]
-fn missing_projection_curve_preserves_not_found_error() {
+fn forward_starting_bond() -> (Date, MarketContext, Bond) {
     use finstack_quant_valuations::instruments::fixed_income::bond::FloatingBondParams;
 
     let origin = date!(2025 - 01 - 01);
@@ -540,7 +539,7 @@ fn missing_projection_curve_preserves_not_found_error() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("discount curve");
-    let mut market = MarketContext::new()
+    let market = MarketContext::new()
         .insert(curve)
         .expect("insert discount curve");
     let frn = Bond::floating(FloatingBondParams {
@@ -558,6 +557,12 @@ fn missing_projection_curve_preserves_not_found_error() {
         discount_curve_id: "USD-OIS".into(),
     })
     .expect("unseasoned FRN");
+    (origin, market, frn)
+}
+
+#[test]
+fn missing_projection_curve_preserves_not_found_error() {
+    let (origin, mut market, frn) = forward_starting_bond();
     let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(frn)];
     let mut ctx = ExecutionContext {
         market: &mut market,
@@ -572,10 +577,51 @@ fn missing_projection_curve_preserves_not_found_error() {
         matches!(
             error,
             crate::Error::Core(finstack_quant_core::Error::Input(
-                finstack_quant_core::InputError::NotFound { ref id }
-            )) if id == "forward curve 'USD-SOFR-3M' for USD-SOFR-3M reset on 2025-01-13"
+                finstack_quant_core::InputError::MissingCurve { ref requested, ref suggestions }
+            )) if requested == "USD-SOFR-3M" && suggestions.is_empty()
         ),
         "expected NotFound for USD-SOFR-3M, got: {error:?}"
     );
     assert_eq!(error.kind(), finstack_quant_core::ErrorKind::NotFound);
+}
+
+#[test]
+fn scenario_rejects_an_unpublished_actual_at_a_crossing_key_without_mutation() {
+    use finstack_quant_core::market_data::{
+        scalars::{ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation},
+        term_structures::ForwardCurve,
+    };
+    let (origin, market, frn) = forward_starting_bond();
+    // The 15 January issue resets two US business days earlier.
+    let reset = date!(2025 - 01 - 13);
+    let mut market = market
+        .insert(ForwardCurve::flat("USD-SOFR-3M", origin, 0.03, DayCount::Act360).unwrap())
+        .unwrap()
+        .insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:USD-SOFR-3M",
+                vec![(reset, 0.075)],
+                Some(Currency::USD),
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )
+            .unwrap(),
+        );
+    let before = serde_json::to_value(&market).unwrap();
+    let mut instruments: Vec<Box<dyn Instrument>> = vec![Box::new(frn)];
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: Some(&mut instruments),
+        calendar: None,
+        as_of: origin,
+    };
+    let error = roll(&mut ctx, "1M", TimeRollMode::CalendarDays)
+        .expect_err("a selected actual dataset cannot be revised");
+    assert!(
+        error.to_string().contains("unpublished exact observation"),
+        "{error}"
+    );
+    assert_eq!(ctx.as_of, origin);
+    assert_eq!(serde_json::to_value(&*ctx.market).unwrap(), before);
 }

@@ -4,6 +4,7 @@ use super::spec::{
     CfadsAlignment, SculptedDebtResult, SculptedPeriod, SculptingBindingConstraint,
     SculptingRequest,
 };
+use crate::builder::coupon_amount::{exact, restore};
 use crate::builder::{
     AmortizationSpec, CashFlowBuilder, CashFlowSchedule, CouponType, FeeAccrualBasis, FeeBase,
     FeeSpec, FixedCouponSpec, FloatingCouponSpec, GENERATED_PRINCIPAL_SCALE, ProjectedFeeSegment,
@@ -12,7 +13,7 @@ use crate::builder::{
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::decimal::{f64_to_decimal, f64_to_decimal_model_value};
+use finstack_quant_core::decimal::f64_to_decimal_model_value;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
@@ -191,29 +192,37 @@ fn configure_cashflows(builder: &mut CashFlowBuilder, request: &SculptingRequest
         RateSpec::Fixed { rate } => {
             let _ = builder.fixed_cf(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
-                rate: f64_to_decimal(*rate)?,
+                rate: *rate,
                 schedule: request.schedule.clone(),
-            });
+            })?;
         }
         RateSpec::Floating(spec) => {
             let _ = builder.floating_cf(FloatingCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate_spec: spec.clone(),
                 schedule: request.schedule.clone(),
-            });
+            })?;
         }
     }
     if !request.periodic_fee_bp.is_zero() {
         let _ = builder.fee(FeeSpec::PeriodicBp {
             base: FeeBase::Drawn,
             bp: request.periodic_fee_bp,
-            frequency: request.schedule.frequency,
-            day_count: request.schedule.day_count,
-            business_day_convention: request.schedule.business_day_convention,
-            calendar_id: request.schedule.calendar_id.to_string(),
-            stub: request.schedule.stub,
-            accrual_basis: FeeAccrualBasis::TimeWeightedAverage,
-        });
+            frequency: request.schedule.get_frequency(),
+            day_count: request.schedule.get_day_count(),
+            business_day_convention: request.schedule.get_business_day_convention(),
+            calendar_id: request
+                .schedule
+                .get_calendar_id()
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "periodic fee requires a schedule calendar".into(),
+                    )
+                })?
+                .to_string(),
+            stub: request.schedule.get_stub(),
+            accrual_basis: FeeAccrualBasis::Integrated,
+        })?;
     }
     Ok(())
 }
@@ -289,36 +298,50 @@ fn align_cfads(request: &SculptingRequest, projected: &[ProjectedPeriodRate]) ->
     }
 }
 
-/// A constant-balance fee can span several coupons during grace or other
-/// zero-principal periods. Use the same fractions as sizing and give the
-/// last segment the remainder so attribution preserves the emitted cash.
+/// Allocate one fee parent across the actual coupon stocks that earned it.
+/// Cumulative shares of the posted cash preserve the full parent amount.
 fn allocate_fee(
     amounts: &mut [PeriodAmounts],
     segments: &[ProjectedFeeSegment],
+    balances: &[Money],
     start: Date,
     end: Date,
     amount: Decimal,
 ) -> Result<()> {
+    if amount.is_zero() {
+        return Ok(());
+    }
     let first = segments.partition_point(|s| s.end <= start);
     let past = segments.partition_point(|s| s.end <= end);
-    let (last, prefix) = segments[first..past]
-        .split_last()
-        .filter(|(s, _)| s.end == end)
-        .ok_or_else(|| {
-            Error::Validation(format!(
-                "sculpt_debt: unmatched fee accrual {start} to {end}"
-            ))
-        })?;
-    let mut remainder = amount;
-    if !prefix.is_empty() {
-        let total = prefix.iter().map(|s| s.year_fraction).sum::<f64>() + last.year_fraction;
-        for segment in prefix {
-            let share = amount * f64_to_decimal(segment.year_fraction / total)?;
-            amounts[segment.coupon].fees += share;
-            remainder -= share;
-        }
+    let parts = &segments[first..past];
+    if parts.last().is_none_or(|s| s.end != end) {
+        return Err(Error::Validation(format!(
+            "sculpt_debt: unmatched fee accrual {start} to {end}"
+        )));
     }
-    amounts[last.coupon].fees += remainder;
+    let exposure = |segment: &ProjectedFeeSegment| {
+        exact(balances[segment.coupon].amount_decimal()) * &segment.accrual_weight
+    };
+    let total = parts
+        .iter()
+        .map(exposure)
+        .sum::<num_rational::BigRational>();
+    if total <= exact(Decimal::ZERO) {
+        return Err(Error::Validation(
+            "sculpt_debt: nonzero fee has no drawn exposure".into(),
+        ));
+    }
+    let mut accumulated = exact(Decimal::ZERO);
+    let mut posted = Decimal::ZERO;
+    for segment in parts {
+        accumulated += exposure(segment);
+        let due = restore(&(exact(amount) * &accumulated / &total))?;
+        let fees = &mut amounts[segment.coupon].fees;
+        *fees = fees.checked_add(due - posted).ok_or_else(|| {
+            Error::Validation("sculpt_debt: attributed fee exceeds Decimal range".into())
+        })?;
+        posted = due;
+    }
     Ok(())
 }
 
@@ -334,34 +357,50 @@ fn build_diagnostics_from_schedule(
             .binary_search_by_key(&date, |p| p.coupon.accrual_end)
             .map_err(|_| Error::Validation(format!("sculpt_debt: no coupon ending on {date}")))
     };
+    let fee_balances = if fee_segments.is_empty() {
+        Vec::new()
+    } else {
+        let starts = periods
+            .iter()
+            .map(|period| period.coupon.accrual_start)
+            .collect::<Vec<_>>();
+        schedule.outstanding_at_dates(&starts)?
+    };
+    // The solver emits one cash coupon per projected parent. A composite
+    // settlement (including a long ICMA stub) has no single row-level clock.
+    // Its parent records the cash remaining after any interest deferral.
+    let parents = &schedule.get_meta().coupon_calculations;
+    if parents.len() != periods.len() {
+        return Err(Error::Validation(
+            "sculpt_debt: incomplete coupon calculations".into(),
+        ));
+    }
+    for ((amount, period), parent) in amounts.iter_mut().zip(periods).zip(parents) {
+        if parent.accrual.get_start() != period.coupon.accrual_start
+            || parent.accrual.get_end() != period.coupon.accrual_end
+            || parent.payment_date != period.coupon.payment_date
+        {
+            return Err(Error::Validation(
+                "sculpt_debt: mismatched parent coupon".into(),
+            ));
+        }
+        amount.interest = parent.cash.amount_decimal();
+    }
     let mut fee_total = Decimal::ZERO;
     for cf in schedule.get_flows() {
-        let accrual = || {
-            cf.get_accrual()
-                .as_ref()
-                .ok_or_else(|| Error::Validation("sculpt_debt: missing contractual accrual".into()))
-        };
         let cash = cf.get_amount().amount_decimal();
         match cf.get_kind() {
-            CFKind::Fixed | CFKind::Floating | CFKind::Stub => {
-                let component = accrual()?;
-                let parent = component.get_coupon_period().unwrap_or(component);
-                let idx = period_index(parent.get_end())?;
-                if periods[idx].coupon.accrual_start != parent.get_start() {
-                    return Err(Error::Validation(
-                        "sculpt_debt: mismatched parent coupon".into(),
-                    ));
-                }
-                amounts[idx].interest += cash;
-            }
             CFKind::Fee => {
                 fee_total = fee_total.checked_add(cash).ok_or_else(|| {
                     Error::Validation("sculpt_debt: periodic fees exceed Decimal range".into())
                 })?;
-                let fee = accrual()?;
+                let fee = cf.get_accrual().as_ref().ok_or_else(|| {
+                    Error::Validation("sculpt_debt: missing contractual fee accrual".into())
+                })?;
                 allocate_fee(
                     &mut amounts,
                     fee_segments,
+                    &fee_balances,
                     fee.get_start(),
                     fee.get_end(),
                     cash,
@@ -395,7 +434,10 @@ fn build_diagnostics_from_schedule(
         }
     }
     let mut diagnostics = DiagnosticsSummary::with_capacity(periods.len());
-    let mut opening = schedule.get_notional().initial;
+    let mut opening = schedule
+        .get_opening()
+        .ok_or_else(|| finstack_quant_core::Error::Validation("tracked principal required".into()))?
+        .balance;
     for (period, amount) in periods.iter().zip(amounts) {
         opening = diagnostics.push(period, opening, amount)?;
     }
@@ -729,11 +771,15 @@ pub fn sculpt_debt(
     validate_request(request)?;
 
     let mut builder = CashFlowSchedule::builder();
-    let _ = builder.principal(
-        Money::from((1_i64, request.currency)),
-        request.issue_date,
-        request.maturity,
-    );
+    let _ = builder
+        .principal(
+            Money::from((1_i64, request.currency)),
+            request.issue_date,
+            request.issue_date,
+            request.maturity,
+        )?
+        .principal_exchange(crate::builder::PrincipalExchange::InitialAndFinal)?
+        .amortization(crate::builder::AmortizationSpec::None)?;
     configure_cashflows(&mut builder, request)?;
     let plan = builder.compile_plan()?;
     let projections = plan.project_coupons(market, request.as_of)?;
@@ -876,8 +922,7 @@ pub fn sculpt_debt(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::builder::RollRule;
-    use crate::builder::{FloatingRateSpec, OvernightIndexConstraintApplication, ScheduleParams};
+    use crate::builder::{FloatingRateSpec, ScheduleParams};
     use crate::sculpting::{SculptingConstraints, TargetDscrSpec};
     use finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};
     use finstack_quant_core::market_data::scalars::{
@@ -934,8 +979,17 @@ mod tests {
     ) -> CashFlowSchedule {
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
-            .principal(res.sized_principal, req.issue_date, req.maturity)
-            .amortization(res.amortization.clone());
+            .principal(
+                res.sized_principal,
+                req.issue_date,
+                req.issue_date,
+                req.maturity,
+            )
+            .expect("valid principal")
+            .principal_exchange(crate::builder::PrincipalExchange::InitialAndFinal)
+            .expect("valid principal exchange")
+            .amortization(res.amortization.clone())
+            .expect("valid amortization");
         configure_cashflows(&mut builder, req).expect("configure rate and fee legs");
         builder
             .build(market, req.as_of)
@@ -943,7 +997,7 @@ mod tests {
     }
 
     #[test]
-    fn sculpt_debt_multi_reset_act_act_isma_long_stubs_and_imm_match_builder_round_trip() {
+    fn sculpt_debt_one_term_observation_per_coupon_long_stubs_and_imm() {
         let issue = d(2025, Month::January, 15);
         let maturity = d(2026, Month::November, 1);
         let as_of = d(2025, Month::February, 10);
@@ -975,7 +1029,7 @@ mod tests {
 
         let float_spec = FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-3M"),
+            forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
             spread_bp: Decimal::from(150),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -983,128 +1037,122 @@ mod tests {
             index_cap_bp: None,
             all_in_floor_bp: None,
             all_in_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: Some(Tenor::quarterly()),
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: Some("usny".into()),
-            compounding: None,
+            compounding: crate::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         };
 
         // ICMA nominal dates are May/November 1 for the long front
-        // and January/July 15 for the long back. Both reset quarterly.
+        // and January/July 15 for the long back. The 3M quote at each
+        // parent start applies to the entire semiannual coupon, including
+        // both nominal periods of the long stub. The first fixing is 4.4%.
         for (stub, fee_bp, principal, rows) in [
             (
                 StubKind::LongFront,
                 Decimal::from(0),
-                685.8789426513559,
+                686.2920776594352,
                 [
                     (
                         0.7928176795580111,
-                        0.059796260702782635,
+                        0.059,
                         0.0,
-                        32.51582837223628,
-                        303.4841716277637,
+                        32.102165058030984,
+                        303.897834941969,
                     ),
                     (
                         0.5,
-                        0.06025835120092377,
+                        0.06025974473321199,
                         0.0,
-                        11.521239204868225,
-                        180.47876079513176,
+                        11.52148972680221,
+                        180.4785102731978,
                     ),
                     (
                         0.5,
-                        0.060262579125406716,
+                        0.060265413517601445,
                         0.0,
-                        6.083989771539516,
-                        201.9160102284605,
+                        6.084267555731604,
+                        201.9157324442684,
                     ),
                 ],
             ),
             (
                 StubKind::LongFront,
                 Decimal::from(50),
-                681.9621007119632,
+                682.3713271986583,
                 [
                     (
                         0.7928176795580111,
-                        0.059796260702782635,
-                        2.7033580511648263,
-                        32.33014056008367,
-                        300.9665013887515,
+                        0.059,
+                        2.704980261132803,
+                        31.918767081367072,
+                        301.3762526575001,
                     ),
                     (
                         0.5,
-                        0.06025835120092377,
-                        0.9524889983080292,
-                        11.479083315012263,
-                        179.5684276866797,
+                        0.06025974473321199,
+                        0.9524876863528954,
+                        11.479332968230633,
+                        179.56817934541647,
                     ),
                     (
                         0.5,
-                        0.060262579125406716,
-                        0.50356792909133,
-                        6.069260434376694,
-                        201.42717163653197,
+                        0.060265413517601445,
+                        0.5035672379893542,
+                        6.06953756626897,
+                        201.42689519574168,
                     ),
                 ],
             ),
             (
                 StubKind::LongBack,
                 Decimal::from(0),
-                681.0696270335521,
+                681.2794752387798,
                 [
-                    (
-                        0.5,
-                        0.05963192747681201,
-                        0.0,
-                        20.30674730296209,
-                        139.6932526970379,
-                    ),
+                    (0.5, 0.059, 0.0, 20.097744519544005, 139.902255480456),
                     (
                         0.5,
                         0.06025974473321199,
                         0.0,
-                        16.311601061055082,
-                        159.6883989389449,
+                        16.311626533506303,
+                        159.6883734664937,
                     ),
                     (
                         0.7961956521739131,
-                        0.06025708011806439,
+                        0.06025407689444579,
                         0.0,
-                        18.312024602430718,
-                        381.6879753975693,
+                        18.31115370816991,
+                        381.6888462918301,
                     ),
                 ],
             ),
             (
                 StubKind::LongBack,
                 Decimal::from(50),
-                676.7955990564125,
+                677.0036221876805,
                 [
                     (
                         0.5,
-                        0.05963192747681201,
-                        1.6919889976410312,
-                        20.179313039778762,
-                        138.12869796258022,
+                        0.059,
+                        1.6925090554692013,
+                        19.971606854536574,
+                        138.3358840899942,
                     ),
                     (
                         0.5,
                         0.06025974473321199,
-                        1.3466672527345807,
-                        16.229964978072342,
-                        158.42336776919308,
+                        1.3466693452442158,
+                        16.229990196891634,
+                        158.42334045786416,
                     ),
                     (
                         0.7961956521739131,
-                        0.06025708011806439,
-                        1.5137412400016208,
-                        18.24272543535916,
-                        380.2435333246392,
+                        0.06025407689444579,
+                        1.5137446808215744,
+                        18.24185767935629,
+                        380.2443976398221,
                     ),
                 ],
             ),
@@ -1122,17 +1170,17 @@ mod tests {
                 cfads_alignment: CfadsAlignment::AggregateByPeriod,
                 target_dscr: TargetDscrSpec::Constant { dscr: 1.25 },
                 rate: RateSpec::Floating(float_spec.clone()),
-                schedule: ScheduleParams {
+                schedule: ScheduleParams::new(crate::builder::ScheduleParamsInput {
                     frequency: Tenor::semi_annual(),
                     day_count: DayCount::ActActIsma,
                     business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                    calendar_id: "usny".into(),
+                    calendar_id: Some("usny".into()),
                     stub,
-                    end_of_month: false,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
                     payment_lag_days: 0,
                     adjust_accrual_dates: false,
-                    roll_rule: RollRule::None,
-                },
+                })
+                .expect("valid schedule conventions"),
                 periodic_fee_bp: fee_bp,
                 constraints: SculptingConstraints::default(),
                 as_of: Some(as_of),
@@ -1150,7 +1198,7 @@ mod tests {
             );
         }
 
-        // Also verify RollRule::Imm multi-reset floating round-trip parity (Act360, fee = 0)
+        // IMM semiannual coupons also take one 3M quote each (ACT/360, no fee).
         let imm_req = SculptingRequest {
             issue_date: d(2025, Month::March, 19),
             maturity: d(2026, Month::March, 18),
@@ -1162,39 +1210,39 @@ mod tests {
             cfads_alignment: CfadsAlignment::AggregateByPeriod,
             target_dscr: TargetDscrSpec::Constant { dscr: 1.25 },
             rate: RateSpec::Floating(float_spec),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(crate::builder::ScheduleParamsInput {
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Act360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: "usny".into(),
+                calendar_id: Some("usny".into()),
                 stub: StubKind::ShortFront,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::QuarterlyImm,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::Imm,
-            },
+            })
+            .expect("valid schedule conventions"),
             periodic_fee_bp: Decimal::ZERO,
             constraints: SculptingConstraints::default(),
             as_of: Some(d(2025, Month::January, 2)),
         };
-        let imm_res = sculpt_debt(&imm_req, Some(&market)).expect("IMM multi-reset sculpt");
+        let imm_res = sculpt_debt(&imm_req, Some(&market)).expect("IMM term sculpt");
         check_sculpted(
             &imm_res,
-            321.01718774777953,
+            321.01684933889595,
             &[
                 (
                     0.5055555555555555,
-                    0.060261161870202355,
+                    0.06026257900719272,
                     0.0,
-                    9.77990584984852,
-                    150.22009415015148,
+                    9.780125529884456,
+                    150.21987447011554,
                 ),
                 (
                     0.5055555555555555,
-                    0.06025549379504143,
+                    0.06025691069563707,
                     0.0,
-                    5.202906402371955,
-                    170.79709359762805,
+                    5.203025131219607,
+                    170.79697486878038,
                 ),
             ],
         );
@@ -1203,22 +1251,26 @@ mod tests {
     }
 
     #[test]
-    fn sculpt_debt_rejects_holiday_adjusted_maturity_outside_request_range() {
+    fn sculpt_debt_covers_the_adjusted_terminal_economic_date() {
         let issue = d(2025, Month::January, 1);
         let maturity = d(2026, Month::January, 1);
-        let mut schedule = ScheduleParams {
+        let mut schedule = ScheduleParams::new(crate::builder::ScheduleParamsInput {
             frequency: Tenor::quarterly(),
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: StubKind::ShortFront,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        };
-        schedule.calendar_id = "usny".into();
-        schedule.adjust_accrual_dates = true;
+        })
+        .expect("valid schedule conventions");
+        schedule
+            .update(|input| input.calendar_id = Some("usny".into()))
+            .expect("valid schedule update");
+        schedule
+            .update(|input| input.adjust_accrual_dates = true)
+            .expect("valid schedule update");
 
         for fee_bp in [Decimal::ZERO, Decimal::from(25)] {
             let req = SculptingRequest {
@@ -1233,19 +1285,27 @@ mod tests {
                 ],
                 cfads_alignment: CfadsAlignment::AggregateByPeriod,
                 target_dscr: TargetDscrSpec::Constant { dscr: 1.25 },
-                rate: RateSpec::Fixed { rate: 0.05 },
+                rate: RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 schedule: schedule.clone(),
                 periodic_fee_bp: fee_bp,
                 constraints: SculptingConstraints::default(),
                 as_of: None,
             };
 
-            let err = sculpt_debt(&req, None)
-                .expect_err("holiday-adjusted accrual_end past maturity must be rejected");
-            assert_eq!(
-                err.to_string(),
-                "Validation error: Date 2026-01-02 is outside the allowed range [2025-01-01 to 2026-01-01]"
-            );
+            // January 1 is a USNY holiday. The contract's maturity stays
+            // January 1 while the last accrual and the payment close January 2.
+            let result = sculpt_debt(&req, None).expect("covered adjusted end");
+            let close = d(2026, Month::January, 2);
+            let last = result.periods.last().expect("last period");
+            assert_eq!(last.accrual_end, close);
+            assert_eq!(last.payment_date, close);
+            assert_eq!(result.schedule.get_meta().maturity, Some(maturity));
+            assert_eq!(result.schedule.get_opening().unwrap().through_date, close);
+            assert_eq!(last.closing_balance, Money::zero(Currency::USD));
+            let rebuilt = build_round_trip_schedule(&req, &result, None);
+            assert_eq!(rebuilt.get_flows(), result.schedule.get_flows());
         }
     }
 
@@ -1256,17 +1316,17 @@ mod tests {
         let d1 = d(2025, Month::March, 15);
         let d2 = d(2025, Month::December, 15);
 
-        let base_schedule = ScheduleParams {
+        let base_schedule = ScheduleParams::new(crate::builder::ScheduleParamsInput {
             frequency: Tenor::semi_annual(),
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::Unadjusted,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: StubKind::None,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        };
+        })
+        .expect("valid schedule conventions");
 
         let make_req = |cfads: Vec<(Date, Money)>| SculptingRequest {
             issue_date: issue,
@@ -1275,7 +1335,9 @@ mod tests {
             cfads,
             cfads_alignment: CfadsAlignment::AggregateByPeriod,
             target_dscr: TargetDscrSpec::Constant { dscr: 1.0 },
-            rate: RateSpec::Fixed { rate: 0.0 },
+            rate: RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             schedule: base_schedule.clone(),
             periodic_fee_bp: Decimal::ZERO,
             constraints: SculptingConstraints::default(),

@@ -5,10 +5,10 @@
 
 mod balances;
 pub(crate) mod merge;
-mod ordering;
+pub(crate) mod ordering;
 pub(crate) mod table;
 #[cfg(test)]
 mod tests;
 pub(crate) mod types;
 
-pub(crate) use types::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation};
+pub(crate) use types::{CashFlowMeta, CashFlowSchedule, CashflowRepresentation, Opening};

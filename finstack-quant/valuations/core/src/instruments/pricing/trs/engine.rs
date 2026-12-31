@@ -179,11 +179,13 @@ pub(super) fn financing_period_projection(
                 1.0 + rate * period_year_fraction,
             )?;
             if collect_fixings && is_projected {
-                projection.fixings.push(ProjectedFixing {
-                    series_id: fixing_series_id(financing.forward_curve_id.as_str()),
-                    date: fixing,
-                    value: Some(rate),
-                });
+                projection.fixings.push(ProjectedFixing::new(
+                    financing.forward_curve_id.as_str(),
+                    fixing,
+                    rate,
+                    as_of,
+                    financing.forward_curve_id.as_str(),
+                )?);
             }
             Ok(projection)
         }
@@ -243,9 +245,11 @@ pub(super) fn financing_period_projection(
                 projection.accrual_year_fraction,
                 projection.compound_factor,
             )?;
-            financing_projection.fixings = projection
-                .projected_fixings(financing.forward_curve_id.as_str())
-                .collect();
+            financing_projection.fixings = projection.projected_fixings(
+                financing.forward_curve_id.as_str(),
+                as_of,
+                financing.forward_curve_id.as_str(),
+            )?;
             Ok(financing_projection)
         }
     }
@@ -283,8 +287,8 @@ fn for_each_financing_period(
     // Overnight accrual boundaries always land on business days; unadjusted
     // schedules fall back to Modified Following for that adjustment.
     let accrual_bdc =
-        if schedule.params.adjust_accrual_dates || !financing.compounding.is_overnight() {
-            schedule.params.business_day_convention
+        if schedule.params.get_adjust_accrual_dates() || !financing.compounding.is_overnight() {
+            schedule.params.get_business_day_convention()
         } else {
             BusinessDayConvention::ModifiedFollowing
         };
@@ -293,9 +297,15 @@ fn for_each_financing_period(
         financing,
         fwd: fwd.as_ref(),
         fixings,
-        coupon_frequency: schedule.params.frequency,
+        coupon_frequency: schedule.params.get_frequency(),
         as_of,
-        calendar_id: schedule.params.calendar_id.as_str(),
+        calendar_id: schedule
+            .params
+            .get_calendar_id()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("a payment calendar is required".into())
+            })?
+            .as_str(),
         accrual_bdc,
         currency,
         collect_fixings,
@@ -310,7 +320,7 @@ fn for_each_financing_period(
         }
 
         let ctx = DayCountContext {
-            frequency: Some(schedule.params.frequency),
+            frequency: Some(schedule.params.get_frequency()),
             coupon_period: (financing.day_count == DayCount::Act365L)
                 .then_some((period_start, period_end)),
             ..Default::default()
@@ -823,7 +833,7 @@ fn for_each_total_return_period(
             continue;
         }
 
-        let day_count = params.schedule.params.day_count;
+        let day_count = params.schedule.params.get_day_count();
         let t_start =
             day_count.signed_year_fraction(as_of, period_start, DayCountContext::default())?;
         let t_end =

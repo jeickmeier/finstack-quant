@@ -25,18 +25,14 @@ fn shifted_tranche_rate(
     tranche: &Tranche,
     period_start: Date,
     period_end: Date,
-    accrual_year_fraction: f64,
     valuation_date: Date,
     market: &MarketContext,
     floating_rate_shift: f64,
 ) -> Result<f64> {
-    let raw = tranche.coupon.rate_for_period(
-        period_start,
-        period_end,
-        accrual_year_fraction,
-        valuation_date,
-        market,
-    )?;
+    let raw = tranche
+        .coupon
+        .get_rate(tranche.term_request(period_start, period_end, valuation_date, Some(market))?)?
+        .as_f64();
     Ok(match tranche.coupon {
         RateSpec::Floating(_) => (raw + floating_rate_shift).max(0.0),
         RateSpec::Fixed { .. } => raw,
@@ -291,7 +287,6 @@ pub(super) fn calculate_payment_amount(
                 tranche,
                 period_start,
                 accrual_end,
-                accrual_fraction,
                 valuation_date,
                 market,
                 floating_rate_shift,
@@ -336,7 +331,6 @@ pub(super) fn calculate_payment_amount(
                 tranche,
                 period_start,
                 accrual_end,
-                accrual_fraction,
                 valuation_date,
                 market,
                 floating_rate_shift,

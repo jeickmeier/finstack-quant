@@ -397,10 +397,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for BrokenSchedule {
                     .expect("valid cashflow")
             })
             .collect();
-        finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            DayCount::Act365F,
-            finstack_quant_cashflows::ScheduleBuildOpts::default(),
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
         )
     }
 }
@@ -1474,7 +1476,9 @@ fn taylor_buckets_model_param_move_into_model_params_pnl() {
         100.0,
         TrancheSeniority::Senior,
         face,
-        RateSpec::Fixed { rate: 0.06 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
         legal,
     )
     .unwrap();
@@ -1494,14 +1498,14 @@ fn taylor_buckets_model_param_move_into_model_params_pnl() {
     .with_model_assumptions(
         PrepaymentModelSpec::constant_cpr(0.08).expect("valid model"),
         DefaultModelSpec::constant_cdr(0.0).expect("valid model"),
-        RecoveryModelSpec::with_lag(0.0, 0).expect("valid model"),
+        RecoveryModelSpec::constant(0.0, 0).expect("valid model"),
     )
     .unwrap();
     let instrument: Arc<dyn Instrument> = Arc::new(deal);
     let params_t0 = ModelParamsSnapshot::StructuredCredit {
         prepayment_spec: PrepaymentModelSpec::constant_cpr(0.06).expect("valid model"),
         default_spec: DefaultModelSpec::constant_cdr(0.0).expect("valid model"),
-        recovery_spec: RecoveryModelSpec::with_lag(0.0, 0).expect("valid model"),
+        recovery_spec: RecoveryModelSpec::constant(0.0, 0).expect("valid model"),
     };
     let restored = instrument_with_model_params(&instrument, &params_t0).unwrap();
     for (deal, expected) in [(&instrument, 0.08), (&restored, 0.06)] {

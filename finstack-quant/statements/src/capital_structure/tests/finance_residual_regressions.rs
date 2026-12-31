@@ -40,7 +40,9 @@ fn model_preserves_economic_amortization_across_quarter_end_with_optional_sweep(
     loan.notional_limit = usd(100.0);
     loan.issue_date = issue;
     loan.maturity = maturity;
-    loan.rate = RateSpec::Fixed { rate: 0.10 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(10, 2),
+    };
     loan.frequency = Tenor::quarterly();
     loan.day_count = DayCount::Act365F;
     loan.business_day_convention = BusinessDayConvention::Following;
@@ -206,16 +208,36 @@ fn newly_funded_balance_closes_on_economic_principal_dates() {
     ] {
         let mut builder = CashFlowSchedule::builder();
         let _ = builder
-            .principal(usd(100.0), date!(2025 - 01 - 15), date!(2026 - 01 - 15))
-            .add_principal_event(PrincipalEventSpec {
-                settlement_cash: Some(usd(10.0)),
-                ..PrincipalEventSpec::new(economic, payment, usd(-10.0), CFKind::Amortization)
-            });
+            .principal(
+                usd(100.0),
+                date!(2025 - 01 - 15),
+                date!(2025 - 01 - 15),
+                date!(2026 - 01 - 15),
+            )
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .add_principal_event(
+                PrincipalEventSpec::new(
+                    economic,
+                    payment,
+                    usd(-10.0),
+                    usd(10.0),
+                    CFKind::Amortization,
+                )
+                .expect("dated repayment"),
+            )
+            .expect("valid principal event");
         let instrument = builder.build(None, None).expect("schedule");
         let bond =
             finstack_quant_valuations::instruments::fixed_income::bond::Bond::from_cashflows(
                 "TL-1",
                 instrument,
+                finstack_quant_core::dates::DayCount::Act365F,
                 finstack_quant_core::math::Compounding::SEMI_ANNUAL,
                 "USD-OIS",
                 None,
@@ -264,7 +286,9 @@ fn loan_funded_inside_the_model_repays_its_face_once() {
         loan.notional_limit = usd(100.0);
         loan.issue_date = issue;
         loan.maturity = date!(2024 - 12 - 31);
-        loan.rate = RateSpec::Fixed { rate: 0.10 };
+        loan.rate = RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(10, 2),
+        };
         loan.frequency = Tenor::quarterly();
         loan.day_count = DayCount::Act365F;
         loan.stub = StubKind::ShortFront;
@@ -349,7 +373,9 @@ fn evaluator_prepays_a_term_loan_and_a_revolver_and_records_the_outcome() {
     loan.notional_limit = usd(100.0);
     loan.issue_date = issue;
     loan.maturity = maturity;
-    loan.rate = RateSpec::Fixed { rate: 0.10 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(10, 2),
+    };
     loan.frequency = Tenor::quarterly();
     loan.day_count = DayCount::Act365F;
     loan.business_day_convention = BusinessDayConvention::Following;
@@ -361,7 +387,9 @@ fn evaluator_prepays_a_term_loan_and_a_revolver_and_records_the_outcome() {
     revolver.drawn = usd(100.0);
     revolver.issue_date = issue;
     revolver.maturity = maturity;
-    revolver.rate = RateSpec::Fixed { rate: 0.08 };
+    revolver.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(8, 2),
+    };
     revolver.draw_repay_spec = DrawRepaySpec::Deterministic(Vec::new());
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(issue)
@@ -472,7 +500,9 @@ fn semiannual_loan(coupon_type: CouponType) -> TermLoan {
     loan.notional_limit = usd(100.0);
     loan.issue_date = date!(2025 - 01 - 01);
     loan.maturity = date!(2026 - 01 - 01);
-    loan.rate = RateSpec::Fixed { rate: 0.10 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(10, 2),
+    };
     loan.frequency = Tenor::semi_annual();
     loan.day_count = DayCount::Thirty360;
     loan.business_day_convention = BusinessDayConvention::Unadjusted;
@@ -681,10 +711,9 @@ fn a_sweep_inside_a_coupon_earns_on_the_dated_principal() {
 fn the_contractual_split_applies_once_to_a_rebuilt_coupon() {
     let result = evaluate_2025(
         "2025Q1..2025Q4",
-        FinancialStatementInstrument::TermLoan(semiannual_loan(CouponType::Split {
-            cash_fraction: Decimal::new(75, 2),
-            pik_fraction: Decimal::new(25, 2),
-        })),
+        FinancialStatementInstrument::TermLoan(semiannual_loan(
+            CouponType::split(Decimal::new(75, 2)).expect("cash share"),
+        )),
         prepay_then_equity("request"),
         40.0,
         &[],
@@ -740,7 +769,9 @@ fn pik_toggle(fraction: Decimal, min_coupon_periods: usize) -> WaterfallSpec {
 fn quarterly_loan() -> TermLoan {
     let mut loan = semiannual_loan(CouponType::Cash);
     loan.frequency = Tenor::quarterly();
-    loan.rate = RateSpec::Fixed { rate: 0.08 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(8, 2),
+    };
     loan
 }
 
@@ -786,7 +817,9 @@ fn fee_revolver(
     facility.drawn = usd(100.0);
     facility.issue_date = date!(2025 - 01 - 01);
     facility.maturity = date!(2026 - 01 - 01);
-    facility.rate = RateSpec::Fixed { rate: 0.08 };
+    facility.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(8, 2),
+    };
     facility.day_count = DayCount::Act360;
     facility.frequency = Tenor::quarterly();
     facility.fees = RevolvingCreditFees::flat(50.0, 25.0, 0.0).expect("fees");
@@ -1001,7 +1034,9 @@ fn a_floating_coupon_keeps_its_rate_when_rebuilt_after_a_sweep() {
 fn an_elected_split_capitalizes_its_share_and_leaves_arrears_in_cash() {
     // 40% on 100 with quarterly coupons: 10 a coupon.
     let mut loan = quarterly_loan();
-    loan.rate = RateSpec::Fixed { rate: 0.40 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(40, 2),
+    };
     // Cash covers only 7 of the first coupon, paid on 1 April, so 3 is
     // overdue; the first quarter's request covers the coupon from 1 April.
     let result = evaluate_2025_with(
@@ -1311,7 +1346,9 @@ fn the_cash_and_debt_bridge_reconciles_across_periods() {
     let mut loan = quarterly_loan();
     loan.issue_date = date!(2024 - 12 - 31);
     loan.maturity = date!(2025 - 12 - 31);
-    loan.rate = RateSpec::Fixed { rate: 0.10 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(10, 2),
+    };
     loan.amortization = AmortizationSpec::PercentOfOriginalPerPeriod {
         fraction: Decimal::new(1, 1),
     };

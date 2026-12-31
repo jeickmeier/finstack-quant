@@ -288,7 +288,7 @@ class TestPortfolioNamespace:
             "entities": {},
             "positions": [],
         }
-        cashflows = aggregate_full_cashflows(Portfolio.from_json(json.dumps(spec)), MarketContext())
+        cashflows = aggregate_full_cashflows(Portfolio.from_json(json.dumps(spec)), MarketContext(), "2024-01-15", True)
         assert len(cashflows) == 0
         assert len(cashflows.by_position) == 0
         assert len(cashflows.issues) == 0

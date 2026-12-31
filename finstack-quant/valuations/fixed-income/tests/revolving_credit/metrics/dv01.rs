@@ -26,7 +26,9 @@ fn test_dv01_sensitivity() {
         .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(as_of)
         .maturity(date!(2028 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -99,7 +101,7 @@ fn floating_dv01_reflects_forward_reprojection() {
         "RC-DV01-FLOAT",
         RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: "USD-SOFR-3M".into(),
+            forward_curve_id: Some("USD-SOFR-3M".into()),
             spread_bp: rust_decimal::Decimal::ZERO,
             gearing: rust_decimal::Decimal::ONE,
             gearing_includes_spread: true,
@@ -107,17 +109,20 @@ fn floating_dv01_reflects_forward_reprojection() {
             all_in_cap_bp: None,
             all_in_floor_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         }),
     );
-    let fixed = build("RC-DV01-FIXED", RateSpec::Fixed { rate });
+    let fixed = build(
+        "RC-DV01-FIXED",
+        RateSpec::Fixed {
+            rate: finstack_quant_core::decimal::f64_to_decimal(rate).expect("exact fixture rate"),
+        },
+    );
 
     let market = MarketContext::new()
         .insert(flat_discount("USD-OIS", as_of, rate, DayCount::Act360))

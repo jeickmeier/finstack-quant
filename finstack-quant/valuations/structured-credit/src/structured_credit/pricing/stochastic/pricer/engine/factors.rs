@@ -392,7 +392,7 @@ impl StochasticPricer {
                 model.expected_mdr(seasoning)?
             }
             PreparedDefault::Model(model) => model.conditional_mdr(seasoning, factors)?,
-            PreparedDefault::Deterministic(spec) => spec.mdr(seasoning)?,
+            PreparedDefault::Deterministic(spec) => spec.mdr(seasoning, None)?,
         };
         if !(0.0..=1.0).contains(&rate) {
             return Err(finstack_quant_core::Error::Validation(format!(

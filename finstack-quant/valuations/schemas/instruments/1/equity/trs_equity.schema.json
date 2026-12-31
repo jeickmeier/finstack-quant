@@ -1396,7 +1396,7 @@
     },
     "EquityTotalReturnSwap": {
       "additionalProperties": false,
-      "description": "Equity total-return swap exchanging price and net dividend return against\nfloating-rate financing plus a contractual spread.\n\nSeasoned trades require the observed level at the current period start in\n`past_fixings`, except that `initial_level` may anchor the first period.\n\n# Construction\n\n```\nuse finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};\nuse finstack_quant_core::{\n    currency::Currency, dates::DayCount, money::Money, types::InstrumentId,\n};\nuse finstack_quant_cashflows::builder::{RollRule, ScheduleParams};\nuse finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive};\nuse finstack_quant_valuations_equity::EquityUnderlyingParams;\nuse finstack_quant_core::types::Attributes;\nuse finstack_quant_valuations_equity::equity_trs::{EquityTotalReturnSwap, TrsDividendSettlement};\nuse finstack_quant_valuations_core::instruments::TrsScheduleSpec;\nuse rust_decimal::Decimal;\nuse time::macros::date;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet trs = EquityTotalReturnSwap::builder()\n    .id(InstrumentId::new(\"SPX-TRS\"))\n    .notional(Money::from((10_000_000_i64, Currency::USD)))\n    .underlying(\n        EquityUnderlyingParams::new(\"SPX\", \"SPX-SPOT\", Currency::USD)\n            .with_div_yield_id(\"SPX-DIV\"),\n    )\n    .financing_leg(FinancingLegSpec::new(\n        \"USD-OIS\", \"USD-SOFR-3M\", Decimal::from(50), DayCount::Act360,\n    ))\n    .schedule(TrsScheduleSpec::from_params(\n        date!(2026 - 01 - 02),\n        date!(2027 - 01 - 02),\n        ScheduleParams {\n            frequency: Tenor::quarterly(),\n            day_count: DayCount::Act360,\n            business_day_convention: BusinessDayConvention::ModifiedFollowing,\n            calendar_id: \"weekends_only\".into(),\n            stub: StubKind::ShortFront,\n            end_of_month: false,\n            payment_lag_days: 0,\n            adjust_accrual_dates: false,\n            roll_rule: RollRule::None,\n        },\n    ))\n    .side(PayReceive::Receive)\n    .dividend_settlement(TrsDividendSettlement::OnDividendDate)\n    .initial_level_opt(None)\n    .attributes(Attributes::new())\n    .build()?;\nassert_eq!(trs.notional.currency(), Currency::USD);\n# Ok(())\n# }\n```",
+      "description": "Equity total-return swap exchanging price and net dividend return against\nfloating-rate financing plus a contractual spread.\n\nSeasoned trades require the observed level at the current period start in\n`past_fixings`, except that `initial_level` may anchor the first period.\n\n# Construction\n\n```\nuse finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};\nuse finstack_quant_core::{\n    currency::Currency, dates::DayCount, money::Money, types::InstrumentId,\n};\nuse finstack_quant_cashflows::builder::{ScheduleParams};\nuse finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive};\nuse finstack_quant_valuations_equity::EquityUnderlyingParams;\nuse finstack_quant_core::types::Attributes;\nuse finstack_quant_valuations_equity::equity_trs::{EquityTotalReturnSwap, TrsDividendSettlement};\nuse finstack_quant_valuations_core::instruments::TrsScheduleSpec;\nuse rust_decimal::Decimal;\nuse time::macros::date;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet trs = EquityTotalReturnSwap::builder()\n    .id(InstrumentId::new(\"SPX-TRS\"))\n    .notional(Money::from((10_000_000_i64, Currency::USD)))\n    .underlying(\n        EquityUnderlyingParams::new(\"SPX\", \"SPX-SPOT\", Currency::USD)\n            .with_div_yield_id(\"SPX-DIV\"),\n    )\n    .financing_leg(FinancingLegSpec::new(\n        \"USD-OIS\", \"USD-SOFR-3M\", Decimal::from(50), DayCount::Act360,\n    ))\n    .schedule(TrsScheduleSpec::from_params(\n        date!(2026 - 01 - 02),\n        date!(2027 - 01 - 02),\n        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {\n            frequency: Tenor::quarterly(),\n            day_count: DayCount::Act360,\n            business_day_convention: BusinessDayConvention::ModifiedFollowing,\n            calendar_id: Some(\"weekends_only\".into()),\n            stub: StubKind::ShortFront,\n            grid: finstack_quant_core::dates::GridMode::Natural,\n            payment_lag_days: 0,\n            adjust_accrual_dates: false,\n        }).expect(\"valid schedule conventions\"),\n    ))\n    .side(PayReceive::Receive)\n    .dividend_settlement(TrsDividendSettlement::OnDividendDate)\n    .initial_level_opt(None)\n    .attributes(Attributes::new())\n    .build()?;\nassert_eq!(trs.notional.currency(), Currency::USD);\n# Ok(())\n# }\n```",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
@@ -1590,7 +1590,7 @@
       "oneOf": [
         {
           "const": "simple",
-          "description": "Simple term-rate projection: one fixing or forward over the period.\n\n`Coupon = Notional × (Forward_Rate + Spread) × DCF`. This is the\ndefault; a registered overnight RFR index rejects it.",
+          "description": "Simple term-rate projection: one fixing or forward over the period.\n\n`Coupon = Notional × (Forward_Rate + Spread) × DCF`. This is the\nsimple form assumes unit gearing. Registered overnight indices reject it.",
           "type": "string"
         },
         {
@@ -1608,7 +1608,7 @@
                 "lookback_days": {
                   "description": "Business days by which observation dates move backward while the\nday-count weights stay on the original accrual dates (\"lookback\nwithout observation shift\", ISDA 2021 / ARRC). `0` is plain\nin-arrears, the cleared-OIS convention.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -1634,7 +1634,7 @@
                 "shift_days": {
                   "description": "Business days to count back from each end of the accrual period.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -1660,7 +1660,7 @@
                 "cutoff_days": {
                   "description": "Business days before period end over which the rate is frozen.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -1675,6 +1675,26 @@
             "compounded_with_rate_cutoff"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "GridMode": {
+      "description": "Regular-grid selection for schedule generation (record\nCORE-CONVENTIONS-008 #2, #5, #6).\n\nExactly one grid is chosen; there is no default. Every regular roll is\ncomputed from the original anchor (`start` for no-stub and back-stub\npolicies, `end` for front-stub policies) and then snapped to the grid:\n\n- **`Natural`**: the date the tenor arithmetic produces (month-end\n  clamping only for month/year tenors).\n- **`EndOfMonth`**: the last calendar day of each target month. Requires a\n  month/year frequency and a calendar month-end regular anchor.\n- **`QuarterlyImm`**: the third Wednesday of Mar/Jun/Sep/Dec. Requires a\n  whole number of quarters and an IMM-date regular anchor; the anchor's\n  month sets the phase of 6M, 9M, 1Y and longer frequencies.\n\nOnly the declared stub side of a schedule may be off the grid; with\n[`StubKind::None`] both endpoints must be on it. These are unadjusted grid\ndates, not exchange expiries or settlement dates.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::GridMode;\n\nassert_eq!(\"end_of_month\".parse::<GridMode>()?, GridMode::EndOfMonth);\nassert_eq!(GridMode::QuarterlyImm.to_string(), \"quarterly_imm\");\n# Ok::<(), finstack_quant_core::Error>(())\n```",
+      "oneOf": [
+        {
+          "const": "natural",
+          "description": "Tenor-arithmetic dates with no snapping.",
+          "type": "string"
+        },
+        {
+          "const": "end_of_month",
+          "description": "Last calendar day of each month.",
+          "type": "string"
+        },
+        {
+          "const": "quarterly_imm",
+          "description": "Third Wednesday of March, June, September and December.",
+          "type": "string"
         }
       ]
     },
@@ -2365,21 +2385,6 @@
         }
       ]
     },
-    "RollRule": {
-      "description": "Roll-date rule applied when generating schedule anchors.\n\nSelects the core `ScheduleBuilder` date-generation mode.\n\n# Variants\n\n- **`None`**: plain tenor stepping from the schedule boundaries (default).\n- **`Imm`**: the IMM roll convention (FpML `IMM`). Regular periods roll on\n  the third Wednesday of Mar/Jun/Sep/Dec at the schedule `frequency`, which\n  must be a whole number of quarters; the `stub` rule picks forward or\n  backward generation and short or long stubs, as in\n  `ScheduleBuilder::imm`. The contractual start and maturity are always\n  kept, so an off-cycle date becomes a stub period, and a schedule with no\n  IMM date strictly inside it is a single period.\n\nThere is no generic CDS grid: a CDS product selects its own named date\nregime (record CALIBRATION-FRAMEWORK-007, O7).\n\nAn IMM roll grid cannot be combined with `end_of_month`. Third-Wednesday\nIMM with ACT/ACT ICMA is rejected because the available ICMA reference\ncalculation requires nominal month-grid coupons.\n\n# Examples\n\n```rust\nuse finstack_quant_cashflows::builder::RollRule;\n\nlet rule = RollRule::default();\nassert_eq!(rule, RollRule::None);\n```\n\n# References\n\n- `docs/REFERENCES.md#isda-cds-standard-model`\n- CME IMM date rules (third Wednesday of the contract month)",
-      "oneOf": [
-        {
-          "const": "none",
-          "description": "Plain tenor stepping from the schedule boundaries (no roll-date grid).",
-          "type": "string"
-        },
-        {
-          "const": "imm",
-          "description": "Standard IMM dates: third Wednesday of Mar/Jun/Sep/Dec.",
-          "type": "string"
-        }
-      ]
-    },
     "RoughHestonControls": {
       "additionalProperties": false,
       "description": "Explicit error controls for a discounted rough Heston premium.",
@@ -2429,54 +2434,57 @@
     },
     "ScheduleParams": {
       "additionalProperties": false,
-      "description": "Canonical schedule-generation parameters for coupons and periodic fees.\n\nThis type controls how accrual boundaries and payment dates are generated.\nThe fields describe schedule construction conventions, not discounting or\nvaluation conventions.",
+      "description": "Validated contractual schedule conventions for coupons and periodic fees.",
       "properties": {
         "adjust_accrual_dates": {
-          "description": "Whether accrual-period boundaries are business-day adjusted with\n`business_day_convention`.\n\n- `false` (default, bond convention): accrual periods run between the\n  unadjusted schedule anchors; only payment dates roll.\n- `true` (swap convention, ISDA 2006 §4.10 / ARRC SOFR conventions):\n  both accrual-period boundaries are rolled with `business_day_convention` before year\n  fractions and overnight observation windows are computed.\n\nSerialized only when `true`, so existing wire payloads are unchanged.",
+          "description": "Apply the payment adjustment rule to each shared accrual boundary.",
           "type": "boolean"
         },
         "business_day_convention": {
           "$ref": "#/$defs/BusinessDayConvention",
-          "description": "Business-day convention applied when rolling **payment dates** onto\nvalid business days.\n\nAccrual boundaries are left unadjusted (bond/ICMA convention) unless\n[`Self::adjust_accrual_dates`] is `true`, in which case the same\nconvention also rolls both accrual-period boundaries (swap/ISDA 2006\n§4.10 convention). Required: there is no default convention."
+          "description": "Adjustment applied to payment dates and, if selected, accrual dates."
         },
         "calendar_id": {
-          "$ref": "#/$defs/Id",
-          "description": "Holiday calendar identifier used together with `business_day_convention`.\n\nUse `\"weekends_only\"` when only Saturday/Sunday adjustment is needed."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Registered schedule calendar. Required for adjustments, positive payment lags and Bus/252."
         },
         "day_count": {
           "$ref": "#/$defs/DayCount",
-          "description": "Day-count convention used to convert each generated accrual period into a\nyear fraction."
-        },
-        "end_of_month": {
-          "default": false,
-          "description": "Whether end-of-month rolling should be preserved when generating the\nschedule.\n\nIncompatible with explicit IMM roll rules. With ACT/ACT ICMA, the\nregular grid anchor must be month-end: maturity for front stubs, or\nstart for back stubs and schedules without stubs. An irregular opposite\nendpoint remains supported.",
-          "type": "boolean"
+          "description": "Contractual basis for coupon year fractions."
         },
         "frequency": {
           "$ref": "#/$defs/Tenor",
-          "description": "Accrual and payment frequency used to generate the schedule boundaries."
+          "description": "Positive interval between nominal coupons."
+        },
+        "grid": {
+          "$ref": "#/$defs/GridMode",
+          "description": "Natural tenor, calendar month-end or quarterly IMM roll."
         },
         "payment_lag_days": {
           "default": 0,
-          "description": "Payment lag in business days after the adjusted accrual end date.",
+          "description": "Nonnegative business days added after payment adjustment. Defaults to zero on the wire.",
           "format": "int32",
           "type": "integer"
         },
-        "roll_rule": {
-          "$ref": "#/$defs/RollRule",
-          "description": "Roll-date rule for schedule anchors (plain or standard IMM grid).\n\n[`RollRule::None`] (default) keeps plain tenor stepping.\n[`RollRule::Imm`] rolls on IMM dates at `frequency` with `stub`;\nSee [`RollRule`].\n\nSerialized only when not `None`, so existing wire payloads are\nunchanged."
-        },
         "stub": {
           "$ref": "#/$defs/StubKind",
-          "default": "short_front",
-          "description": "Stub-handling rule used when the start/end dates do not fit an exact\nwhole number of periods."
+          "description": "Which endpoint may depart from a regular grid and how to handle the stub."
         }
       },
       "required": [
         "frequency",
         "day_count",
         "business_day_convention",
-        "calendar_id"
+        "stub",
+        "grid",
+        "adjust_accrual_dates"
       ],
       "type": "object"
     },
@@ -2723,7 +2731,7 @@
     },
     "TrsScheduleSpec": {
       "additionalProperties": false,
-      "description": "Schedule specification for TRS payment periods.\n\nDefines the payment schedule and frequency for both legs of the TRS.\nThis is shared between equity and fixed income TRS instruments.\n\n# Reset dates\n\nThe underlying is observed on *reset dates*: each accrual boundary moved to\nthe next business day of `params.calendar_id` when it falls on a weekend or\nholiday, whether or not `params.adjust_accrual_dates` moves the financing\naccruals. Both legs of a period pay `params.payment_lag_days` business days\nafter its closing reset. The schedule calendar is therefore the\nunderlying's trading calendar. It is a required field and has no fallback:\nname the exchange (`\"nyse\"`), or join it to the payment calendar\n(`\"nyse+usny\"`) when resets must be good days in both.\n\n# Examples\n\n```\nuse finstack_quant_valuations_core::instruments::TrsScheduleSpec;\nuse finstack_quant_cashflows::builder::ScheduleParams;\nuse finstack_quant_core::dates::{Date, Tenor, DayCount, BusinessDayConvention, StubKind};\n\nlet schedule = TrsScheduleSpec::from_params(\n    Date::from_calendar_date(2024, time::Month::January, 1).unwrap(),\n    Date::from_calendar_date(2025, time::Month::January, 1).unwrap(),\n    ScheduleParams {\n        frequency: Tenor::quarterly(),\n        day_count: DayCount::Act360,\n        business_day_convention: BusinessDayConvention::Following,\n        calendar_id: \"weekends_only\".into(),\n        stub: StubKind::None,\n        end_of_month: false,\n        payment_lag_days: 0,\n        adjust_accrual_dates: false,\n        roll_rule: finstack_quant_cashflows::builder::RollRule::None,\n    },\n);\n```",
+      "description": "Schedule specification for TRS payment periods.\n\nDefines the payment schedule and frequency for both legs of the TRS.\nThis is shared between equity and fixed income TRS instruments.\n\n# Reset dates\n\nThe underlying is observed on *reset dates*: each accrual boundary moved to\nthe next business day of `params.get_calendar_id()` when it falls on a weekend or\nholiday, whether or not `params.get_adjust_accrual_dates()` moves the financing\naccruals. Both legs of a period pay `params.get_payment_lag_days()` business days\nafter its closing reset. The schedule calendar is therefore the\nunderlying's trading calendar. It is a required field and has no fallback:\nname the exchange (`\"nyse\"`), or join it to the payment calendar\n(`\"nyse+usny\"`) when resets must be good days in both.\n\n# Examples\n\n```\nuse finstack_quant_valuations_core::instruments::TrsScheduleSpec;\nuse finstack_quant_cashflows::builder::ScheduleParams;\nuse finstack_quant_core::dates::{Date, Tenor, DayCount, BusinessDayConvention, StubKind};\n\nlet schedule = TrsScheduleSpec::from_params(\n    Date::from_calendar_date(2024, time::Month::January, 1).unwrap(),\n    Date::from_calendar_date(2025, time::Month::January, 1).unwrap(),\n    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {\n        frequency: Tenor::quarterly(),\n        day_count: DayCount::Act360,\n        business_day_convention: BusinessDayConvention::Following,\n        calendar_id: Some(\"weekends_only\".into()),\n        stub: StubKind::None,\n        grid: finstack_quant_core::dates::GridMode::Natural,\n        payment_lag_days: 0,\n        adjust_accrual_dates: false,\n    }).expect(\"valid schedule conventions\"),\n);\n```",
       "properties": {
         "end": {
           "$ref": "#/$defs/DateWire",
@@ -2894,14 +2902,15 @@
           "schedule": {
             "end": "2025-01-01",
             "params": {
+              "adjust_accrual_dates": false,
               "business_day_convention": "following",
               "calendar_id": "weekends_only",
               "day_count": "act_360",
-              "end_of_month": false,
               "frequency": {
                 "count": 3,
                 "unit": "months"
               },
+              "grid": "natural",
               "payment_lag_days": 0,
               "stub": "none"
             },

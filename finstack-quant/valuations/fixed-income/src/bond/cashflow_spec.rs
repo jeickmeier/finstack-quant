@@ -38,11 +38,12 @@
 //! - [`crate::bond::Bond`] for bond construction using cashflow specs
 //! - [`finstack_quant_cashflows::builder`] for full builder coupon specifications
 
-use finstack_quant_cashflows::builder::AmortizationSpec;
 use finstack_quant_cashflows::builder::{
-    CouponType, FixedCouponSpec, FloatingCouponSpec, FloatingRateSpec, StepUpCouponSpec,
+    AmortizationSpec, CashFlowSchedule, CompiledCashFlowPlan, CouponType, FixedCouponSpec,
+    FloatingCouponSpec, FloatingRateSpec, PrincipalExchange, StepUpCouponSpec,
 };
-use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
+use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_core::types::IndexId;
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
@@ -88,18 +89,19 @@ fn default_schedule(
     frequency: Tenor,
     day_count: DayCount,
     calendar_id: &str,
-) -> finstack_quant_cashflows::builder::ScheduleParams {
-    finstack_quant_cashflows::builder::ScheduleParams {
-        frequency,
-        day_count,
-        business_day_convention: BusinessDayConvention::Following,
-        calendar_id: calendar_id.into(),
-        stub: StubKind::ShortFront,
-        end_of_month: false,
-        payment_lag_days: 0,
-        adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-    }
+) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::ScheduleParams> {
+    finstack_quant_cashflows::builder::ScheduleParams::new(
+        finstack_quant_cashflows::builder::ScheduleParamsInput {
+            frequency,
+            day_count,
+            business_day_convention: BusinessDayConvention::Following,
+            calendar_id: Some(calendar_id.into()),
+            stub: StubKind::ShortFront,
+            grid: finstack_quant_core::dates::GridMode::Natural,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+        },
+    )
 }
 
 impl CashflowSpec {
@@ -109,7 +111,7 @@ impl CashflowSpec {
         frequency: Tenor,
         day_count: DayCount,
         reset_lag_days: Option<i32>,
-    ) -> Self {
+    ) -> finstack_quant_core::Result<Self> {
         let defaults = rate_index_defaults(&forward_curve_id);
         let reset_lag_days = reset_lag_days.unwrap_or_else(|| {
             defaults
@@ -124,13 +126,14 @@ impl CashflowSpec {
         let compounding = overnight.and_then(|conv| conv.ois_compounding);
         let overnight_basis = overnight.map(|conv| conv.day_count);
         let fixing_calendar_id = overnight.map(|conv| conv.fixing_calendar_id.as_str().into());
+        let custom_basis = defaults.is_none().then_some(day_count);
         let calendar_id = defaults
             .map(|conv| conv.market_calendar_id)
             .unwrap_or_else(|| "weekends_only".to_string());
-        Self::Floating(FloatingCouponSpec {
+        Ok(Self::Floating(FloatingCouponSpec {
             rate_spec: FloatingRateSpec {
                 index_id: forward_curve_id.as_str().into(),
-                forward_curve_id,
+                forward_curve_id: Some(forward_curve_id),
                 spread_bp,
                 gearing: Decimal::ONE,
                 gearing_includes_spread: true,
@@ -138,26 +141,31 @@ impl CashflowSpec {
                 all_in_cap_bp: None,
                 all_in_floor_bp: None,
                 index_cap_bp: None,
-                overnight_index_constraints: Default::default(),
-                reset_frequency: frequency,
-                index_tenor: None,
+                overnight_index_constraints: compounding.map(|_| {
+                    finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily
+                }),
                 reset_lag_days,
                 fixing_calendar_id,
-                compounding,
+                compounding: compounding
+                    .unwrap_or(finstack_quant_cashflows::builder::FloatingLegCompounding::Simple),
                 overnight_basis,
-                index_day_count: None,
+                index_day_count: custom_basis,
             },
             coupon_type: CouponType::Cash,
-            schedule: default_schedule(frequency, day_count, &calendar_id),
-        })
+            schedule: default_schedule(frequency, day_count, &calendar_id)?,
+        }))
     }
 
-    fn fixed_spec(rate: Decimal, frequency: Tenor, day_count: DayCount) -> FixedCouponSpec {
-        FixedCouponSpec {
+    fn fixed_spec(
+        rate: Decimal,
+        frequency: Tenor,
+        day_count: DayCount,
+    ) -> finstack_quant_core::Result<FixedCouponSpec> {
+        Ok(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate,
-            schedule: default_schedule(frequency, day_count, "weekends_only"),
-        }
+            schedule: default_schedule(frequency, day_count, "weekends_only")?,
+        })
     }
 
     /// Create a fixed-rate specification with sensible defaults.
@@ -205,7 +213,7 @@ impl CashflowSpec {
         day_count: DayCount,
     ) -> finstack_quant_core::Result<Self> {
         let rate = finstack_quant_core::decimal::f64_to_decimal(coupon)?;
-        Ok(Self::Fixed(Self::fixed_spec(rate, frequency, day_count)))
+        Ok(Self::Fixed(Self::fixed_spec(rate, frequency, day_count)?))
     }
 
     /// Create a floating-rate specification with sensible defaults.
@@ -219,7 +227,9 @@ impl CashflowSpec {
     /// * `day_count` - Day count convention (e.g., `DayCount::Act360`)
     /// * `reset_lag_days` - Business days before period start the rate fixes;
     ///   `None` takes the rate-index registry default (for example T-0 for
-    ///   `AUD-BBSW-3M`), T-2 for unregistered indices. For an overnight index it
+    ///   `AUD-BBSW-3M`), T-2 for unregistered indices. A registered term index
+    ///   applies its publication adjustment after the lag, including T-0,
+    ///   without changing the coupon accrual dates. For an overnight index it
     ///   moves only the reported reset date, not the daily observations
     ///
     /// # Defaults
@@ -228,7 +238,6 @@ impl CashflowSpec {
     /// - `gearing`: 1.0
     /// - `index_floor_bp`: None
     /// - `all_in_cap_bp`: None
-    /// - `reset_frequency`: Same as payment frequency
     /// - `business_day_convention`: Following
     /// - `stub`: ShortFront
     /// - `calendar_id`: Market default from index registry (fallback: "weekends_only")
@@ -296,13 +305,13 @@ impl CashflowSpec {
         reset_lag_days: Option<i32>,
     ) -> finstack_quant_core::Result<Self> {
         let spread_bp = finstack_quant_core::decimal::f64_to_decimal(spread_bp)?;
-        Ok(Self::floating_spec(
+        Self::floating_spec(
             forward_curve_id.into(),
             spread_bp,
             frequency,
             day_count,
             reset_lag_days,
-        ))
+        )
     }
 
     /// Create a step-up coupon specification with sensible defaults.
@@ -359,7 +368,7 @@ impl CashflowSpec {
             coupon_type: CouponType::Cash,
             initial_rate: initial,
             step_schedule,
-            schedule: default_schedule(frequency, day_count, "weekends_only"),
+            schedule: default_schedule(frequency, day_count, "weekends_only")?,
         }))
     }
 
@@ -421,9 +430,9 @@ impl CashflowSpec {
     /// For amortizing bonds, returns the frequency from the base specification.
     pub fn frequency(&self) -> Tenor {
         match self {
-            Self::Fixed(spec) => spec.schedule.frequency,
-            Self::Floating(spec) => spec.schedule.frequency,
-            Self::StepUp(spec) => spec.schedule.frequency,
+            Self::Fixed(spec) => spec.schedule.get_frequency(),
+            Self::Floating(spec) => spec.schedule.get_frequency(),
+            Self::StepUp(spec) => spec.schedule.get_frequency(),
             Self::Amortizing { base, .. } => base.frequency(),
         }
     }
@@ -437,9 +446,9 @@ impl CashflowSpec {
     /// For amortizing bonds, returns the day count from the base specification.
     pub fn day_count(&self) -> DayCount {
         match self {
-            Self::Fixed(spec) => spec.schedule.day_count,
-            Self::Floating(spec) => spec.schedule.day_count,
-            Self::StepUp(spec) => spec.schedule.day_count,
+            Self::Fixed(spec) => spec.schedule.get_day_count(),
+            Self::Floating(spec) => spec.schedule.get_day_count(),
+            Self::StepUp(spec) => spec.schedule.get_day_count(),
             Self::Amortizing { base, .. } => base.day_count(),
         }
     }
@@ -522,42 +531,53 @@ impl CashflowSpec {
         self.floating_coupon_spec().map(|spec| &spec.rate_spec)
     }
 
-    /// Add this coupon leg (and any amortization) to a cashflow builder whose
-    /// principal is already set.
+    /// Compile the contractual schedule shared by straight and convertible bonds.
     ///
     /// # Arguments
     ///
-    /// * `builder` - Builder the coupon leg and amortization are added to.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Error::Validation` for an amortizing spec nested inside
-    /// another amortizing spec.
-    pub(crate) fn add_to_builder(
+    /// * `notional` - Opening par amount in the bond currency.
+    /// * `issue` - Original funding and accrual start date.
+    /// * `maturity` - Unadjusted contractual maturity and final redemption date.
+    pub(crate) fn compile_plan(
         &self,
-        builder: &mut finstack_quant_cashflows::builder::CashFlowBuilder,
-    ) -> finstack_quant_core::Result<()> {
-        match self {
+        notional: Money,
+        issue: Date,
+        maturity: Date,
+    ) -> finstack_quant_core::Result<CompiledCashFlowPlan> {
+        let (coupon, amortization) = match self {
+            Self::Amortizing { base, schedule } => (base.as_ref(), schedule.clone()),
+            _ => (self, AmortizationSpec::None),
+        };
+        let mut builder = CashFlowSchedule::builder();
+        let _ = builder
+            .principal(notional, issue, issue, maturity)?
+            .principal_exchange(PrincipalExchange::InitialAndFinal)?
+            .amortization(amortization)?;
+        match coupon {
             Self::Fixed(spec) => {
-                let _ = builder.fixed_cf(spec.clone());
+                let _ = builder.fixed_cf(spec.clone())?;
             }
             Self::Floating(spec) => {
-                let _ = builder.floating_cf(spec.clone());
+                let _ = builder.floating_cf(spec.clone())?;
             }
             Self::StepUp(spec) => {
-                let _ = builder.step_up_cf(spec.clone());
+                let _ = builder.step_up_cf(spec.clone())?;
             }
-            Self::Amortizing { base, schedule } => {
-                if matches!(**base, Self::Amortizing { .. }) {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "amortizing cashflow spec cannot nest another amortizing spec".to_string(),
-                    ));
-                }
-                let _ = builder.amortization(schedule.clone());
-                base.add_to_builder(builder)?;
+            Self::Amortizing { .. } => {
+                return Err(finstack_quant_core::Error::Validation(
+                    "amortizing cashflow spec cannot nest another amortizing spec".to_string(),
+                ));
             }
         }
-        Ok(())
+        let plan = builder.compile_plan()?;
+        // FRNs observe the registered term market's publication calendar,
+        // independently of payment adjustment on the bond's own calendar.
+        if let Self::Floating(spec) = coupon
+            && let Some(convention) = spec.rate_spec.get_term_market_convention()?
+        {
+            return plan.with_term_fixing_convention(convention);
+        }
+        Ok(plan)
     }
 
     /// Get the fixed annual coupon rate, if this specification has one.
@@ -602,20 +622,6 @@ impl CashflowSpec {
     }
 }
 
-impl Default for CashflowSpec {
-    /// Default to semi-annual fixed bond with 30/360 day count (US convention).
-    ///
-    /// Built through the infallible fixed-spec helper (rather than the
-    /// fallible [`Self::fixed`]) because a zero coupon is trivially finite.
-    fn default() -> Self {
-        Self::Fixed(Self::fixed_spec(
-            Decimal::ZERO,
-            Tenor::semi_annual(),
-            DayCount::Thirty360,
-        ))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -649,8 +655,8 @@ mod tests {
             CashflowSpec::StepUp(spec) => {
                 assert_eq!(spec.initial_rate, Decimal::try_from(0.03).unwrap());
                 assert_eq!(spec.step_schedule.len(), 2);
-                assert_eq!(spec.schedule.frequency, Tenor::semi_annual());
-                assert_eq!(spec.schedule.day_count, DayCount::Thirty360);
+                assert_eq!(spec.schedule.get_frequency(), Tenor::semi_annual());
+                assert_eq!(spec.schedule.get_day_count(), DayCount::Thirty360);
             }
             other => panic!("Expected StepUp variant, got {:?}", other),
         }
@@ -670,7 +676,14 @@ mod tests {
             panic!("floating constructor returns a floating spec");
         };
         assert_eq!(inferred.rate_spec.reset_lag_days, 0);
-        assert_eq!(inferred.schedule.calendar_id.as_str(), "auce");
+        assert_eq!(
+            inferred
+                .schedule
+                .get_calendar_id()
+                .expect("calendar")
+                .as_str(),
+            "auce"
+        );
 
         let explicit = CashflowSpec::floating(
             CurveId::new("AUD-BBSW-3M"),

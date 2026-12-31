@@ -72,6 +72,8 @@ py_getters!(PyRevolvingCredit("RevolvingCredit", module = "finstack_quant.valuat
 
     frequency -> PyTenor = PyTenor::from_inner(s.inner.frequency);
 
+    reset_frequency -> Option<PyTenor> = s.inner.reset_frequency.map(PyTenor::from_inner);
+
     quote_compounding -> PyCompounding = PyCompounding::from_inner(s.inner.quote_compounding);
 
     is_stochastic -> bool = s.inner.is_stochastic();
@@ -124,6 +126,10 @@ py_builder_setters!(PyRevolvingCreditBuilder("RevolvingCreditBuilder", module = 
     frequency(value: &Bound<'_, PyAny>) {
         let tenor = crate::bindings::core::dates::tenor::extract_tenor(value)?;
     } => |b| b.frequency(tenor);
+    #[pyo3(signature = (value))]
+    reset_frequency(value: Option<&Bound<'_, PyAny>>) {
+        let tenor = value.map(crate::bindings::core::dates::tenor::extract_tenor).transpose()?;
+    } => |b| b.reset_frequency_opt(tenor);
     fees(py: Python<'py>, value: &Bound<'_, PyAny>) {
         let fees: RevolvingCreditFees = py_to_serde(py, value, "fees")?;
     } => |b| b.fees(fees);

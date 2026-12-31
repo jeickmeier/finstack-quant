@@ -596,24 +596,25 @@ impl ConvertibleBond {
             .cashflow_spec(CashflowSpec::Fixed(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: coupon_rate,
-                schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                    frequency: Tenor::semi_annual(),
+                schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                    finstack_quant_cashflows::builder::ScheduleParamsInput {
+                        frequency: Tenor::semi_annual(),
 
-                    day_count: DayCount::Thirty360,
+                        day_count: DayCount::Thirty360,
 
-                    business_day_convention: BusinessDayConvention::Following,
+                        business_day_convention: BusinessDayConvention::Following,
 
-                    calendar_id: "weekends_only".into(),
+                        calendar_id: Some("weekends_only".into()),
 
-                    stub: StubKind::None,
+                        stub: StubKind::None,
 
-                    end_of_month: false,
+                        grid: finstack_quant_core::dates::GridMode::Natural,
 
-                    payment_lag_days: 0,
+                        payment_lag_days: 0,
 
-                    adjust_accrual_dates: false,
-                    roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-                },
+                        adjust_accrual_dates: false,
+                    },
+                )?,
             }))
             .attributes(Attributes::new())
             .build()
@@ -703,24 +704,23 @@ impl ConvertibleBond {
             .cashflow_spec(CashflowSpec::Fixed(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: coupon_rate,
-                schedule: finstack_quant_cashflows::builder::ScheduleParams {
+                schedule: finstack_quant_cashflows::builder::ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                     frequency: Tenor::semi_annual(),
 
                     day_count: DayCount::Thirty360,
 
                     business_day_convention: BusinessDayConvention::Following,
 
-                    calendar_id: "weekends_only".into(),
+                    calendar_id: Some("weekends_only".into()),
 
                     stub: StubKind::None,
 
-                    end_of_month: false,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
 
                     payment_lag_days: 0,
 
                     adjust_accrual_dates: false,
-                    roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-                },
+                })?,
             }))
             .attributes(Attributes::new())
             .build()
@@ -865,10 +865,12 @@ impl finstack_quant_valuations_core::instruments::Instrument for ConvertibleBond
         crate::FIXED_INCOME
     );
 
-    fn contractual_accrual_config(
+    fn earned_cash_interest(
         &self,
-    ) -> Option<finstack_quant_cashflows::accrual::AccrualConfig> {
-        Some(finstack_quant_cashflows::accrual::AccrualConfig::default())
+        schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+        date: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        crate::earned_interest::EarnedCoupons::cash(schedule, date, self.notional.currency())
     }
 
     fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
@@ -895,9 +897,11 @@ impl finstack_quant_valuations_core::instruments::Instrument for ConvertibleBond
             deps.add_credit_curve(credit_curve_id.clone());
         }
         if let Some(rate_spec) = self.cashflow_spec.floating_rate_spec() {
-            deps.add_forward_curve(rate_spec.forward_curve_id.clone());
+            if let Some(id) = &rate_spec.forward_curve_id {
+                deps.add_forward_curve(id.clone());
+            }
             deps.add_series_id(finstack_quant_core::market_data::fixings::fixing_series_id(
-                rate_spec.forward_curve_id.as_str(),
+                rate_spec.index_id.as_str(),
             ));
         }
         if let Some(call_put) = &self.call_put {
@@ -967,7 +971,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
         if let Some(claim) = self.settlement_claim(as_of)? {
             self.validate()?;
-            let flows = if claim.delivery_date > as_of && claim.cash.amount() > 0.0 {
+            let flows = if claim.cash.amount() > 0.0 {
                 vec![{
                     // The par change equals the cash (record CORE-CONVENTIONS-015 #4).
                     let cash = claim.cash;
@@ -987,28 +991,46 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
             };
             return CashFlowSchedule::from_flows(
                 flows,
-                finstack_quant_cashflows::builder::Notional::par(
-                    claim.cash.amount(),
-                    self.notional.currency(),
-                )?,
-                self.cashflow_spec.day_count(),
+                None,
                 finstack_quant_cashflows::builder::CashFlowMeta {
                     issue_date: Some(claim.exercise_date),
                     maturity: Some(claim.delivery_date),
-                    ..Default::default()
+                    ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                    )
                 },
             );
         }
         let schedule = pricing::build_convertible_schedule(self, curves, as_of)?;
         let mandatory = pricing::engine::mandatory_conversion_date(&self.conversion.policy);
         if let Some(date) = mandatory.filter(|date| *date <= as_of) {
-            let (mut flows, notional, day_count, meta) = schedule.into_parts();
-            flows.retain(|flow| {
-                !pricing::engine::is_final_redemption(flow, self.maturity)
-                    && (flow.get_date() <= date
-                        || pricing::engine::survives_conversion(flow, date, self.maturity))
+            let earned = pricing::engine::entitlement_dates(&schedule)?;
+            let (flows, notional, mut meta) = schedule.into_parts();
+            let flows = flows
+                .into_iter()
+                .zip(earned)
+                .filter_map(|(flow, entitlement)| {
+                    let keep = !pricing::engine::is_final_redemption(&flow, self.maturity)
+                        && (flow.get_date() <= date
+                            || pricing::engine::survives_conversion(
+                                &flow,
+                                entitlement,
+                                date,
+                                self.maturity,
+                            ));
+                    keep.then_some(flow)
+                })
+                .collect();
+            meta.coupon_calculations.retain(|coupon| {
+                let period = coupon
+                    .accrual
+                    .get_coupon_period()
+                    .unwrap_or(&coupon.accrual);
+                period.get_end().min(coupon.payment_date) <= date
             });
-            return CashFlowSchedule::from_flows(flows, notional, day_count, meta);
+            meta.overnight_coupons
+                .retain(|coupon| coupon.accrual.get_end().min(coupon.payment_date) <= date);
+            return CashFlowSchedule::from_flows(flows, notional, meta);
         }
         Ok(schedule)
     }
@@ -1077,7 +1099,7 @@ mod tests {
             unreachable!("floating example must have a floating coupon")
         };
         let expected = finstack_quant_core::market_data::fixings::fixing_series_id(
-            floating_coupon.rate_spec.forward_curve_id.as_str(),
+            floating_coupon.rate_spec.index_id.as_str(),
         );
         bond.cashflow_spec = floating_bond.cashflow_spec.clone();
 
@@ -1097,12 +1119,14 @@ mod tests {
             .cashflow_schedule(&market, bond.issue_date)
             .expect("provider schedule should build");
 
+        // The dated accrual clocks belong to the rows. Compare their full
+        // metadata and the explicit principal coverage as supplied.
         assert_eq!(actual.get_flows(), expected.get_flows());
+        assert_eq!(actual.get_opening(), expected.get_opening());
         assert_eq!(
-            actual.get_notional().initial,
-            expected.get_notional().initial
+            actual.get_meta().representation,
+            expected.get_meta().representation
         );
-        assert_eq!(actual.get_day_count(), expected.get_day_count());
     }
 
     #[test]

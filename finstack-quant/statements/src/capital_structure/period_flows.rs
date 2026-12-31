@@ -18,7 +18,7 @@
 
 use crate::capital_structure::cashflows::CashflowBreakdown;
 use crate::error::Result;
-use finstack_quant_cashflows::builder::{CashFlowSchedule, CashflowRepresentation};
+use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::dates::{Date, Period};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -106,15 +106,13 @@ pub(crate) fn half_minor_unit(currency: finstack_quant_core::currency::Currency)
 /// Capitalized amount of a PIK row: its explicit signed principal delta,
 /// never its cash amount (record CORE-CONVENTIONS-015 #1, #4). A negative
 /// delta is an authorized correction and reduces the capitalized total.
-fn pik_capitalized(cf: &CashFlow) -> Result<f64> {
-    cf.get_principal_delta()
-        .map(|delta| delta.amount())
-        .ok_or_else(|| {
-            crate::error::Error::capital_structure(format!(
-                "PIK row on {} has no principal_delta; its capitalized amount must be explicit",
-                cf.get_date()
-            ))
-        })
+fn pik_capitalized(cf: &CashFlow) -> Result<Money> {
+    cf.get_principal_delta().ok_or_else(|| {
+        crate::error::Error::capital_structure(format!(
+            "PIK row on {} has no principal_delta; its capitalized amount must be explicit",
+            cf.get_date()
+        ))
+    })
 }
 
 /// Whether the declared financial-statement instrument carries borrowing principal.
@@ -159,24 +157,31 @@ fn close_accrued_interest(
 ) -> Result<Money> {
     let end = period.get_end();
     let mut accrued = instrument.earned_cash_interest(schedule, end)?;
-    for flow in schedule.get_flows().iter().filter(|flow| {
-        flow.get_date() == end
-            && matches!(
-                flow.get_kind(),
-                CFKind::Fixed | CFKind::Floating | CFKind::Stub | CFKind::InflationCoupon
-            )
+    let unearned = |kind: CFKind| {
+        crate::error::Error::capital_structure(format!(
+            "instrument '{}': the {kind:?} coupon paid on {end} accrues past its payment \
+             date, so its interest earned at the period close is not determined",
+            instrument.id(),
+        ))
+    };
+    // A coupon spanning several principal balances carries its accrual clock
+    // on the original calculation, not on the composite settlement row.
+    let parents = &schedule.get_meta().coupon_calculations;
+    if let Some(parent) = parents.iter().find(|parent| {
+        parent.payment_date == end
+            && !parent.coupon_type.get_cash_fraction().is_zero()
+            && parent.accrual.get_end() > end
     }) {
-        if flow
-            .get_accrual()
-            .as_ref()
-            .is_some_and(|accrual| accrual.get_end() > end)
+        return Err(unearned(parent.get_kind()));
+    }
+    for flow in schedule.coupons().filter(|flow| flow.get_date() == end) {
+        if parents.is_empty()
+            && flow
+                .get_accrual()
+                .as_ref()
+                .is_some_and(|a| a.get_end() > end)
         {
-            return Err(crate::error::Error::capital_structure(format!(
-                "instrument '{}': the {:?} coupon paid on {end} accrues past its payment \
-                 date, so its interest earned at the period close is not determined",
-                instrument.id(),
-                flow.get_kind(),
-            )));
+            return Err(unearned(flow.get_kind()));
         }
         accrued = accrued.checked_add(flow.get_amount())?;
     }
@@ -277,7 +282,11 @@ pub(crate) fn period_principal_claims(
 
 /// Principal the schedule repays with effect on `date`.
 pub(crate) fn principal_repaid_on(schedule: &CashFlowSchedule, date: Date) -> Result<Money> {
-    let currency = schedule.get_notional().initial.currency();
+    let currency = schedule
+        .get_opening()
+        .ok_or_else(|| finstack_quant_core::Error::Validation("tracked principal required".into()))?
+        .balance
+        .currency();
     schedule
         .get_flows()
         .iter()
@@ -319,9 +328,8 @@ fn principal_across_close(
 /// `period_start`: the balance strictly before that date.
 ///
 /// A flow dated on `period_start` belongs to the period, so it does not move
-/// the opening. Before the first dated balance, an instrument funded on
-/// `period_start` or issued later opens at zero, and any other instrument
-/// opens at its initial notional. [`calculate_period_flows`] requires the
+/// the opening. At the start of principal coverage, use the explicitly declared
+/// opening balance. Periods before scheduled issuance open at zero. [`calculate_period_flows`] requires the
 /// opening balance it is given to agree with this amount.
 ///
 /// # Arguments
@@ -343,33 +351,52 @@ pub fn scheduled_opening_principal(
     schedule: &CashFlowSchedule,
     period_start: Date,
 ) -> Result<Money> {
-    let outstanding_path = schedule.outstanding_by_date()?;
-    if let Some((_, balance)) = outstanding_path
-        .iter()
-        .rfind(|(date, _)| *date < period_start)
-    {
-        return Ok(balance.abs());
+    let opening = schedule.get_opening().ok_or_else(|| {
+        finstack_quant_core::Error::Validation("tracked principal required".into())
+    })?;
+    if opening.opening_date == period_start {
+        return Ok(opening.balance);
     }
-    let currency = schedule.get_notional().initial.currency();
-    // Initial funding dated on the period boundary belongs to that period:
-    // the opening is zero and the funding is booked in the period.
-    let funding_at_start = schedule.get_meta().issue_date == Some(period_start)
-        && schedule.get_flows().iter().any(|flow| {
-            flow.get_balance_date() == Some(period_start) && funding_principal(flow).is_some()
-        });
-    // A forward-dated instrument has no principal before issuance, including
-    // a schedule that omits the issuance cash leg.
-    let pre_issuance = schedule
+    if schedule
         .get_meta()
         .issue_date
-        .is_some_and(|issue| issue > period_start);
-    if funding_at_start || pre_issuance {
-        return Ok(Money::from((0_i64, currency)));
+        .is_some_and(|issue| issue > period_start)
+        && period_start < opening.opening_date
+    {
+        return Ok(Money::zero(opening.balance.currency()));
     }
-    // Before the first event, principal is the schedule's initial notional.
-    // The first path row is an after-event balance, so using it here would
-    // apply boundary amortization or a future redemption too early.
-    Ok(schedule.get_notional().initial.abs())
+    let prior = period_start.previous_day().ok_or_else(|| {
+        crate::error::Error::capital_structure("Reporting period starts before balance coverage")
+    })?;
+    scheduled_closing_principal(schedule, prior)
+}
+
+// A fully repaid borrowing no longer contributes debt after its declared
+// maturity. Never carry an unresolved balance beyond the modeled horizon.
+fn scheduled_closing_principal(schedule: &CashFlowSchedule, date: Date) -> Result<Money> {
+    let opening = schedule.get_opening().ok_or_else(|| {
+        finstack_quant_core::Error::Validation("tracked principal required".into())
+    })?;
+    if date < opening.opening_date
+        && schedule
+            .get_meta()
+            .issue_date
+            .is_some_and(|issue| date < issue)
+    {
+        return Ok(Money::zero(opening.balance.currency()));
+    }
+    if date > opening.through_date
+        && schedule
+            .get_meta()
+            .maturity
+            .is_some_and(|maturity| maturity <= opening.through_date)
+    {
+        let terminal = schedule.outstanding_at_dates(&[opening.through_date])?[0];
+        if terminal.amount_decimal().is_zero() {
+            return Ok(terminal);
+        }
+    }
+    Ok(schedule.outstanding_at_dates(&[date])?[0])
 }
 
 /// Calculate contractual flows for a single period.
@@ -433,6 +460,28 @@ pub fn calculate_period_flows(
     as_of: Date,
     residual_schedule: Option<SuppliedSchedule<'_>>,
 ) -> Result<(CashflowBreakdown, Money, Money)> {
+    period_flows_with_postings(
+        instrument,
+        period,
+        opening_balance,
+        market_ctx,
+        as_of,
+        residual_schedule,
+        &[],
+    )
+}
+
+// A waterfall supplies the exact principal postings it moved to prior closes
+// so the interest calculation can use the borrowing's contractual dates.
+pub(crate) fn period_flows_with_postings(
+    instrument: &dyn Instrument,
+    period: &Period,
+    opening_balance: Money,
+    market_ctx: &MarketContext,
+    as_of: Date,
+    residual_schedule: Option<SuppliedSchedule<'_>>,
+    postings: &[finstack_quant_valuations::instruments::fixed_income::loan_terms::PrincipalPosting],
+) -> Result<(CashflowBreakdown, Money, Money)> {
     let is_debt = is_debt_kind(instrument.key())?;
     let full_schedule = match residual_schedule {
         Some(supplied) if is_debt && supplied.perspective == SchedulePerspective::Company => {
@@ -448,22 +497,24 @@ pub fn calculate_period_flows(
                 .collect::<finstack_quant_core::Result<Vec<_>>>()?;
             CashFlowSchedule::from_flows(
                 holder_flows,
-                schedule.get_notional().clone(),
-                schedule.get_day_count(),
+                schedule.get_opening().copied(),
                 schedule.get_meta().clone(),
             )?
         }
         Some(supplied) => supplied.schedule.clone(),
         None => instrument.raw_cashflow_schedule(market_ctx, as_of)?,
     };
-    if full_schedule.get_meta().representation == CashflowRepresentation::Placeholder {
-        return Err(crate::error::Error::capital_structure(format!(
-            "instrument '{}' has an unsupported placeholder cashflow schedule; contingent payouts are not modeled",
-            instrument.id()
-        )));
-    }
-    // The native currency is the schedule's own, for zero amounts too.
-    let currency = full_schedule.get_notional().initial.currency();
+    let currency = if is_debt {
+        full_schedule
+            .get_opening()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("tracked principal required".into())
+            })?
+            .balance
+            .currency()
+    } else {
+        opening_balance.currency()
+    };
     if opening_balance.currency() != currency {
         return Err(crate::error::Error::CurrencyMismatch(
             currency,
@@ -472,16 +523,15 @@ pub fn calculate_period_flows(
     }
     let mut breakdown = CashflowBreakdown::with_currency(currency);
     let snapshot_date = period_snapshot_date(period);
-    let outstanding_path = if is_debt {
-        full_schedule.outstanding_by_date()?
-    } else {
-        Vec::new()
-    };
     // Boundary convention: flows dated exactly on `period.start` belong to
     // *this* period (half-open `[start, end)`), so the scheduled opening is
     // the balance strictly *before* `period.start`, matching the
     // `end - 1 day` closing snapshot of the prior period.
-    let mut scheduled_opening = scheduled_opening_principal(&full_schedule, period.get_start())?;
+    let mut scheduled_opening = if is_debt {
+        scheduled_opening_principal(&full_schedule, period.get_start())?
+    } else {
+        Money::zero(currency)
+    };
 
     // Funding establishes principal even from a zero opening. For schedules
     // without an issuance cash leg, recognize their initial face
@@ -521,7 +571,13 @@ pub fn calculate_period_flows(
             .issue_date
             .is_some_and(|issue| issue >= period.get_start() && issue < period.get_end())
     {
-        let initial = full_schedule.get_notional().initial.amount();
+        let initial = full_schedule
+            .get_opening()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("tracked principal required".into())
+            })?
+            .balance
+            .amount();
         if initial < 0.0 {
             return Err(crate::error::Error::capital_structure(
                 "Implicit issuance funding requires nonnegative initial principal",
@@ -634,7 +690,7 @@ pub fn calculate_period_flows(
                     }
                 }
                 CFKind::Pik => {
-                    let capitalized = Money::new(pik_capitalized(cf)?, currency)?;
+                    let capitalized = pik_capitalized(cf)?;
                     breakdown.interest_expense_pik =
                         breakdown.interest_expense_pik.checked_add(capitalized)?;
                 }
@@ -688,40 +744,12 @@ pub fn calculate_period_flows(
         breakdown.funding_principal = Some(Money::new(net_new_funding, currency)?);
     }
 
-    // outstanding_path only has entries on cashflow dates, so take the latest
-    // entry at or before period.end.
-    let scheduled_closing_balance = outstanding_path
-        .iter()
-        .rev()
-        .find(|(date, _)| *date <= snapshot_date)
-        .map(|(_, balance)| balance.abs())
-        .unwrap_or_else(|| {
-            // No outstanding entry at or before the snapshot. If the
-            // instrument has not been issued yet (forward-dated / delayed
-            // draw), the balance is zero — reporting the full notional
-            // pre-issuance would overstate leverage. Otherwise (an issued
-            // instrument whose first flow lands in a later period) fall back
-            // to the initial notional.
-            let pre_issuance = full_schedule
-                .get_meta()
-                .issue_date
-                .is_some_and(|issue| issue > snapshot_date)
-                && outstanding_path
-                    .first()
-                    .is_some_and(|(date, _)| *date > snapshot_date);
-            if pre_issuance {
-                return Money::from((0_i64, currency));
-            }
-            let initial = full_schedule.get_notional().initial;
-            initial.abs()
-        });
-
     // The close follows the dated schedule on one clock: every funding,
     // repayment and capitalization moves the balance on its
     // balance-effective date, whether the debt was carried in, newly issued
     // or redrawn, and whenever its cash settles.
     let closing_balance = if is_debt {
-        scheduled_closing_balance
+        scheduled_closing_principal(&full_schedule, snapshot_date)?
     } else {
         Money::from((0_i64, currency))
     };
@@ -730,7 +758,20 @@ pub fn calculate_period_flows(
     // The product owns its earned-cash calculation, including observed overnight
     // rates and the balances remaining after contractual postings.
     breakdown.accrued_interest = if is_debt {
-        let earned = close_accrued_interest(instrument, &full_schedule, period)?;
+        let earnings;
+        let schedule = if postings.is_empty() {
+            &full_schedule
+        } else {
+            use super::residual_schedule::{PostingClock, move_postings};
+            earnings = move_postings(
+                instrument,
+                &full_schedule,
+                postings,
+                PostingClock::Effective,
+            )?;
+            &earnings
+        };
+        let earned = close_accrued_interest(instrument, schedule, period)?;
         if earned.currency() != currency {
             return Err(crate::error::Error::CurrencyMismatch(
                 currency,

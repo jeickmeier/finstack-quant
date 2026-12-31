@@ -16,9 +16,9 @@ use finstack_quant_core::dates::{
 /// # Reset dates
 ///
 /// The underlying is observed on *reset dates*: each accrual boundary moved to
-/// the next business day of `params.calendar_id` when it falls on a weekend or
-/// holiday, whether or not `params.adjust_accrual_dates` moves the financing
-/// accruals. Both legs of a period pay `params.payment_lag_days` business days
+/// the next business day of `params.get_calendar_id()` when it falls on a weekend or
+/// holiday, whether or not `params.get_adjust_accrual_dates()` moves the financing
+/// accruals. Both legs of a period pay `params.get_payment_lag_days()` business days
 /// after its closing reset. The schedule calendar is therefore the
 /// underlying's trading calendar. It is a required field and has no fallback:
 /// name the exchange (`"nyse"`), or join it to the payment calendar
@@ -34,17 +34,16 @@ use finstack_quant_core::dates::{
 /// let schedule = TrsScheduleSpec::from_params(
 ///     Date::from_calendar_date(2024, time::Month::January, 1).unwrap(),
 ///     Date::from_calendar_date(2025, time::Month::January, 1).unwrap(),
-///     ScheduleParams {
+///     ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
 ///         frequency: Tenor::quarterly(),
 ///         day_count: DayCount::Act360,
 ///         business_day_convention: BusinessDayConvention::Following,
-///         calendar_id: "weekends_only".into(),
+///         calendar_id: Some("weekends_only".into()),
 ///         stub: StubKind::None,
-///         end_of_month: false,
+///         grid: finstack_quant_core::dates::GridMode::Natural,
 ///         payment_lag_days: 0,
 ///         adjust_accrual_dates: false,
-///         roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-///     },
+///     }).expect("valid schedule conventions"),
 /// );
 /// ```
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -93,7 +92,14 @@ impl TrsScheduleSpec {
     }
 
     fn calendar(&self) -> finstack_quant_core::Result<&'static dyn HolidayCalendar> {
-        calendar_by_id_strict(&self.params.calendar_id)
+        calendar_by_id_strict(
+            self.params
+                .get_calendar_id()
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation("TRS requires a trading calendar".into())
+                })?
+                .as_str(),
+        )
     }
 
     /// Builds the accrual boundaries of the financing leg, with the payment
@@ -109,7 +115,7 @@ impl TrsScheduleSpec {
             .skip(1)
             .map(|&end| {
                 self.reset_on(end, calendar)?
-                    .add_business_days(self.params.payment_lag_days, calendar)
+                    .add_business_days(self.params.get_payment_lag_days(), calendar)
             })
             .collect::<finstack_quant_core::Result<_>>()?;
         Schedule::new(dates, payment_dates, Vec::new())
@@ -124,11 +130,13 @@ impl TrsScheduleSpec {
             self.start,
             self.end,
             None,
+            None,
+            Some(true),
         ))?;
         let mut dates = Vec::with_capacity(periods.len() + 1);
         if let Some(first) = periods.first() {
-            dates.push(first.accrual_start);
-            dates.extend(periods.iter().map(|period| period.accrual_end));
+            dates.push(first.get_accrual_start());
+            dates.extend(periods.iter().map(|period| period.get_accrual_end()));
         }
         Ok(dates)
     }
@@ -151,10 +159,10 @@ impl TrsScheduleSpec {
     }
 
     /// Reset date of an accrual boundary: the boundary itself on a business
-    /// day of `params.calendar_id`, otherwise the next business day.
+    /// day of `params.get_calendar_id()`, otherwise the next business day.
     ///
-    /// When `params.adjust_accrual_dates` is true the boundary is first moved
-    /// under `params.business_day_convention`, as the financing accrual is, so
+    /// When `params.get_adjust_accrual_dates()` is true the boundary is first moved
+    /// under `params.get_business_day_convention()`, as the financing accrual is, so
     /// both legs share the adjusted date.
     ///
     /// # Arguments
@@ -164,7 +172,7 @@ impl TrsScheduleSpec {
     ///
     /// # Errors
     ///
-    /// Returns an error when `params.calendar_id` is not a known calendar.
+    /// Returns an error when `params.get_calendar_id()` is not a known calendar.
     pub fn reset_date_for(&self, accrual_date: Date) -> finstack_quant_core::Result<Date> {
         self.reset_on(accrual_date, self.calendar()?)
     }
@@ -174,8 +182,12 @@ impl TrsScheduleSpec {
         accrual_date: Date,
         calendar: &dyn HolidayCalendar,
     ) -> finstack_quant_core::Result<Date> {
-        let boundary = if self.params.adjust_accrual_dates {
-            adjust(accrual_date, self.params.business_day_convention, calendar)?
+        let boundary = if self.params.get_adjust_accrual_dates() {
+            adjust(
+                accrual_date,
+                self.params.get_business_day_convention(),
+                calendar,
+            )?
         } else {
             accrual_date
         };
@@ -185,7 +197,7 @@ impl TrsScheduleSpec {
     /// Payment date of both legs for the period ending on `accrual_end`.
     ///
     /// The period's closing reset date ([`Self::reset_date_for`]) plus
-    /// `params.payment_lag_days` business days, so a period is never paid
+    /// `params.get_payment_lag_days()` business days, so a period is never paid
     /// before the level that fixes it.
     ///
     /// # Arguments
@@ -195,33 +207,32 @@ impl TrsScheduleSpec {
     ///
     /// # Errors
     ///
-    /// Returns an error when `params.calendar_id` is not a known calendar.
+    /// Returns an error when `params.get_calendar_id()` is not a known calendar.
     pub fn payment_date_for(&self, accrual_end: Date) -> finstack_quant_core::Result<Date> {
         let calendar = self.calendar()?;
         self.reset_on(accrual_end, calendar)?
-            .add_business_days(self.params.payment_lag_days, calendar)
+            .add_business_days(self.params.get_payment_lag_days(), calendar)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_cashflows::builder::RollRule;
     use finstack_quant_core::dates::{DayCount, StubKind, Tenor};
     use time::macros::date;
 
     fn quarterly_act360() -> ScheduleParams {
-        ScheduleParams {
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::quarterly(),
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: StubKind::ShortFront,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        }
+        })
+        .expect("valid schedule conventions")
     }
 
     /// Saturday 2025-02-15 is followed by Presidents' Day, Monday the 17th,
@@ -231,8 +242,12 @@ mod tests {
     #[test]
     fn resets_move_to_the_next_trading_day_and_accruals_stay() {
         let mut params = quarterly_act360();
-        params.calendar_id = "nyse".into();
-        params.adjust_accrual_dates = false;
+        params
+            .update(|input| input.calendar_id = Some("nyse".into()))
+            .expect("valid schedule update");
+        params
+            .update(|input| input.adjust_accrual_dates = false)
+            .expect("valid schedule update");
         let spec =
             TrsScheduleSpec::from_params(date!(2024 - 11 - 15), date!(2025 - 11 - 15), params);
         assert_eq!(
@@ -269,10 +284,20 @@ mod tests {
             (true, 2, date!(2024 - 06 - 28), date!(2024 - 07 - 02)),
         ] {
             let mut params = quarterly_act360();
-            params.calendar_id = "weekends_only".into();
-            params.business_day_convention = BusinessDayConvention::ModifiedFollowing;
-            params.adjust_accrual_dates = adjusted;
-            params.payment_lag_days = lag;
+            params
+                .update(|input| input.calendar_id = Some("weekends_only".into()))
+                .expect("valid schedule update");
+            params
+                .update(|input| {
+                    input.business_day_convention = BusinessDayConvention::ModifiedFollowing
+                })
+                .expect("valid schedule update");
+            params
+                .update(|input| input.adjust_accrual_dates = adjusted)
+                .expect("valid schedule update");
+            params
+                .update(|input| input.payment_lag_days = lag)
+                .expect("valid schedule update");
             let spec =
                 TrsScheduleSpec::from_params(date!(2024 - 03 - 30), date!(2024 - 06 - 30), params);
             assert_eq!(spec.reset_dates().expect("resets").last(), Some(&reset));

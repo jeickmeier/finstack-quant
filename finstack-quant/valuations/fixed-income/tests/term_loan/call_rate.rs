@@ -185,7 +185,14 @@ fn daily_fixed_loans_match_an_independent_calculation() {
             let market = market(*hazard);
             let rules = [None, None, Some(MARKET), Some(NO_MATURITY_TERM)];
             for (column, (rule, expected)) in rules.into_iter().zip(expected).enumerate() {
-                let mut loan = loan(maturity, RateSpec::Fixed { rate: *coupon }, rule);
+                let mut loan = loan(
+                    maturity,
+                    RateSpec::Fixed {
+                        rate: finstack_quant_core::decimal::f64_to_decimal(*coupon)
+                            .expect("exact fixture rate"),
+                    },
+                    rule,
+                );
                 loan.instrument_pricing_overrides.model_config.tree_steps = Some(steps);
                 loan.credit_curve_id = hazard.map(|_| CurveId::from("USD-HAZ"));
                 if column == 0 {
@@ -226,7 +233,7 @@ fn floating_loan_calls_cover_the_time_between_coupon_dates() {
     ] {
         let rate = RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-3M"),
+            forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
             spread_bp: Decimal::new(900, 0),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -234,12 +241,10 @@ fn floating_loan_calls_cover_the_time_between_coupon_dates() {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         });
@@ -263,7 +268,9 @@ fn floating_loan_calls_cover_the_time_between_coupon_dates() {
 fn price_moves_smoothly_with_oas_through_the_call_price() {
     let mut loan = loan(
         date!(2030 - 01 - 01),
-        RateSpec::Fixed { rate: 0.09 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(9, 2),
+        },
         Some(MARKET),
     );
     loan.credit_curve_id = Some(CurveId::from("USD-HAZ"));
@@ -291,7 +298,9 @@ fn price_moves_smoothly_with_oas_through_the_call_price() {
 fn oas_reprices_the_quote_at_every_level() {
     let mut loan = loan(
         date!(2030 - 01 - 01),
-        RateSpec::Fixed { rate: 0.09 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(9, 2),
+        },
         Some(MARKET),
     );
     loan.credit_curve_id = Some(CurveId::from("USD-HAZ"));
@@ -325,7 +334,9 @@ fn price_settles_as_the_grid_is_refined() {
         [20, 40, 80, 160].map(|steps| {
             let mut loan = loan(
                 date!(2030 - 01 - 01),
-                RateSpec::Fixed { rate: 0.09 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(9, 2),
+                },
                 Some(MARKET),
             );
             loan.credit_curve_id = Some(CurveId::from("USD-HAZ"));
@@ -357,7 +368,13 @@ fn price_settles_as_the_grid_is_refined() {
 fn the_rule_has_no_effect_without_principal_to_call() {
     let market = market(None);
     let maturity = date!(2026 - 01 - 01);
-    let mut repaid = loan(maturity, RateSpec::Fixed { rate: 0.06 }, Some(MARKET));
+    let mut repaid = loan(
+        maturity,
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
+        Some(MARKET),
+    );
     repaid.amortization = AmortizationSpec::StepRemaining {
         schedule: vec![(date!(2025 - 07 - 01), usd(0.0))],
     };
@@ -379,7 +396,13 @@ fn the_rule_has_no_effect_without_principal_to_call() {
 #[test]
 fn a_loan_selects_one_call_rule_with_valid_inputs() {
     let maturity = date!(2026 - 01 - 01);
-    let valid = loan(maturity, RateSpec::Fixed { rate: 0.06 }, Some(MARKET));
+    let valid = loan(
+        maturity,
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
+        Some(MARKET),
+    );
     valid.validate().expect("call rate alone");
 
     let rejection = |edit: &dyn Fn(&mut ModelConfig)| {
@@ -409,7 +432,9 @@ fn capture_reports_the_chance_of_a_call_instead_of_friction() {
     use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
     let mut loan = loan(
         date!(2030 - 01 - 01),
-        RateSpec::Fixed { rate: 0.09 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(9, 2),
+        },
         Some(MARKET),
     );
     loan.credit_curve_id = Some(CurveId::from("USD-HAZ"));

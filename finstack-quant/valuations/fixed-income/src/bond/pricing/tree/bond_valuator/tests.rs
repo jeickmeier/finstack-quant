@@ -1,7 +1,7 @@
 use super::*;
 use crate::bond::{Bond, CallPut, CallPutSchedule, CashflowSpec, MakeWholeSpec};
 use crate::rates_credit::continuous_frp_weight;
-use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, DayCountContext, Tenor};
@@ -369,7 +369,14 @@ fn a_call_on_a_holiday_coupon_date_settles_on_the_coupon_payment_node() {
         "USD-OIS",
     )
     .expect("bond");
-    assert_eq!(bond.cashflow_spec.schedule().calendar_id.as_str(), "usny");
+    assert_eq!(
+        bond.cashflow_spec
+            .schedule()
+            .get_calendar_id()
+            .expect("calendar")
+            .as_str(),
+        "usny"
+    );
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2029 - 01 - 15),
@@ -515,18 +522,25 @@ fn canonical_balance_replay_carries_historical_amortization_and_pik() {
                     .expect("valid cashflow")
             },
         ],
-        Notional::par(1_000.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act365F,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: issue,
+            balance: finstack_quant_core::money::Money::new(1_000.0, Currency::USD)
+                .expect("valid notional fixture"),
+            through_date: maturity,
+        }),
         CashFlowMeta {
             issue_date: Some(issue),
             maturity: Some(maturity),
-            ..CashFlowMeta::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("valid schedule fixture");
     let mut bond = Bond::from_cashflows(
         "SEASONED-PIK",
         schedule,
+        finstack_quant_core::dates::DayCount::Act365F,
         finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         "USD-OIS",
         None,
@@ -610,18 +624,25 @@ fn as_of_coupon_and_amortization_are_paid_before_immediate_call() {
                     .expect("valid cashflow")
             },
         ],
-        Notional::par(1_000.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act365F,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: issue,
+            balance: finstack_quant_core::money::Money::new(1_000.0, Currency::USD)
+                .expect("valid notional fixture"),
+            through_date: maturity,
+        }),
         CashFlowMeta {
             issue_date: Some(issue),
             maturity: Some(maturity),
-            ..CashFlowMeta::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("valid schedule fixture");
     let mut bond = Bond::from_cashflows(
         "SAME-DAY-EXERCISE",
         schedule,
+        finstack_quant_core::dates::DayCount::Act365F,
         finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         "USD-OIS",
         None,

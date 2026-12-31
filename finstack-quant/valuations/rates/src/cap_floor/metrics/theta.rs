@@ -8,7 +8,7 @@ use crate::cap_floor::CapFloor;
 use crate::cap_floor::pricing::projection::resolve_optioned_coupon;
 use crate::cap_floor::pricing::settlement::{projected_fixings, settled_payments};
 use finstack_quant_cashflows::builder::rate_publication_date;
-use finstack_quant_cashflows::fixings::project_fixings;
+use finstack_quant_cashflows::fixings::roll_valuation_fixings;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -69,16 +69,17 @@ fn theta_roll(
     let mut fixings = Vec::new();
     let mut first_future = Date::MAX;
     for period in option.pricing_periods()? {
-        if period.payment_date <= rolled_date {
+        if period.get_payment_date() <= rolled_date {
             continue;
         }
         for fixing in projected_fixings(option, &period, market, as_of)? {
             if option.overnight_coupon.is_some() {
-                if fixing.date > rolled_date {
-                    first_future = first_future.min(fixing.date);
+                if fixing.date() > rolled_date {
+                    first_future = first_future.min(fixing.date());
                     continue;
                 }
-            } else if rate_publication_date(option.contractual_index(), fixing.date)? > rolled_date
+            } else if rate_publication_date(option.contractual_index(), fixing.date())?
+                > rolled_date
             {
                 continue;
             }
@@ -92,7 +93,7 @@ fn theta_roll(
     let mut vintage = rolled_date;
     if model == Some(ModelKey::HullWhite1F)
         && option.overnight_coupon.is_some()
-        && let Some(last) = fixings.iter().map(|fixing| fixing.date).max()
+        && let Some(last) = fixings.iter().map(|fixing| fixing.date()).max()
     {
         let index = option.contractual_index();
         let release = rate_publication_date(index, last)?;
@@ -115,7 +116,7 @@ fn theta_roll(
             };
         }
     }
-    let mut rolled = project_fixings(market, &fixings, as_of, vintage)?;
+    let mut rolled = roll_valuation_fixings(market, &fixings, as_of, vintage)?;
     if vintage > rolled_date {
         // Preserve the opening release phase. A marker preloaded for this
         // later date must not reveal the next, still stochastic observation.
@@ -138,16 +139,21 @@ fn next_option_theta_expiry(
         .filter(|date| *date > as_of);
     let mut has_unpublished_same_day = false;
     for period in option.pricing_periods()? {
-        if period.payment_date <= as_of {
+        if period.get_payment_date() <= as_of {
             continue;
         }
-        final_payment = Some(final_payment.map_or(period.payment_date, |current: Date| {
-            current.max(period.payment_date)
-        }));
+        final_payment = Some(
+            final_payment.map_or(period.get_payment_date(), |current: Date| {
+                current.max(period.get_payment_date())
+            }),
+        );
         let fixed_before_valuation = if option.overnight_coupon.is_some() {
-            period.accrual_end < as_of
+            period.get_accrual_end() < as_of
         } else {
-            period.reset_date.unwrap_or(period.accrual_start) < as_of
+            period
+                .get_reset_date()
+                .unwrap_or(period.get_accrual_start())
+                < as_of
         };
         if fixed_before_valuation {
             continue;
@@ -683,7 +689,17 @@ mod tests {
             .expect("insert disc")
             .insert(ForwardCurve::flat("TEST-TERM-3M", as_of, 0.05, DayCount::Act360).expect("fwd"))
             .expect("insert fwd")
-            .insert_surface(surface);
+            .insert_surface(surface)
+            .insert_series(
+                ScalarTimeSeries::new(
+                    "FIXING:TEST-TERM-3M",
+                    vec![],
+                    Some(Currency::USD),
+                    SeriesInterpolation::Step,
+                    SeriesExtrapolation::Error,
+                )
+                .expect("term projection destination"),
+            );
 
         let next = next_option_theta_expiry(&option, &market, as_of)
             .expect("theta expiry")

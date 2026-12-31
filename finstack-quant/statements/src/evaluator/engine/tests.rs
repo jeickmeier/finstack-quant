@@ -416,7 +416,9 @@ fn waterfall_errors_preserve_state_and_retry_matches_a_clean_run() {
         loan.issue_date = issue;
         loan.maturity = date!(2027 - 01 - 01);
         loan.notional_limit = usd(1_000);
-        loan.rate = RateSpec::Fixed { rate: 0.08 };
+        loan.rate = RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        };
         loan.frequency = Tenor::quarterly();
         loan.calendar_id = None;
         loan.call_schedule = None;

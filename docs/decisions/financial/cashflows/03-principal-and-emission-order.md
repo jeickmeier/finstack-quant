@@ -1,8 +1,8 @@
 # CASHFLOWS-003 — Principal events and date-by-date emission order
 
 - Decision status: **Accepted — complete principal-event and emission-order package, 2026-11-08**.
-- Implementation status: **Observed; reconciliation pending**, scoped below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact-arithmetic/date examples and read-only source/consumer reviews are reported below; these do not qualify production execution or financial product contracts.
+- Implementation status: **Implemented** for explicit principal instructions, chronological emission, exact same-day stock updates and dated schedule publication.
+- Validation status: **Rust production-path examples passed** for the event cases and adjusted terminal-date checks identified below. These checks do not establish external contract equivalence.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice and domain
@@ -11,20 +11,20 @@ The builder tracks principal in `Decimal` by economic effective date and emits i
 
 ## Accepted decision: dated opening principal, signed cash and atomic event phases
 
-Accepted on **2026-11-08** after complete whole-record review. Runtime/caller/host/schema reconciliation and independent qualification remain pending.
+Accepted on **2026-11-08** after complete whole-record review.
 Inherit accepted [001's period/context rules](01-schedule-periods.md#accepted-decision-contractual-periods-calendars-and-day-count-context),
 [002's explicit programs and atomic configuration](02-program-compilation.md#accepted-decision-coupon-and-payment-program-compilation),
 [exact Money arithmetic](../core-conventions/012-money-decimal-precision.md#accepted-decision-monetary-precision-rounding-and-currency-identity),
 [core015's cash/principal/date meanings](../core-conventions/015-cashflow-semantics.md#accepted-decision-cash-settlement-principal-effects-and-accrual-metadata)
 and [financial clocks](../conventions/0045-financial-clocks-and-date-boundaries.md).
 The stage order and automatic par exchanges below are selected builder operators,
-not universal loan, bond, swap or CDS conventions. No runtime is changed here.
+not universal loan, bond, swap or CDS conventions.
 
 The owner installment slot was clarified on **2026-11-08** with
 [accepted004](04-amortization.md#accepted-decision-explicit-amortization-laws-live-balance-installments-and-monetary-boundaries):
 LinearBetween is stateless, so no installment initialization/update phase remains.
 The relative order of coupon, PIK, principal, amortization, fee and redemption
-phases is unchanged; the observed source pipeline below is not rewritten.
+phases is unchanged.
 
 Generated-coupon component wording was clarified on **2026-11-08** with
 [accepted005](05-coupon-cash-and-pik.md#accepted-decision-parent-coupon-accrual-exact-splits-and-capitalization):
@@ -241,20 +241,30 @@ separate principal events. Independently supplied signed003 events are unchanged
     production pipeline nor qualify a universal event order, quantitative drift
     bound, product suitability or external vendor equivalence.
 
-## Observed ordered algorithm — not the accepted target
+## Implementation
 
-1. Require principal, issue and maturity; require issue before maturity; validate notional/amortization. Sort principal events stably by economic date. Require event delta currency to match opening notional and cash currency to match delta. `Amortization` delta must be nonpositive and `Notional` delta nonnegative. Other flow kinds have no equivalent sign restriction in the fluent method.
-2. Determine terminal economic and payment dates from the coupon ending at raw maturity; take independent maximum dates if necessary. Without coupons both are raw maturity. Explicit principal events are bounded above by both raw maturity and the effective terminal boundary. Dated amortization is also checked against issue/raw maturity and the effective terminal boundary. No lower issue bound is imposed on principal events.
-3. With default `InitialAndFinal`, emit `-initial` as issue-date Notional funding. Start balance at `initial`; apply all events dated on/before issue once and record their actual historical economic dates, including CDS pre-issue accrual. Then apply issue-date scheduled amortization.
-4. Visit the sorted union of issue, maturity, redemption cash date, coupon/fee accrual and payment dates, dated amortization, principal events and LinearBetween start. For dates after issue, execute exactly: **fixed coupons + floating coupons → add positive net PIK → explicit principal events → scheduled amortization → periodic fees → initialize/update LinearBetween installments → terminal redemption → record closing economic balance**.
-5. Coupons read the balance history over `[accrual_start,accrual_end)`; an event at an endpoint affects the next interval. PIK at the final accrual boundary is included before amortization/redemption even when BDC pays cash earlier or later. Periodic fees use historical balances; point-in-time fees use the opening balance of their own period.
-6. Emit final positive balance as Notional at redemption payment date with `principal_date=terminal economic date`; zero the economic balance. `PrincipalExchange::None` suppresses both automatic issue funding and terminal redemption, while explicit principal events and scheduled amortization still operate.
+`PrincipalEventSpec::new` and deserialization share validation for literal cash,
+principal kinds, currencies and noncash dates. Complete plan compilation binds
+the instructions to a dated opening stock, resolves one terminal period and
+checks all required history. Python and WASM pass the same event object.
 
-## Observed signs, controls and precision
+The timeline starts at the declared opening date. Ending coupons read covered
+half-open balance intervals. After capitalization, the builder calls
+`Money::checked_sum_exact` with the opening stock and **all** explicit changes
+on that date. It keeps duplicate settlements and zero rows. A failure discards
+the partial local build. The published `Opening` records the initial balance
+and modeled coverage. [CASHFLOWS-012](12-schedule-lifecycle.md) replays
+economic effects by principal date. Structured-credit bond and term-loan
+opening balances now query that replay directly at the simulation cut.
+The instrument cashflow envelope carries the dated opening account, exact
+signed settlement and principal Money, and independent effective dates.
+Its numeric table is a reporting view.
 
-An explicit event adds `delta` to economic outstanding. If `cash` is absent, amortization cash is `-delta`, other cash is `delta`. Emission uses positive supplied cash for `Amortization` and negative supplied cash for other kinds. Thus discount/premium cash need not equal par change. Each event carries the explicit delta and economic date. Checked Decimal additions reject overflow and any negative balance immediately; same-day events are applied in insertion order, so a repayment before a funding event may fail even when the day's net delta is nonnegative.
-
-Fixed fees are emitted once before the loop. Representative schedule day count is the first fixed leg's, otherwise first floating leg's, otherwise ACT/365F; flow-specific accrual metadata remains authoritative. Calendar IDs and projected fixing observations are normalized after emission. The completed schedule receives full validation.
+Fixed-income term loans and converted revolving facilities can specify a
+contractual sweep limit. These are separate product instructions. After the
+explicit batch, each sweep uses the available balance in contractual priority
+and posts the resulting par repayment before scheduled amortization.
+Explicit events never change their supplied cash or delta.
 
 ## Alternatives and limitations
 
@@ -264,8 +274,7 @@ history origin and cash signs with explicit inputs. Cash-date stock recognition,
 an intraday sequence model, issue-only history, and amortization-before-PIK are
 different contracts and are not additional modes. This builder does not run
 prepayment/default models; those specifications have separate engines/owners.
-[CASHFLOWS-012](12-schedule-lifecycle.md) owns lifecycle replay and must reconcile
-to the selected opening/date-batch contract under this accepted package.
+[CASHFLOWS-012](12-schedule-lifecycle.md) owns lifecycle replay under the same opening and date-batch contract.
 
 ## Independent reference examples and ownership limits
 
@@ -307,10 +316,6 @@ operator; no general external normative event-order authority is claimed.
 
 - [orchestrator.rs](../../../../finstack-quant/cashflows/src/builder/orchestrator.rs), [pipeline.rs](../../../../finstack-quant/cashflows/src/builder/pipeline.rs), [principal event definitions](../../../../finstack-quant/cashflows/src/builder/specs/principal.rs), [fluent validation](../../../../finstack-quant/cashflows/src/builder/coupon_api.rs).
 - Located formula/regression cases in [audit_regressions.rs](../../../../finstack-quant/cashflows/tests/cashflows/audit_regressions.rs): `b14_midperiod_draw_accrues_from_its_event_date`, `b13_preceding_final_payment_includes_contractual_pik`, `discounted_draw_roundtrips_principal_independently_of_cash`. [principal_credit_regressions.rs](../../../../finstack-quant/cashflows/tests/cashflows/principal_credit_regressions.rs) checks pre-issue CDS exposure and amortization funded by PIK/draws.
-- Source/consumer inspection also covered [balance segmentation](../../../../finstack-quant/cashflows/src/builder/emission/balances.rs), [schedule replay](../../../../finstack-quant/cashflows/src/builder/schedule.rs), [valuation event exports](../../../../finstack-quant/valuations/core/src/instruments/cashflow_export.rs) and [structured-credit flow reconstruction](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows.rs).
-- No external normative source for general event ordering was established. Production tests/builds/generators were not run. Independent bounded reference checks do not establish production conformance. This review implements no runtime changes; reconciliation of the accepted package remains pending.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).
+- Source/consumer inspection also covered [balance segmentation](../../../../finstack-quant/cashflows/src/builder/emission/balances.rs), [schedule replay](../../../../finstack-quant/cashflows/src/builder/schedule/balances.rs), [valuation event exports](../../../../finstack-quant/valuations/core/src/instruments/cashflow_export.rs) and [structured-credit flow reconstruction](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows/schedule.rs).
+- The cashflows crate run passed the 30 [principal event cases](../../../../finstack-quant/cashflows/tests/cashflows/builder/principal_events.rs), including exact cancellation at the Decimal range boundary, duplicate and zero rows, pre-issue activity, signed corrections, premiums, malformed restoration, contractual sweeps and the complete terminal PIK example with both exchange policies.
+- [Compiler regressions](../../../../finstack-quant/cashflows/tests/cashflows/builder/compiler_regressions.rs) passed the early and late terminal-boundary examples and rejected missing adjusted opening coverage. [Host examples](../../../../finstack-quant-py/tests/test_cashflows_wasm_parity.py) and their [WASM counterparts](../../../../finstack-quant-wasm/tests/facade/cashflows_parity.test.mjs) exercise literal revolving settlements, same-date permutations, missing cash, atomic rejection and overdraft errors. Host execution and generated contracts are checked with the workspace batch.

@@ -83,7 +83,13 @@ pub(crate) fn financing_schedules_supported(
     let mut schedules = Vec::with_capacity(inst.financing.len());
     for financing in &inst.financing {
         let sched = financing.as_instrument().cashflow_schedule(market, as_of)?;
-        let initial_currency = sched.get_notional().initial.currency();
+        let initial_currency = sched
+            .get_opening()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("tracked principal required".into())
+            })?
+            .balance
+            .currency();
         if initial_currency != inst.currency {
             return Err(Error::CurrencyMismatch {
                 expected: inst.currency,
@@ -190,7 +196,16 @@ fn payoff_at(
     let mut payoff_amt = 0.0;
     for sched in schedules {
         let out_path = sched.outstanding_by_date()?;
-        let payoff = outstanding_before(&out_path, exit, sched.get_notional().initial);
+        let payoff = outstanding_before(
+            &out_path,
+            exit,
+            sched
+                .get_opening()
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation("tracked principal required".into())
+                })?
+                .balance,
+        );
         if payoff.currency() != currency {
             return Err(Error::CurrencyMismatch {
                 expected: currency,

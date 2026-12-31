@@ -1083,17 +1083,18 @@ fn institutional_portfolio(
             500.0,
         )
         .expect("valid tranche parameters");
-        let schedule_params = ScheduleParams {
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::Following,
-            calendar_id: "weekends_only".into(),
-            stub: StubKind::ShortBack,
-            end_of_month: false,
-            payment_lag_days: 0,
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        };
+        let schedule_params =
+            ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::quarterly(),
+                day_count: DayCount::Act360,
+                business_day_convention: BusinessDayConvention::Following,
+                calendar_id: Some("weekends_only".into()),
+                stub: StubKind::ShortBack,
+                grid: finstack_quant_core::dates::GridMode::Natural,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            })
+            .expect("valid schedule conventions");
         let tranche = CdsTranche::new(
             tranche_id.clone(),
             &tranche_params,
@@ -1227,7 +1228,9 @@ fn institutional_portfolio(
             100.0,
             TrancheSeniority::Senior,
             Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.04 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(4, 2),
+            },
             maturity_5y(),
         )
         .unwrap();
@@ -1269,24 +1272,26 @@ fn institutional_portfolio(
         let fixed_coupon = FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.03),
-            schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                frequency: Tenor::semi_annual(),
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: Tenor::semi_annual(),
 
-                day_count: DayCount::Act365F,
+                    day_count: DayCount::Act365F,
 
-                business_day_convention: BusinessDayConvention::Following,
+                    business_day_convention: BusinessDayConvention::Following,
 
-                calendar_id: "weekends_only".into(),
+                    calendar_id: Some("weekends_only".into()),
 
-                stub: StubKind::None,
+                    stub: StubKind::None,
 
-                end_of_month: false,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
 
-                payment_lag_days: 0,
+                    payment_lag_days: 0,
 
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+                    adjust_accrual_dates: false,
+                },
+            )
+            .expect("valid schedule conventions"),
         };
         let convertible = ConvertibleBond {
             id: conv_id.clone().into(),

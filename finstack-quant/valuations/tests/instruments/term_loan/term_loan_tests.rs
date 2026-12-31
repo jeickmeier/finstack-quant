@@ -44,7 +44,9 @@ fn term_loan_fixed_with_draws_and_fees() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(maturity)
-        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.08 })
+        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -120,7 +122,9 @@ fn term_loan_commitment_fee_step_downs() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(maturity)
-        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.07 })
+        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(7, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -205,7 +209,9 @@ fn term_loan_commitment_fee_windowed_to_availability() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(maturity)
-        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.065 })
+        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(65, 3),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -264,7 +270,9 @@ fn term_loan_oid_eir_amortization_schedule() {
         .notional_limit(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(maturity)
-        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.05 })
+        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -352,7 +360,9 @@ fn term_loan_pik_toggle_and_cash_sweep() {
         .notional_limit(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(maturity)
-        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.06 })
+        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -404,24 +414,23 @@ fn term_loan_pik_toggle_and_cash_sweep() {
         "discounting",
     )
     .unwrap();
-    let moved = |row: &finstack_quant_valuations::instruments::cashflow_export::CashflowRow| {
-        row.ending_balance.unwrap() - row.beginning_balance.unwrap()
-    };
     let sweep_date = Date::from_calendar_date(2025, time::Month::October, 1).unwrap();
-    assert!(
-        envelope
-            .flows
-            .iter()
-            .any(|row| row.date == sweep_date && (moved(row) + 500_000.0).abs() < 1e-6)
-    );
+    assert!(envelope.flows.iter().any(|row| row.date == sweep_date
+        && row.principal_delta == Some(Money::from((-500_000_i64, Currency::USD)))));
     assert!(
         envelope
             .flows
             .iter()
             .filter(|row| row.kind == CFKind::Pik)
-            .all(|row| moved(row) > 0.0)
+            .all(|row| row
+                .principal_delta
+                .is_some_and(|delta| delta.amount_decimal() > rust_decimal::Decimal::ZERO)
+                && row.native_pv.is_none())
     );
-    assert!(envelope.flows.last().unwrap().ending_balance.unwrap().abs() < 1e-6);
+    assert_eq!(
+        envelope.flows.last().unwrap().closing_outstanding,
+        Some(Money::zero(Currency::USD))
+    );
 }
 
 #[test]
@@ -444,7 +453,9 @@ fn fixed_rate_margin_step_up_changes_coupon_from_effective_period() {
         .notional_limit(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(maturity)
-        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.06 })
+        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -500,7 +511,9 @@ fn term_loan_pv_and_metrics_are_plausible() {
         .notional_limit(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(maturity)
-        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.05 }) // 5%
+        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        }) // 5%
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -563,7 +576,7 @@ fn term_loan_pv_and_metrics_are_plausible() {
 
     // Signed canonical schedule includes all flows (coupons, redemption,
     // and initial negative notional disbursement).
-    let all_flows = loan.dated_cashflows(&market, as_of).unwrap();
+    let all_flows = loan.get_settlements(&market, as_of, as_of, true).unwrap();
     let positive_count = all_flows.iter().filter(|(_, a)| a.amount() > 0.0).count();
     assert!(
         positive_count > 0,
@@ -587,7 +600,9 @@ fn term_loan_amortizing_outstanding_path() {
         .notional_limit(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(issue)
         .maturity(maturity)
-        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.05 })
+        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)

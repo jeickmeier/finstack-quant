@@ -57,7 +57,7 @@ proptest! {
             .drawn(Money::new(drawn, Currency::USD).expect("valid money fixture"))
             .issue_date(Date::from_calendar_date(2025, Month::January, 1).unwrap())
             .maturity(Date::from_calendar_date(2026, Month::January, 1).unwrap())
-            .rate(RateSpec::Fixed { rate: 0.05 })
+            .rate(RateSpec::Fixed { rate: rust_decimal::Decimal::new(5, 2) })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())
@@ -93,7 +93,7 @@ proptest! {
             .drawn(Money::new(initial_drawn, Currency::USD).expect("valid money fixture"))
             .issue_date(start)
             .maturity(end)
-            .rate(RateSpec::Fixed { rate: 0.05 })
+            .rate(RateSpec::Fixed { rate: rust_decimal::Decimal::new(5, 2) })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())
@@ -140,7 +140,7 @@ proptest! {
             .drawn(Money::new(initial_drawn, Currency::USD).expect("valid money fixture"))
             .issue_date(start)
             .maturity(end)
-            .rate(RateSpec::Fixed { rate: 0.05 })
+            .rate(RateSpec::Fixed { rate: rust_decimal::Decimal::new(5, 2) })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())
@@ -177,7 +177,7 @@ proptest! {
             .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
             .issue_date(start)
             .maturity(end)
-            .rate(RateSpec::Fixed { rate: 0.05 })
+            .rate(RateSpec::Fixed { rate: rust_decimal::Decimal::new(5, 2) })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())
@@ -245,7 +245,9 @@ mod deterministic_tests {
             .drawn(Money::from((4_000_000_i64, Currency::USD)))
             .issue_date(start)
             .maturity(date!(2025 - 07 - 01))
-            .rate(RateSpec::Fixed { rate: 0.05 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())
@@ -293,7 +295,9 @@ mod deterministic_tests {
             .drawn(Money::new(0.0, Currency::USD).expect("valid money fixture"))
             .issue_date(Date::from_calendar_date(2025, Month::January, 1).unwrap())
             .maturity(Date::from_calendar_date(2026, Month::January, 1).unwrap())
-            .rate(RateSpec::Fixed { rate: 0.05 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())
@@ -316,7 +320,9 @@ mod deterministic_tests {
             .drawn(Money::new(commitment, Currency::USD).expect("valid money fixture"))
             .issue_date(Date::from_calendar_date(2025, Month::January, 1).unwrap())
             .maturity(Date::from_calendar_date(2026, Month::January, 1).unwrap())
-            .rate(RateSpec::Fixed { rate: 0.05 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())

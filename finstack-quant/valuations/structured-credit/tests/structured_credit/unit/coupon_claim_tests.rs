@@ -45,7 +45,9 @@ fn capital_structure() -> TrancheStructure {
             60.0,
             TrancheSeniority::Senior,
             usd(60_000_000.0),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity(),
         )
         .expect("A"),
@@ -55,7 +57,9 @@ fn capital_structure() -> TrancheStructure {
             80.0,
             TrancheSeniority::Mezzanine,
             usd(20_000_000.0),
-            RateSpec::Fixed { rate: 0.07 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(7, 2),
+            },
             maturity(),
         )
         .expect("B"),
@@ -65,7 +69,9 @@ fn capital_structure() -> TrancheStructure {
             100.0,
             TrancheSeniority::Equity,
             usd(20_000_000.0),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity(),
         )
         .expect("E"),
@@ -104,7 +110,7 @@ fn starved_abs(tranches: TrancheStructure) -> StructuredCredit {
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.30).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.4, 0).expect("valid model");
     deal
 }
 

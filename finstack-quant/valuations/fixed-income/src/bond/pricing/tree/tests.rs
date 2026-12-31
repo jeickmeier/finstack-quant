@@ -475,7 +475,10 @@ fn test_accrued_interest_via_quote_context() {
     let ctx_issue = QuoteDateContext::new(&bond, &market_context, issue)
         .expect("QuoteDateContext should succeed in test");
     assert!(
-        ctx_issue.accrued_at_quote_date >= 0.0,
+        ctx_issue
+            .accrued_at_quote_date()
+            .expect("supported coupon quotation")
+            >= 0.0,
         "Accrued at issue quote_date should be non-negative"
     );
 
@@ -483,7 +486,10 @@ fn test_accrued_interest_via_quote_context() {
     let ctx_mid = QuoteDateContext::new(&bond, &market_context, mid_period)
         .expect("QuoteDateContext should succeed in test");
     assert!(
-        ctx_mid.accrued_at_quote_date > 0.0,
+        ctx_mid
+            .accrued_at_quote_date()
+            .expect("supported coupon quotation")
+            > 0.0,
         "Accrued mid-period should be positive"
     );
 }

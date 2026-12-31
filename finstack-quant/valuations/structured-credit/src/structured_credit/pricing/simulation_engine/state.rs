@@ -13,6 +13,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::DateExt;
 use finstack_quant_core::money::Money;
 
 use crate::structured_credit::types::pool::weighted_avg_rating_factor;
@@ -52,8 +53,8 @@ pub(super) struct SimulationState<'a> {
     pub(super) excess_spread_history: Vec<f64>,
     /// Per-period deal accounting for [`SimulationDiagnostics::periods`].
     pub(super) period_diagnostics: Vec<PeriodDiagnostics>,
-    /// Whether per-period diagnostics, opening accruals, and `detailed_flows`
-    /// are assembled. False on uncaptured Monte Carlo paths.
+    /// Whether to assemble full per-period diagnostics and opening accruals.
+    /// Uncaptured Monte Carlo paths retain only classified repayment rows.
     pub(super) collect_diagnostics: bool,
     /// Tracks whether at least one payment period has completed.
     pub(super) has_simulated_period: bool,
@@ -252,6 +253,7 @@ impl StateTemplate {
         pool: &AssetPool,
         tranches: &TrancheStructure,
         closing_date: Date,
+        recovery_lag_months: u32,
     ) -> Result<Self> {
         let currency = pool.get_currency();
         let pool_balance_cleanup_threshold = embedded_registry()?.pool_balance_cleanup_threshold();
@@ -312,9 +314,7 @@ impl StateTemplate {
             .map(|t| (t.id.to_string(), t.deferred_interest))
             .collect();
 
-        let total_pool_balance = pool
-            .total_balance()
-            .unwrap_or(Money::from((0_i64, currency)));
+        let total_pool_balance = pool.total_balance()?;
         // The original (cut-off) balance every "fraction of the original pool"
         // quantity is stated against; equals the current balance for a
         // new-issue pool, the tallies' reconstruction for a seasoned one.
@@ -323,7 +323,7 @@ impl StateTemplate {
         // Performing balance excludes pre-defaulted assets. Used as denominator
         // for loss allocation — pre-defaulted assets are already priced into the
         // deal structure and should not trigger additional write-downs.
-        let performing_pool_balance = pool.performing_balance().unwrap_or(total_pool_balance);
+        let performing_pool_balance = pool.performing_balance()?;
 
         // Junior-first loss order by `payment_priority` (total order from
         // `assign_priorities`), not the four-level seniority enum.
@@ -342,7 +342,14 @@ impl StateTemplate {
             if let (true, Some(date), Some(amount)) =
                 (asset.defaulted, asset.default_date, asset.recovery_amount)
             {
-                initial_recovery_queue.add_recovery(date, amount, asset.balance);
+                initial_recovery_queue.add_recovery(
+                    date.add_months(super::period_helpers::months_i32(
+                        recovery_lag_months,
+                        "recovery lag months",
+                    )?)?,
+                    amount,
+                    asset.balance,
+                );
             }
             if asset.defaulted
                 && let Some(amount) = asset.recovery_amount
@@ -461,7 +468,7 @@ impl<'a> SimulationState<'a> {
         state_date: Date,
         recovery_lag_months: u32,
     ) -> Result<Self> {
-        let template = StateTemplate::new(pool, tranches, closing_date)?;
+        let template = StateTemplate::new(pool, tranches, closing_date, recovery_lag_months)?;
         Ok(Self::from_template(
             &template,
             pool,
@@ -523,9 +530,8 @@ impl<'a> SimulationState<'a> {
             }
             res.final_balance = final_balance;
 
-            if !self.collect_diagnostics {
-                continue;
-            }
+            // Every path needs the same classified par effects for WAL.
+            // Only diagnostics also need coupon rows and the full event ledger.
             let initial_par = self
                 .tranches
                 .tranches
@@ -535,9 +541,11 @@ impl<'a> SimulationState<'a> {
                     t.current_balance.amount_decimal()
                 });
             let mut staged: Vec<(Date, u8, Money)> = Vec::new();
-            for &(date, amount) in &res.interest_flows {
-                if amount.amount_decimal() > rust_decimal::Decimal::ZERO {
-                    staged.push((date, 0, amount));
+            if self.collect_diagnostics {
+                for &(date, amount) in &res.interest_flows {
+                    if amount.amount_decimal() > rust_decimal::Decimal::ZERO {
+                        staged.push((date, 0, amount));
+                    }
                 }
             }
             for (draw_tranche_id, date, amount) in &diagnostics.tranche_draws {
@@ -647,7 +655,9 @@ impl<'a> SimulationState<'a> {
                         .build()?
                     }
                 };
-                res.detailed_flows.push(row);
+                if self.collect_diagnostics || rank == 3 {
+                    res.detailed_flows.push(row);
+                }
             }
         }
 

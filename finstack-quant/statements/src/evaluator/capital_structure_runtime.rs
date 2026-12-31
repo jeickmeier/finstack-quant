@@ -610,10 +610,7 @@ fn settle_postings(
                 (true, None) => Some(if election.pik_fraction == Decimal::ONE {
                     CouponType::Pik
                 } else {
-                    CouponType::Split {
-                        cash_fraction: Decimal::ONE - election.pik_fraction,
-                        pik_fraction: election.pik_fraction,
-                    }
+                    CouponType::split(Decimal::ONE - election.pik_fraction)?
                 }),
                 // A PIK election ends only after its minimum number of
                 // coupon periods, counting the first elected one. With no
@@ -680,14 +677,17 @@ fn settle_postings(
                 .postings
                 .get(&instrument_id)
                 .is_some_and(|delta| delta.amount_decimal() < Decimal::ZERO)
-            && schedule.get_flows().iter().any(|flow| {
-                flow.get_kind() == finstack_quant_core::cashflow::CFKind::Pik
-                    && flow.get_date() >= effective_date
-                    && flow
-                        .get_accrual()
-                        .as_ref()
-                        .is_some_and(|accrual| accrual.get_start() < effective_date)
-            })
+            && schedule
+                .get_meta()
+                .coupon_calculations
+                .iter()
+                .any(|parent| {
+                    let accrual = &parent.accrual;
+                    !parent.pik.amount_decimal().is_zero()
+                        && accrual.get_start() < effective_date
+                        && accrual.get_coupon_period().unwrap_or(accrual).get_end()
+                            >= effective_date
+                })
         {
             return Err(crate::error::Error::capital_structure(format!(
                 "instrument '{instrument_id}', period {}: full prepayment with earned, \
@@ -1196,7 +1196,7 @@ fn compute_contractual_flows(
 ) -> Result<ContractualFlows> {
     use crate::capital_structure::oid::ended_on;
     use crate::capital_structure::period_flows::{
-        SuppliedSchedule, calculate_period_flows, is_debt_kind, period_distress_cash,
+        SuppliedSchedule, is_debt_kind, period_distress_cash, period_flows_with_postings,
     };
     use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
 
@@ -1230,19 +1230,23 @@ fn compute_contractual_flows(
         // A residual schedule is rebuilt from the instrument's own rows and
         // keeps their holder perspective.
         let nothing = unissued
-            .then(|| no_cashflows(opening_balance.currency()))
+            .then(|| no_cashflows(opening_balance.currency(), period))
             .transpose()?;
         let residual = nothing
             .as_ref()
             .or_else(|| cs_state.residual_schedules.get(instrument_id.as_str()))
             .map(SuppliedSchedule::holder);
-        let (mut breakdown, closing_balance, _) = calculate_period_flows(
+        let (mut breakdown, closing_balance, _) = period_flows_with_postings(
             instrument.as_ref(),
             period,
             opening_balance,
             market_ctx,
             as_of,
             residual,
+            cs_state
+                .postings
+                .get(instrument_id)
+                .map_or(&[], Vec::as_slice),
         )?;
         let raw;
         let source = match residual {
@@ -1292,13 +1296,19 @@ fn compute_contractual_flows(
 /// The schedule of debt that has not been issued.
 fn no_cashflows(
     currency: finstack_quant_core::currency::Currency,
+    period: &Period,
 ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-    use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+    use finstack_quant_cashflows::builder::{
+        CashFlowMeta, CashFlowSchedule, CashflowRepresentation, Opening,
+    };
     Ok(CashFlowSchedule::from_flows(
         Vec::new(),
-        Notional::par(0.0, currency)?,
-        finstack_quant_core::dates::DayCount::Act365F,
-        CashFlowMeta::default(),
+        Some(Opening {
+            opening_date: period.get_start(),
+            balance: finstack_quant_core::money::Money::zero(currency),
+            through_date: period.get_end() - time::Duration::days(1),
+        }),
+        CashFlowMeta::new(CashflowRepresentation::NoResidual),
     )?)
 }
 
@@ -1500,7 +1510,7 @@ fn merge_updated_flows(
 #[cfg(test)]
 mod opening_tests {
     use super::resolve_opening_balance;
-    use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+    use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
     use finstack_quant_core::cashflow::CFKind;
     use finstack_quant_core::cashflow::CashFlowParams;
     use finstack_quant_core::currency::Currency;
@@ -1580,11 +1590,17 @@ mod opening_tests {
                         .expect("valid cashflow")
                     },
                 ],
-                Notional::par(1_000_000.0, Currency::USD).expect("valid notional fixture"),
-                DayCount::Act365F,
+                Some(finstack_quant_cashflows::builder::Opening {
+                    opening_date: issue,
+                    balance: finstack_quant_core::money::Money::new(1_000_000.0, Currency::USD)
+                        .expect("valid notional fixture"),
+                    through_date: period_start,
+                }),
                 CashFlowMeta {
                     issue_date: Some(issue),
-                    ..CashFlowMeta::default()
+                    ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                    )
                 },
             )
             .expect("valid schedule fixture"),
@@ -1626,11 +1642,17 @@ mod opening_tests {
                             .build()
                             .expect("valid cashflow")
                     }],
-                    Notional::par(100.0, Currency::USD).expect("face"),
-                    DayCount::Act365F,
+                    Some(finstack_quant_cashflows::builder::Opening {
+                        opening_date: issue,
+                        balance: finstack_quant_core::money::Money::new(100.0, Currency::USD)
+                            .expect("face"),
+                        through_date: maturity,
+                    }),
                     CashFlowMeta {
                         issue_date: Some(issue),
-                        ..Default::default()
+                        ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                        )
                     },
                 )
                 .expect("valid schedule fixture"),
@@ -1658,13 +1680,19 @@ mod opening_tests {
                         .build()
                         .expect("valid cashflow")
                 }],
-                Notional::par(100.0, Currency::USD).expect("face"),
-                DayCount::Act365F,
+                Some(finstack_quant_cashflows::builder::Opening {
+                    opening_date: period_start,
+                    balance: finstack_quant_core::money::Money::new(100.0, Currency::USD)
+                        .expect("face"),
+                    through_date: period_start,
+                }),
                 CashFlowMeta {
                     issue_date: Some(
                         Date::from_calendar_date(2024, Month::January, 1).expect("issue"),
                     ),
-                    ..Default::default()
+                    ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                    )
                 },
             )
             .expect("valid schedule fixture"),

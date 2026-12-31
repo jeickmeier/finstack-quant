@@ -133,6 +133,105 @@ pub fn require_fixing_value_exact(
     })
 }
 
+/// A raw hypothetical observation frozen by a particular projection source.
+/// Publication data never uses this representation.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectedFixing {
+    index_id: crate::types::IndexId,
+    #[schemars(with = "crate::wire::DateWire")]
+    date: Date,
+    value: f64,
+    #[schemars(with = "crate::wire::DateWire")]
+    as_of: Date,
+    source: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectionWire {
+    index_id: String,
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
+    date: Date,
+    value: f64,
+    #[serde(deserialize_with = "crate::wire::DateWire::deserialize_date")]
+    as_of: Date,
+    source: String,
+}
+
+impl<'de> serde::Deserialize<'de> for ProjectedFixing {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let wire = ProjectionWire::deserialize(deserializer)?;
+        Self::new(
+            &wire.index_id,
+            wire.date,
+            wire.value,
+            wire.as_of,
+            &wire.source,
+        )
+        .map_err(serde::de::Error::custom)
+    }
+}
+
+impl ProjectedFixing {
+    /// Freeze a successful raw pre-roll model projection.
+    ///
+    /// # Arguments
+    ///
+    /// * `index_id` - Exact observed benchmark identifier without the fixing namespace.
+    /// * `date` - Contractual observation date, independent of publication date.
+    /// * `value` - Finite raw decimal index rate before coupon terms, or a positive FX quote.
+    /// * `as_of` - Opening valuation date at which the source was frozen.
+    /// * `source` - Non-empty, trimmed projection source identifier selected by the owner.
+    pub fn new(index_id: &str, date: Date, value: f64, as_of: Date, source: &str) -> Result<Self> {
+        validate_fixing_index_id(index_id)?;
+        if !value.is_finite() || (index_id.starts_with("FX-") && value <= 0.0) {
+            return Err(crate::Error::Validation(format!(
+                "projected fixing for '{index_id}' must be finite and FX quotes must be positive"
+            )));
+        }
+        if source.is_empty() || source.trim() != source {
+            return Err(crate::Error::Validation(
+                "projected fixing source must be non-empty and trimmed".into(),
+            ));
+        }
+        Ok(Self {
+            index_id: index_id.into(),
+            date,
+            value: if value == 0.0 { 0.0 } else { value },
+            as_of,
+            source: source.to_owned(),
+        })
+    }
+
+    /// Observed index identifier without the fixing namespace.
+    pub fn index_id(&self) -> &str {
+        self.index_id.as_str()
+    }
+
+    /// Contractual observation date.
+    pub fn date(&self) -> Date {
+        self.date
+    }
+
+    /// Unmodified finite model quote before coupon adjustments.
+    pub fn value(&self) -> f64 {
+        self.value
+    }
+
+    /// Opening valuation date at which the projection was frozen.
+    pub fn as_of(&self) -> Date {
+        self.as_of
+    }
+
+    /// Owner-selected projection source, never a publication claim.
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

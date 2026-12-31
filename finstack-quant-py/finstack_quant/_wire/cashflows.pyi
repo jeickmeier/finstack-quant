@@ -7,12 +7,11 @@ Names listed in ``__all__`` are Rust type names.
 from __future__ import annotations
 
 from finstack_quant.cashflows import SculptedDebtResult as _host_SculptedDebtResult
-from finstack_quant.cashflows.accrual import AccrualConfig as _host_AccrualConfig
-from finstack_quant.cashflows.accrual import ExCouponRule as _host_ExCouponRule
 from finstack_quant.cashflows.aggregation import PeriodAggregation as _host_PeriodAggregation
 from finstack_quant.cashflows.builder import FeeAccrualBasis as _host_FeeAccrualBasis
 from finstack_quant.cashflows.builder import FeeBase as _host_FeeBase
 from finstack_quant.cashflows.builder import FeeSpec as _host_FeeSpec
+from finstack_quant.cashflows.builder import Notional as _host_Notional
 from finstack_quant.cashflows.builder import PrincipalExchange as _host_PrincipalExchange
 from typing import TypeAlias
 
@@ -25,36 +24,52 @@ from finstack_quant._wire._common import (
     CashFlowMeta as CashFlowMeta,
     CashFlowSchedule as CashFlowSchedule,
     CashflowRepresentation as CashflowRepresentation,
+    CouponCalculation as CouponCalculation,
+    CouponContribution as CouponContribution,
+    CouponDeferral as CouponDeferral,
     CouponType as CouponType,
     Currency as Currency,
     DateWire as DateWire,
     DayCount as DayCount,
     DayCountContextState as DayCountContextState,
     DecimalWire as DecimalWire,
+    DefaultCurve as DefaultCurve,
     DefaultModelSpec as DefaultModelSpec,
+    FiscalConfig as FiscalConfig,
     FixedCouponSpec as FixedCouponSpec,
     FloatingCouponSpec as FloatingCouponSpec,
     FloatingLegCompounding as FloatingLegCompounding,
     FloatingRateSpec as FloatingRateSpec,
+    GridMode as GridMode,
     Id as Id,
     LevelPaymentResetPolicy as LevelPaymentResetPolicy,
     Money as Money,
-    Notional as Notional,
+    Opening as Opening,
     OvernightCoupon as OvernightCoupon,
+    OvernightFixing as OvernightFixing,
     OvernightIndexConstraintApplication as OvernightIndexConstraintApplication,
+    Period as Period,
+    PeriodCalendar as PeriodCalendar,
+    PeriodId as PeriodId,
+    PeriodPlan as PeriodPlan,
     PrepaymentApplicationOrder as PrepaymentApplicationOrder,
+    PrepaymentCurve as PrepaymentCurve,
     PrepaymentModelSpec as PrepaymentModelSpec,
     ProjectedFixing as ProjectedFixing,
     RateSpec as RateSpec,
+    RecoveryCurve as RecoveryCurve,
     RecoveryModelSpec as RecoveryModelSpec,
-    RollRule as RollRule,
+    ScalarTimeSeries as ScalarTimeSeries,
     ScheduleParams as ScheduleParams,
     SeriesAuthority as SeriesAuthority,
+    SeriesExtrapolation as SeriesExtrapolation,
+    SeriesInterpolation as SeriesInterpolation,
     SettlementSource as SettlementSource,
     StepUpCouponSpec as StepUpCouponSpec,
     StubKind as StubKind,
     Tenor as Tenor,
     TenorUnit as TenorUnit,
+    TermObservation as TermObservation,
 )
 
 from typing import Literal, NotRequired, TypedDict
@@ -154,29 +169,7 @@ class CouponLegSpecFixedToFloat(TypedDict):
     Date on which the floating leg begins.
     """
 
-class ExCouponRuleDict(TypedDict):
-    """
-    Ex-coupon rule applied to coupon flows.
-
-    Settlement on or after the ex-coupon date and strictly before the coupon
-    payment date trades ex-coupon. Product terms resolve the first ex-date.
-    """
-
-    calendar_id: NotRequired[Id | None]
-    """
-    Optional calendar ID for business day calculation.
-
-    - `Some(id)`: Subtract N business days from payment date.
-    - `None`: Subtract N calendar days from payment date.
-    """
-    days_before_coupon: int
-    """
-    Number of days from the first ex-dividend settlement date to payment.
-
-    Values greater than 366 are rejected by [`ExCouponRule::ex_date`].
-    """
-
-FeeAccrualBasis: TypeAlias = _host_FeeAccrualBasis | Literal["point_in_time", "time_weighted_average"]
+FeeAccrualBasis: TypeAlias = _host_FeeAccrualBasis | Literal["opening", "integrated"]
 """
 Controls how the outstanding balance is sampled during fee accrual.
 """
@@ -218,7 +211,7 @@ class FeeSpecFixed(TypedDict):
     fixed: Fixed
 
 class PeriodicBp(TypedDict):
-    accrual_basis: NotRequired[FeeAccrualBasis]
+    accrual_basis: FeeAccrualBasis
     """
     How the outstanding balance is sampled for fee calculation.
     """
@@ -250,15 +243,15 @@ class PeriodicBp(TypedDict):
     """
     Accrual and payment frequency for the fee schedule.
     """
-    stub: NotRequired[StubKind]
+    stub: StubKind
     """
-    Stub-handling rule for irregular first or last fee periods
-    (`ShortFront` when omitted from the wire form).
+    Required rule for irregular first or last fee periods.
     """
 
 class FeeSpecPeriodicBp(TypedDict):
     """
-    Periodic fee quoted in basis points and accrued over generated periods.
+    Annual basis points over the issue-to-maturity grid. Natural anchors,
+    unadjusted accrual, no end-of-month rule and zero payment lag apply.
     """
 
     periodic_bp: PeriodicBp
@@ -267,7 +260,7 @@ FeeSpec: TypeAlias = _host_FeeSpec | FeeSpecFixed | FeeSpecPeriodicBp
 """
 Fee specification for fixed-fee and periodic-basis-point programs.
 
-Sign policy: any non-zero fee amount is emitted. Negative fixed amounts and
+Every fixed instruction and periodic parent emits a row, including zero. Negative fixed amounts and
 negative `bp` quotes (rebates) flow through as negative fee cashflows for
 both variants.
 """
@@ -277,15 +270,36 @@ class MarginStepSpec(TypedDict):
     A dated floating-margin step, effective from its date.
     """
 
-    date: DateWire
+    from_date: DateWire
     """
     Effective-from date: the new spread applies to coupon periods from
     this date until the next step.
     """
     spread_bp: DecimalWire
     """
-    Floating margin over the index from `date`, in basis points
+    Floating margin over the index from `from_date`, in basis points
     (`250` = 2.50%); replaces the base `spread_bp`.
+    """
+
+class NotionalDict(TypedDict):
+    """
+    Dated opening principal with an explicit amortization rule.
+
+    Combines initial principal with amortization behavior for complete
+    notional lifecycle management.
+    """
+
+    amort: AmortizationSpec
+    """
+    Amortisation rule applied after each period.
+    """
+    initial: Money
+    """
+    Initial principal amount outstanding at leg inception.
+    """
+    opening_date: DateWire
+    """
+    Economic date of the opening balance, before any movements on that date.
     """
 
 class PaymentProgramSpecWindow(TypedDict):
@@ -312,95 +326,57 @@ class PaymentStepSpec(TypedDict):
     A dated payment-split step.
     """
 
-    date: DateWire
-    """
-    Boundary date for the payment split.
-    """
     split: CouponType
     """
-    Settlement behavior active for the step.
+    Settlement behavior active up to this exclusive date.
+    """
+    until: DateWire
+    """
+    Exclusive end of the interval receiving this split.
     """
 
-PeriodAggregation: TypeAlias = _host_PeriodAggregation | dict[str, dict[str, Money]]
-"""
-Currency-preserving cashflow totals by reporting period.
-"""
+class PeriodTotal(TypedDict):
+    amount: Money
+    currency: Currency
+    period: PeriodId
 
 class PrincipalEventSpec(TypedDict):
     """
-    JSON representation of an explicit principal event.
+    An explicit economic movement and its independently dated signed cash.
+    Both amounts are literal, including zero. The classification never
+    determines their signs or changes the cash to match the balance.
     """
 
     application_order: NotRequired[PrepaymentApplicationOrder | None]
     """
-    Optional per-event override for how a `CFKind::PrePayment` reduction
-    adjusts subsequent scheduled amortization (`InverseOrder`, `ProRata`, or
-    `ForwardOrder`). `None` inherits the builder's `prepayment_application_order`.
+    Override for a prepayment's effect on future installments.
     """
-    cap_to_outstanding: NotRequired[bool]
+    cash: Money
     """
-    When `true` and a repayment exceeds the live outstanding balance, reduce
-    the repayment and its cash leg to that balance. A repayment within the
-    balance keeps its `settlement_cash`, so a call premium is paid in full.
-    Uncapped events on the same economic date settle first, followed by
-    capped repayments in input order. A smaller cash receipt is preserved,
-    including zero.
+    Cash received (positive) or paid (negative) in the opening currency.
     """
     date: DateWire
     """
-    Event date.
+    Date the signed principal change takes effect.
     """
     delta: Money
     """
-    Outstanding balance delta. Positive increases outstanding, negative repays.
+    Signed principal change in the opening currency.
     """
     kind: CFKind
     """
-    Cashflow classification to emit.
+    Principal classification, including zero-cash PIK and write-downs.
     """
     payment_date: DateWire
     """
-    Cash settlement date, independently adjusted from the economic event date.
-    """
-    settlement_cash: NotRequired[Money | None]
-    """
-    Signed cash in the principal currency, positive for receipts and
-    negative for outflows. Defaults to `-delta` for cash settlements and
-    zero for PIK and write-downs. A zero delta permits cash-only exchanges.
+    Actual cash settlement date. Noncash changes use the economic date.
     """
 
 PrincipalExchange: TypeAlias = _host_PrincipalExchange | Literal["none", "initial_and_final"]
 """
-Whether the builder emits issue-funding and maturity-redemption notionals.
-
-Outstanding still starts at the configured initial principal for coupon
-math. Scheduled [`AmortizationSpec`](super::AmortizationSpec) payments and
-explicit principal events still emit. This is not the cross-currency
-`NotionalExchange` policy (no final-only or MTM-resetting variants).
-
-# Variants
-
-- **`None`**: track outstanding only; no `CFKind::Notional` issue or
-  redemption flows. Vanilla IRS and basis swaps use this.
-- **`InitialAndFinal`** (default): emit issue funding and the maturity
-  balloon on the lagged redemption date.
+Automatic par exchanges. Both choices track the same opening stock and
+retain all explicit events, scheduled installments and capitalized interest.
 """
-
-class ScheduleBuildOpts(TypedDict):
-    """
-    Schedule-level inputs for building a schedule from existing flows.
-    """
-
-    meta: NotRequired[CashFlowMeta]
-    """
-    Schedule-level metadata.
-    """
-    notional_hint: NotRequired[Money | None]
-    """
-    Optional notional amount to stamp on the resulting schedule. When
-    `None`, the constructor creates an untracked native cash collection with
-    zero representative notional in the first flow's currency (USD if empty).
-    """
 
 class SculptedPeriod(TypedDict):
     """
@@ -548,16 +524,6 @@ contracted off-take phases (e.g., 1.25x) with a higher target DSCR during
 merchant phases (e.g., 1.40x).
 """
 
-class AccrualConfigDict(TypedDict):
-    """
-    Schedule-driven accrued-interest configuration.
-    """
-
-    ex_coupon: NotRequired[ExCouponRule | None]
-    """
-    Optional ex-coupon rule applied to coupon dates.
-    """
-
 class CouponLegSpecFloatingMarginProgram(TypedDict):
     """
     Floating coupons whose margin changes on dated, effective-from steps.
@@ -590,7 +556,8 @@ One canonical coupon-program instruction.
 
 class PaymentProgramSpecProgram(TypedDict):
     """
-    Apply consecutive payment splits from dated boundaries.
+    Apply consecutive payment splits up to exclusive end dates. The remaining
+    periods inherit the base coupon split.
     """
 
     kind: Literal["program"]
@@ -603,6 +570,14 @@ PaymentProgramSpec: TypeAlias = PaymentProgramSpecWindow | PaymentProgramSpecPro
 """
 One canonical payment-split instruction.
 """
+
+class PeriodAggregationDict(TypedDict):
+    """
+    Currency-preserving cashflow totals by reporting period.
+    """
+
+    plan: PeriodPlan
+    totals: list[PeriodTotal]
 
 class SculptedDebtResultDict(TypedDict):
     """
@@ -747,22 +722,18 @@ class CashflowScheduleBuildSpec(TypedDict):
     """
     Explicit principal events to add after the base principal setup.
     """
-    principal_exchange: NotRequired[PrincipalExchange]
+    principal_exchange: PrincipalExchange
     """
     Whether to emit issue funding and maturity redemption notionals.
-
-    Defaults to [`PrincipalExchange::InitialAndFinal`]. Set to
-    [`PrincipalExchange::None`] for coupon-only schedules (vanilla IRS).
     """
 
-AccrualConfig: TypeAlias = _host_AccrualConfig | AccrualConfigDict
+Notional: TypeAlias = _host_Notional | NotionalDict
 
-ExCouponRule: TypeAlias = _host_ExCouponRule | ExCouponRuleDict
+PeriodAggregation: TypeAlias = _host_PeriodAggregation | PeriodAggregationDict
 
 SculptedDebtResult: TypeAlias = _host_SculptedDebtResult | SculptedDebtResultDict
 
 __all__ = [
-    "AccrualConfig",
     "AmortizationSpec",
     "BusinessDayConvention",
     "CFKind",
@@ -773,6 +744,9 @@ __all__ = [
     "CashflowRepresentation",
     "CashflowScheduleBuildSpec",
     "CfadsAlignment",
+    "CouponCalculation",
+    "CouponContribution",
+    "CouponDeferral",
     "CouponLegSpec",
     "CouponType",
     "Currency",
@@ -780,34 +754,44 @@ __all__ = [
     "DayCount",
     "DayCountContextState",
     "DecimalWire",
+    "DefaultCurve",
     "DefaultModelSpec",
-    "ExCouponRule",
     "FeeAccrualBasis",
     "FeeBase",
     "FeeSpec",
+    "FiscalConfig",
     "FixedCouponSpec",
     "FloatingCouponSpec",
     "FloatingLegCompounding",
     "FloatingRateSpec",
+    "GridMode",
     "Id",
     "LevelPaymentResetPolicy",
     "MarginStepSpec",
     "Money",
     "Notional",
+    "Opening",
     "OvernightCoupon",
+    "OvernightFixing",
     "OvernightIndexConstraintApplication",
     "PaymentProgramSpec",
     "PaymentStepSpec",
+    "Period",
     "PeriodAggregation",
+    "PeriodCalendar",
+    "PeriodId",
+    "PeriodPlan",
+    "PeriodTotal",
     "PrepaymentApplicationOrder",
+    "PrepaymentCurve",
     "PrepaymentModelSpec",
     "PrincipalEventSpec",
     "PrincipalExchange",
     "ProjectedFixing",
     "RateSpec",
+    "RecoveryCurve",
     "RecoveryModelSpec",
-    "RollRule",
-    "ScheduleBuildOpts",
+    "ScalarTimeSeries",
     "ScheduleParams",
     "SculptedDebtResult",
     "SculptedPeriod",
@@ -815,10 +799,13 @@ __all__ = [
     "SculptingConstraints",
     "SculptingRequest",
     "SeriesAuthority",
+    "SeriesExtrapolation",
+    "SeriesInterpolation",
     "SettlementSource",
     "StepUpCouponSpec",
     "StubKind",
     "TargetDscrSpec",
     "Tenor",
     "TenorUnit",
+    "TermObservation",
 ]

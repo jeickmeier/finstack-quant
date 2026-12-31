@@ -86,6 +86,35 @@ pub(crate) fn cms_fixing_published(
 }
 
 impl CmsReferenceSwap<'_> {
+    /// Prepare the raw reference-swap forward for an explicitly named fixing.
+    /// A released observation stays in the selected exact history.
+    pub(crate) fn projected_fixing(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        fixing_date: Date,
+        tenor: Tenor,
+        fixing_id: Option<&IndexId>,
+    ) -> Result<Option<finstack_quant_cashflows::fixings::ProjectedFixing>> {
+        if cms_fixing_published(market, as_of, fixing_date, fixing_id) {
+            return Ok(None);
+        }
+        let id = fixing_id.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "CMS roll requires an explicit fixing index".into(),
+            )
+        })?;
+        let raw = self.settled_rate(market, as_of, fixing_date, tenor, Some(id))?;
+        finstack_quant_cashflows::fixings::ProjectedFixing::new(
+            id.as_str(),
+            fixing_date,
+            raw,
+            as_of,
+            self.forward_curve_id.as_str(),
+        )
+        .map(Some)
+    }
+
     /// CMS rate a coupon settles on: the recorded fixing once it is observed,
     /// else the forward swap rate at `as_of`.
     ///

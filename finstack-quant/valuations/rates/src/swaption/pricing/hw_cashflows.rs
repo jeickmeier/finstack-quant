@@ -96,16 +96,11 @@ impl HwSwaptionCashflows {
         };
         let fixed = build_periods(fixed_params)?
             .iter()
-            .filter(|p| p.accrual_end > exercise && p.payment_date > exercise)
+            .filter(|p| p.get_accrual_end() > exercise && p.get_payment_date() > exercise)
             .map(|p| {
                 Ok((
-                    model_time(as_of, p.payment_date),
-                    period_accrual(
-                        p,
-                        p.accrual_start.max(exercise),
-                        p.accrual_end,
-                        &fixed_params,
-                    )?,
+                    model_time(as_of, p.get_payment_date()),
+                    period_accrual(p, p.get_accrual_start().max(exercise), p.get_accrual_end())?,
                 ))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -117,23 +112,18 @@ impl HwSwaptionCashflows {
         let spread = float.spread_bp.as_f64() / 10_000.0;
         let float = build_periods(float_params)?
             .iter()
-            .filter(|p| p.accrual_end > exercise && p.payment_date > exercise)
+            .filter(|p| p.get_accrual_end() > exercise && p.get_payment_date() > exercise)
             .map(|p| {
                 let reset = if compounded {
-                    p.reset_date.unwrap_or(p.accrual_start)
+                    p.get_reset_date().unwrap_or(p.get_accrual_start())
                 } else {
-                    float.term_reset_date(p.accrual_start, float_params.calendar_id)?
+                    float.term_reset_date(p.get_accrual_start(), float.calendar_or_weekends())?
                 };
                 Ok((
-                    model_time(as_of, p.accrual_start.max(exercise)),
-                    model_time(as_of, p.accrual_end),
-                    model_time(as_of, p.payment_date),
-                    period_accrual(
-                        p,
-                        p.accrual_start.max(exercise),
-                        p.accrual_end,
-                        &float_params,
-                    )?,
+                    model_time(as_of, p.get_accrual_start().max(exercise)),
+                    model_time(as_of, p.get_accrual_end()),
+                    model_time(as_of, p.get_payment_date()),
+                    period_accrual(p, p.get_accrual_start().max(exercise), p.get_accrual_end())?,
                     model_time(as_of, reset.max(exercise)),
                 ))
             })

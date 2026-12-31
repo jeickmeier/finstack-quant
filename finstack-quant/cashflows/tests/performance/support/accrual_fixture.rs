@@ -3,9 +3,9 @@
 #[path = "accrual_reference.rs"]
 mod reference;
 
-use finstack_quant_cashflows::accrual::{AccrualConfig, AccrualIndex, accrued_interest_amount};
+use finstack_quant_cashflows::accrual::{AccrualIndex, accrued_interest};
 use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
+    CashFlowSchedule, CouponType, FixedCouponSpec, ScheduleParams,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -68,7 +68,7 @@ pub(super) fn cases() -> Vec<Case> {
 
 pub(super) struct Fixture {
     pub(super) schedule: CashFlowSchedule,
-    pub(super) config: AccrualConfig,
+    pub(super) config: [Option<Date>; 0],
     pub(super) dates: Vec<Date>,
     pub(super) expected: reference::CaseData,
 }
@@ -80,22 +80,33 @@ pub(super) fn fixture(case: Case) -> Fixture {
     let base = reference.coupons.first().expect("monthly issue").0;
     let maturity = reference.coupons.last().expect("monthly maturity").1;
     let schedule = CashFlowSchedule::builder()
-        .principal(Money::from((1_000_000_i64, Currency::USD)), base, maturity)
+        .principal(
+            Money::from((1_000_000_i64, Currency::USD)),
+            base,
+            base,
+            maturity,
+        )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.06),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::monthly(),
                 day_count: DayCount::Act365F,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
         })
+        .expect("valid fixed cf")
         .build(None, None)
         .expect("monthly accrual fixture");
     schedule.validate().expect("valid monthly fixture");
@@ -136,7 +147,7 @@ pub(super) fn fixture(case: Case) -> Fixture {
     let dates = expected.queries.iter().map(|query| query.0).collect();
     Fixture {
         schedule,
-        config: AccrualConfig::default(),
+        config: [],
         dates,
         expected,
     }
@@ -157,16 +168,26 @@ pub(super) fn validate(case: Case, fixture: &Fixture) {
     assert_eq!(fixture.dates.len(), case.periods);
     assert_eq!(fixture.expected.queries.len(), case.periods);
     assert!(fixture.dates.windows(2).all(|pair| pair[0] <= pair[1]));
-    let index = AccrualIndex::build(&fixture.schedule, &fixture.config).expect("accrual index");
+    let index = AccrualIndex::build(
+        &fixture.schedule,
+        finstack_quant_core::currency::Currency::USD,
+        &fixture.config,
+    )
+    .expect("accrual index");
     let mut amounts = Vec::with_capacity(case.periods);
     for (&date, &(expected_date, first, upper, expected)) in
         fixture.dates.iter().zip(&fixture.expected.queries)
     {
         assert_eq!(date, expected_date);
         assert!(first < upper && upper <= case.periods);
-        let direct = accrued_interest_amount(&fixture.schedule, date, &fixture.config)
-            .expect("direct query");
-        let indexed = index.accrued_at(date).expect("indexed query");
+        let direct = accrued_interest(
+            &fixture.schedule,
+            date,
+            finstack_quant_core::currency::Currency::USD,
+            &fixture.config,
+        )
+        .expect("direct query");
+        let indexed = index.get_accrued(date).expect("indexed query");
         assert_eq!(direct, indexed);
         close(direct.amount(), expected, SCALAR_BOUND);
         close(indexed.amount(), expected, SCALAR_BOUND);

@@ -216,11 +216,9 @@ pub(in super::super) fn simulate_period(
     super::cash::queue_recoveries(state, &pool_flows, pay_date)?;
 
     // Release matured recoveries (these become cash for waterfall distribution)
-    let (released_recoveries, released_par) = state.recovery_queue.release_matured(
-        pay_date,
-        state.recovery_lag_months,
-        state.currency,
-    )?;
+    let (released_recoveries, released_par) = state
+        .recovery_queue
+        .release_matured(pay_date, state.currency)?;
 
     // ── Step 2: Loss allocation through capital structure ────────────
     //
@@ -251,12 +249,15 @@ pub(in super::super) fn simulate_period(
     // loss is booked when the claim settles after the recovery lag instead:
     // the released claims' defaulted par less the recovery cash they return.
     let period_expected_loss = match state.loss_recognition {
-        LossRecognition::AtDefault => {
-            (pool_flows.default.amount() - pool_flows.recovery.amount()).max(0.0)
-        }
-        LossRecognition::AtLiquidation => {
-            (released_par.amount() - released_recoveries.amount()).max(0.0)
-        }
+        LossRecognition::AtDefault => pool_flows
+            .default
+            .checked_sub(pool_flows.recovery)?
+            .amount()
+            .max(0.0),
+        LossRecognition::AtLiquidation => released_par
+            .checked_sub(released_recoveries)?
+            .amount()
+            .max(0.0),
     };
     state.cumulative_realized_loss += period_expected_loss;
 
@@ -527,7 +528,11 @@ pub(in super::super) fn simulate_period(
     // Special-servicing workout and liquidation fees were taken inside the
     // pool flows, so the collections above are already net of them.
     let fees_paid = waterfall_fees + pool_flows.special_servicing_fees.amount();
-    let net_charge_off = (pool_flows.default.amount() - pool_flows.recovery.amount()).max(0.0);
+    let net_charge_off = pool_flows
+        .default
+        .checked_sub(pool_flows.recovery)?
+        .amount()
+        .max(0.0);
     let excess = pool_flows.interest.amount() + hedge_flows.receipts.amount()
         - note_interest_due
         - waterfall_fees

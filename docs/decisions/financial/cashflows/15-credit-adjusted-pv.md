@@ -1,13 +1,13 @@
 # CASHFLOWS-015 — Product-owned credit valuation and qualified PV reporting
 
 - Decision status: **Accepted — complete product-owned credit valuation and qualified PV reporting package, 2026-11-09; the exact-or-error totals of clauses 12 and 13 superseded by the owner decision of 2026-12-21 ([amendment](#amendment-2026-12-21-pv-totals-rounded-once))**.
-- Implementation status: **Observed; reconciliation pending**, scoped to cashflow PV aggregation and its actual valuation-export/host consumers.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact/high-precision examples and read-only financial/source/consumer reviews are reported below; they do not qualify a complete credit price or cashflow decomposition.
+- Implementation status: **Implemented in the cashflow and valuation reporting paths, 2026-12-30.** Credit claim definition, recovery integration and price tolerance remain with the selected product and model.
+- Validation status: **Source reviewed, regression coverage added.** The bounded examples below were evaluated independently of production. This record makes no claim of full product price, market or cross-host runtime certification.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice and domain
 
-The observed reporting kernel discounts settlement cash, assigns survival treatment by CFKind and estimates recovery from inferred FIFO funded principal at scheduled repayment dates. Its inputs do not establish whether cash is promised, already expected or dependent on survival/default, nor the recoverable claim or product payment rule. The accepted replacement below removes that generic credit valuation and preserves reporting of values supplied by actual valuation owners. No runtime changes are authorized here.
+A source schedule records signed amounts and events. Its rows do not determine which payments depend on default, which amounts have already been probability weighted, or which claims qualify for recovery. The valuation owner supplies those facts. Cashflow reporting groups the resulting native values without applying another discount or survival factor.
 
 ## Amendment 2026-12-21: PV totals rounded once
 
@@ -20,8 +20,7 @@ admitted PV is unchanged, and there is still no ISO rounding.
 
 ## Accepted decision: product-owned credit valuation and qualified PV reporting
 
-Accepted on **2026-11-09** after complete whole-record review. Runtime/caller/host
-reconciliation and independent complete-path qualification remain pending. Inherit accepted
+Accepted on **2026-11-09** after complete whole-record review. The implementation uses
 [core016 dated cash discounting](../core-conventions/016-discounting.md#accepted-decision-dated-npv-selection-arithmetic-and-continuous-discounting),
 [core012 monetary admission and arithmetic](../core-conventions/012-money-decimal-precision.md#accepted-decision-monetary-precision-rounding-and-currency-identity),
 [market04 local conditional probabilities](../core-market/hazard-survival.md#accepted-decision-explicit-intensity-sources-and-local-probability-evaluation),
@@ -199,7 +198,7 @@ model, recovery engine, row-contingency configuration or pricing registry.
     strict factor/Money admission, dates/zero/empty/currency/state boundaries,
     truthful attribution and unsupported/reconciliation failures independently.
     Product credit/recovery/integration and current-market qualification remain
-    separately owned. This package changes documentation only.
+    separately owned.
 
 ## Independent bounded reference checks
 
@@ -237,46 +236,13 @@ These are bounded independent references supporting the proposed ownership and
 removal choices. They do not execute the current kernel, validate every credit
 model, or certify a pricer/export or complete host implementation.
 
-## Observed settlement formula and curve conventions
+## Implementation evidence
 
-For future cash at `T`, relative discount is `D(as_of,T)` from `Discounting::df_between_dates`; conditional survival is `Q(T)=SP(T)/SP(as_of)`. Require finite positive base survival and finite future survival in `[0,1]`. At as_of use survival one. No hazard means survival one.
+- [Cashflow aggregation](../../../../finstack-quant/cashflows/src/aggregation/periods.rs) accepts dated native Money and a contiguous reporting plan. The schedule has no generic PV or credit method. The former kind-based survival rules, inferred opening principal and FIFO recovery allocator were removed.
+- The [instrument contract](../../../../finstack-quant/valuations/core/src/instruments/traits/instrument.rs) requires a product-assigned static curve or explicit export terms. Unsupported credit decompositions fail. [Bond attribution](../../../../finstack-quant/valuations/fixed-income/src/bond/types/traits.rs) ties entitled payments to the dates of the [selected model](../../../../finstack-quant/valuations/fixed-income/src/bond/pricing/hazard.rs). Recovery is dated at the end of its own model interval and stays separate from promised cash. A quoted OAS selects the owner's promised-cash treatment.
+- The [valuation export](../../../../finstack-quant/valuations/core/src/instruments/cashflow_export.rs) retains signed `native_amount` and optional `native_pv` as Money. Excluded rows carry no native PV or FX conversion. A selected zero remains present. The closing stock is a covered economic-date observation. Only actual pool state supplies beginning and ending balances. Native totals use wide Money addition, and the reporting total sums converted Money before applying the scenario. The export checks the same selected price and currency before marking reconciliation successful. Its existing price tolerance belongs to the valuation framework.
+- [Rust integration cases](../../../../finstack-quant/valuations/tests/core/cashflow_export.rs) cover funded recovery, unsupported exercise and utilization models, native curve assignments, scenario FX, settlement boundaries, complete historical rows and date-level closing balances. Unit cases in the export check cancellation beyond binary64 cent precision and reject unsupported PV attribution. [Python](../../../../finstack-quant-py/tests/test_currency_ladder_parity.py) and [WASM](../../../../finstack-quant-wasm/tests/facade/currency_ladder_parity.test.mjs) consume the same admitted native values. The [term loan fixture](../../../../finstack-quant-py/tests/fixtures/term_loan_cross_host.json) pins repayment-date closing balances for both hosts.
 
-- Noncash kinds, and all dates `<=as_of`, receive zero PV.
-- Recovery and AccruedOnDefault receive `cash×D`, without another survival factor.
-- Other settlement cash, including negative future funding commitments, receives `cash×D×Q(T)`.
+## Source scope
 
-The row API requires one supplied discount factor per flow; every factor must be finite nonnegative (zero is permitted). Historical rows still have discount inputs validated. The period wrapper computes relative discounts for future dates and one for past/on-date rows, then buckets the row PVs using [CASHFLOWS-014](14-aggregation-and-life.md). Schedule convenience lookup takes a discount curve ID and optional hazard ID and automatically takes recovery rate from the hazard curve.
-
-## Observed recovery exposure and allocation algorithm
-
-Recovery input must be finite in `[0,1]` and requires a hazard curve even when rate is zero. Positive estimated recovery is rejected if **any** DefaultedNotional row is present, to avoid mixing explicit default events with inferred recovery. Explicit Recovery rows alone do not trigger this guard.
-
-For positive recovery, process each native currency separately:
-
-1. Identify positive future repayment claims by principal-repayment kind and positive cash. For economic dates on/after valuation, a negative explicit principal delta supplies par amount, positive delta suppresses repayment, and zero/absent delta uses cash. For economic dates before valuation, still-pending repayment uses positive cash amount.
-2. Collect future economic principal increases. Explicit positive delta overrides inference; otherwise PIK uses positive amount and Notional/RevolvingDraw uses negative cash magnitude. Separate PIK or zero-cash capitalizations from ordinary advances.
-3. Pair an early-paid or zero-cash repayment with same-economic-date capitalization first. The already-paid portion creates no new recoverable claim. A still-future early cash payment receives a lot beginning on its cash date, preventing recovery before capitalization for that paired claim.
-4. Infer opening funded principal as remaining positive repayment claims minus future advances/capitalizations. Reject materially negative opening amount using tolerance `max(largest repayment,1)×1e-12`; a complete future principal stream is required.
-5. Put positive inferred opening principal in a lot at as_of; append future funding lots in economic-date order. Sort repayments by cash date and allocate each **FIFO** across funding lots. Reject repayments before the required lot's funding date or repayments exceeding remaining lots beyond tolerance.
-6. For a repayment at `T` with lots `(tj,Nj)`, add `recovery × D(as_of,T) × Σ Nj[Q(tj)−Q(T)]`. Reject survival increases above `1e-12` over a funded interval; clamp tiny negative default mass to zero. Allocate recovery PV to that repayment's row and reporting period.
-
-Recovery exposure is therefore tied to actual funded intervals and par deltas where available, while the payment-date discount approximation defers every default recovery in a lot to its scheduled principal payment date.
-
-## Alternatives and limitations
-
-Observed branches are no hazard, survival-only with no/zero recovery, explicit post-default-kind cash, or inferred funded-principal recovery. The accepted package removes those generic credit choices and reuses core016/014 only after actual owners qualify their cash or value attribution. It does not choose universal default-time versus payment-date recovery, a recoverable claim basis or funding contingency.
-
-The kernel infers opening recoverable principal from remaining cashflow structure rather than accepting schedule notional. Incomplete principal streams fail or imply different opening exposure. Recovery/protection rows without DefaultedNotional can coexist with estimated recovery; users must ensure they are not overlapping claims. The row-level function does not itself full-validate an enclosing schedule or guarantee currency/curve economic matching.
-
-## Evidence
-
-- [aggregation.rs](../../../../finstack-quant/cashflows/src/aggregation.rs): `credit_adjusted_cashflow_pvs`, `funded_principal`, `default_mass`, `survival_on_date`, `pv_by_period`; [schedule curve dispatch](../../../../finstack-quant/cashflows/src/builder/schedule.rs).
-- Inspected `funded_recovery_payment_discount_matches_independent_interval_formula`: explicit exponential relative discount and survival powers establish the payment-date formula independently of the production allocation kernel. Located tests cover forward funding, FIFO amortization/draw/PIK, explicit delta versus cash, early PIK repayment, pending settlements, currency separation and DefaultedNotional guard. [credit_models.rs](../../../../finstack-quant/cashflows/tests/cashflows/builder/credit_models.rs) locates explicit default/recovery PV behavior.
-- [Hull–White April2000 author working paper](https://w4.stern.nyu.edu/finance/docs/WP/2000/pdf/wpa00021.pdf), section1/equations2–5 defines claim/recovery and default-time loss assumptions; section2/equation9 specifies CDS payoff/accrual integration under stated independence/no-counterparty-default assumptions. Its q(t) is a risk-neutral unconditional default density, not intensity. The [reference entry](../../../REFERENCES.md#hull-white-2000-cds) distinguishes this verified version from the journal citation. It does not certify the observed FIFO approximation or adopt a whole downstream product model.
-- Actual production consumers: [schedule dispatch](../../../../finstack-quant/cashflows/src/builder/schedule.rs), [valuation export](../../../../finstack-quant/valuations/core/src/instruments/cashflow_export.rs) and existing Python/WASM schedule methods. The export synthesizes generic row PVs then compares them to a selected price; total agreement alone does not prove attribution. Independent read-only financial, numerical, date/ownership and consumer/primary reviews challenged the full proposal.
-- Tests were not executed.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).
+The [Hull–White April 2000 working paper](https://w4.stern.nyu.edu/finance/docs/WP/2000/pdf/wpa00021.pdf), section 1, equations 2–5, defines claim and recovery assumptions. Section 2, equation 9, gives CDS payoff and accrual integration under its stated independence and counterparty assumptions. Its q(t) is a risk-neutral unconditional default density. The [reference entry](../../../REFERENCES.md#hull-white-2000-cds) identifies the verified version. These assumptions do not establish a generic cashflow-kind or FIFO recovery rule.

@@ -158,12 +158,15 @@ def build_bond_future() -> dict[str, Any]:
                                     "fixed": {
                                         "coupon_type": "cash",
                                         "rate": str(COUPON_RATE),
-                                        "frequency": {"count": 6, "unit": "months"},
-                                        "day_count": "30_360",
-                                        "business_day_convention": "following",
-                                        "calendar_id": "weekends_only",
-                                        "stub": "short_front",
-                                        "adjust_accrual_dates": True,
+                                        "schedule": {
+                                            "frequency": {"count": 6, "unit": "months"},
+                                            "day_count": "30_360",
+                                            "business_day_convention": "following",
+                                            "calendar_id": "weekends_only",
+                                            "stub": "short_front",
+                                            "adjust_accrual_dates": True,
+                                            "grid": "natural",
+                                        },
                                     }
                                 },
                                 "quote_compounding": {"periodic": 2},

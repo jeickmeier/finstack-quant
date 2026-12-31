@@ -5,7 +5,6 @@
 
 use crate::support::trs::*;
 use crate::support::trs_market::*;
-use finstack_quant_cashflows::builder::RollRule;
 use finstack_quant_cashflows::{CashflowProvider, builder::ScheduleParams};
 use finstack_quant_core::currency::Currency::*;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
@@ -21,17 +20,17 @@ use finstack_quant_valuations_equity::EquityUnderlyingParams;
 use rust_decimal::Decimal;
 
 fn quarterly_act360() -> ScheduleParams {
-    ScheduleParams {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::ShortFront,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    })
+    .expect("valid schedule conventions")
 }
 
 // Construction and Validation Tests
@@ -122,7 +121,9 @@ fn completed_period_remains_valued_until_lagged_payment_date() {
     let start = as_of - time::Duration::days(1);
     let end = as_of;
     let mut schedule_params = quarterly_act360();
-    schedule_params.payment_lag_days = 2;
+    schedule_params
+        .update(|input| input.payment_lag_days = 2)
+        .expect("valid schedule update");
     let schedule = TrsScheduleSpec::from_params(start, end, schedule_params);
     let trs = finstack_quant_valuations_equity::equity_trs::EquityTotalReturnSwap::builder()
         .id("EQ-TRS-UNPAID".into())
@@ -605,7 +606,7 @@ fn test_equity_trs_cashflow_schedule_generation() {
     let trs = TestEquityTrsBuilder::new().tenor_months(12).build();
 
     // Act
-    let flows = trs.dated_cashflows(&market, as_of).unwrap();
+    let flows = trs.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // Assert
     // Net of both legs: one flow per quarterly payment date
@@ -626,7 +627,7 @@ fn test_equity_trs_cashflow_schedule_dates_ordered() {
     let trs = TestEquityTrsBuilder::new().build();
 
     // Act
-    let flows = trs.dated_cashflows(&market, as_of).unwrap();
+    let flows = trs.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // Dates should be non-decreasing (multiple flows on the same date are
     // valid under the signed canonical schedule, e.g. coupon + notional).
@@ -807,7 +808,9 @@ fn weekend_reset_trs() -> finstack_quant_valuations_equity::equity_trs::EquityTo
         .initial_level(90.0)
         .build();
     let mut params = quarterly_act360();
-    params.calendar_id = "nyse".into();
+    params
+        .update(|input| input.calendar_id = Some("nyse".into()))
+        .expect("valid schedule update");
     trs.schedule = TrsScheduleSpec::from_params(d(2024, 11, 15), d(2025, 11, 15), params);
     trs
 }
@@ -867,7 +870,10 @@ fn weekend_reset_reads_the_next_trading_day() {
 #[test]
 fn lagged_payment_counts_from_the_moved_reset() {
     let mut trs = weekend_reset_trs();
-    trs.schedule.params.payment_lag_days = 2;
+    trs.schedule
+        .params
+        .update(|input| input.payment_lag_days = 2)
+        .expect("valid schedule update");
     trs.past_fixings = vec![(d(2025, 2, 18), 99.0)];
     let leg = |as_of| {
         trs.pv_total_return_leg(&zero_rate_market(as_of, 99.0), as_of)
@@ -886,8 +892,14 @@ fn boundaries_sharing_a_reset_date_pay_one_return() {
     let mut trs = weekend_reset_trs();
     trs.schedule.start = d(2025, 1, 10);
     trs.schedule.end = d(2025, 1, 13);
-    trs.schedule.params.frequency = finstack_quant_core::dates::Tenor::daily();
-    trs.schedule.params.payment_lag_days = 1;
+    trs.schedule
+        .params
+        .update(|input| input.frequency = finstack_quant_core::dates::Tenor::daily())
+        .expect("valid schedule update");
+    trs.schedule
+        .params
+        .update(|input| input.payment_lag_days = 1)
+        .expect("valid schedule update");
     trs.initial_level = Some(100.0);
     trs.past_fixings = vec![(d(2025, 1, 13), 101.0)];
     let as_of = d(2025, 1, 13);

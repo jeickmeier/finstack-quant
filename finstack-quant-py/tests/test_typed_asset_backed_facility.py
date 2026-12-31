@@ -86,7 +86,7 @@ def test_builder_exposes_every_field_and_rejects_an_overdrawn_line() -> None:
     assert facility.commitment.amount == 80_000_000.0
     assert facility.drawn.amount == 60_000_000.0
     assert facility.undrawn.amount == 20_000_000.0
-    assert facility.rate == {"fixed": {"rate": 0.06}}
+    assert facility.rate == {"fixed": {"rate": "0.06"}}
     assert facility.commitment_fee_bp == 50.0
     assert facility.closing_date == CLOSE
     assert facility.revolving_end == datetime.date(2026, 1, 15)
@@ -121,7 +121,7 @@ def test_credit_model_setter_takes_the_getters_dict_and_refuses_an_unknown_key()
     with pytest.raises(ValueError, match="missing field `prepayment_spec`"):
         builder.credit_model({})
     with pytest.raises(ValueError, match="unknown field `recovery_spce`"):
-        builder.credit_model({"recovery_spce": {"rate": 0.5, "recovery_lag": 6}})
+        builder.credit_model({"recovery_spce": {"curve": "constant", "rate": 0.5, "lag_months": 6}})
 
 
 def test_amortization_events_pull_the_revolving_end_forward() -> None:

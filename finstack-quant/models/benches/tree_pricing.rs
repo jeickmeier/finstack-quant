@@ -10,7 +10,20 @@
 //! Criterion cases, outside `b.iter`.
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use finstack_quant_cashflows::builder::FloatingRateParams;
+use finstack_quant_cashflows::builder::RateControls;
+
+fn unbounded_rate_controls() -> RateControls {
+    RateControls {
+        spread_bp: rust_decimal::Decimal::ZERO,
+        gearing: rust_decimal::Decimal::ONE,
+        gearing_includes_spread: false,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+    }
+}
+
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_core::math::Compounding;
@@ -562,7 +575,7 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
             base_index_rate: rate,
             base_discount_forward: rate,
             timing_scale: 1.0,
-            params: FloatingRateParams::default(),
+            params: unbounded_rate_controls(),
         })
         .collect();
         let mut valuator = Schedule::new(50, 1.049_520_437_169_981, true);
@@ -614,7 +627,7 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
             base_index_rate: 0.0,
             base_discount_forward: 0.0,
             timing_scale: 1.0,
-            params: FloatingRateParams::default(),
+            params: unbounded_rate_controls(),
         };
         let folded_det = det_tree
             .price_with_node_coupons(

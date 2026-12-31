@@ -1,141 +1,226 @@
-//! Fixed references use an independent 60-digit Decimal ledger with contractual
-//! calendar dates and a weekends-only business day count. Allow binary rounding
-//! of rates and overnight compounding, scaled for the 100-million cases.
+//! Fixed independent Decimal ledger references. The overnight comparisons allow
+//! binary rounding in the compounded model rate before monetary restoration.
 
 use super::*;
-use crate::builder::specs::{FloatingLegCompounding, OvernightIndexConstraintApplication};
-use finstack_quant_core::dates::WEEKENDS_ONLY;
+use crate::builder::{
+    BuildPeriodsParams, FloatingLegCompounding, OvernightIndexConstraintApplication,
+    ScheduleParams, ScheduleParamsInput, build_single_period,
+};
+use finstack_quant_core::dates::{BusinessDayConvention, DayCount, GridMode, StubKind, Tenor};
+use rust_decimal::prelude::ToPrimitive;
+use rust_decimal_macros::dec;
 use time::macros::date;
 
-fn economics() -> FloatingCouponEconomics {
-    FloatingCouponEconomics {
-        cash_fraction: 0.4,
-        pik_fraction: 0.6,
-        rate_params: FloatingRateParams {
-            spread_bp: 100.0,
-            ..Default::default()
-        },
+fn parent(
+    start: Date,
+    end: Date,
+    frequency: Tenor,
+    day_count: DayCount,
+    stub: StubKind,
+) -> SchedulePeriod {
+    let schedule = ScheduleParams::new(ScheduleParamsInput {
+        frequency,
+        day_count,
+        stub,
+        grid: GridMode::Natural,
+        business_day_convention: BusinessDayConvention::Preceding,
+        calendar_id: Some("weekends_only".into()),
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+    })
+    .unwrap();
+    build_single_period(BuildPeriodsParams::from_schedule(
+        &schedule,
+        start,
+        end,
+        None,
+        None,
+        Some(true),
+    ))
+    .unwrap()
+}
+
+fn term() -> FloatingRateSpec {
+    FloatingRateSpec {
+        index_id: "USD-SOFR-3M".into(),
+        forward_curve_id: None,
+        spread_bp: dec!(100),
+        gearing: Decimal::ONE,
+        gearing_includes_spread: false,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+        reset_lag_days: 2,
+        fixing_calendar_id: Some("weekends_only".into()),
+        compounding: FloatingLegCompounding::Simple,
+        overnight_index_constraints: None,
+        overnight_basis: None,
+        index_day_count: None,
     }
 }
 
-#[test]
-fn term_fixing_precedes_and_does_not_capture_accrual_notional() {
-    let coupon = CompiledFloatingCoupon::compile(
-        FloatingCouponPeriod {
-            accrual_start: date!(2025 - 01 - 15),
-            accrual_end: date!(2025 - 04 - 15),
-            payment_date: date!(2025 - 04 - 15),
-            day_count: DayCount::Act360,
-            day_count_context: DayCountContext::default(),
-            accrual_factor: 0.25,
-        },
-        economics(),
-        FloatingRateObservation::Term {
-            reset_date: date!(2025 - 01 - 13),
-        },
-        Vec::new(),
-    )
-    .expect("term coupon compiles");
-    let mut state = FloatingCouponReplayState::default();
-    coupon
-        .observe_term(&mut state, 0.03)
-        .expect("reset fixes the index");
-    assert_eq!(state.notional(), None);
+fn overnight() -> FloatingRateSpec {
+    FloatingRateSpec {
+        index_id: "USD-SOFR".into(),
+        spread_bp: Decimal::ZERO,
+        reset_lag_days: 0,
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+        overnight_index_constraints: Some(OvernightIndexConstraintApplication::Daily),
+        ..term()
+    }
+}
 
-    // Principal has changed from 100 to 108 between reset and accrual
-    // start. The locked rate remains 3%, while the new balance is used.
-    coupon
-        .capture_notional(&mut state, 108.0)
-        .expect("accrual start captures balance");
-    let replayed = coupon.settle(&state).expect("coupon settles");
-    let projected = coupon
-        .settle_index_rate(108.0, 0.03, 0.03, coupon.period().accrual_factor)
-        .expect("deterministic projection settles");
-    assert_eq!(replayed, projected);
-    assert!((replayed.all_in_rate - 0.04).abs() < 1.0e-12);
-    assert!((replayed.total_amount - 1.08).abs() < 1.0e-12);
-    assert!((replayed.cash_amount - 0.432).abs() < 1.0e-12);
-    assert!((replayed.pik_amount - 0.648).abs() < 1.0e-12);
+fn weekly_coupon(rate: FloatingRateSpec) -> CompiledFloatingCoupon {
+    let period = parent(
+        date!(2025 - 01 - 06),
+        date!(2025 - 01 - 13),
+        Tenor::quarterly(),
+        DayCount::Act360,
+        StubKind::ShortBack,
+    );
+    CompiledFloatingCoupon::compile(period, rate, CouponType::Cash, Currency::USD, None).unwrap()
 }
 
 #[test]
-fn adjusted_payment_may_precede_unadjusted_accrual_end() {
-    let coupon = CompiledFloatingCoupon::compile(
-        FloatingCouponPeriod {
-            accrual_start: date!(2024 - 01 - 31),
-            accrual_end: date!(2024 - 03 - 31),
-            payment_date: date!(2024 - 03 - 29),
-            day_count: DayCount::Act360,
-            day_count_context: DayCountContext::default(),
-            accrual_factor: 0.16666666666666666,
-        },
-        economics(),
-        FloatingRateObservation::Term {
-            reset_date: date!(2024 - 01 - 29),
-        },
-        Vec::new(),
-    )
-    .expect("business-day-adjusted payment compiles");
-
-    let mut state = FloatingCouponReplayState::default();
+fn term_fixing_precedes_capture_and_only_clones_share_the_owner() {
+    let period = parent(
+        date!(2025 - 01 - 15),
+        date!(2025 - 04 - 15),
+        Tenor::quarterly(),
+        DayCount::Act360,
+        StubKind::ShortBack,
+    );
+    let compile = || {
+        CompiledFloatingCoupon::compile(
+            period,
+            term(),
+            CouponType::split(dec!(0.4)).unwrap(),
+            Currency::USD,
+            None,
+        )
+        .unwrap()
+    };
+    let coupon = compile();
+    let foreign = compile();
+    let mut state = coupon.new_state();
+    let observation =
+        TermObservation::from_model(&term(), Currency::USD, &period, date!(2025 - 01 - 13), 0.03)
+            .unwrap();
+    assert_eq!(observation.fixing_date, date!(2025 - 01 - 13));
+    let mut wrong = observation.clone();
+    wrong.currency = Currency::EUR;
+    assert!(coupon.observe_term(&mut state, wrong).is_err());
+    assert!(
+        foreign
+            .observe_term(&mut state, observation.clone())
+            .is_err()
+    );
+    assert!(state.get_term_observation().is_none());
     coupon
-        .observe_term(&mut state, 0.03)
-        .expect("term rate fixes");
+        .observe_term(&mut state, observation.clone())
+        .unwrap();
+    assert!(
+        coupon
+            .observe_term(&mut state, observation.clone())
+            .is_err()
+    );
+    assert!(state.get_notional().is_none());
+    assert!(coupon.get_settlement(&state).is_err());
+    let mut copy = state.clone();
+    assert!(
+        coupon
+            .capture_notional(&mut copy, Money::from((0_i64, Currency::EUR)))
+            .is_err()
+    );
+    assert!(
+        coupon
+            .capture_notional(&mut copy, Money::from((-1_i64, Currency::USD)))
+            .is_err()
+    );
     coupon
-        .capture_notional(&mut state, 100.0)
-        .expect("notional is captured");
-    let settled = coupon.settle(&state).expect("coupon settles");
-    assert!((settled.total_amount - 0.6666666666666666).abs() < 1.0e-12);
-    let after_cash_payment = coupon
-        .accrued_amount(&state, date!(2024 - 03 - 30))
-        .expect("PIK remains accrued until its contractual end");
-    assert!((after_cash_payment - 0.6555555555555556).abs() < 1e-12);
+        .capture_notional(&mut copy, Money::from((0_i64, Currency::USD)))
+        .unwrap();
     assert_eq!(
         coupon
-            .accrued_amount(&state, date!(2024 - 03 - 31))
-            .expect("both entitlements settled"),
-        0.0,
+            .get_settlement(&copy)
+            .unwrap()
+            .total_amount
+            .amount_decimal(),
+        Decimal::ZERO
     );
+    let principal = Money::from((108_i64, Currency::USD));
+    assert!(foreign.capture_notional(&mut state, principal).is_err());
+    coupon
+        .clone()
+        .capture_notional(&mut state, principal)
+        .unwrap();
+    assert!(coupon.capture_notional(&mut state, principal).is_err());
+    assert!(foreign.get_settlement(&state).is_err());
+    for _ in 0..2 {
+        let settlement = coupon.get_settlement(&state).unwrap();
+        assert_eq!(settlement.term_observation.as_ref(), Some(&observation));
+        assert_eq!(settlement.all_in_rate, dec!(0.04));
+        assert_eq!(settlement.total_amount.amount_decimal(), dec!(1.08));
+        assert_eq!(settlement.cash_amount.amount_decimal(), dec!(0.432));
+        assert_eq!(settlement.pik_delta.amount_decimal(), dec!(0.648));
+    }
+    assert_eq!(state.get_notional(), Some(principal));
 }
 
 #[test]
-fn overnight_incremental_state_matches_one_shot_coupon_settlement() {
-    let start = date!(2025 - 01 - 06);
+fn adjusted_payment_can_precede_unadjusted_accrual_end() {
+    let period = parent(
+        date!(2024 - 01 - 31),
+        date!(2024 - 03 - 31),
+        Tenor::quarterly(),
+        DayCount::Act360,
+        StubKind::ShortBack,
+    );
+    let coupon = CompiledFloatingCoupon::compile(
+        period,
+        term(),
+        CouponType::split(dec!(0.4)).unwrap(),
+        Currency::USD,
+        None,
+    )
+    .unwrap();
+    let mut state = coupon.new_state();
+    coupon
+        .observe_term(
+            &mut state,
+            TermObservation::from_model(
+                &term(),
+                Currency::USD,
+                &period,
+                date!(2024 - 01 - 29),
+                0.03,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+    coupon
+        .capture_notional(&mut state, Money::from((100_i64, Currency::USD)))
+        .unwrap();
+    let settled = coupon.get_settlement(&state).unwrap();
+    assert_eq!(settled.period.get_payment_date(), date!(2024 - 03 - 29));
+    assert!((settled.total_amount.amount() - 0.6666666666666666).abs() < 1e-12);
+}
+
+#[test]
+fn overnight_progress_is_atomic_independent_and_parent_bound() {
+    let spec = FloatingRateSpec {
+        compounding: FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 },
+        index_floor_bp: Some(dec!(100)),
+        index_cap_bp: Some(dec!(600)),
+        spread_bp: dec!(100),
+        ..overnight()
+    };
+    let coupon = weekly_coupon(spec.clone());
+    let foreign = weekly_coupon(spec);
+    let mut state = coupon.new_state();
     let middle = date!(2025 - 01 - 09);
     let end = date!(2025 - 01 - 13);
-    let observations = OvernightObservationSchedule::compile(
-        start,
-        end,
-        FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 },
-        &WEEKENDS_ONLY,
-    )
-    .expect("overnight observations compile");
-    let constraints = OvernightRateConstraints {
-        application: OvernightIndexConstraintApplication::Daily,
-        index_floor_bp: Some(100.0),
-        index_cap_bp: Some(600.0),
-    };
-    let mut overnight_economics = economics();
-    overnight_economics.rate_params.index_floor_bp = constraints.index_floor_bp;
-    overnight_economics.rate_params.index_cap_bp = constraints.index_cap_bp;
-    let coupon = CompiledFloatingCoupon::compile(
-        FloatingCouponPeriod {
-            accrual_start: start,
-            accrual_end: end,
-            payment_date: end,
-            day_count: DayCount::Act360,
-            day_count_context: DayCountContext::default(),
-            accrual_factor: 0.019444444444444445,
-        },
-        overnight_economics,
-        FloatingRateObservation::Overnight {
-            schedule: observations.clone(),
-            day_count_basis: 360.0,
-            application: constraints.application,
-        },
-        Vec::new(),
-    )
-    .expect("overnight coupon compiles");
     let fixings = std::collections::BTreeMap::from([
         (date!(2025 - 01 - 06), 0.026),
         (date!(2025 - 01 - 07), 0.027),
@@ -143,475 +228,398 @@ fn overnight_incremental_state_matches_one_shot_coupon_settlement() {
         (date!(2025 - 01 - 09), 0.029),
         (date!(2025 - 01 - 10), 0.030),
     ]);
-    let observed = |slice: &OvernightObservationSlice| Ok(fixings[&slice.observation_date]);
-    let one_shot = observations
-        .accumulator(360.0, constraints)
-        .and_then(|mut acc| observations.advance(&mut acc, end, observed))
-        .expect("one-shot replay");
-    let mut state = FloatingCouponReplayState::default();
-    coupon
-        .capture_notional(&mut state, 108.0)
-        .expect("capture notional");
+    let observed = |slice: &OvernightObservationSlice| {
+        Ok((
+            fixings[&slice.observation_date],
+            OvernightRateSource::Observed,
+        ))
+    };
+    assert!(
+        foreign
+            .advance_overnight(&mut state, middle, observed)
+            .is_err()
+    );
+    assert!(foreign.get_overnight_prefix(&state).is_err());
+    assert!(
+        coupon
+            .advance_overnight(&mut state, middle, |slice| {
+                if slice.observation_date == date!(2025 - 01 - 07) {
+                    return Err(Error::Validation("missing fixing".into()));
+                }
+                Ok((0.026, OvernightRateSource::Scenario))
+            })
+            .is_err()
+    );
+    assert_eq!(state.get_accrued_through(), Some(date!(2025 - 01 - 06)));
+    assert_eq!(state.get_overnight_source(), None);
     coupon
         .advance_overnight(&mut state, middle, observed)
-        .expect("first replay segment");
+        .unwrap();
+    let mut copy = state.clone();
+    coupon.advance_overnight(&mut copy, end, observed).unwrap();
+    assert!(coupon.get_settlement(&copy).is_err());
+    assert_eq!(state.get_accrued_through(), Some(middle));
     coupon
-        .advance_overnight(&mut state, end, observed)
-        .expect("second replay segment");
-    let replayed = coupon.settle(&state).expect("coupon settles");
-    let projected = coupon
-        .settle_index_rate(
-            108.0,
-            one_shot.constrained_rate,
-            one_shot.projected_rate,
-            coupon.period().accrual_factor,
-        )
-        .expect("one-shot coupon settles");
-    // Two-day cutoff freezes the Wednesday fixing through the weekend.
-    for settlement in [&replayed, &projected] {
-        assert!((settlement.projected_index_rate - 0.02757682986664506).abs() < 1e-12);
-        assert!((settlement.total_amount - 0.07891134271995462).abs() < 1e-12);
-    }
-    assert!((replayed.projected_index_rate - projected.projected_index_rate).abs() < 1e-12);
-    assert!((replayed.total_amount - projected.total_amount).abs() < 1e-12);
-}
-
-fn weekly_coupon(
-    params: FloatingRateParams,
-    application: OvernightIndexConstraintApplication,
-) -> CompiledFloatingCoupon {
-    CompiledFloatingCoupon::compile(
-        FloatingCouponPeriod {
-            accrual_start: date!(2025 - 01 - 06),
-            accrual_end: date!(2025 - 01 - 13),
-            payment_date: date!(2025 - 01 - 13),
-            day_count: DayCount::Act360,
-            day_count_context: DayCountContext::default(),
-            accrual_factor: 0.019444444444444445,
-        },
-        FloatingCouponEconomics {
-            cash_fraction: 1.0,
-            pik_fraction: 0.0,
-            rate_params: params,
-        },
-        FloatingRateObservation::Overnight {
-            schedule: OvernightObservationSchedule::compile(
-                date!(2025 - 01 - 06),
-                date!(2025 - 01 - 13),
-                FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
-                &WEEKENDS_ONLY,
-            )
-            .expect("observations"),
-            day_count_basis: 360.0,
-            application,
-        },
-        Vec::new(),
-    )
-    .expect("coupon")
+        .capture_notional(&mut state, Money::from((108_i64, Currency::USD)))
+        .unwrap();
+    assert!(coupon.get_settlement(&state).is_err());
+    coupon.advance_overnight(&mut state, end, observed).unwrap();
+    assert!(
+        coupon
+            .advance_overnight(&mut state, middle, observed)
+            .is_err()
+    );
+    let settled = coupon.get_settlement(&state).unwrap();
+    assert_eq!(
+        settled.overnight_source,
+        Some(OvernightRateSource::Observed)
+    );
+    assert!(settled.term_observation.is_none());
+    let raw = coupon
+        .get_overnight_prefix(&state)
+        .unwrap()
+        .get_raw_rate()
+        .unwrap();
+    assert!((raw - 0.02757682986664506).abs() < 1e-12);
+    assert!((settled.total_amount.amount() - 0.07891134271995462).abs() < 1e-12);
 }
 
 #[test]
-fn daily_index_caps_preserve_compound_growth_and_all_in_bounds() {
-    let params = FloatingRateParams {
-        index_cap_bp: Some(500.0),
-        ..Default::default()
-    };
-    let coupon = weekly_coupon(params.clone(), OvernightIndexConstraintApplication::Daily);
-    let mut state = FloatingCouponReplayState::default();
-    coupon
-        .capture_notional(&mut state, 100_000_000.0)
-        .expect("notional");
-    coupon
-        .advance_overnight(&mut state, coupon.period().accrual_end, |_| Ok(0.06))
-        .expect("replay");
-    let settlement = coupon.settle(&state).expect("settlement");
-    assert!((settlement.total_amount - 97256.95033913259).abs() < 1e-7);
-    assert!((settlement.all_in_rate - 0.050017860174411045).abs() < 1e-12);
-    assert!(settlement.all_in_rate > 0.05);
-
-    for (application, all_in_cap, expected_rate) in [
-        (OvernightIndexConstraintApplication::Period, None, 0.05),
-        (
-            OvernightIndexConstraintApplication::Daily,
-            Some(500.0),
-            0.05,
-        ),
+fn daily_index_bounds_preserve_growth_before_final_controls() {
+    use OvernightIndexConstraintApplication::{Daily, Period};
+    for (application, cap, expected) in [
+        (Daily, None, 0.050017860174411045),
+        (Period, None, 0.05),
+        (Daily, Some(dec!(500)), 0.05),
     ] {
-        let coupon = weekly_coupon(
-            FloatingRateParams {
-                all_in_cap_bp: all_in_cap,
-                ..params.clone()
-            },
-            application,
-        );
-        let mut state = FloatingCouponReplayState::default();
+        let coupon = weekly_coupon(FloatingRateSpec {
+            index_cap_bp: Some(dec!(500)),
+            all_in_cap_bp: cap,
+            overnight_index_constraints: Some(application),
+            ..overnight()
+        });
+        let mut state = coupon.new_state();
         coupon
-            .capture_notional(&mut state, 100.0)
-            .expect("notional");
+            .capture_notional(&mut state, Money::from((100_000_000_i64, Currency::USD)))
+            .unwrap();
         coupon
-            .advance_overnight(&mut state, coupon.period().accrual_end, |_| Ok(0.06))
-            .expect("replay");
-        assert!(
-            (coupon.settle(&state).expect("settlement").all_in_rate - expected_rate).abs() < 1e-12
-        );
+            .advance_overnight(&mut state, date!(2025 - 01 - 13), |_| {
+                Ok((0.06, OvernightRateSource::Scenario))
+            })
+            .unwrap();
+        let settlement = coupon.get_settlement(&state).unwrap();
+        assert!((settlement.all_in_rate.to_f64().unwrap() - expected).abs() < 1e-12);
+        if application == Daily && cap.is_none() {
+            assert!((settlement.total_amount.amount() - 97256.95033913259).abs() < 1e-7);
+        }
     }
 }
 
 #[test]
-fn negative_daily_index_floor_and_all_in_floor_remain_distinct() {
-    let coupon = weekly_coupon(
-        FloatingRateParams {
-            index_floor_bp: Some(-100.0),
-            ..Default::default()
-        },
-        OvernightIndexConstraintApplication::Daily,
-    );
-    let mut state = FloatingCouponReplayState::default();
-    coupon
-        .capture_notional(&mut state, 100.0)
-        .expect("notional");
-    coupon
-        .advance_overnight(&mut state, coupon.period().accrual_end, |_| Ok(-0.02))
-        .expect("replay");
-    let settlement = coupon.settle(&state).expect("settlement");
-    assert!((settlement.total_amount - (-0.019443055602708415)).abs() < 1e-12);
-    assert!((settlement.all_in_rate - (-0.009999285738535757)).abs() < 1e-12);
-    let coupon = weekly_coupon(
-        FloatingRateParams {
-            index_floor_bp: Some(-100.0),
-            all_in_floor_bp: Some(0.0),
-            ..Default::default()
-        },
-        OvernightIndexConstraintApplication::Daily,
-    );
-    let mut state = FloatingCouponReplayState::default();
-    coupon
-        .capture_notional(&mut state, 100.0)
-        .expect("notional");
-    coupon
-        .advance_overnight(&mut state, coupon.period().accrual_end, |_| Ok(-0.02))
-        .expect("replay");
-    assert_eq!(coupon.settle(&state).expect("settlement").total_amount, 0.0);
-}
-
-#[test]
-fn unfinished_overnight_coupons_cannot_settle() {
-    let coupon = weekly_coupon(
-        FloatingRateParams {
-            spread_bp: 100.0,
-            ..Default::default()
-        },
-        OvernightIndexConstraintApplication::Daily,
-    );
-    let mut state = FloatingCouponReplayState::default();
-    coupon
-        .capture_notional(&mut state, 100.0)
-        .expect("notional");
-    assert!(coupon.settle(&state).is_err());
-    coupon
-        .advance_overnight(&mut state, date!(2025 - 01 - 07), |_| Ok(0.03))
-        .expect("partial replay");
-    assert!(coupon.settle(&state).is_err());
-    coupon
-        .advance_overnight(&mut state, coupon.period().accrual_end, |_| Ok(0.03))
-        .expect("full replay");
-    assert!(
-        (coupon.settle(&state).expect("settlement").total_amount - 0.07779027905098862).abs()
-            < 1e-12
-    );
-}
-
-#[test]
-fn overnight_accrued_interest_rejects_stale_and_future_replay_state() {
-    let coupon = weekly_coupon(
-        Default::default(),
-        OvernightIndexConstraintApplication::Daily,
-    );
-    let mut state = FloatingCouponReplayState::default();
-    coupon
-        .capture_notional(&mut state, 100.0)
-        .expect("notional");
-    coupon
-        .advance_overnight(&mut state, date!(2025 - 01 - 08), |_| Ok(0.03))
-        .expect("partial replay");
-    assert!(
-        coupon
-            .accrued_amount(&state, date!(2025 - 01 - 07))
-            .is_err()
-    );
-    assert!(
-        coupon
-            .accrued_amount(&state, date!(2025 - 01 - 09))
-            .is_err()
-    );
-    assert!(
-        (coupon
-            .accrued_amount(&state, date!(2025 - 01 - 08))
-            .expect("two fixings")
-            - 0.016667361111111112)
-            .abs()
-            < 1e-12
-    );
-}
-
-#[test]
-fn inconsistent_accrual_is_rejected() {
-    let coupon = weekly_coupon(
-        FloatingRateParams::default(),
-        OvernightIndexConstraintApplication::Daily,
-    );
-    let mut period = coupon.period();
-    period.accrual_factor = 0.03888888888888889; // invalid fortnight for a weekly coupon
-    assert!(
-        CompiledFloatingCoupon::compile(
-            period,
-            coupon.economics().clone(),
-            coupon.observation().clone(),
-            Vec::new(),
-        )
-        .is_err()
-    );
-}
-
-#[test]
-fn duplicate_fixing_and_notional_errors_preserve_locked_state() {
-    let coupon = CompiledFloatingCoupon::compile(
-        FloatingCouponPeriod {
-            accrual_start: date!(2025 - 01 - 06),
-            accrual_end: date!(2025 - 01 - 13),
-            payment_date: date!(2025 - 01 - 13),
-            day_count: DayCount::Act360,
-            day_count_context: DayCountContext::default(),
-            accrual_factor: 0.019444444444444445,
-        },
-        economics(),
-        FloatingRateObservation::Term {
-            reset_date: date!(2025 - 01 - 06),
-        },
-        Vec::new(),
+fn negative_cash_is_allowed_but_negative_capitalization_is_rejected() {
+    let spec = FloatingRateSpec {
+        index_floor_bp: Some(dec!(-100)),
+        ..overnight()
+    };
+    let cash = weekly_coupon(spec.clone());
+    let pik = CompiledFloatingCoupon::compile(
+        *cash.get_period(),
+        spec.clone(),
+        CouponType::Pik,
+        Currency::USD,
+        None,
     )
-    .expect("coupon");
-    let mut state = FloatingCouponReplayState::default();
-    coupon.observe_term(&mut state, 0.03).expect("fixing");
-    coupon
-        .capture_notional(&mut state, 100.0)
-        .expect("notional");
-    let before = coupon.settle(&state).expect("settlement");
-    assert!((before.total_amount - 0.07777777777777778).abs() < 1e-12);
-    assert!(coupon.observe_term(&mut state, 0.09).is_err());
-    assert!(coupon.capture_notional(&mut state, 200.0).is_err());
-    assert_eq!(coupon.settle(&state).expect("settlement"), before);
-    assert_eq!(state.term_index_rate(), Some(0.03));
-    assert_eq!(state.notional(), Some(100.0));
-}
-
-#[test]
-fn act365l_balance_segment_uses_its_stored_contractual_denominator() {
-    let period = FloatingCouponPeriod {
-        accrual_start: date!(2023 - 12 - 01),
-        accrual_end: date!(2023 - 12 - 15),
-        payment_date: date!(2024 - 03 - 01),
-        day_count: DayCount::Act365L,
-        day_count_context: DayCountContext {
-            frequency: Some(finstack_quant_core::dates::Tenor::quarterly()),
-            ..Default::default()
-        },
-        // The original coupon ends in leap year 2024, although this
-        // balance segment ends before the year boundary.
-        accrual_factor: 0.03825136612021858,
-    };
-    let economics = FloatingCouponEconomics {
-        cash_fraction: 1.0,
-        pik_fraction: 0.0,
-        rate_params: Default::default(),
-    };
-    let observation = FloatingRateObservation::Term {
-        reset_date: period.accrual_start,
-    };
-    let coupon =
-        CompiledFloatingCoupon::compile(period, economics.clone(), observation.clone(), Vec::new())
-            .expect("stored contractual leap denominator");
-    let mut state = FloatingCouponReplayState::default();
-    coupon.observe_term(&mut state, 0.05).expect("fixing");
-    coupon
-        .capture_notional(&mut state, 100.0)
-        .expect("notional");
-    assert!(
-        (coupon
-            .accrued_amount(&state, date!(2023 - 12 - 08))
-            .expect("partial accrual")
-            - 0.09562841530054644)
-            .abs()
-            < 1e-12
-    );
-    let mut invalid_period = period;
-    invalid_period.accrual_factor = 0.038461538461538464;
-    assert!(
-        CompiledFloatingCoupon::compile(invalid_period, economics, observation, Vec::new(),)
-            .is_err()
-    );
-}
-
-#[test]
-fn act365l_accrued_interest_keeps_the_full_coupon_leap_denominator() {
-    use finstack_quant_core::dates::Tenor;
-    for (start, end, cutoff, frequency, accrual_factor, expected) in [
-        (
-            date!(2023 - 03 - 01),
-            date!(2024 - 03 - 01),
-            date!(2023 - 04 - 01),
-            Tenor::annual(),
-            1.0,
-            423497.2677595628,
-        ),
-        (
-            date!(2023 - 12 - 01),
-            date!(2024 - 03 - 01),
-            date!(2023 - 12 - 15),
-            Tenor::quarterly(),
-            0.24863387978142076,
-            191256.8306010929,
-        ),
-    ] {
-        let context = DayCountContext {
-            frequency: Some(frequency),
-            coupon_period: Some((start, end)),
-            ..Default::default()
-        };
-        let coupon = CompiledFloatingCoupon::compile(
-            FloatingCouponPeriod {
-                accrual_start: start,
-                accrual_end: end,
-                payment_date: end,
-                day_count: DayCount::Act365L,
-                day_count_context: context,
-                accrual_factor,
-            },
-            FloatingCouponEconomics {
-                cash_fraction: 1.0,
-                pik_fraction: 0.0,
-                rate_params: Default::default(),
-            },
-            FloatingRateObservation::Term { reset_date: start },
-            Vec::new(),
-        )
-        .expect("coupon");
-        let mut state = FloatingCouponReplayState::default();
-        coupon.observe_term(&mut state, 0.05).expect("fixing");
+    .unwrap();
+    let bounded = weekly_coupon(FloatingRateSpec {
+        all_in_floor_bp: Some(Decimal::ZERO),
+        ..spec
+    });
+    let settle = |coupon: &CompiledFloatingCoupon| {
+        let mut state = coupon.new_state();
         coupon
-            .capture_notional(&mut state, 100_000_000.0)
-            .expect("notional");
-
-        assert!(
-            (coupon
-                .accrued_amount(&state, cutoff)
-                .expect("partial accrual")
-                - expected)
-                .abs()
-                < 1e-7
-        );
-    }
-}
-
-#[test]
-fn long_stub_replay_uses_each_explicit_nominal_denominator() {
-    let start = date!(2025 - 01 - 15);
-    let mid = date!(2025 - 07 - 15);
-    let end = date!(2025 - 10 - 15);
-    let coupon = CompiledFloatingCoupon::compile(
-        FloatingCouponPeriod {
-            accrual_start: start,
-            accrual_end: end,
-            payment_date: end,
-            day_count: DayCount::ActActIsma,
-            day_count_context: DayCountContext {
-                frequency: Some(finstack_quant_core::dates::Tenor::semi_annual()),
-                ..Default::default()
-            },
-            accrual_factor: 0.75,
-        },
-        FloatingCouponEconomics {
-            cash_fraction: 1.0,
-            pik_fraction: 0.0,
-            rate_params: Default::default(),
-        },
-        FloatingRateObservation::Term { reset_date: start },
-        vec![start, mid, date!(2026 - 01 - 15)],
-    )
-    .expect("explicit ICMA grid");
-    let mut incomplete = coupon.period();
-    incomplete.day_count_context.coupon_period = Some((start, mid));
-    assert!(
-        CompiledFloatingCoupon::compile(
-            incomplete,
-            coupon.economics().clone(),
-            coupon.observation().clone(),
-            Vec::new(),
-        )
-        .is_err()
+            .capture_notional(&mut state, Money::from((100_i64, Currency::USD)))
+            .unwrap();
+        coupon
+            .advance_overnight(&mut state, date!(2025 - 01 - 13), |_| {
+                Ok((-0.02, OvernightRateSource::Projected))
+            })
+            .unwrap();
+        coupon.get_settlement(&state)
+    };
+    let result = settle(&cash).unwrap();
+    assert!((result.total_amount.amount() - (-0.019443055602708415)).abs() < 1e-12);
+    assert!((result.all_in_rate.to_f64().unwrap() - (-0.009999285738535757)).abs() < 1e-12);
+    assert!(settle(&pik).is_err());
+    assert_eq!(
+        settle(&bounded).unwrap().total_amount.amount_decimal(),
+        Decimal::ZERO
     );
-    let mut state = FloatingCouponReplayState::default();
-    coupon.observe_term(&mut state, 0.1).expect("rate");
-    coupon
-        .capture_notional(&mut state, 1_000.)
-        .expect("notional");
-    for (date, expected) in [(mid, 50.0), (date!(2025 - 09 - 15), 66.84782608695652)] {
-        let accrued = coupon
-            .accrued_amount(&state, date)
-            .expect("partial accrual");
-        assert!((accrued - expected).abs() < 1e-12);
-    }
 }
 
 #[test]
-fn accrued_interest_retains_frequency_reference_period_and_calendar() {
-    use finstack_quant_core::dates::Tenor;
+fn original_parent_prefix_retains_frequency_calendar_and_reference_dates() {
     let start = date!(2024 - 03 - 01);
     let end = date!(2024 - 06 - 01);
     let cutoff = date!(2024 - 04 - 01);
-    let context = DayCountContext {
-        calendar: Some(&WEEKENDS_ONLY),
-        frequency: Some(Tenor::quarterly()),
-        coupon_period: Some((start, end)),
-        ..Default::default()
-    };
-    // The quarter contains 92 calendar or 66 business days. At Apr 1,
-    // 31 calendar or 21 business days have elapsed.
-    for (day_count, accrual_factor, expected) in [
+    for (basis, fraction, expected) in [
         (DayCount::Act365L, 0.25136612021857924, 423497.2677595628),
         (DayCount::ActActIsma, 0.25, 421195.652173913),
         (DayCount::Bus252, 0.2619047619047619, 416666.6666666667),
     ] {
-        let coupon = CompiledFloatingCoupon::compile(
-            FloatingCouponPeriod {
-                accrual_start: start,
-                accrual_end: end,
-                payment_date: end,
-                day_count,
-                day_count_context: context,
-                accrual_factor,
-            },
-            FloatingCouponEconomics {
-                cash_fraction: 1.0,
-                pik_fraction: 0.0,
-                rate_params: Default::default(),
-            },
-            FloatingRateObservation::Term { reset_date: start },
-            Vec::new(),
-        )
-        .expect("coupon");
-        let mut state = FloatingCouponReplayState::default();
-        coupon.observe_term(&mut state, 0.05).expect("fixing");
-        coupon
-            .capture_notional(&mut state, 100_000_000.0)
-            .expect("notional");
+        let period = parent(start, end, Tenor::quarterly(), basis, StubKind::ShortBack);
+        let coupon =
+            CompiledFloatingCoupon::compile(period, term(), CouponType::Cash, Currency::USD, None)
+                .unwrap();
+        assert!((coupon.get_period().get_accrual_year_fraction() - fraction).abs() < 1e-12);
+        let prefix = coupon.get_period().slice(start, cutoff).unwrap();
         assert!(
-            (coupon
-                .accrued_amount(&state, cutoff)
-                .expect("partial accrual")
-                - expected)
-                .abs()
-                < 1e-7
+            CompiledFloatingCoupon::compile(prefix, term(), CouponType::Cash, Currency::USD, None)
+                .is_err()
         );
+        let (total, _, _) = coupon_amount(
+            Money::from((100_000_000_i64, Currency::USD)),
+            dec!(0.05),
+            &prefix,
+            CouponType::Cash,
+        )
+        .unwrap();
+        assert!((total.amount() - expected).abs() < 1e-7);
     }
+}
+
+#[test]
+fn long_stub_uses_each_explicit_nominal_denominator() {
+    let start = date!(2025 - 01 - 15);
+    let period = parent(
+        start,
+        date!(2025 - 10 - 15),
+        Tenor::semi_annual(),
+        DayCount::ActActIsma,
+        StubKind::LongBack,
+    );
+    let coupon =
+        CompiledFloatingCoupon::compile(period, term(), CouponType::Cash, Currency::USD, None)
+            .unwrap();
+    for (day, expected) in [
+        (date!(2025 - 07 - 15), 50.),
+        (date!(2025 - 09 - 15), 66.84782608695652),
+    ] {
+        let prefix = coupon.get_period().slice(start, day).unwrap();
+        let (total, _, _) = coupon_amount(
+            Money::from((1000_i64, Currency::USD)),
+            dec!(0.1),
+            &prefix,
+            CouponType::Cash,
+        )
+        .unwrap();
+        assert!((total.amount() - expected).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn known_zero_weekend_accrual_still_requires_an_observation() {
+    // The payment on Friday precedes both weekend boundaries on a
+    // weekends-only calendar. No business day contributes to this parent.
+    let period = parent(
+        date!(2025 - 01 - 11),
+        date!(2025 - 01 - 12),
+        Tenor::quarterly(),
+        DayCount::Bus252,
+        StubKind::ShortBack,
+    );
+    assert_eq!(period.get_payment_date(), date!(2025 - 01 - 10));
+    assert_eq!(period.get_accrual_year_fraction(), 0.);
+    let coupon =
+        CompiledFloatingCoupon::compile(period, term(), CouponType::Cash, Currency::USD, None)
+            .unwrap();
+    let mut state = coupon.new_state();
+    coupon
+        .capture_notional(&mut state, Money::from((108_i64, Currency::USD)))
+        .unwrap();
+    assert!(coupon.get_settlement(&state).is_err());
+    let obs =
+        TermObservation::from_model(&term(), Currency::USD, &period, date!(2025 - 01 - 10), 0.03)
+            .unwrap();
+    coupon.observe_term(&mut state, obs).unwrap();
+    let settled = coupon.get_settlement(&state).unwrap();
+    assert_eq!(settled.all_in_rate, dec!(0.04));
+    assert_eq!(settled.total_amount, Money::zero(Currency::USD));
+}
+
+#[test]
+fn decimal_admission_and_amount_overflow_preserve_the_capture() {
+    let period = parent(
+        date!(2025 - 01 - 10),
+        date!(2025 - 01 - 12),
+        Tenor::quarterly(),
+        DayCount::Act360,
+        StubKind::ShortBack,
+    );
+    assert_eq!(period.get_payment_date(), period.get_accrual_start());
+    let coupon =
+        CompiledFloatingCoupon::compile(period, term(), CouponType::Cash, Currency::USD, None)
+            .unwrap();
+    let mut state = coupon.new_state();
+    let stock = Money::from_decimal(Decimal::MAX, Currency::USD);
+    coupon.capture_notional(&mut state, stock).unwrap();
+    let as_of = date!(2025 - 01 - 10);
+    for rate in [1e-80, 1e80, f64::NAN] {
+        assert!(TermObservation::from_model(&term(), Currency::USD, &period, as_of, rate).is_err());
+    }
+    let obs = TermObservation::from_model(&term(), Currency::USD, &period, as_of, 300.).unwrap();
+    coupon.observe_term(&mut state, obs.clone()).unwrap();
+    assert!(coupon.get_settlement(&state).is_err());
+    assert_eq!(state.get_notional(), Some(stock));
+    assert_eq!(state.get_term_observation(), Some(&obs));
+}
+
+#[test]
+fn published_term_replay_agrees_exactly_with_builder_cash_and_principal_rows() {
+    use crate::builder::{
+        AmortizationSpec, CashFlowSchedule, FloatingCouponSpec, PrincipalExchange,
+    };
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_core::market_data::{
+        context::MarketContext,
+        scalars::{ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation},
+    };
+    let start = date!(2025 - 01 - 15);
+    let end = date!(2025 - 04 - 15);
+    let market = MarketContext::new().insert_series(
+        ScalarTimeSeries::new(
+            "FIXING:USD-SOFR-3M",
+            vec![(date!(2025 - 01 - 13), 0.03)],
+            Some(Currency::USD),
+            SeriesInterpolation::Step,
+            SeriesExtrapolation::Error,
+        )
+        .unwrap(),
+    );
+    let schedule = ScheduleParams::new(ScheduleParamsInput {
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        stub: StubKind::None,
+        grid: GridMode::Natural,
+        calendar_id: Some("weekends_only".into()),
+        business_day_convention: BusinessDayConvention::Unadjusted,
+        payment_lag_days: 2,
+        adjust_accrual_dates: false,
+    })
+    .unwrap();
+    let period = build_single_period(BuildPeriodsParams::from_schedule(
+        &schedule,
+        start,
+        end,
+        None,
+        None,
+        Some(true),
+    ))
+    .unwrap();
+    let principal = Money::from((108_i64, Currency::USD));
+    let kind = CouponType::split(dec!(0.4)).unwrap();
+    let mut builder = CashFlowSchedule::builder();
+    let _ = builder
+        .principal(principal, start, start, end)
+        .unwrap()
+        .principal_exchange(PrincipalExchange::InitialAndFinal)
+        .unwrap()
+        .amortization(AmortizationSpec::None)
+        .unwrap()
+        .floating_cf(FloatingCouponSpec {
+            rate_spec: term(),
+            coupon_type: kind,
+            schedule,
+        })
+        .unwrap();
+    let generated = builder.build(Some(&market), Some(start)).unwrap();
+    let coupon =
+        CompiledFloatingCoupon::compile(period, term(), kind, Currency::USD, None).unwrap();
+    let mut state = coupon.new_state();
+    let observation =
+        TermObservation::resolve(&term(), Currency::USD, &period, start, &market).unwrap();
+    assert!(observation.published);
+    assert!(observation.source.is_none());
+    coupon.observe_term(&mut state, observation).unwrap();
+    coupon.capture_notional(&mut state, principal).unwrap();
+    let result = coupon.get_settlement(&state).unwrap();
+    let cash = generated
+        .get_flows()
+        .iter()
+        .find(|f| f.get_kind() == CFKind::Floating)
+        .unwrap();
+    let pik = generated
+        .get_flows()
+        .iter()
+        .find(|f| f.get_kind() == CFKind::Pik)
+        .unwrap();
+    let owners = generated.get_coupon_parent_indices().unwrap();
+    let owned: Vec<_> = generated
+        .get_flows()
+        .iter()
+        .zip(owners)
+        .filter_map(|(flow, parent)| parent.map(|index| (flow.get_kind(), index)))
+        .collect();
+    assert_eq!(owned, [(CFKind::Pik, 0), (CFKind::Floating, 0)]);
+    assert_eq!(cash.get_date(), date!(2025 - 04 - 17));
+    assert_eq!(pik.get_balance_date(), Some(end));
+    assert_eq!(result.cash_amount.amount_decimal(), dec!(0.432));
+    assert_eq!(result.pik_delta.amount_decimal(), dec!(0.648));
+    assert_eq!(cash.get_amount(), result.cash_amount);
+    assert_eq!(pik.get_amount(), Money::zero(Currency::USD));
+    assert_eq!(pik.get_principal_delta(), Some(result.pik_delta));
+}
+
+#[test]
+fn term_replay_uses_the_products_publication_adjustment_without_moving_accrual() {
+    // January 1 is a SOFR holiday. The FRN's zero-lag observation is
+    // adjusted to January 2. Its deposit begins two business days later.
+    let start = date!(2025 - 01 - 01);
+    let period = parent(
+        start,
+        date!(2025 - 04 - 01),
+        Tenor::quarterly(),
+        DayCount::Act360,
+        StubKind::ShortBack,
+    );
+    let spec = FloatingRateSpec {
+        reset_lag_days: 0,
+        fixing_calendar_id: Some("sofr".into()),
+        ..term()
+    };
+    assert!(
+        CompiledFloatingCoupon::compile(
+            period,
+            spec.clone(),
+            CouponType::Cash,
+            Currency::USD,
+            None
+        )
+        .is_err()
+    );
+    let convention = spec.get_term_market_convention().unwrap();
+    let coupon =
+        CompiledFloatingCoupon::compile(period, spec, CouponType::Cash, Currency::USD, convention)
+            .unwrap();
+    let observation = coupon
+        .get_model_observation(date!(2025 - 01 - 02), 0.04)
+        .unwrap();
+    assert_eq!(observation.fixing_date, date!(2025 - 01 - 02));
+    assert_eq!(observation.start, date!(2025 - 01 - 06));
+    assert_eq!(coupon.get_period().get_accrual_start(), start);
+    let mut state = coupon.new_state();
+    let mut wrong = observation.clone();
+    wrong.fixing_date = start;
+    assert!(coupon.observe_term(&mut state, wrong).is_err());
+    coupon.observe_term(&mut state, observation).unwrap();
+    coupon
+        .capture_notional(&mut state, Money::from((100_i64, Currency::USD)))
+        .unwrap();
+    assert_eq!(
+        coupon
+            .get_settlement(&state)
+            .unwrap()
+            .total_amount
+            .amount_decimal(),
+        dec!(1.25)
+    );
 }

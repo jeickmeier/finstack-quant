@@ -144,13 +144,16 @@ fn test_envelope_from_str() {
                     "fixed": {
                         "coupon_type": "cash",
                         "rate": "0.05",
-                        "frequency": { "count": 6, "unit": "months" },
-                        "day_count": "30_360",
-                        "business_day_convention": "following",
-                        "calendar_id": "weekends_only",
-                        "stub": "none",
-                        "end_of_month": false,
-                        "payment_lag_days": 0
+                        "schedule": {
+                          "frequency": { "count": 6, "unit": "months" },
+                          "day_count": "30_360",
+                          "business_day_convention": "following",
+                          "calendar_id": "weekends_only",
+                          "stub": "none",
+                          "grid": "natural",
+                          "payment_lag_days": 0,
+                          "adjust_accrual_dates": false
+                        }
                     }
                 },
                 "quote_compounding": {"periodic": 2},
@@ -259,13 +262,16 @@ fn test_unknown_fields_rejected() {
                     "fixed": {
                         "coupon_type": "cash",
                         "rate": "0.05",
-                        "frequency": { "count": 6, "unit": "months" },
-                        "day_count": "30_360",
-                        "business_day_convention": "following",
-                        "calendar_id": "weekends_only",
-                        "stub": "none",
-                        "end_of_month": false,
-                        "payment_lag_days": 0
+                        "schedule": {
+                          "frequency": { "count": 6, "unit": "months" },
+                          "day_count": "30_360",
+                          "business_day_convention": "following",
+                          "calendar_id": "weekends_only",
+                          "stub": "none",
+                          "grid": "natural",
+                          "payment_lag_days": 0,
+                          "adjust_accrual_dates": false
+                        }
                     }
                 },
                 "quote_compounding": {"periodic": 2},
@@ -299,13 +305,16 @@ fn test_unsupported_schema_version() {
                     "fixed": {
                         "coupon_type": "cash",
                         "rate": "0.05",
-                        "frequency": { "count": 6, "unit": "months" },
-                        "day_count": "30_360",
-                        "business_day_convention": "following",
-                        "calendar_id": "weekends_only",
-                        "stub": "none",
-                        "end_of_month": false,
-                        "payment_lag_days": 0
+                        "schedule": {
+                          "frequency": { "count": 6, "unit": "months" },
+                          "day_count": "30_360",
+                          "business_day_convention": "following",
+                          "calendar_id": "weekends_only",
+                          "stub": "none",
+                          "grid": "natural",
+                          "payment_lag_days": 0,
+                          "adjust_accrual_dates": false
+                        }
                     }
                 },
                 "quote_compounding": {"periodic": 2},
@@ -891,13 +900,16 @@ fn test_loader_accepts_normal_sized_input() {
                     "fixed": {
                         "coupon_type": "cash",
                         "rate": "0.05",
-                        "frequency": { "count": 6, "unit": "months" },
-                        "day_count": "30_360",
-                        "business_day_convention": "following",
-                        "calendar_id": "weekends_only",
-                        "stub": "none",
-                        "end_of_month": false,
-                        "payment_lag_days": 0
+                        "schedule": {
+                          "frequency": { "count": 6, "unit": "months" },
+                          "day_count": "30_360",
+                          "business_day_convention": "following",
+                          "calendar_id": "weekends_only",
+                          "stub": "none",
+                          "grid": "natural",
+                          "payment_lag_days": 0,
+                          "adjust_accrual_dates": false
+                        }
                     }
                 },
                 "quote_compounding": {"periodic": 2},

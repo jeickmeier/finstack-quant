@@ -103,7 +103,7 @@ def test_typed_specs_validate_their_inputs() -> None:
     [
         ("prepayment_spec", PrepaymentModelSpec.constant_cpr(0.10)),
         ("default_spec", DefaultModelSpec.constant_cdr(0.02)),
-        ("recovery_spec", RecoveryModelSpec(0.4, 12)),
+        ("recovery_spec", RecoveryModelSpec.constant(0.4, 12)),
     ],
 )
 def test_credit_model_setters_accept_wrappers_and_wire_values(
@@ -196,7 +196,7 @@ def test_typed_specs_are_accepted_by_pool_asset_and_the_deal_prices() -> None:
         .detach_pct(100.0)
         .seniority("senior")
         .balance(usd(8_400_000.0))
-        .coupon({"fixed": {"rate": 0.05}})
+        .coupon({"fixed": {"rate": "0.05"}})
         .maturity(MATURITY)
         .build(),
         Tranche
@@ -206,7 +206,7 @@ def test_typed_specs_are_accepted_by_pool_asset_and_the_deal_prices() -> None:
         .detach_pct(30.0)
         .seniority("equity")
         .balance(usd(3_600_000.0))
-        .coupon({"fixed": {"rate": 0.0}})
+        .coupon({"fixed": {"rate": "0"}})
         .maturity(MATURITY)
         .build(),
     ])
@@ -226,7 +226,7 @@ def test_typed_specs_are_accepted_by_pool_asset_and_the_deal_prices() -> None:
         .discount_curve_id("USD-OIS")
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.20))
         .default_spec(DefaultModelSpec.constant_cdr(0.0))
-        .recovery_spec(RecoveryModelSpec(0.5, 0))
+        .recovery_spec(RecoveryModelSpec.constant(0.5, 0))
         .build()
     )
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", CLOSE, 0.04, "act_365f"))
@@ -260,7 +260,7 @@ def test_typed_facility_terms_are_accepted_by_the_facility_builder() -> None:
         .discount_curve_id("USD-OIS")
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.0))
         .default_spec(DefaultModelSpec.constant_cdr(0.0))
-        .recovery_spec(RecoveryModelSpec(0.5, 0))
+        .recovery_spec(RecoveryModelSpec.constant(0.5, 0))
         .build()
     )
     assert [event.kind for event in facility.amortization_events] == ["cumulative_loss", "excess_spread"]

@@ -63,8 +63,8 @@ pub struct TrancheMetrics {
     /// `original_balance`, so a price on original face is
     /// `clean_price_pct * factor`.
     pub factor: f64,
-    /// Weighted-average life (years).
-    pub wal: f64,
+    /// ACT/365F years to payment weighted by retired par, absent without qualifying repayments.
+    pub wal: Option<f64>,
     /// Decimal yield reproducing the `target_price_pct` dirty settlement
     /// value, compounded at the note's coupon frequency with time in the
     /// note's day count (a par note yields its coupon); `None` for an
@@ -149,7 +149,7 @@ impl TrancheMetrics {
                 ),
                 TableColumn::new("accrued", TableColumnData::Float64(vec![self.accrued])),
                 TableColumn::new("factor", TableColumnData::Float64(vec![self.factor])),
-                TableColumn::new("wal", TableColumnData::Float64(vec![self.wal])),
+                TableColumn::new("wal", TableColumnData::NullableFloat64(vec![self.wal])),
                 TableColumn::new("ytm", TableColumnData::NullableFloat64(vec![self.ytm])),
                 TableColumn::new(
                     "z_spread_bp",
@@ -281,12 +281,8 @@ fn truncate_at_call(
             .copied()
             .collect()
     };
-    let sum = |dated: &[(Date, Money)]| -> Result<Money> {
-        dated
-            .iter()
-            .try_fold(Money::from((0_i64, currency)), |acc, (_, amount)| {
-                acc.checked_add(*amount)
-            })
+    let sum = |dated: &[(Date, Money)]| {
+        finstack_quant_cashflows::aggregation::cash_total(dated, currency)
     };
     let mut out = flows.clone();
     out.cashflows = before(&flows.cashflows);
@@ -308,6 +304,20 @@ fn truncate_at_call(
     out.interest_flows.push((call_date, interest));
     out.principal_flows = before(&flows.principal_flows);
     out.principal_flows.push((call_date, principal));
+    // A premium or discount affects the call cash, never the outstanding
+    // par retired by the call.
+    out.detailed_flows.push(
+        finstack_quant_core::cashflow::CashFlowParams::new(
+            call_date,
+            None,
+            principal,
+            finstack_quant_core::cashflow::CFKind::Notional,
+            0.0,
+            None,
+        )
+        .with_principal(period.opening_balance.checked_neg(), call_date)
+        .build()?,
+    );
     out.pik_flows = before(&flows.pik_flows);
     out.deferred_flows = before(&flows.deferred_flows);
     out.writedown_flows = before(&flows.writedown_flows);
@@ -531,7 +541,7 @@ pub fn tranche_metrics(
             )?;
             // The discount margin is the z-spread of a floater's projected flows.
             let dm = matches!(tranche.coupon, RateSpec::Floating(_)).then_some(z_spread);
-            (Some(wal), Some(z_spread), dm)
+            (wal, Some(z_spread), dm)
         }
     };
 
@@ -630,7 +640,7 @@ mod currency_stamp_tests {
             dirty_price_pct: Some(100.0),
             accrued: 0.0,
             factor: 1.0,
-            wal: 3.0,
+            wal: Some(3.0),
             ytm: None,
             z_spread_bp: 0.0,
             cs01: -1.0,
@@ -689,7 +699,7 @@ mod currency_stamp_tests {
             dirty_price_pct: Some(100.0),
             accrued: 0.0,
             factor: 1.0,
-            wal: 3.0,
+            wal: Some(3.0),
             ytm: None,
             z_spread_bp: 0.0,
             cs01: -1.0,

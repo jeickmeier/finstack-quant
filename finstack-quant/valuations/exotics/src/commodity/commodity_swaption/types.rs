@@ -247,7 +247,7 @@ impl CommoditySwaption {
         Ok(self
             .swap_periods()?
             .into_iter()
-            .map(|period| period.payment_date)
+            .map(|period| period.get_payment_date())
             .collect())
     }
 
@@ -317,18 +317,18 @@ impl CommoditySwaption {
         let mut weighted_fwd = 0.0;
         let mut weight_total = 0.0;
         for period in &periods {
-            let include_end = period.accrual_end == self.underlying_maturity;
+            let include_end = period.get_accrual_end() == self.underlying_maturity;
             let fwd = crate::commodity::averaging::business_day_average_price(
                 get_price,
                 &is_business_day,
-                period.accrual_start,
-                period.accrual_end,
+                period.get_accrual_start(),
+                period.get_accrual_end(),
                 include_end,
             )?;
 
             // Annuity weight DF_i — identical to the per-period term
             // accumulated in `annuity()`.
-            let weight = disc.df_between_dates(as_of, period.payment_date)?;
+            let weight = disc.df_between_dates(as_of, period.get_payment_date())?;
 
             sum_fwd += fwd;
             weighted_fwd += fwd * weight;
@@ -577,7 +577,4 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Commo
     }
 }
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    CommoditySwaption,
-    finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySwaption {}

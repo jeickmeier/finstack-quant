@@ -541,11 +541,7 @@ impl RevolverTermOutSpec {
                 self.term_out_fee_bp
             )
         })?;
-        Notional {
-            initial: commitment,
-            amort: self.amortization.clone(),
-        }
-        .validate()?;
+        Notional::new(commitment, self.conversion_date, self.amortization.clone())?.validate()?;
         Ok(())
     }
 }

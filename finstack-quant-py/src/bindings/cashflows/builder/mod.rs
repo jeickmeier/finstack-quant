@@ -57,7 +57,6 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
             "PrepaymentModelSpec",
             "PrincipalExchange",
             "RecoveryModelSpec",
-            "RollRule",
             "ScheduleParams",
             "StepUpCouponSpec",
             "abs_to_smm",

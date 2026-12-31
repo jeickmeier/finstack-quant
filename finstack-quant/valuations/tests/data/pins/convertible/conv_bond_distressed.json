@@ -23,7 +23,7 @@
       "schema": "finstack_quant.calibration/1",
       "plan": {
         "id": "conv_bond_distressed_market",
-        "description": "Two-step calibration (term_loan pattern, plan \u00a717): USD-OIS bootstrapped from synthetic SOFR OIS quotes, USD-SOFR-3M bootstrapped from synthetic 3M-Term-SOFR IRS quotes. The convertible bond's credit, hazard, and auxiliary curves are supplied through prior_market; equity prices, dividend yield, and volatility are supplied through market_data. Self-test contract.",
+        "description": "Two-step calibration (term_loan pattern, plan §17): USD-OIS bootstrapped from synthetic SOFR OIS quotes, USD-SOFR-3M bootstrapped from synthetic 3M-Term-SOFR IRS quotes. The convertible bond's credit, hazard, and auxiliary curves are supplied through prior_market; equity prices, dividend yield, and volatility are supplied through market_data. Self-test contract.",
         "quote_sets": {
           "sofr_ois": [
             "USD-SOFR-OIS-DEP-1W",
@@ -566,15 +566,20 @@
         },
         "cashflow_spec": {
           "fixed": {
+            "coupon_type": "cash",
             "rate": "0.035",
-            "frequency": {
-              "count": 6,
-              "unit": "months"
-            },
-            "day_count": "30_360",
-            "business_day_convention": "following",
-            "stub": "none",
-            "calendar_id": "weekends_only"
+            "schedule": {
+              "frequency": {
+                "count": 6,
+                "unit": "months"
+              },
+              "day_count": "30_360",
+              "business_day_convention": "following",
+              "stub": "none",
+              "calendar_id": "weekends_only",
+              "grid": "natural",
+              "adjust_accrual_dates": false
+            }
           }
         },
         "attributes": {

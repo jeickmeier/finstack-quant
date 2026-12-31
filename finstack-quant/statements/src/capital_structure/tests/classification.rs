@@ -2,7 +2,7 @@
 
 use crate::capital_structure::calculate_period_flows;
 
-use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Period, build_periods};
@@ -27,11 +27,17 @@ fn row(kind: CFKind, date: Date, cash: f64, principal: Option<(f64, Date)>) -> C
 fn debt(flows: Vec<CashFlow>) -> CashFlowSchedule {
     CashFlowSchedule::from_flows(
         flows,
-        Notional::par(100.0, Currency::USD).expect("valid principal"),
-        DayCount::Act365F,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: time::macros::date!(2025 - 01 - 01),
+            balance: finstack_quant_core::money::Money::new(100.0, Currency::USD)
+                .expect("valid principal"),
+            through_date: time::macros::date!(2025 - 12 - 31),
+        }),
         CashFlowMeta {
             issue_date: Some(date!(2025 - 01 - 01)),
-            ..Default::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("valid schedule fixture")

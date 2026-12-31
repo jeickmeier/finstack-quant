@@ -20,17 +20,17 @@ fn test_schedule_discountable_simple() {
 
     let issue = dates::TODAY;
     let maturity = Date::from_calendar_date(2025, Month::July, 1).unwrap();
-    let params = ScheduleParams {
+    let params = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act365F,
         business_day_convention: BusinessDayConvention::Following,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::None,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-    };
+    })
+    .expect("valid schedule conventions");
     let fixed = FixedCouponSpec {
         coupon_type: CouponType::Cash,
         rate: dec!(0.05),
@@ -41,9 +41,16 @@ fn test_schedule_discountable_simple() {
         .principal(
             Money::new(1_000.0, Currency::USD).expect("valid money fixture"),
             issue,
+            issue,
             maturity,
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(fixed)
+        .expect("valid fixed cf")
         .build(None, None)
         .unwrap();
 
@@ -51,7 +58,9 @@ fn test_schedule_discountable_simple() {
     let pv = finstack_quant_core::cashflow::npv(
         &curve,
         curve.base_date(),
-        &schedule.dated_flows().unwrap(),
+        &schedule
+            .get_settlements(finstack_quant_core::dates::Date::MIN, true)
+            .unwrap(),
         false,
     )
     .unwrap();
@@ -76,17 +85,17 @@ fn test_npv_zero_rate() {
 
     let issue = dates::TODAY;
     let maturity = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let params = ScheduleParams {
+    let params = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::annual(),
         day_count: DayCount::Act365F,
         business_day_convention: BusinessDayConvention::Following,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::None,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-    };
+    })
+    .expect("valid schedule conventions");
     let fixed = FixedCouponSpec {
         coupon_type: CouponType::Cash,
         rate: dec!(0.05),
@@ -97,9 +106,16 @@ fn test_npv_zero_rate() {
         .principal(
             Money::new(1_000.0, Currency::USD).expect("valid money fixture"),
             issue,
+            issue,
             maturity,
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(fixed)
+        .expect("valid fixed cf")
         .build(None, None)
         .unwrap();
 
@@ -107,7 +123,9 @@ fn test_npv_zero_rate() {
     let pv = finstack_quant_core::cashflow::npv(
         &curve,
         curve.base_date(),
-        &schedule.dated_flows().unwrap(),
+        &schedule
+            .get_settlements(finstack_quant_core::dates::Date::MIN, true)
+            .unwrap(),
         false,
     )
     .unwrap();

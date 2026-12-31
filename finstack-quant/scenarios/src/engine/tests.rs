@@ -737,12 +737,12 @@ fn structured_credit_assumptions_replace_deal_and_note_assumptions() {
     stressed_deal.credit_model.default_spec =
         DefaultModelSpec::constant_cdr(0.05).expect("valid model");
     stressed_deal.credit_model.recovery_spec =
-        RecoveryModelSpec::with_lag(0.25, 6).expect("valid model");
+        RecoveryModelSpec::constant(0.25, 6).expect("valid model");
     let mut stressed_note_deal = note.deal().clone();
     stressed_note_deal.credit_model.default_spec =
         DefaultModelSpec::constant_cdr(0.05).expect("valid model");
     stressed_note_deal.credit_model.recovery_spec =
-        RecoveryModelSpec::with_lag(0.25, 6).expect("valid model");
+        RecoveryModelSpec::constant(0.25, 6).expect("valid model");
     let stressed_note = note
         .with_deal(stressed_note_deal)
         .expect("note on stressed deal");
@@ -756,7 +756,7 @@ fn structured_credit_assumptions_replace_deal_and_note_assumptions() {
         as_of: date!(2025 - 01 - 01),
     };
     let stressed_default = DefaultModelSpec::constant_cdr(0.05).expect("valid model");
-    let stressed_recovery = RecoveryModelSpec::with_lag(0.25, 6).expect("valid model");
+    let stressed_recovery = RecoveryModelSpec::constant(0.25, 6).expect("valid model");
     let report = ScenarioEngine::default()
         .apply(
             &single_op_spec(
@@ -830,7 +830,7 @@ fn structured_credit_assumptions_need_a_spec_and_warn_without_a_deal() {
                 OperationSpec::StructuredCreditAssumptions {
                     prepayment_spec: None,
                     default_spec: None,
-                    recovery_spec: Some(RecoveryModelSpec::with_lag(0.25, 6).expect("valid model")),
+                    recovery_spec: Some(RecoveryModelSpec::constant(0.25, 6).expect("valid model")),
                 },
             ),
             &mut ctx,

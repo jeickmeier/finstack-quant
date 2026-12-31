@@ -446,17 +446,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Equity {
         _curves: &MarketContext,
         _as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             Vec::new(),
-            finstack_quant_core::dates::DayCount::Act365F, // Standard for equity spot
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: self.notional()?,
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual,
-                    ..Default::default()
-                },
-            },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual,
+            ),
         )
     }
 }
@@ -537,7 +532,7 @@ mod tests {
         let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
 
         let flows = equity
-            .dated_cashflows(&curves, as_of)
+            .get_settlements(&curves, as_of, as_of, true)
             .expect("should succeed");
         assert!(flows.is_empty());
     }

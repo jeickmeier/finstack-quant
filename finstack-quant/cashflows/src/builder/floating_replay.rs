@@ -1,625 +1,400 @@
-//! Compiled floating-coupon accounting shared by projection and path replay.
-//!
-//! The compiled coupon separates the date on which a term rate is fixed from
-//! the accrual start on which its notional is captured.  This matters for
-//! reset-lagged coupons when amortization or PIK changes principal between the
-//! two dates.  Overnight coupons reuse the canonical incremental observation
-//! accumulator.
+//! Bound, constant-principal replay over one original contractual coupon.
+//! The model owner determines when its observations are available and posts
+//! the cash and capitalization events independently of this calculation.
 
-use finstack_quant_core::cashflow::CashFlowAccrual;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
-use finstack_quant_core::{Error, Result};
-
-use super::overnight::{
-    OvernightObservationSchedule, OvernightObservationSlice, OvernightRateAccumulator,
-    OvernightRateConstraints,
+use super::coupon_amount::coupon_amount;
+use super::{
+    CouponType, FloatingRateSpec, OvernightObservationSchedule, OvernightObservationSlice,
+    OvernightRateAccumulator, OvernightRateConstraints, OvernightRateReplay, RateControls,
+    SchedulePeriod, TermObservation, interval, overnight_index_basis,
 };
-use super::rate_helpers::{FloatingRateParams, calculate_floating_rate};
-use super::specs::OvernightIndexConstraintApplication;
+use finstack_quant_core::{
+    Error, Result,
+    currency::Currency,
+    dates::{BusinessDayConvention, Date, calendar_by_id_strict},
+    money::Money,
+};
+use rust_decimal::Decimal;
+use std::sync::Arc;
 
-/// Contractual dates and year fraction for one floating coupon.
-#[derive(Debug, Clone, Copy)]
-pub struct FloatingCouponPeriod {
-    /// Date on which the coupon starts accruing and captures principal.
-    pub accrual_start: Date,
-    /// Contractual end of the coupon accrual period.
-    pub accrual_end: Date,
-    /// Date on which the cash portion is paid. PIK capitalizes at `accrual_end`.
-    ///
-    /// Business-day adjustment can place this date before an unadjusted
-    /// contractual accrual end, such as a Sunday month-end paid on Friday.
-    pub payment_date: Date,
-    /// Day-count convention used for partial accrued-interest calculations.
-    pub day_count: DayCount,
-    /// Contractual calendar, coupon frequency, reference period, and termination
-    /// convention retained for full and partial day-count calculations.
-    pub day_count_context: DayCountContext<'static>,
-    /// Full coupon or balance-segment accrual factor in years.
-    ///
-    /// For ACT/365L this factor owns the contractual 365/366 denominator,
-    /// which can come from a larger original coupon period rather than this
-    /// segment's end date. Partial accrued interest prorates the stored factor
-    /// by actual days. Other conventions must match `day_count_context`.
-    pub accrual_factor: f64,
+/// Information used to determine an overnight quote, ordered by the strongest
+/// qualification required to describe a combination of quotes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum OvernightRateSource {
+    /// An available published observation.
+    Observed,
+    /// A forward projection, including unpublished past observations.
+    Projected,
+    /// A value supplied by a simulation owner.
+    Scenario,
 }
 
-/// Cash/PIK split and all-in rate adjustments for one floating coupon.
+#[derive(Debug)]
+struct Contract {
+    period: SchedulePeriod,
+    rate_spec: FloatingRateSpec,
+    coupon_type: CouponType,
+    currency: Currency,
+    term_interval: Option<(Date, Date, Date, f64)>,
+    overnight: Option<(OvernightObservationSchedule, OvernightRateAccumulator)>,
+}
+
+/// An immutable parent. Clones share its identity and accept each other's checkpoints.
 #[derive(Debug, Clone)]
-pub struct FloatingCouponEconomics {
-    /// Fraction of total coupon interest paid in cash, in `[0, 1]`.
-    pub cash_fraction: f64,
-    /// Fraction of total coupon interest capitalized as PIK, in `[0, 1]`.
-    pub pik_fraction: f64,
-    /// Spread, gearing, and index/all-in floor and cap rules.
-    pub rate_params: FloatingRateParams,
-}
+pub struct CompiledFloatingCoupon(Arc<Contract>);
 
-/// Keep the rounding order identical for rate projection and settlement.
-pub(super) fn floating_interest(notional: f64, accrual_factor: f64, all_in_rate: f64) -> f64 {
-    notional * accrual_factor * all_in_rate
-}
-
-pub(crate) fn settle_floating_rate_amount(
-    economics: &FloatingCouponEconomics,
-    notional: f64,
-    constrained_index_rate: f64,
-    projected_index_rate: f64,
-    accrual_factor: f64,
-) -> Result<FloatingCouponSettlement> {
-    if !accrual_factor.is_finite() || accrual_factor < 0.0 {
-        return Err(Error::Validation(
-            "floating coupon segment accrual factor must be non-negative and finite".to_string(),
-        ));
-    }
-    if !notional.is_finite() || notional < 0.0 {
-        return Err(Error::Validation(format!(
-            "floating coupon notional must be non-negative and finite, got {notional}"
-        )));
-    }
-    if !constrained_index_rate.is_finite() || !projected_index_rate.is_finite() {
-        return Err(Error::Validation(
-            "floating coupon index rates must be finite".to_string(),
-        ));
-    }
-    let all_in_rate = calculate_floating_rate(constrained_index_rate, &economics.rate_params);
-    let total_amount = floating_interest(notional, accrual_factor, all_in_rate);
-    let cash_amount = total_amount * economics.cash_fraction;
-    let pik_amount = total_amount * economics.pik_fraction;
-    if !all_in_rate.is_finite()
-        || !total_amount.is_finite()
-        || !cash_amount.is_finite()
-        || !pik_amount.is_finite()
-    {
-        return Err(Error::Validation(
-            "floating coupon settlement produced a non-finite value".to_string(),
-        ));
-    }
-    Ok(FloatingCouponSettlement {
-        projected_index_rate,
-        all_in_rate,
-        total_amount,
-        cash_amount,
-        pik_amount,
-    })
-}
-
-/// Market-rate observation convention for a compiled floating coupon.
+/// One independently progressing, in-memory checkpoint for its compiled parent.
 #[derive(Debug, Clone)]
-pub enum FloatingRateObservation {
-    /// A single term-index fixing whose quoted tenor comes from the resolved
-    /// forward curve.
-    Term {
-        /// Business-day-adjusted fixing date, which can precede accrual start.
-        reset_date: Date,
-    },
-    /// An overnight index aggregated over a compiled observation schedule.
-    Overnight {
-        /// Calendar-compiled observation dates and weights.
-        schedule: OvernightObservationSchedule,
-        /// Annual overnight day-count basis, normally 360 or 365.
-        day_count_basis: f64,
-        /// Whether the coupon's index floor and cap apply to each daily fixing
-        /// or once to the period rate.
-        application: OvernightIndexConstraintApplication,
-    },
-}
-
-/// Market-independent floating coupon ready for deterministic or path replay.
-#[derive(Debug, Clone)]
-pub struct CompiledFloatingCoupon {
-    period: FloatingCouponPeriod,
-    multi_period_accrual: Option<CashFlowAccrual>,
-    economics: FloatingCouponEconomics,
-    observation: FloatingRateObservation,
-    /// Index bounds that overnight replay applies; unused by a term fixing.
-    index_bounds: OvernightRateConstraints,
-}
-
-/// Cloneable path state for one compiled floating coupon.
-///
-/// `Default` is the empty state: the term fixing may be locked before the
-/// notional is known, and overnight accumulation starts at notional capture.
-#[derive(Debug, Clone, Default)]
 pub struct FloatingCouponReplayState {
-    notional: Option<f64>,
-    term_index_rate: Option<f64>,
+    owner: Arc<Contract>,
+    notional: Option<Money>,
+    term: Option<TermObservation>,
     overnight: Option<OvernightRateAccumulator>,
+    source: Option<OvernightRateSource>,
 }
 
 impl FloatingCouponReplayState {
-    /// Whether the state carries a locked fixing, captured notional, or
-    /// overnight accumulator.
-    #[must_use]
-    pub fn is_live(&self) -> bool {
-        self.notional.is_some() || self.term_index_rate.is_some() || self.overnight.is_some()
-    }
-
-    /// Captured accrual-start notional, when available.
-    #[must_use]
-    pub fn notional(&self) -> Option<f64> {
+    /// Exact principal asserted constant from accrual start, including a captured zero.
+    pub fn get_notional(&self) -> Option<Money> {
         self.notional
     }
 
-    /// Locked term-index fixing, when available.
-    #[must_use]
-    pub fn term_index_rate(&self) -> Option<f64> {
-        self.term_index_rate
+    /// Qualified observation locked for a term coupon, if available.
+    pub fn get_term_observation(&self) -> Option<&TermObservation> {
+        self.term.as_ref()
+    }
+
+    /// Exclusive calendar endpoint of accumulated overnight weights, absent for term.
+    pub fn get_accrued_through(&self) -> Option<Date> {
+        self.overnight
+            .as_ref()
+            .map(OvernightRateAccumulator::accrued_through)
+    }
+
+    /// Qualification of the overnight rates consumed so far, absent before the first quote.
+    pub fn get_overnight_source(&self) -> Option<OvernightRateSource> {
+        self.source
     }
 }
 
-/// Coupon amounts produced when a compiled floating coupon settles.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Read-only calculation result. The holder posts cash at payment and PIK at accrual end.
+#[derive(Debug, Clone)]
 pub struct FloatingCouponSettlement {
-    /// Index rate before coupon spread, gearing, and all-in bounds.
-    pub projected_index_rate: f64,
-    /// Coupon rate after all index and all-in adjustments, as a decimal.
-    pub all_in_rate: f64,
-    /// Total coupon interest before the cash/PIK split.
-    pub total_amount: f64,
-    /// Cash interest paid to the holder.
-    pub cash_amount: f64,
-    /// Interest capitalized into outstanding principal.
-    pub pik_amount: f64,
+    /// Original accrual, payment and nominal-reference context.
+    pub period: SchedulePeriod,
+    /// Term quote and its source. Overnight coupons carry no single reset.
+    pub term_observation: Option<TermObservation>,
+    /// Qualification of the overnight path, absent for term.
+    pub overnight_source: Option<OvernightRateSource>,
+    /// Final contractual annual decimal rate after all adjustments.
+    pub all_in_rate: Decimal,
+    /// Signed full interest before allocation. A PIK-only coupon can have
+    /// a 12-place capitalized amount different from this calculated total.
+    pub total_amount: Money,
+    /// Signed cash share in the principal currency.
+    pub cash_amount: Money,
+    /// Nonnegative noncash increase to principal at accrual end.
+    pub pik_delta: Money,
 }
 
 impl CompiledFloatingCoupon {
-    /// Validate and compile one floating coupon with the ICMA grid retained by
-    /// its source cashflow.
+    /// Bind one complete period to its floating terms and compile observation timing.
     ///
     /// # Arguments
     ///
-    /// * `period` - Accrual dates, payment date, contractual day count and full accrual factor.
-    /// * `economics` - Cash and PIK shares and rate adjustments. Its index floor and cap
-    ///   apply to each daily fixing or to the period rate, as `observation` selects.
-    /// * `observation` - Term fixing or overnight observation rule.
-    /// * `nominal_dates` - Consecutive nominal coupon boundaries for a multi-period ICMA
-    ///   accrual. An empty list uses the reference in `period.day_count_context`.
-    ///
-    /// # Returns
-    ///
-    /// A reusable coupon descriptor with no market or simulated rate values.
+    /// * `period` - Original guarded schedule parent, with its complete accrual context.
+    /// * `rate_spec` - Contractual index, compounding convention and rate controls.
+    /// * `coupon_type` - Exact contractual split between cash and capitalization.
+    /// * `currency` - Currency of the index and all principal and interest amounts.
+    /// * `fixing_convention` - Product adjustment after the term reset lag on the
+    ///   joint benchmark calendar. None preserves the unadjusted reset and is
+    ///   required for overnight compounding.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Validation`] for invalid dates, accrual, split, rate
-    /// parameters, or overnight accumulator configuration.
-    /// Propagates day-count errors when the supplied contractual context is
-    /// incomplete; rejects an accrual factor inconsistent with that context.
-    /// ACT/365L instead validates the stored factor's implied actual-day
-    /// denominator as 365 or 366, preserving a larger coupon's convention
-    /// when this descriptor represents only one balance segment.
-    /// An ICMA period crossing a nominal boundary requires a non-empty
-    /// `nominal_dates`; an explicit grid incompatible with the accrual's dates,
-    /// frequency, or convention is rejected.
+    /// Rejects inconsistent conventions, dates, index identity or rate and split controls.
     pub fn compile(
-        period: FloatingCouponPeriod,
-        mut economics: FloatingCouponEconomics,
-        observation: FloatingRateObservation,
-        nominal_dates: Vec<Date>,
+        period: SchedulePeriod,
+        rate_spec: FloatingRateSpec,
+        coupon_type: CouponType,
+        currency: Currency,
+        fixing_convention: Option<BusinessDayConvention>,
     ) -> Result<Self> {
-        let multi_period_accrual = if nominal_dates.is_empty() {
-            None
-        } else {
-            Some(CashFlowAccrual::from_nominal_dates(
-                period.accrual_start,
-                period.accrual_end,
-                period.day_count,
-                None,
-                period.day_count_context.try_into()?,
-                nominal_dates,
-            )?)
-        };
-        if period.accrual_end <= period.accrual_start {
-            return Err(Error::Validation(format!(
-                "floating coupon accrual end {} must follow start {}",
-                period.accrual_end, period.accrual_start
-            )));
+        let rate = &rate_spec;
+        rate.validate()?;
+        rate.validate_currency(currency)?;
+        coupon_type.validate()?;
+        let start = period.get_accrual_start();
+        let end = period.get_accrual_end();
+        let fraction = period.get_accrual_year_fraction();
+        if start >= end || !fraction.is_finite() || fraction < 0. || !period.is_full_parent() {
+            return Err(Error::Validation(
+                "invalid floating coupon parent accrual context".into(),
+            ));
         }
-        if !period.accrual_factor.is_finite() || period.accrual_factor <= 0.0 {
-            return Err(Error::Validation(format!(
-                "floating coupon accrual factor must be positive and finite, got {}",
-                period.accrual_factor
-            )));
-        }
-        validate_fraction(economics.cash_fraction, "cash_fraction")?;
-        validate_fraction(economics.pik_fraction, "pik_fraction")?;
-        let split = economics.cash_fraction + economics.pik_fraction;
-        if (split - 1.0).abs() > 1.0e-12 {
-            return Err(Error::Validation(format!(
-                "floating coupon cash_fraction + pik_fraction must equal 1, got {split}"
-            )));
-        }
-        economics.rate_params.validate()?;
-        let contractual_accrual = if let Some(accrual) = &multi_period_accrual {
-            accrual.year_fraction()?
-        } else if period.day_count == DayCount::Act365L {
-            let actual_days = (period.accrual_end - period.accrual_start).whole_days() as f64;
-            let denominator = actual_days / period.accrual_factor;
-            if (denominator - 365.0).abs() > 1e-9 && (denominator - 366.0).abs() > 1e-9 {
-                return Err(Error::Validation(format!(
-                    "ACT/365L coupon accrual factor must imply a 365 or 366 day denominator, got {denominator}",
-                )));
-            }
-            period.accrual_factor
-        } else {
-            period.day_count.year_fraction(
-                period.accrual_start,
-                period.accrual_end,
-                period.day_count_context,
-            )?
-        };
-        if (contractual_accrual - period.accrual_factor).abs()
-            > 1e-12 * contractual_accrual.abs().max(1.0)
-        {
-            return Err(Error::Validation(format!(
-                "floating coupon accrual factor {} differs from contractual day count {contractual_accrual}",
-                period.accrual_factor,
-            )));
-        }
-        let mut index_bounds = OvernightRateConstraints::default();
-        if let FloatingRateObservation::Overnight {
-            schedule,
-            day_count_basis,
-            application,
-        } = &observation
-        {
-            if schedule.accrual_period() != (period.accrual_start, period.accrual_end) {
+        let calendar_id = rate.get_fixing_calendar_id()?;
+        let calendar = calendar_by_id_strict(calendar_id)?;
+        let index = rate.index_id.as_str();
+        let (term_interval, overnight) = if rate.compounding.is_overnight() {
+            if period.get_reset_date().is_some() || fixing_convention.is_some() {
                 return Err(Error::Validation(
-                    "overnight observations must match the contractual coupon period".into(),
+                    "an overnight parent cannot have a term reset".into(),
                 ));
             }
-            index_bounds = OvernightRateConstraints {
-                application: *application,
-                index_floor_bp: economics.rate_params.index_floor_bp,
-                index_cap_bp: economics.rate_params.index_cap_bp,
+            let schedule =
+                OvernightObservationSchedule::compile(start, end, rate.compounding, calendar)?;
+            let basis = overnight_index_basis(index, rate.overnight_basis)?;
+            let constraints = OvernightRateConstraints {
+                application: rate.overnight_index_constraints.ok_or_else(|| {
+                    Error::Validation("overnight index constraint placement is required".into())
+                })?,
+                index_floor_bp: rate.index_floor_bp,
+                index_cap_bp: rate.index_cap_bp,
             };
-            let _ = schedule.accumulator(*day_count_basis, index_bounds)?;
-            if *application == OvernightIndexConstraintApplication::Daily {
-                // Daily index bounds belong to observation replay, not the
-                // annualized compound rate produced by that replay.
-                economics.rate_params.index_floor_bp = None;
-                economics.rate_params.index_cap_bp = None;
-            }
-        }
-        Ok(Self {
+            let initial = schedule.accumulator(basis, constraints)?;
+            (None, Some((schedule, initial)))
+        } else {
+            (
+                Some(interval(
+                    rate,
+                    currency,
+                    start,
+                    end,
+                    period.get_reset_date(),
+                    fixing_convention,
+                )?),
+                None,
+            )
+        };
+        Ok(Self(Arc::new(Contract {
             period,
-            multi_period_accrual,
-            economics,
-            observation,
-            index_bounds,
-        })
+            rate_spec,
+            coupon_type,
+            currency,
+            term_interval,
+            overnight,
+        })))
     }
 
-    /// Return the contractual period metadata.
-    #[must_use]
-    pub const fn period(&self) -> FloatingCouponPeriod {
-        self.period
+    /// Original schedule parent, including its complete day-count context.
+    pub fn get_period(&self) -> &SchedulePeriod {
+        &self.0.period
     }
 
-    /// Return the market-rate observation rule.
-    #[must_use]
-    pub fn observation(&self) -> &FloatingRateObservation {
-        &self.observation
+    /// Original floating terms used by this parent.
+    pub fn get_rate_spec(&self) -> &FloatingRateSpec {
+        &self.0.rate_spec
     }
 
-    /// Return the coupon cash/PIK and all-in rate rules.
-    #[must_use]
-    pub fn economics(&self) -> &FloatingCouponEconomics {
-        &self.economics
+    /// Contractual cash and capitalization split.
+    pub fn get_coupon_type(&self) -> CouponType {
+        self.0.coupon_type
     }
 
-    /// Lock the term-index fixing without capturing the accrual notional.
+    /// Contractual denomination for the notional and all monetary components.
+    pub fn get_currency(&self) -> Currency {
+        self.0.currency
+    }
+
+    /// Compiled observation blocks of an overnight parent, absent for term.
+    pub fn get_overnight_schedule(&self) -> Option<&OvernightObservationSchedule> {
+        self.0.overnight.as_ref().map(|(schedule, _)| schedule)
+    }
+
+    /// Create an independent empty state. Overnight weights start at the parent's first date.
+    pub fn new_state(&self) -> FloatingCouponReplayState {
+        FloatingCouponReplayState {
+            owner: Arc::clone(&self.0),
+            term: None,
+            notional: None,
+            overnight: self
+                .0
+                .overnight
+                .as_ref()
+                .map(|(_, initial)| initial.clone()),
+            source: None,
+        }
+    }
+
+    /// Validate an in-memory checkpoint before restoring it against this parent.
     ///
     /// # Arguments
     ///
-    /// * `state` - Mutable replay state for this compiled coupon.
-    /// * `index_rate` - Observed term-index fixing as a decimal rate.
+    /// * `state` - Checkpoint created by this compiled coupon or one of its clones.
+    pub fn validate_state(&self, state: &FloatingCouponReplayState) -> Result<()> {
+        if Arc::ptr_eq(&self.0, &state.owner) {
+            Ok(())
+        } else {
+            Err(Error::Validation(
+                "floating replay state belongs to another parent".into(),
+            ))
+        }
+    }
+
+    /// Admit a scenario quote on the term index interval resolved at compilation.
     ///
-    /// # Errors
+    /// # Arguments
     ///
-    /// Returns [`Error::Validation`] for an overnight coupon, a non-finite
-    /// rate, or a duplicate fixing.
+    /// * `as_of` - Information date selected by the model owner.
+    /// * `raw_rate` - Annual decimal index quote before contractual controls.
+    pub fn get_model_observation(&self, as_of: Date, raw_rate: f64) -> Result<TermObservation> {
+        let bounds = self
+            .0
+            .term_interval
+            .ok_or_else(|| Error::Validation("a term quote requires a term coupon".into()))?;
+        TermObservation::admit(&self.0.rate_spec, self.0.currency, bounds, as_of, raw_rate)
+    }
+
+    /// Verify an observation before using its fixing clock or valuation inputs.
+    ///
+    /// # Arguments
+    ///
+    /// * `observation` - Qualified quote and provenance to compare with the compiled contract.
+    pub fn validate_observation(&self, observation: &TermObservation) -> Result<()> {
+        let expected = self.get_model_observation(observation.as_of, observation.raw_rate)?;
+        observation.validate_contract(&self.0.rate_spec, expected)
+    }
+
+    /// Lock one term observation independently of principal capture.
+    ///
+    /// # Arguments
+    ///
+    /// * `state` - Bound term state without a previous lock.
+    /// * `observation` - Qualified quote, actual index dates and information provenance.
     pub fn observe_term(
         &self,
         state: &mut FloatingCouponReplayState,
-        index_rate: f64,
+        observation: TermObservation,
     ) -> Result<()> {
-        if !matches!(self.observation, FloatingRateObservation::Term { .. }) {
+        self.validate_state(state)?;
+        if state.overnight.is_some() || state.term.is_some() {
             return Err(Error::Validation(
-                "cannot apply a term fixing to an overnight coupon".to_string(),
+                "term observation requires an unlocked term coupon".into(),
             ));
         }
-        if !index_rate.is_finite() {
-            return Err(Error::Validation(format!(
-                "floating term-index fixing must be finite, got {index_rate}"
-            )));
-        }
-        if state.term_index_rate.is_some() {
-            return Err(Error::Validation(
-                "floating term-index fixing was supplied more than once".to_string(),
-            ));
-        }
-        state.term_index_rate = Some(index_rate);
+        self.validate_observation(&observation)?;
+        state.term = Some(observation);
         Ok(())
     }
 
-    /// Capture the principal on which this coupon accrues.
+    /// Capture principal once, independently of observed rates.
     ///
     /// # Arguments
     ///
-    /// * `state` - Mutable replay state for this compiled coupon.
-    /// * `notional` - Outstanding principal after all same-day accrual-start
-    ///   balance events, in currency units.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] for a negative/non-finite notional or a
-    /// duplicate capture, and propagates overnight accumulator validation.
+    /// * `state` - Bound state without a previous notional capture.
+    /// * `notional` - Nonnegative post-event balance at logical accrual start in the
+    ///   parent currency. The caller asserts it is constant over the entire parent.
     pub fn capture_notional(
         &self,
         state: &mut FloatingCouponReplayState,
-        notional: f64,
+        notional: Money,
     ) -> Result<()> {
-        if !notional.is_finite() || notional < 0.0 {
-            return Err(Error::Validation(format!(
-                "floating coupon notional must be non-negative and finite, got {notional}"
-            )));
-        }
-        if state.notional.is_some() {
-            return Err(Error::Validation(
-                "floating coupon notional was captured more than once".to_string(),
-            ));
-        }
-        if let FloatingRateObservation::Overnight {
-            schedule,
-            day_count_basis,
-            ..
-        } = &self.observation
+        self.validate_state(state)?;
+        if state.notional.is_some()
+            || notional.currency() != self.0.currency
+            || notional.amount_decimal() < Decimal::ZERO
         {
-            state.overnight = Some(schedule.accumulator(*day_count_basis, self.index_bounds)?);
+            return Err(Error::Validation(
+                "expected one nonnegative notional in the parent currency".into(),
+            ));
         }
         state.notional = Some(notional);
         Ok(())
     }
 
-    /// Advance an overnight coupon through a contractual accrual date.
+    /// Accumulate a native overnight prefix atomically, with or without captured principal.
     ///
     /// # Arguments
     ///
-    /// * `state` - Mutable replay state after notional capture.
-    /// * `end` - Contractual accrual cutoff, which may lie inside the period.
-    /// * `rate` - Callback returning each historical, projected, or simulated
-    ///   overnight fixing as a decimal rate.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] for a term coupon or an overnight coupon
-    /// advanced before notional capture, and propagates observation replay
-    /// validation and callback errors.
+    /// * `state` - Bound overnight state advanced only upon success.
+    /// * `end` - Nondecreasing exclusive calendar endpoint within this parent.
+    /// * `rate` - Owner-qualified annual decimal quote and information source for each
+    ///   required block. External provider side effects are outside the transaction.
     pub fn advance_overnight<F>(
         &self,
         state: &mut FloatingCouponReplayState,
         end: Date,
-        rate: F,
+        mut rate: F,
     ) -> Result<()>
     where
-        F: FnMut(&OvernightObservationSlice) -> Result<f64>,
+        F: FnMut(&OvernightObservationSlice) -> Result<(f64, OvernightRateSource)>,
     {
-        let FloatingRateObservation::Overnight { schedule, .. } = &self.observation else {
-            return Err(Error::Validation(
-                "cannot advance overnight observations for a term coupon".to_string(),
-            ));
+        self.validate_state(state)?;
+        let (Some(schedule), Some(accumulator)) =
+            (self.get_overnight_schedule(), state.overnight.as_mut())
+        else {
+            return Err(Error::Validation("expected an overnight coupon".into()));
         };
-        let accumulator = state.overnight.as_mut().ok_or_else(|| {
-            Error::Validation(
-                "overnight coupon must capture accrual-start notional before replay".to_string(),
-            )
+        let mut source = state.source;
+        schedule.advance(accumulator, end, |slice| {
+            let (quote, role) = rate(slice)?;
+            source = source.max(Some(role));
+            Ok(quote)
         })?;
-        schedule.advance(accumulator, end, rate)?;
+        state.source = source;
         Ok(())
     }
 
-    /// Settle a coupon (or a constant-balance segment of it) from an observed
-    /// index rate and notional.
-    ///
-    /// Schedule emission and replay state both settle through this method, so
-    /// gearing, spread, and cash/PIK arithmetic are shared. Bound placement is
-    /// not: for overnight coupons, schedule emission pre-composes the period
-    /// index and all-in bounds into `constrained_index_rate` and compiles this
-    /// coupon with bound-free params, while the bond LSMC replay keeps the
-    /// bounds in the params. The results agree because the clamps are
-    /// idempotent; a change to how either side applies bounds must be made in
-    /// both.
+    /// Native overnight growth and weights through the current endpoint.
     ///
     /// # Arguments
     ///
-    /// * `notional` - Accrual-start outstanding principal in currency units.
-    /// * `constrained_index_rate` - Decimal index rate after any overnight
-    ///   daily/period index constraints (and, from schedule emission, the
-    ///   all-in bound adjustment); for term coupons this is the fixing.
-    /// * `projected_index_rate` - Decimal index rate recorded as cashflow
-    ///   metadata before overnight period constraints.
-    /// * `accrual_factor` - Year fraction accrued on `notional`: the full
-    ///   period's for a whole coupon, a segment's for a balance segment.
-    ///
-    /// # Returns
-    ///
-    /// All-in coupon rate and total, cash, and PIK amounts.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] when an input or calculated amount is
-    /// non-finite or when `notional` or `accrual_factor` is negative.
-    pub(crate) fn settle_index_rate(
+    /// * `state` - Bound overnight checkpoint. A prefix does not determine a final settlement.
+    pub fn get_overnight_prefix(
         &self,
-        notional: f64,
-        constrained_index_rate: f64,
-        projected_index_rate: f64,
-        accrual_factor: f64,
+        state: &FloatingCouponReplayState,
+    ) -> Result<OvernightRateReplay> {
+        self.validate_state(state)?;
+        state
+            .overnight
+            .as_ref()
+            .ok_or_else(|| Error::Validation("expected an overnight coupon".into()))?
+            .result()
+    }
+
+    /// Compute the exact full-parent split without advancing, clearing or posting any state.
+    ///
+    /// # Arguments
+    ///
+    /// * `state` - Bound checkpoint with captured principal and all required observations.
+    pub fn get_settlement(
+        &self,
+        state: &FloatingCouponReplayState,
     ) -> Result<FloatingCouponSettlement> {
-        settle_floating_rate_amount(
-            &self.economics,
-            notional,
-            constrained_index_rate,
-            projected_index_rate,
-            accrual_factor,
-        )
-    }
-
-    /// Settle this coupon from its locked replay state.
-    ///
-    /// # Arguments
-    ///
-    /// * `state` - Replay state containing the term fixing or completed
-    ///   overnight accumulator and the accrual-start notional.
-    ///
-    /// # Returns
-    ///
-    /// All-in coupon rate and total, cash, and PIK amounts.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] when required state is missing or overnight
-    /// replay has not reached the full contractual accrual end, and
-    /// propagates settlement validation.
-    pub fn settle(&self, state: &FloatingCouponReplayState) -> Result<FloatingCouponSettlement> {
-        let notional = state.notional.ok_or_else(|| {
-            Error::Validation("floating coupon settled before notional capture".to_string())
-        })?;
-        match &self.observation {
-            FloatingRateObservation::Term { .. } => {
-                let index_rate = state.term_index_rate.ok_or_else(|| {
-                    Error::Validation("floating term coupon settled before fixing".to_string())
-                })?;
-                self.settle_index_rate(notional, index_rate, index_rate, self.period.accrual_factor)
+        self.validate_state(state)?;
+        let notional = state
+            .notional
+            .ok_or_else(|| Error::Validation("missing floating coupon notional".into()))?;
+        let spec = &self.0;
+        let all_in_rate = if let Some(accumulator) = &state.overnight {
+            if !accumulator.is_complete() {
+                return Err(Error::Validation("overnight replay is incomplete".into()));
             }
-            FloatingRateObservation::Overnight { .. } => {
-                let accumulator = state.overnight.as_ref().ok_or_else(|| {
-                    Error::Validation("floating overnight coupon settled before replay".to_string())
-                })?;
-                if !accumulator.is_complete() {
-                    return Err(Error::Validation(
-                        "floating overnight coupon settled before full contractual replay".into(),
-                    ));
-                }
-                let replay = accumulator.result()?;
-                self.settle_index_rate(
-                    notional,
-                    replay.constrained_rate,
-                    replay.projected_rate,
-                    self.period.accrual_factor,
-                )
-            }
-        }
-    }
-
-    /// Compute total accrued interest through an interior date.
-    ///
-    /// # Arguments
-    ///
-    /// * `state` - Replay state containing accrual-start notional and the rate
-    ///   observed through the requested date.
-    /// * `date` - Exercise or reporting date; dates before accrual start or on
-    ///   or after both cash payment and accrual end return zero. The caller
-    ///   separates cash entitlement at payment from PIK entitlement at accrual end.
-    ///
-    /// # Returns
-    ///
-    /// Total accrued coupon amount before the cash/PIK split.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`Error::Validation`] for missing active state or overnight
-    /// replay through a different date, and propagates
-    /// day-count and overnight replay errors.
-    pub fn accrued_amount(&self, state: &FloatingCouponReplayState, date: Date) -> Result<f64> {
-        if date <= self.period.accrual_start
-            || date >= self.period.payment_date.max(self.period.accrual_end)
-        {
-            return Ok(0.0);
-        }
-        let notional = state.notional.ok_or_else(|| {
-            Error::Validation("active floating coupon has no captured notional".to_string())
-        })?;
-        let elapsed_end = date.min(self.period.accrual_end);
-        let mut context = self.period.day_count_context;
-        context.end_is_termination_date = context
-            .end_is_termination_date
-            .map(|terminal| terminal && elapsed_end == self.period.accrual_end);
-        let elapsed = if let Some(accrual) = &self.multi_period_accrual {
-            accrual
-                .subperiod(self.period.accrual_start, elapsed_end)?
-                .year_fraction()?
-        } else if self.period.day_count == DayCount::Act365L {
-            // ACT/365L chooses its 365/366 denominator from the full coupon
-            // period, including a future leap day or the contractual end year.
-            // Truncating the period at a reporting date must not change it.
-            super::periods::prorated_actual_accrual(
-                (self.period.accrual_start, self.period.accrual_end),
-                self.period.accrual_start,
-                elapsed_end,
-                self.period.accrual_factor,
-            )?
+            let replay = accumulator.result()?;
+            replay.get_monetary_growth()?;
+            let placement = spec.rate_spec.overnight_index_constraints.ok_or_else(|| {
+                Error::Internal("missing compiled overnight index placement".into())
+            })?;
+            replay.contract_rate(&RateControls::from_spec(&spec.rate_spec), placement)?
         } else {
-            self.period
-                .day_count
-                .year_fraction(self.period.accrual_start, elapsed_end, context)?
+            state
+                .term
+                .as_ref()
+                .ok_or_else(|| Error::Validation("missing term observation".into()))?
+                .rate
         };
-        let index_rate = match &self.observation {
-            FloatingRateObservation::Term { .. } => state.term_index_rate.ok_or_else(|| {
-                Error::Validation("active floating term coupon has no fixing".to_string())
-            })?,
-            FloatingRateObservation::Overnight { .. } => {
-                let accumulator = state.overnight.as_ref().ok_or_else(|| {
-                    Error::Validation("active overnight coupon has no replay state".to_string())
-                })?;
-                if accumulator.accrued_through() != elapsed_end {
-                    return Err(Error::Validation(
-                        "overnight accrued interest requires replay through the requested accrual date".into(),
-                    ));
-                }
-                accumulator.result()?.constrained_rate
-            }
-        };
-        let amount =
-            notional * elapsed * calculate_floating_rate(index_rate, &self.economics.rate_params);
-        if amount.is_finite() {
-            Ok(amount)
-        } else {
-            Err(Error::Validation(
-                "floating coupon accrued amount is non-finite".to_string(),
-            ))
-        }
-    }
-}
-
-fn validate_fraction(value: f64, label: &str) -> Result<()> {
-    if value.is_finite() && (0.0..=1.0).contains(&value) {
-        Ok(())
-    } else {
-        Err(Error::Validation(format!(
-            "floating coupon {label} must be finite and in [0, 1], got {value}"
-        )))
+        let period = self.0.period;
+        let (total_amount, cash_amount, pik_delta) =
+            coupon_amount(notional, all_in_rate, &period, spec.coupon_type)?;
+        Ok(FloatingCouponSettlement {
+            period,
+            term_observation: state.term.clone(),
+            overnight_source: state.source,
+            all_in_rate,
+            total_amount,
+            cash_amount,
+            pik_delta,
+        })
     }
 }
 

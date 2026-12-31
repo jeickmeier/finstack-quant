@@ -131,7 +131,12 @@ const usd = () => new core.Currency('USD');
 
 // Same fixture as finstack-quant-py/tests/test_cashflows.py::_cashflow_spec().
 const CASHFLOW_SPEC = JSON.stringify({
-  notional: { initial: { amount: '1000000', currency: 'USD' }, amort: 'none' },
+  notional: {
+    initial: { amount: '1000000', currency: 'USD' },
+    amort: 'none',
+    opening_date: '2024-08-31',
+  },
+  principal_exchange: 'initial_and_final',
   issue_date: '2024-08-31',
   maturity: '2025-08-31',
   coupon_program: [
@@ -140,13 +145,16 @@ const CASHFLOW_SPEC = JSON.stringify({
       spec: {
         coupon_type: 'cash',
         rate: '0.06',
-        frequency: { count: 12, unit: 'months' },
-        day_count: '30_360',
-        business_day_convention: 'following',
-        calendar_id: 'weekends_only',
-        stub: 'none',
-        end_of_month: false,
-        payment_lag_days: 0,
+        schedule: {
+          frequency: { count: 12, unit: 'months' },
+          day_count: '30_360',
+          business_day_convention: 'following',
+          calendar_id: 'weekends_only',
+          stub: 'none',
+          grid: 'natural',
+          payment_lag_days: 0,
+          adjust_accrual_dates: false,
+        },
       },
     },
   ],
@@ -322,12 +330,12 @@ test('AssetBackedFacility exposes undrawn, revolving end, projection and IRR', (
 test('RevolvingCredit exposes isStochastic and the expected cashflow schedule', () => {
   const { RevolvingCredit } = valuations.instruments;
   const envelope = JSON.parse(RevolvingCredit.example().toJson());
-  envelope.instrument.spec.rate = { fixed: { rate: 0.06 } };
+  envelope.instrument.spec.rate = { fixed: { rate: '0.06' } };
   const facility = RevolvingCredit.fromJson(JSON.stringify(envelope));
   assert.equal(facility.isStochastic, false);
   const schedule = facility.rawCashflowSchedule(FLAT_USD_MARKET, '2024-01-15');
   assert.ok(schedule.flows.length > 0);
-  assert.equal(schedule.notional.initial.currency, 'USD');
+  assert.equal(schedule.opening.balance.currency, 'USD');
 });
 
 // --------------------------------------------------------------------- FX
@@ -582,7 +590,9 @@ test('Portfolio getters project the Rust fields', () => {
 test('portfolio cashflow readers net and collapse the Rust ladder', () => {
   const ladder = portfolio.aggregateFullCashflows(
     portfolio.Portfolio.fromSpec(BOOK),
-    core.MarketContext.fromJson(FLAT_USD_MARKET)
+    core.MarketContext.fromJson(FLAT_USD_MARKET),
+    BOOK.as_of,
+    true
   );
   assert.deepEqual(portfolio.netInCurrencyByDate(ladder, 'USD'), [
     ['2024-01-15', -1500000],
@@ -592,6 +602,15 @@ test('portfolio cashflow readers net and collapse the Rust ladder', () => {
     ['2028-01-17', 0],
     ['2029-01-15', 1000000],
   ]);
+  const remaining = portfolio.aggregateFullCashflows(
+    portfolio.Portfolio.fromSpec(BOOK),
+    core.MarketContext.fromJson(FLAT_USD_MARKET),
+    '2028-01-17',
+    false
+  );
+  assert.deepEqual(portfolio.netInCurrencyByDate(remaining, 'USD'), [['2029-01-15', 1000000]]);
+  assert.equal(remaining.position_summaries.B.event_count, 0);
+  assert.equal(remaining.position_summaries.B.representation, 'contractual');
   const mislabeled = structuredClone(ladder);
   mislabeled.by_date['2024-01-15'].EUR = { fixed: { amount: '7', currency: 'GBP' } };
   assert.throws(
@@ -1144,11 +1163,10 @@ test('native period values use the discount curve of each FX leg', () => {
   });
   const args = [JSON.stringify(instrument), JSON.stringify(market), origin, 'discounting'];
   const envelope = valuations.instruments.instrumentCashflows(...args);
-  const result = valuations.instruments.nativePvByPeriod(envelope, [
-    { id: '2024Q4', start: '2024-10-01', end: '2025-01-01', is_actual: false },
-  ]);
-  close(Number(result['2024Q4'].USD.amount), 95_000_000, 1e-6, 'USD');
-  close(Number(result['2024Q4'].EUR.amount), -98_000_000, 1e-6, 'EUR');
+  const report = valuations.instruments.nativePvByPeriod(envelope, core.buildPeriods('2024Q4..Q4'));
+  const result = cashflows.periodAggregationGetPeriod(report, '2024Q4');
+  close(Number(result.USD.amount), 95_000_000, 1e-6, 'USD');
+  close(Number(result.EUR.amount), -98_000_000, 1e-6, 'EUR');
   close(
     envelope.total_pv,
     Number(valuations.instruments.priceInstrument(...args).value.amount),

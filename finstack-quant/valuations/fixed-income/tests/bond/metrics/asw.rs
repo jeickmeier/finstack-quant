@@ -589,9 +589,15 @@ fn seasoned_asw_keeps_full_next_coupon_and_inverts_on_same_basis() {
     let CashflowSpec::Fixed(spec) = &mut bond.cashflow_spec else {
         panic!("fixed bond")
     };
-    spec.schedule.frequency = Tenor::annual();
-    spec.schedule.day_count = DayCount::Thirty360;
-    spec.schedule.business_day_convention = BusinessDayConvention::Unadjusted;
+    spec.schedule
+        .update(|input| input.frequency = Tenor::annual())
+        .expect("valid schedule update");
+    spec.schedule
+        .update(|input| input.day_count = DayCount::Thirty360)
+        .expect("valid schedule update");
+    spec.schedule
+        .update(|input| input.business_day_convention = BusinessDayConvention::Unadjusted)
+        .expect("valid schedule update");
     bond.quote_compounding =
         finstack_quant_core::math::Compounding::Periodic(std::num::NonZeroU32::MIN);
     let market = MarketContext::new()

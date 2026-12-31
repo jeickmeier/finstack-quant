@@ -20,7 +20,11 @@
           "amount": "9.0",
           "currency": "EUR"
         },
-        "pv": 18.0
+        "pv": 18.0,
+        "native_amount": {
+          "amount": "10.0",
+          "currency": "EUR"
+        }
       },
       {
         "date": "2026-06-15",
@@ -36,7 +40,11 @@
           "amount": "18.0",
           "currency": "USD"
         },
-        "pv": 36.0
+        "pv": 36.0,
+        "native_amount": {
+          "amount": "20.0",
+          "currency": "USD"
+        }
       },
       {
         "date": "2027-01-15",
@@ -52,7 +60,11 @@
           "amount": "80.0",
           "currency": "EUR"
         },
-        "pv": 160.0
+        "pv": 160.0,
+        "native_amount": {
+          "amount": "100.0",
+          "currency": "EUR"
+        }
       }
     ],
     "total_pv": 214.0,
@@ -87,5 +99,54 @@
         }
       ]
     }
-  ]
+  ],
+  "cent_cancellation": {
+    "instrument_id": "EXACT",
+    "currency": "USD",
+    "model": "discounting",
+    "as_of": "2025-01-15",
+    "discount_curve_id": "USD-OIS",
+    "flows": [
+      {
+        "date": "2026-01-15",
+        "amount": 9007199254740992.0,
+        "currency": "USD",
+        "kind": "fixed",
+        "native_amount": {
+          "amount": "9007199254740992.01",
+          "currency": "USD"
+        },
+        "accrual_factor": 0.0,
+        "year_fraction": 1.0,
+        "discount_factor": 1.0,
+        "discount_curve_id": "USD-OIS",
+        "native_pv": {
+          "amount": "9007199254740992.01",
+          "currency": "USD"
+        },
+        "pv": 9007199254740992.0
+      },
+      {
+        "date": "2026-01-15",
+        "amount": -9007199254740992.0,
+        "currency": "USD",
+        "kind": "fixed",
+        "native_amount": {
+          "amount": "-9007199254740992",
+          "currency": "USD"
+        },
+        "accrual_factor": 0.0,
+        "year_fraction": 1.0,
+        "discount_factor": 1.0,
+        "discount_curve_id": "USD-OIS",
+        "native_pv": {
+          "amount": "-9007199254740992",
+          "currency": "USD"
+        },
+        "pv": -9007199254740992.0
+      }
+    ],
+    "total_pv": 0.01,
+    "reconciles_with_base_value": true
+  }
 }

@@ -7,10 +7,8 @@
 mod reference;
 use finstack_quant_core::math::summation::neumaier_sum;
 
-use super::engine::{
-    AccrualConfig, AccrualIndex, PeriodInputs, accrued_interest_amount, active_periods,
-};
-use crate::builder::{CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams};
+use super::engine::{AccrualIndex, PeriodInputs, accrued_interest, active_periods};
+use crate::builder::{CashFlowSchedule, CouponType, FixedCouponSpec, ScheduleParams};
 use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
@@ -66,35 +64,45 @@ impl Shape {
 
 fn schedule(issue: Date, maturity: Date) -> CashFlowSchedule {
     CashFlowSchedule::builder()
-        .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+        .principal(
+            Money::from((1_000_000_i64, Currency::USD)),
+            issue,
+            issue,
+            maturity,
+        )
+        .expect("valid principal")
+        .principal_exchange(crate::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(crate::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.06),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(crate::builder::ScheduleParamsInput {
                 frequency: Tenor::monthly(),
                 day_count: DayCount::Act365F,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
         })
+        .expect("valid fixed cf")
         .build(None, None)
         .unwrap()
 }
 
-fn identities(inputs: &[PeriodInputs], active: &[(&PeriodInputs, f64)]) -> Vec<(usize, u64)> {
+fn identities(inputs: &[PeriodInputs], active: &[&PeriodInputs]) -> Vec<usize> {
     active
         .iter()
-        .map(|&(selected, elapsed)| {
-            let ordinal = inputs
+        .map(|&selected| {
+            inputs
                 .iter()
                 .position(|p| std::ptr::eq(p, selected))
-                .unwrap();
-            (ordinal, elapsed.to_bits())
+                .unwrap()
         })
         .collect()
 }
@@ -104,15 +112,18 @@ fn private_rows(inputs: &[PeriodInputs]) -> Vec<Value> {
         .iter()
         .enumerate()
         .map(|(ordinal, p)| {
-            let (start, end) = (p.accrual.get_start(), p.accrual.get_end());
-            let context = p.accrual.get_context();
+            let (start, end) = (
+                p.accrual().unwrap().get_start(),
+                p.accrual().unwrap().get_end(),
+            );
+            let context = p.accrual().unwrap().get_context();
             json!({
                 "ordinal":ordinal, "payment_date":p.payment_date, "coupon_start":start,
-                "start":start, "end":end, "day_count":p.accrual.get_day_count(),
+                "start":start, "end":end, "day_count":p.accrual().unwrap().get_day_count(),
                 "calendar_id":context.get_calendar_id(),
                 "coupon_period":context.get_coupon_period().or(Some((start, end))),
                 "end_is_termination_date":context.get_end_is_termination_date(),
-                "coupon_total_bits":p.coupon_total.to_bits(), "total_yf_bits":p.total_yf.to_bits(),
+                "coupon_total_bits":p.coupon_total.amount().to_bits(), "total_yf":p.total_yf,
             })
         })
         .collect()
@@ -134,7 +145,7 @@ fn case_record(periods: usize, shape: Shape, rebuild: bool) -> Value {
     let issue = reference.coupons.first().expect("issue").0;
     let maturity = reference.coupons.last().expect("maturity").1;
     let schedule = schedule(issue, maturity);
-    let config = AccrualConfig::default();
+    let config = [];
     let dates: Vec<_> = reference
         .results
         .queries
@@ -158,7 +169,12 @@ fn case_record(periods: usize, shape: Shape, rebuild: bool) -> Value {
         }
     );
 
-    let index = AccrualIndex::build(&schedule, &config).unwrap();
+    let index = AccrualIndex::build(
+        &schedule,
+        finstack_quant_core::currency::Currency::USD,
+        &config,
+    )
+    .unwrap();
     let inputs = &index.period_inputs;
     assert_eq!(inputs.len(), periods);
     assert!(
@@ -177,18 +193,21 @@ fn case_record(periods: usize, shape: Shape, rebuild: bool) -> Value {
         let range = index.candidate_range(date, date);
         assert_eq!(range, first..upper);
         let candidates = &inputs[range.clone()];
-        let full =
-            active_periods(inputs, inputs.len(), date, &config).expect("full production visitor");
-        let active = active_periods(candidates, candidates.len(), date, &config)
-            .expect("indexed production visitor");
+        let full: Vec<_> = active_periods(inputs, date).collect();
+        let active: Vec<_> = active_periods(candidates, date).collect();
         let full_ids = identities(inputs, &full);
         assert_eq!(full_ids, identities(inputs, &active));
         assert_eq!(full_ids.len(), 1);
-        assert_eq!(full_ids[0].0, first);
-        let public = index.accrued_at(date).unwrap().amount();
-        let direct = accrued_interest_amount(&schedule, date, &config)
-            .unwrap()
-            .amount();
+        assert_eq!(full_ids[0], first);
+        let public = index.get_accrued(date).unwrap().amount();
+        let direct = accrued_interest(
+            &schedule,
+            date,
+            finstack_quant_core::currency::Currency::USD,
+            &config,
+        )
+        .unwrap()
+        .amount();
         assert_eq!(direct.to_bits(), public.to_bits());
         // Binary elapsed fractions, monetary conversion and final summation
         // are compared well inside a cent even on the longest schedule.
@@ -201,8 +220,8 @@ fn case_record(periods: usize, shape: Shape, rebuild: bool) -> Value {
         queries.push(json!({
             "ordinal":ordinal,"date":date,"actual_collector_range":(range.start,range.end),
             "independent_range":(first,upper),"visited_rows":candidates.len(),
-            "full_ordered_contributors_and_elapsed_bits":full_ids,
-            "actual_ordered_contributors_and_elapsed_bits":identities(inputs,&active),
+            "full_ordered_contributors":full_ids,
+            "actual_ordered_contributors":identities(inputs,&active),
             "public_index_scalar_bits":public.to_bits(),"direct_scalar_bits":direct.to_bits(),
             "independent_scalar":expected,"scalar_absolute_bound_usd":1e-7,
         }));

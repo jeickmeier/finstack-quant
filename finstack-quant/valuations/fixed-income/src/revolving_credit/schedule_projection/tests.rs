@@ -1,8 +1,6 @@
 use super::super::types::RevolvingCredit;
 use super::schedule::*;
-use finstack_quant_cashflows::builder::{
-    FloatingLegCompounding, FloatingRateSpec, OvernightIndexConstraintApplication, RateSpec,
-};
+use finstack_quant_cashflows::builder::{FloatingLegCompounding, FloatingRateSpec, RateSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -30,6 +28,7 @@ fn create_test_facility(
         day_count: DayCount::Act360,
         yield_basis: finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360,
         frequency: payment_frequency,
+        reset_frequency: None,
         quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
         commitment_steps: Vec::new(),
         margin_steps: Vec::new(),
@@ -66,7 +65,9 @@ fn test_build_payment_dates_ends_on_or_before_maturity() {
         start,
         end,
         Tenor::quarterly(),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         None,
     );
 
@@ -85,15 +86,17 @@ fn payment_adjustment_does_not_move_accrual_boundaries() {
         start,
         maturity,
         Tenor::annual(),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         None,
     );
 
     let periods = build_payment_periods(&facility).expect("periods");
     let final_period = periods.last().expect("period");
-    assert_eq!(final_period.accrual_end, maturity);
+    assert_eq!(final_period.get_accrual_end(), maturity);
     assert_eq!(
-        final_period.payment_date,
+        final_period.get_payment_date(),
         Date::from_calendar_date(2027, Month::January, 4).expect("date")
     );
 
@@ -109,7 +112,9 @@ fn test_build_reset_dates_fixed_returns_none() {
         start,
         end,
         Tenor::quarterly(),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         None,
     );
 
@@ -128,7 +133,7 @@ fn test_build_reset_dates_floating_returns_some() {
         Tenor::quarterly(),
         RateSpec::Floating(finstack_quant_cashflows::builder::FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: "USD-SOFR-3M".into(),
+            forward_curve_id: Some("USD-SOFR-3M".into()),
             spread_bp: rust_decimal::Decimal::try_from(200.0).expect("valid"),
             gearing: rust_decimal::Decimal::ONE,
             gearing_includes_spread: true,
@@ -136,12 +141,10 @@ fn test_build_reset_dates_floating_returns_some() {
             all_in_cap_bp: None,
             all_in_floor_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         }),
@@ -162,7 +165,7 @@ fn floating_projection_applies_full_coupon_economics() {
     let reset = Date::from_calendar_date(2025, Month::January, 2).expect("date");
     let spec = finstack_quant_cashflows::builder::FloatingRateSpec {
         index_id: "USD-SOFR-3M".into(),
-        forward_curve_id: "USD-SOFR-3M".into(),
+        forward_curve_id: Some("USD-SOFR-3M".into()),
         spread_bp: Decimal::from(100),
         gearing: Decimal::new(5, 1),
         gearing_includes_spread: false,
@@ -170,12 +173,10 @@ fn floating_projection_applies_full_coupon_economics() {
         index_cap_bp: None,
         all_in_floor_bp: None,
         all_in_cap_bp: Some(Decimal::from(200)),
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 0,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     };
@@ -196,10 +197,10 @@ fn floating_projection_applies_full_coupon_economics() {
     .expect("projected index");
     let rate = finstack_quant_cashflows::builder::calculate_floating_rate(
         index_rate,
-        &finstack_quant_cashflows::builder::FloatingRateParams::try_from(&spec)
-            .expect("rate params"),
-    );
-    assert!((rate - 0.02).abs() < 1e-12, "all-in cap must bind: {rate}");
+        &finstack_quant_cashflows::builder::RateControls::try_from(&spec).expect("rate params"),
+    )
+    .expect("all-in rate");
+    assert_eq!(rate, Decimal::new(2, 2));
 }
 
 #[test]
@@ -210,7 +211,7 @@ fn overnight_index_uses_shared_compounding_engine() {
     let end = Date::from_calendar_date(2025, Month::April, 2).expect("date");
     let spec = finstack_quant_cashflows::builder::FloatingRateSpec {
         index_id: "USD-SOFR-OIS".into(),
-        forward_curve_id: "USD-SOFR-OIS".into(),
+        forward_curve_id: Some("USD-SOFR-OIS".into()),
         spread_bp: Decimal::ZERO,
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -218,12 +219,15 @@ fn overnight_index_uses_shared_compounding_engine() {
         index_cap_bp: None,
         all_in_floor_bp: None,
         all_in_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: Some(
+            finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
+        ),
         reset_lag_days: 0,
         fixing_calendar_id: Some("usny".into()),
-        compounding: None,
+        compounding:
+            finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
+                lookback_days: 0,
+            },
         overnight_basis: None,
         index_day_count: None,
     };
@@ -266,7 +270,7 @@ fn overnight_index_rate_is_quoted_on_the_index_day_count() {
     let split = date!(2023 - 06 - 01);
     let spec = finstack_quant_cashflows::builder::FloatingRateSpec {
         index_id: "USD-SOFR-OIS".into(),
-        forward_curve_id: "USD-SOFR-OIS".into(),
+        forward_curve_id: Some("USD-SOFR-OIS".into()),
         spread_bp: Decimal::ZERO,
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -274,12 +278,12 @@ fn overnight_index_rate_is_quoted_on_the_index_day_count() {
         index_cap_bp: None,
         all_in_floor_bp: None,
         all_in_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::annual(),
-        index_tenor: None,
+        overnight_index_constraints: Some(
+            finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
+        ),
         reset_lag_days: 0,
         fixing_calendar_id: Some("weekends_only".into()),
-        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
         overnight_basis: None,
         index_day_count: None,
     };
@@ -337,7 +341,7 @@ fn segments_cut_on_closed_days_average_the_fixings_of_their_own_days() {
     .expect("fixings");
     let spec = FloatingRateSpec {
         index_id: "USD-SOFR".into(),
-        forward_curve_id: "USD-SOFR".into(),
+        forward_curve_id: Some("USD-SOFR".into()),
         spread_bp: 0.into(),
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -345,12 +349,12 @@ fn segments_cut_on_closed_days_average_the_fixings_of_their_own_days() {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: Some(
+            finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
+        ),
         reset_lag_days: 0,
         fixing_calendar_id: Some("sofr".into()),
-        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
         overnight_basis: Some(DayCount::Act360),
         index_day_count: None,
     };
@@ -523,7 +527,7 @@ fn overnight_index_floor_applies_daily_or_per_period() {
     let rate = |application: OvernightIndexConstraintApplication| -> f64 {
         let spec = finstack_quant_cashflows::builder::FloatingRateSpec {
             index_id: "USD-SOFR-OIS".into(),
-            forward_curve_id: "USD-SOFR-OIS".into(),
+            forward_curve_id: Some("USD-SOFR-OIS".into()),
             spread_bp: Decimal::ZERO,
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -531,12 +535,10 @@ fn overnight_index_floor_applies_daily_or_per_period() {
             index_cap_bp: None,
             all_in_floor_bp: None,
             all_in_cap_bp: None,
-            overnight_index_constraints: application,
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: Some(application),
             reset_lag_days: 0,
             fixing_calendar_id: Some("usny".into()),
-            compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+            compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
             overnight_basis: Some(DayCount::Act360),
             index_day_count: None,
         };
@@ -578,7 +580,9 @@ fn test_calendar_adjustment_applied() {
         start,
         end,
         Tenor::quarterly(),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         None,
     );
     let dates_no_cal = build_payment_dates(&facility_no_cal)
@@ -589,7 +593,9 @@ fn test_calendar_adjustment_applied() {
         start,
         end,
         Tenor::quarterly(),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         Some("nyse"),
     );
     let dates_with_cal = build_payment_dates(&facility_with_cal)
@@ -640,6 +646,34 @@ fn test_apply_draw_repay_event_repay() {
 }
 
 #[test]
+fn exact_repayments_preserve_one_trillionth_and_retire_the_final_balance() {
+    use crate::revolving_credit::types::DrawRepayEvent;
+    // USD 100,000.000000000001 and 100,000 are indistinguishable in binary64.
+    let drawn = Money::from_decimal(Decimal::new(100_000_000_000_000_001, 12), Currency::USD);
+    let whole = Money::from((100_000_i64, Currency::USD));
+    let commitment = Money::from((500_000_i64, Currency::USD));
+    let zero = Money::zero(Currency::USD);
+    let event = DrawRepayEvent {
+        date: time::macros::date!(2025 - 10 - 01),
+        amount: whole,
+        is_draw: false,
+    };
+    assert_eq!(
+        apply_draw_repay_event(drawn, &event, commitment, zero).expect("partial repayment"),
+        Money::from_decimal(Decimal::new(1, 12), Currency::USD)
+    );
+    let full = DrawRepayEvent {
+        amount: drawn,
+        ..event
+    };
+    assert_eq!(
+        apply_draw_repay_event(drawn, &full, commitment, zero).expect("repayment in full"),
+        zero
+    );
+    assert!(apply_draw_repay_event(whole, &full, commitment, zero).is_err());
+}
+
+#[test]
 fn test_apply_draw_repay_event_exceeds_commitment() {
     use crate::revolving_credit::types::DrawRepayEvent;
 
@@ -683,7 +717,7 @@ fn resolve_fixings_propagates_invalid_index_id_and_allows_missing_valid_series()
             Tenor::quarterly(),
             RateSpec::Floating(finstack_quant_cashflows::builder::FloatingRateSpec {
                 index_id: index_id.into(),
-                forward_curve_id: "USD-SOFR-3M".into(),
+                forward_curve_id: Some("USD-SOFR-3M".into()),
                 spread_bp: Decimal::from(200),
                 gearing: Decimal::ONE,
                 gearing_includes_spread: true,
@@ -691,12 +725,10 @@ fn resolve_fixings_propagates_invalid_index_id_and_allows_missing_valid_series()
                 index_cap_bp: None,
                 all_in_floor_bp: None,
                 all_in_cap_bp: None,
-                overnight_index_constraints: Default::default(),
-                reset_frequency: Tenor::quarterly(),
-                index_tenor: None,
+                overnight_index_constraints: None,
                 reset_lag_days: 0,
                 fixing_calendar_id: None,
-                compounding: None,
+                compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
                 overnight_basis: None,
                 index_day_count: None,
             }),
@@ -763,7 +795,9 @@ fn resolve_fixings_propagates_invalid_index_id_and_allows_missing_valid_series()
         start,
         end,
         Tenor::quarterly(),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         None,
     );
     assert!(
@@ -789,35 +823,14 @@ fn resolve_fixings_propagates_invalid_index_id_and_allows_missing_valid_series()
 }
 
 #[test]
-fn resolved_overnight_compounding_prefers_explicit_then_index_id() {
-    let explicit = FloatingLegCompounding::CompoundedInArrears { lookback_days: 5 };
-    assert_eq!(
-        resolved_overnight_compounding_for_index("USD-SOFR-3M", Some(&explicit)).expect("explicit"),
-        Some(explicit)
-    );
-    assert_eq!(
-        resolved_overnight_compounding_for_index(
-            "USD-SOFR-OIS",
-            Some(&FloatingLegCompounding::Simple)
-        )
-        .expect("explicit simple overrides index"),
-        None
-    );
+fn requires_an_explicit_observation_method() {
+    let input = serde_json::json!({
+        "index_id":"USD-SOFR", "forward_curve_id":"USD-SOFR",
+        "spread_bp":"0", "gearing":"1", "gearing_includes_spread":true,
+        "reset_lag_days":0, "overnight_index_constraints":"daily"
+    });
     assert!(
-        resolved_overnight_compounding_for_index(
-            "USD-SOFR-OIS",
-            Some(&FloatingLegCompounding::SimpleAverage),
-        )
-        .is_err()
-    );
-    assert_eq!(
-        resolved_overnight_compounding_for_index("USD-SOFR-OIS", None)
-            .expect("registered overnight index"),
-        Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 })
-    );
-    assert_eq!(
-        resolved_overnight_compounding_for_index("USD-SOFR-3M", None)
-            .expect("registered term index"),
-        None
+        serde_json::from_value::<finstack_quant_cashflows::builder::FloatingRateSpec>(input)
+            .is_err()
     );
 }

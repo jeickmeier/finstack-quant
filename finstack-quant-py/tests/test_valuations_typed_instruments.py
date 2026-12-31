@@ -128,7 +128,7 @@ class TestBondTyped:
             "USD-OIS",
         )
         spec = json.loads(bond.to_json())["instrument"]["spec"]
-        assert spec["cashflow_spec"]["fixed"]["stub"] == "long_front"
+        assert spec["cashflow_spec"]["fixed"]["schedule"]["stub"] == "long_front"
 
     def test_from_json_round_trip_preserves_fields(self) -> None:
         original = _fixed_bond().to_json()

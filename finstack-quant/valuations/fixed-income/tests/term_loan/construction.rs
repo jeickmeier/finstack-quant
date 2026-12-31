@@ -20,7 +20,9 @@ fn test_builder_fixed_rate_loan() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 }) // 5%
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        }) // 5%
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -42,7 +44,9 @@ fn test_builder_fixed_rate_loan() {
     let loan = loan.unwrap();
     assert_eq!(loan.id.as_str(), "TL-FIXED-001");
     assert_eq!(loan.currency, Currency::USD);
-    assert!(matches!(loan.rate, RateSpec::Fixed { rate: 0.05 }));
+    assert!(
+        matches!(loan.rate, RateSpec::Fixed { rate } if rate == rust_decimal::Decimal::new(5, 2))
+    );
 }
 
 #[test]
@@ -56,7 +60,7 @@ fn test_builder_floating_rate_loan() {
         .maturity(date!(2028 - 01 - 01))
         .rate(RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR".into(),
-            forward_curve_id: CurveId::from("USD-SOFR"),
+            forward_curve_id: Some(CurveId::from("USD-SOFR")),
             spread_bp: rust_decimal::Decimal::try_from(250.0).expect("valid"), // +250 bp
             gearing: rust_decimal::Decimal::try_from(1.0).expect("valid"),
             gearing_includes_spread: true,
@@ -64,16 +68,15 @@ fn test_builder_floating_rate_loan() {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
-            reset_lag_days: 2,
+            overnight_index_constraints: Some(
+                finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
+            ),
+            reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: Some(
+            compounding:
                 finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
                     lookback_days: 0,
                 },
-            ),
             overnight_basis: None,
             index_day_count: None,
         }))
@@ -108,7 +111,9 @@ fn test_builder_with_amortization() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.06 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -161,7 +166,9 @@ fn test_builder_with_callability() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.055 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(55, 3),
+        })
         .frequency(Tenor::semi_annual())
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .day_count(DayCount::Act360)
@@ -197,7 +204,9 @@ fn test_builder_validation_maturity_after_issue() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2030 - 01 - 01))
         .maturity(date!(2025 - 01 - 01)) // Before issue!
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)
@@ -227,7 +236,9 @@ fn test_pik_coupon_type() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.08 }) // Higher rate for PIK
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        }) // Higher rate for PIK
         .frequency(Tenor::semi_annual())
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .day_count(DayCount::Act360)
@@ -258,7 +269,9 @@ fn lsta_par_trade_sets_settlement_days_to_seven() {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2030 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Act360)

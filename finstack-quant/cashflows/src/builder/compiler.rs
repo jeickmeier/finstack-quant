@@ -31,14 +31,16 @@ use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 use std::cmp::Reverse;
 
+use super::ScheduleParamsInput;
+use super::coupon_api::reserve;
 use super::date_generation::{CompiledPeriod, generate_compiled_periods};
-use super::index_conventions::is_overnight_index;
 use super::legs::{AccrualGrid, CouponLeg, CouponRate, FloatingTerms, PeriodicFee};
-use super::periods::{BuildPeriodsParams, term_reset_starts};
+use super::periods::BuildPeriodsParams;
 use super::specs::{
     CouponType, FeeBase, FeeSpec, FixedCouponSpec, FloatingCouponSpec, FloatingRateSpec,
     ScheduleParams,
 };
+use finstack_quant_core::dates::GridMode;
 use finstack_quant_core::dates::calendar_by_id_strict;
 
 #[derive(Debug, Clone, Copy)]
@@ -55,11 +57,16 @@ pub(super) struct ProgramWindow {
 }
 
 impl ProgramWindow {
-    pub(super) fn explicit(start: Date, end: Date) -> Self {
-        Self {
+    pub(super) fn explicit(start: Date, end: Date) -> finstack_quant_core::Result<Self> {
+        if start >= end {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "explicit window [{start}, {end}) must have positive length"
+            )));
+        }
+        Ok(Self {
             start: WindowBound::Date(start),
             end: WindowBound::Date(end),
-        }
+        })
     }
 
     pub(super) fn full_horizon() -> Self {
@@ -115,18 +122,9 @@ impl DateWindow {
     }
 }
 
-/// Adjusted accrual end of the instrument maturity period, if present.
-/// Rate-group and coupon-window boundaries are not termination dates.
-fn terminal_accrual_end(periods: &[CompiledPeriod], maturity: Date) -> Option<Date> {
-    periods
-        .last()
-        .filter(|entry| entry.period.unadjusted_end == maturity)
-        .map(|entry| entry.period.accrual_end)
-}
-
-/// Regular date that carries the roll day of a window: its end for a front stub, else its start.
+/// The contractual roll anchor of an independent coupon window.
 fn grid_anchor(schedule: &ScheduleParams, start: Date, end: Date) -> Date {
-    match schedule.stub {
+    match schedule.get_stub() {
         StubKind::ShortFront | StubKind::LongFront => end,
         _ => start,
     }
@@ -145,6 +143,7 @@ pub(super) fn build_fee_schedules(
 ) -> finstack_quant_core::Result<FeeSchedules> {
     let mut periodic_fees = Vec::new();
     let mut fixed_fees = Vec::new();
+    reserve(&mut fixed_fees, fees.len())?;
     for fee in fees {
         match fee {
             FeeSpec::Fixed { date, amount } => fixed_fees.push((*date, *amount)),
@@ -165,31 +164,35 @@ pub(super) fn build_fee_schedules(
                         "undrawn fee commitment must be nonnegative, got {commitment}"
                     )));
                 }
-                let schedule = ScheduleParams {
+                let schedule = ScheduleParams::new(ScheduleParamsInput {
                     frequency: *frequency,
                     day_count: *day_count,
                     business_day_convention: *business_day_convention,
-                    calendar_id: calendar_id.clone().into(),
+                    calendar_id: Some(calendar_id.clone().into()),
                     stub: *stub,
-                    end_of_month: false,
+                    grid: GridMode::Natural,
                     payment_lag_days: 0,
                     adjust_accrual_dates: false,
-                    roll_rule: crate::builder::specs::RollRule::None,
-                };
+                })?;
                 let periods = generate_compiled_periods(&BuildPeriodsParams::from_schedule(
-                    &schedule, issue, maturity, None,
+                    &schedule,
+                    issue,
+                    maturity,
+                    None,
+                    None,
+                    Some(true),
                 ))?;
-                let calendar = calendar_by_id_strict(calendar_id.as_str())?;
+                let calendar = Some(calendar_by_id_strict(calendar_id.as_str())?);
                 if periods.is_empty() {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "periodic fee ({bp} bp, {frequency} on '{calendar_id}') produced an empty \
                          schedule over [{issue}, {maturity}]"
                     )));
                 }
+                reserve(&mut periodic_fees, 1)?;
                 periodic_fees.push(PeriodicFee {
                     grid: AccrualGrid {
                         anchor: grid_anchor(&schedule, issue, maturity),
-                        terminal_accrual_end: terminal_accrual_end(&periods, maturity),
                         cut: None,
                         schedule,
                         calendar,
@@ -217,6 +220,21 @@ pub(super) enum CouponSpec {
 }
 
 impl CouponSpec {
+    pub(super) fn validate(&self) -> finstack_quant_core::Result<()> {
+        self.coupon_type().validate()?;
+        self.schedule().validate()?;
+        if let Self::Float(spec, _) = self {
+            spec.rate_spec.validate()?;
+        }
+        Ok(())
+    }
+
+    fn steps(&self) -> &[(Date, Decimal)] {
+        match self {
+            Self::Fixed(_, steps) | Self::Float(_, steps) => steps,
+        }
+    }
+
     fn schedule(&self) -> &ScheduleParams {
         match self {
             Self::Fixed(spec, _) => &spec.schedule,
@@ -242,16 +260,25 @@ fn effective<T: Copy>(base: T, steps: &[(Date, T)], period: &CompiledPeriod) -> 
 fn group_periods<K: PartialEq>(
     periods: &[CompiledPeriod],
     terms: impl Fn(&CompiledPeriod) -> K,
-) -> Vec<(K, Vec<CompiledPeriod>)> {
+) -> finstack_quant_core::Result<Vec<(K, Vec<CompiledPeriod>)>> {
     let mut groups: Vec<(K, Vec<CompiledPeriod>)> = Vec::new();
     for entry in periods {
         let terms = terms(entry);
         match groups.last_mut() {
-            Some((current, group)) if *current == terms => group.push(*entry),
-            _ => groups.push((terms, vec![*entry])),
+            Some((current, group)) if *current == terms => {
+                reserve(group, 1)?;
+                group.push(*entry);
+            }
+            _ => {
+                reserve(&mut groups, 1)?;
+                let mut group = Vec::new();
+                reserve(&mut group, 1)?;
+                group.push(*entry);
+                groups.push((terms, group));
+            }
         }
     }
-    groups
+    Ok(groups)
 }
 
 pub(super) fn compute_coupon_schedules(
@@ -259,23 +286,49 @@ pub(super) fn compute_coupon_schedules(
     issue: Date,
     maturity: Date,
 ) -> finstack_quant_core::Result<Vec<CouponLeg>> {
-    let mut coupon_pieces: Vec<_> = builder
+    let steps = builder
         .coupon_program
         .iter()
-        .filter_map(|(window, coupon)| Some((window.resolve_piece(issue, maturity)?, coupon)))
-        .collect();
-
-    if coupon_pieces.is_empty() && builder.payment_program.is_empty() {
+        .flat_map(|(_, coupon)| coupon.steps().iter().map(|(date, _)| *date));
+    for date in steps.chain(builder.coupon_type_steps.iter().map(|(date, _)| *date)) {
+        if date < issue || date > maturity {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "step date {date} is outside the instrument horizon [{issue}, {maturity}]"
+            )));
+        }
+    }
+    let mut coupon_pieces = Vec::new();
+    reserve(&mut coupon_pieces, builder.coupon_program.len())?;
+    for (window, coupon) in &builder.coupon_program {
+        if let CouponSpec::Float(spec, _) = coupon
+            && let Some(initial) = builder.initial_principal
+        {
+            spec.rate_spec.validate_currency(initial.currency())?;
+        }
+        if let Some(window) = window.resolve_piece(issue, maturity) {
+            coupon_pieces.push((window, coupon));
+        }
+    }
+    let mut payment_pieces = Vec::new();
+    reserve(&mut payment_pieces, builder.payment_program.len())?;
+    for (window, split) in &builder.payment_program {
+        if let Some(window) = window.resolve_piece(issue, maturity) {
+            payment_pieces.push((window, split));
+        }
+    }
+    if coupon_pieces.is_empty() && payment_pieces.is_empty() && builder.coupon_type_steps.is_empty()
+    {
         return Ok(Vec::new());
     }
-
-    let mut payment_pieces: Vec<_> = builder
-        .payment_program
-        .iter()
-        .filter_map(|(window, split)| Some((window.resolve_piece(issue, maturity)?, split)))
-        .collect();
-
-    let mut grid = vec![issue, maturity];
+    let cuts = coupon_pieces
+        .len()
+        .checked_add(payment_pieces.len())
+        .and_then(|count| count.checked_add(1))
+        .and_then(|count| count.checked_mul(2))
+        .ok_or_else(|| finstack_quant_core::Error::Validation("too many program cuts".into()))?;
+    let mut grid = Vec::new();
+    reserve(&mut grid, cuts)?;
+    grid.extend([issue, maturity]);
     let windows = coupon_pieces.iter().map(|(window, _)| ("coupon", window));
     for (kind, window) in windows.chain(payment_pieces.iter().map(|(w, _)| ("payment", w))) {
         if !window.is_within(issue, maturity) {
@@ -300,8 +353,9 @@ pub(super) fn compute_coupon_schedules(
     let mut payment_idx: usize = 0;
     let mut payment_stack: Vec<(DateWindow, &CouponType)> = Vec::new();
 
-    let mut legs = Vec::new();
-    let mut previous_accrual_end = None;
+    reserve(&mut payment_stack, payment_pieces.len())?;
+    let mut intervals = Vec::new();
+    reserve(&mut intervals, grid.len() - 1)?;
 
     for w in grid.windows(2) {
         let s = w[0];
@@ -322,7 +376,7 @@ pub(super) fn compute_coupon_schedules(
             }
             active_coupon = Some(piece);
         }
-        let (coupon_window, coupon) = active_coupon.ok_or_else(|| {
+        let (_, coupon) = active_coupon.ok_or_else(|| {
             finstack_quant_core::Error::Validation(format!(
                 "no coupon window covers [{s}, {e}); coupon program must cover the \
                  full [issue, maturity] horizon"
@@ -351,11 +405,25 @@ pub(super) fn compute_coupon_schedules(
         let split = payment_stack
             .last()
             .map_or_else(|| coupon.coupon_type(), |(_, split)| **split);
-        let schedule = coupon.schedule();
+        intervals.push((s, e, coupon, split));
+    }
 
-        let periods =
-            generate_compiled_periods(&BuildPeriodsParams::from_schedule(schedule, s, e, None))?;
-        let calendar = calendar_by_id_strict(schedule.calendar_id.as_ref())?;
+    let mut legs = Vec::new();
+    let mut previous_accrual_end = None;
+    for (s, e, coupon, split) in intervals {
+        let schedule = coupon.schedule();
+        let periods = generate_compiled_periods(&BuildPeriodsParams::from_schedule(
+            schedule,
+            s,
+            e,
+            None,
+            None,
+            Some(e == maturity),
+        ))?;
+        let calendar = schedule
+            .get_calendar_id()
+            .map(|id| calendar_by_id_strict(id.as_ref()))
+            .transpose()?;
         let (Some(first), Some(last)) = (periods.first(), periods.last()) else {
             return Err(InputError::TooFewPoints.into());
         };
@@ -374,67 +442,28 @@ pub(super) fn compute_coupon_schedules(
             CouponSpec::Fixed(spec, steps) => (spec.rate, steps, None),
             CouponSpec::Float(spec, steps) => {
                 let rate_spec = &spec.rate_spec;
-                let is_overnight = rate_spec.compounding.is_some_and(|c| c.is_overnight());
-                if !is_overnight {
-                    let index_id = rate_spec.index_id.as_str();
-                    if is_overnight_index(index_id)? {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "{index_id} is an overnight index: set `compounding` to an overnight \
-                             method such as `compounded_in_arrears`; one fixing cannot set the \
-                             rate of a whole period"
-                        )));
-                    }
-                }
-                // The grid spans the coupon's whole window, so that a payment
-                // window inside it does not move the resets.
-                let reset_starts =
-                    term_reset_starts(rate_spec, schedule, coupon_window.start, coupon_window.end)?;
-                if let Some(starts) = &reset_starts
-                    && let Some(missing) = periods
-                        .iter()
-                        .map(|entry| entry.period.accrual_start)
-                        .find(|start| starts.binary_search(start).is_err())
-                {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "term reset grid is missing coupon start {missing}"
-                    )));
-                }
-                let fixing_calendar_id = rate_spec.get_fixing_calendar_id()?;
-                let fixing_calendar = if fixing_calendar_id == schedule.calendar_id.as_ref() {
-                    calendar
-                } else {
-                    calendar_by_id_strict(fixing_calendar_id)?
-                };
+                let fixing_calendar = calendar_by_id_strict(rate_spec.get_fixing_calendar_id()?)?;
                 (
                     rate_spec.spread_bp,
                     steps,
-                    Some((rate_spec, fixing_calendar, reset_starts)),
+                    Some((rate_spec, fixing_calendar)),
                 )
             }
         };
-        if steps.windows(2).any(|w| w[0].0 >= w[1].0) {
-            return Err(finstack_quant_core::Error::Validation(
-                "StepUp coupon schedule requires finite rates and strictly increasing effective dates".into(),
-            ));
-        }
         let groups = group_periods(&periods, |period| {
             (
                 effective(split, &builder.coupon_type_steps, period),
                 effective(quote, steps, period),
             )
-        });
+        })?;
+        reserve(&mut legs, groups.len())?;
         for ((coupon_type, quote), periods) in groups {
             let rate = match &floating {
                 None => CouponRate::Fixed(quote),
-                Some((rate_spec, fixing_calendar, reset_starts)) => {
+                Some((rate_spec, fixing_calendar)) => {
                     let mut rate_spec = FloatingRateSpec::clone(rate_spec);
                     rate_spec.spread_bp = quote;
-                    CouponRate::Floating(Box::new(FloatingTerms::new(
-                        rate_spec,
-                        coupon_type,
-                        *fixing_calendar,
-                        reset_starts.clone(),
-                    )?))
+                    CouponRate::Floating(Box::new(FloatingTerms::new(rate_spec, *fixing_calendar)?))
                 }
             };
             legs.push(CouponLeg {
@@ -442,7 +471,6 @@ pub(super) fn compute_coupon_schedules(
                     anchor: grid_anchor(schedule, s, e),
                     schedule: schedule.clone(),
                     calendar,
-                    terminal_accrual_end: terminal_accrual_end(&periods, maturity),
                     cut: None,
                     periods,
                 },
@@ -464,6 +492,15 @@ mod tests {
     use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
     use time::Month;
 
+    const WINDOW_ORDERS: [[usize; 3]; 6] = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+
     fn d(y: i32, m: u8, day: u8) -> Date {
         Date::from_calendar_date(y, Month::try_from(m).expect("valid month"), day)
             .expect("valid date")
@@ -474,33 +511,40 @@ mod tests {
         FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: rust_decimal_macros::dec!(0.05),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(ScheduleParamsInput {
                 frequency: Tenor::annual(),
                 day_count: DayCount::Act365F,
                 business_day_convention: BusinessDayConvention::Following,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: crate::builder::specs::RollRule::None,
-            },
+            })
+            .expect("valid schedule"),
         }
     }
 
     fn builder_with_full_horizon_fixed(issue: Date, maturity: Date) -> CashFlowBuilder {
         let mut builder = crate::builder::CashFlowSchedule::builder();
-        let _ = builder.principal(
-            finstack_quant_core::money::Money::from((1_000_000_i64, Currency::USD)),
-            issue,
-            maturity,
-        );
-        let _ = builder.fixed_cf(annual_fixed());
+        let _ = builder
+            .principal(
+                finstack_quant_core::money::Money::from((1_000_000_i64, Currency::USD)),
+                issue,
+                issue,
+                maturity,
+            )
+            .expect("valid principal")
+            .principal_exchange(crate::builder::PrincipalExchange::InitialAndFinal)
+            .expect("valid principal exchange")
+            .amortization(crate::builder::AmortizationSpec::None)
+            .expect("valid amortization");
+        let _ = builder.fixed_cf(annual_fixed()).expect("valid fixed cf");
         builder
     }
 
     #[test]
-    fn no_payment_windows_default_all_cash() {
+    fn no_payment_windows_preserve_explicit_base_cash() {
         let issue = d(2025, 1, 1);
         let maturity = d(2029, 1, 1);
         let builder = builder_with_full_horizon_fixed(issue, maturity);
@@ -517,17 +561,35 @@ mod tests {
     fn nested_payment_window_override_wins() {
         let issue = d(2025, 1, 1);
         let maturity = d(2029, 1, 1);
-        let mut builder = builder_with_full_horizon_fixed(issue, maturity);
-        let _ = builder.add_payment_window(d(2026, 1, 1), d(2028, 1, 1), CouponType::Pik);
-
-        let compiled =
-            compute_coupon_schedules(&builder, issue, maturity).expect("nested window compiles");
-
-        let splits: Vec<CouponType> = compiled.iter().map(|leg| leg.coupon_type).collect();
-        assert_eq!(
-            splits,
-            vec![CouponType::Cash, CouponType::Pik, CouponType::Cash]
-        );
+        // Nested first and last endpoints are both legal. All three cuts
+        // survive, even when adjacent intervals have the same settlement.
+        let windows = [
+            (issue, d(2028, 1, 1), CouponType::Pik),
+            (d(2026, 1, 1), d(2028, 1, 1), CouponType::Cash),
+            (d(2026, 1, 1), d(2027, 1, 1), CouponType::Pik),
+        ];
+        for order in WINDOW_ORDERS {
+            let mut builder = builder_with_full_horizon_fixed(issue, maturity);
+            for index in order {
+                let (start, until, split) = windows[index];
+                builder
+                    .add_payment_window(start, until, split)
+                    .expect("valid window");
+            }
+            let compiled =
+                compute_coupon_schedules(&builder, issue, maturity).expect("nested program");
+            let splits: Vec<_> = compiled.iter().map(|leg| leg.coupon_type).collect();
+            assert_eq!(
+                splits,
+                [
+                    CouponType::Pik,
+                    CouponType::Pik,
+                    CouponType::Cash,
+                    CouponType::Cash
+                ],
+                "insertion order {order:?}"
+            );
+        }
     }
 
     #[test]
@@ -535,8 +597,12 @@ mod tests {
         let issue = d(2025, 1, 1);
         let maturity = d(2029, 1, 1);
         let mut builder = builder_with_full_horizon_fixed(issue, maturity);
-        let _ = builder.add_payment_window(issue, d(2027, 1, 1), CouponType::Pik);
-        let _ = builder.add_payment_window(d(2026, 1, 1), maturity, CouponType::Cash);
+        let _ = builder
+            .add_payment_window(issue, d(2027, 1, 1), CouponType::Pik)
+            .expect("valid add payment window");
+        let _ = builder
+            .add_payment_window(d(2026, 1, 1), maturity, CouponType::Cash)
+            .expect("valid add payment window");
 
         let Err(err) = compute_coupon_schedules(&builder, issue, maturity) else {
             panic!("overlapping non-nested payment windows must be rejected");
@@ -552,7 +618,9 @@ mod tests {
         let issue = d(2025, 1, 1);
         let maturity = d(2029, 1, 1);
         let mut builder = builder_with_full_horizon_fixed(issue, maturity);
-        let _ = builder.add_payment_window(issue, d(2030, 1, 1), CouponType::Pik);
+        let _ = builder
+            .add_payment_window(issue, d(2030, 1, 1), CouponType::Pik)
+            .expect("valid add payment window");
 
         let Err(err) = compute_coupon_schedules(&builder, issue, maturity) else {
             panic!("payment window beyond maturity must be rejected");
@@ -561,5 +629,135 @@ mod tests {
             err.to_string().contains("horizon"),
             "error should name the instrument horizon: {err}"
         );
+    }
+
+    #[test]
+    fn masked_crossings_fail_in_every_insertion_order() {
+        let issue = d(2025, 1, 1);
+        let end = d(2026, 1, 1);
+        let apr = d(2025, 4, 1);
+        let jul = d(2025, 7, 1);
+        let windows = [(issue, jul), (apr, end), (apr, jul)];
+        // CASHFLOWS-002: C is the exact intersection of crossing A and B.
+        for order in WINDOW_ORDERS {
+            let mut builder = builder_with_full_horizon_fixed(issue, end);
+            for index in order {
+                let (start, until) = windows[index];
+                builder
+                    .add_payment_window(start, until, CouponType::Cash)
+                    .expect("valid individual instruction");
+            }
+            let error = builder.build(None, None).expect_err("crossing overrides");
+            assert!(
+                error.to_string().contains("overlapping payment windows"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn redundant_cut_reanchors_the_grid_and_changes_raw_start_step_activation() {
+        use crate::builder::StepUpCouponSpec;
+        use rust_decimal_macros::dec;
+        let issue = d(2025, 1, 15);
+        let cut = d(2025, 5, 1);
+        let end = d(2026, 1, 15);
+        let mut schedule = annual_fixed().schedule;
+        schedule
+            .update(|params| {
+                params.stub = StubKind::ShortFront;
+                params.frequency = Tenor::quarterly();
+            })
+            .expect("quarterly short front");
+        let mut builder = CashFlowBuilder::default();
+        builder
+            .step_up_cf(StepUpCouponSpec {
+                coupon_type: CouponType::Cash,
+                initial_rate: dec!(0.05),
+                step_schedule: vec![(cut, dec!(0.03))],
+                schedule,
+            })
+            .expect("valid step");
+        let uncut = compute_coupon_schedules(&builder, issue, end).expect("uncut grid");
+        assert_eq!(
+            uncut[0].grid.periods[0].period.unadjusted_end,
+            d(2025, 4, 15)
+        );
+        assert_eq!(
+            uncut[1].grid.periods[0].period.unadjusted_start,
+            d(2025, 7, 15)
+        );
+        builder
+            .payment_splits_until(&[(cut, CouponType::Cash)])
+            .expect("same split");
+        let cut_grid = compute_coupon_schedules(&builder, issue, end).expect("cut grid");
+        let ends: Vec<_> = cut_grid
+            .iter()
+            .flat_map(|leg| leg.grid.periods.iter().map(|p| p.period.unadjusted_end))
+            .collect();
+        // Independent quarterly natural-roll examples in CASHFLOWS-002.
+        assert_eq!(
+            ends,
+            [d(2025, 2, 1), cut, d(2025, 7, 15), d(2025, 10, 15), end]
+        );
+        assert_eq!(cut_grid[1].grid.periods[0].period.unadjusted_start, cut);
+        assert!(matches!(cut_grid[1].rate, CouponRate::Fixed(rate) if rate == dec!(0.03)));
+    }
+
+    #[test]
+    fn omitted_helper_head_is_couponless_but_explicit_empty_window_fails() {
+        use crate::builder::{AmortizationSpec, PrincipalExchange};
+        let issue = d(2025, 1, 1);
+        let end = d(2026, 1, 1);
+        let mut builder = CashFlowBuilder::default();
+        builder
+            .payment_splits_until(&[(issue, CouponType::Pik)])
+            .expect("symbolic head");
+        assert!(
+            builder
+                .add_payment_window(issue, issue, CouponType::Cash)
+                .is_err()
+        );
+        builder
+            .principal(Money::from((100_i64, Currency::USD)), issue, issue, end)
+            .expect("horizon");
+        assert!(builder.build(None, None).is_err());
+        builder
+            .amortization(AmortizationSpec::None)
+            .expect("bullet");
+        assert!(
+            builder
+                .build(None, None)
+                .expect_err("missing exchange")
+                .to_string()
+                .contains("principal_exchange")
+        );
+        builder
+            .principal_exchange(PrincipalExchange::InitialAndFinal)
+            .expect("exchange");
+        assert!(
+            builder
+                .principal(Money::zero(Currency::USD), end, end, issue)
+                .is_err()
+        );
+        let schedule = builder.build(None, None).expect("prior horizon retained");
+        assert_eq!(schedule.get_flows().len(), 2);
+    }
+
+    #[test]
+    fn step_dates_are_rechecked_against_the_final_literal_horizon() {
+        use crate::builder::StepUpCouponSpec;
+        use rust_decimal_macros::dec;
+        let mut builder = CashFlowBuilder::default();
+        builder
+            .step_up_cf(StepUpCouponSpec {
+                coupon_type: CouponType::Cash,
+                initial_rate: dec!(0.05),
+                step_schedule: vec![(d(2027, 1, 1), dec!(0.04))],
+                schedule: annual_fixed().schedule,
+            })
+            .expect("locally valid");
+        assert!(compute_coupon_schedules(&builder, d(2025, 1, 1), d(2026, 1, 1)).is_err());
+        assert!(compute_coupon_schedules(&builder, d(2025, 1, 1), d(2027, 1, 1)).is_ok());
     }
 }

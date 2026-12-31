@@ -400,6 +400,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for AgencyTba {
         &self,
         _market: &finstack_quant_core::market_data::context::MarketContext,
         _as_of: Date,
+        _horizon: Date,
     ) -> finstack_quant_core::Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
         Ok(Vec::new())
     }

@@ -119,9 +119,13 @@ fn street_yield_uses_may_fifth_settlement_and_unadjusted_cash() {
                 "notional": {"amount": "1000000", "currency": "USD"},
                 "issue_date": "2025-04-15", "maturity": "2032-04-15",
                 "cashflow_spec": {"fixed": {
-                    "rate": "0.10", "frequency": {"count": 6, "unit": "months"},
-                    "day_count": "30_360", "business_day_convention": "unadjusted",
-                    "calendar_id": "weekends_only"
+                    "coupon_type": "cash", "rate": "0.10",
+                    "schedule": {
+                        "frequency": {"count": 6, "unit": "months"},
+                        "day_count": "30_360", "business_day_convention": "unadjusted",
+                        "calendar_id": "weekends_only", "grid": "natural",
+                        "stub": "short_front", "adjust_accrual_dates": false
+                    }
                 }},
                 "quote_compounding": {"periodic": 2}, "discount_curve_id": "USD",
                 "instrument_pricing_overrides": {"market_quotes": {"quoted_clean_price_pct": clean}},

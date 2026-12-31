@@ -8,7 +8,6 @@ use finstack_quant_core::Error;
 use finstack_quant_core::FxHashMap;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CreditRating;
 
@@ -404,34 +403,15 @@ fn rate_and_accrual(tranche: &Tranche, context: &TestContext<'_>) -> Result<(f64
             finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
         )?
     };
-    let projection_accrual = tranche.day_count.year_fraction(
-        period_start,
-        period_end,
-        finstack_quant_core::dates::DayCountContext::default(),
-    )?;
-    let rate = if let Some(market) = context.market {
-        tranche.coupon.rate_for_period(
+    let rate = tranche
+        .coupon
+        .get_rate(tranche.term_request(
             period_start,
             period_end,
-            projection_accrual,
             context.valuation_date,
-            market,
-        )?
-    } else {
-        match &tranche.coupon {
-            finstack_quant_cashflows::builder::RateSpec::Fixed { rate } => *rate,
-            finstack_quant_cashflows::builder::RateSpec::Floating(spec) => {
-                use rust_decimal::prelude::ToPrimitive;
-                let spread_bp = spec.spread_bp.to_f64().ok_or_else(|| {
-                    Error::Validation(format!(
-                        "floating tranche '{}' spread_bp cannot be represented as f64",
-                        tranche.id
-                    ))
-                })?;
-                spread_bp / BASIS_POINTS_PER_UNIT
-            }
-        }
-    };
+            context.market,
+        )?)?
+        .as_f64();
     // A floating coupon rides the simulated rate path (shift-then-floor,
     // matching the engine's interest-due kernel). Fixed coupons are contractual.
     let rate = match tranche.coupon {
@@ -451,7 +431,11 @@ fn rate_and_accrual(tranche: &Tranche, context: &TestContext<'_>) -> Result<(f64
     // Use actual day-count accrual when period_start is available (m3 fix);
     // fall back to periods-per-year approximation as default behavior.
     let accrual = if context.period_start.is_some() {
-        projection_accrual
+        tranche.day_count.year_fraction(
+            period_start,
+            period_end,
+            finstack_quant_core::dates::DayCountContext::default(),
+        )?
     } else {
         1.0 / tranche.frequency.payments_per_year()?
     };

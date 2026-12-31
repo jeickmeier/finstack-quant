@@ -50,7 +50,6 @@ def test_metadata_keeps_json_like_strings_literal() -> None:
 
 def test_contractual_spreads_keep_fractional_basis_points() -> None:
     from finstack_quant.cashflows.builder import FloatingRateSpec
-    from finstack_quant.core.dates import Tenor
     from finstack_quant.core.types import Bps, Rate
 
     def rate_spec(spread_bp: object) -> FloatingRateSpec:
@@ -58,7 +57,10 @@ def test_contractual_spreads_keep_fractional_basis_points() -> None:
             index_id="USD-SOFR-3M",
             forward_curve_id="USD-SOFR-3M",
             spread_bp=spread_bp,
-            reset_frequency=Tenor.parse("3M"),
+            gearing="1",
+            gearing_includes_spread=True,
+            reset_lag_days=2,
+            compounding="simple",
         )
 
     spread = Decimal("25.125")

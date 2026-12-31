@@ -12,7 +12,9 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::fixed_income::loan_terms::LoanScheduleAdjustments;
+use finstack_quant_valuations::instruments::fixed_income::loan_terms::{
+    LoanScheduleAdjustments, PrincipalPosting,
+};
 use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit;
 use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
 
@@ -72,22 +74,53 @@ pub(crate) fn rebuild_from_adjustments(
         ))
     })?;
 
-    let currency = rebuilt.get_notional().initial.currency();
+    move_postings(
+        instrument,
+        &rebuilt,
+        adjustments.postings,
+        PostingClock::Close,
+    )
+}
+
+pub(super) enum PostingClock {
+    Close,
+    Effective,
+}
+
+// The ledger carries a posting at close. The borrowing earns on the changed
+// balance starting the next day. Only rows explicitly owned by the ledger
+// move between these clocks.
+pub(super) fn move_postings(
+    instrument: &dyn Instrument,
+    rebuilt: &CashFlowSchedule,
+    postings: &[PrincipalPosting],
+    clock: PostingClock,
+) -> Result<CashFlowSchedule> {
+    let currency = rebuilt
+        .get_opening()
+        .ok_or_else(|| finstack_quant_core::Error::Validation("tracked principal required".into()))?
+        .balance
+        .currency();
     let zero = Money::from((0_i64, currency));
     let mut flows: Vec<CashFlow> = rebuilt.get_flows().to_vec();
     let mut moved = vec![false; flows.len()];
-    for posting in adjustments.postings {
+    for posting in postings {
         let close = posting
             .effective_date
             .previous_day()
             .ok_or_else(|| Error::capital_structure("principal posting date is out of range"))?;
+        let (source, target) = match clock {
+            PostingClock::Close => (posting.effective_date, close),
+            PostingClock::Effective => (close, posting.effective_date),
+        };
         let index = flows
             .iter()
             .enumerate()
             .position(|(index, flow)| {
                 !moved[index]
                     && flow.get_kind() == posting.get_kind()
-                    && flow.get_date() == posting.effective_date
+                    && flow.get_date() == source
+                    && flow.get_balance_date() == Some(source)
                     && flow.get_amount() == zero
                     && flow.get_principal_delta() == Some(posting.delta)
             })
@@ -100,15 +133,14 @@ pub(crate) fn rebuild_from_adjustments(
                     posting.effective_date
                 ))
             })?;
-        flows[index] = CashFlowParams::new(close, None, zero, posting.get_kind(), 0.0, None)
-            .with_principal(posting.delta, close)
+        flows[index] = CashFlowParams::new(target, None, zero, posting.get_kind(), 0.0, None)
+            .with_principal(posting.delta, target)
             .build()?;
         moved[index] = true;
     }
     CashFlowSchedule::from_flows(
         flows,
-        rebuilt.get_notional().clone(),
-        rebuilt.get_day_count(),
+        rebuilt.get_opening().copied(),
         rebuilt.get_meta().clone(),
     )
     .map_err(Into::into)

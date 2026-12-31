@@ -1526,14 +1526,20 @@
         "maturity": "2032-04-15",
         "cashflow_spec": {
           "fixed": {
+            "coupon_type": "cash",
             "rate": "0.10",
-            "frequency": {
-              "count": 6,
-              "unit": "months"
-            },
-            "day_count": "30_360",
-            "business_day_convention": "unadjusted",
-            "calendar_id": "weekends_only"
+            "schedule": {
+              "frequency": {
+                "count": 6,
+                "unit": "months"
+              },
+              "day_count": "30_360",
+              "business_day_convention": "unadjusted",
+              "calendar_id": "weekends_only",
+              "stub": "short_front",
+              "adjust_accrual_dates": false,
+              "grid": "natural"
+            }
           }
         },
         "quote_compounding": {

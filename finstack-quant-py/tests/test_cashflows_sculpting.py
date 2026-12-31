@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from finstack_quant.cashflows import SculptedDebtResult, sculpt_debt
+import finstack_quant.cashflows.builder as cfb
 from finstack_quant.cashflows.builder import AmortizationSpec, CashFlowSchedule, FixedCouponSpec
 
 REQUESTS = json.loads(
@@ -50,11 +51,14 @@ def test_sculpted_pik_replays_with_cash_interest_and_exact_principal() -> None:
     terms = AmortizationSpec.sculpted(restored.amortization.items)
     assert terms == result.amortization
     assert Decimal(json.loads(terms.to_json())["sculpted"]["items"][0][1]["amount"]) == Decimal("-12.034812812243")
-    coupon = FixedCouponSpec.from_json(json.dumps({**request["schedule"], "rate": "0.07", "coupon_type": "cash"}))
+    coupon = FixedCouponSpec.from_json(
+        json.dumps({"schedule": request["schedule"], "rate": "0.07", "coupon_type": "cash"})
+    )
     replay = (
         CashFlowSchedule
         .builder()
-        .principal(restored.sized_principal, request["issue_date"], request["maturity"])
+        .principal(restored.sized_principal, request["issue_date"], request["issue_date"], request["maturity"])
+        .principal_exchange(cfb.PrincipalExchange.INITIAL_AND_FINAL)
         .amortization(terms)
         .fixed_cf(coupon)
         .build()

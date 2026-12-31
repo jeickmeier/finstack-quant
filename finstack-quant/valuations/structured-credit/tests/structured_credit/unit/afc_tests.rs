@@ -65,7 +65,9 @@ fn deal(carryover: bool) -> StructuredCredit {
             80.0,
             TrancheSeniority::Senior,
             usd(800_000.0),
-            RateSpec::Fixed { rate: 0.06 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(6, 2),
+            },
             maturity(),
         )
         .expect("SR"),
@@ -75,7 +77,9 @@ fn deal(carryover: bool) -> StructuredCredit {
             100.0,
             TrancheSeniority::Equity,
             usd(200_000.0),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity(),
         )
         .expect("EQ"),
@@ -97,7 +101,7 @@ fn deal(carryover: bool) -> StructuredCredit {
     .with_calendar_id("nyse");
     sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+    sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
     sc.waterfall_rules = Some(WaterfallRules {
         afc: Some(AfcSpec {
             capped_tranches: vec!["SR".to_string()],

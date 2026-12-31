@@ -38,12 +38,12 @@ fn test_prepayment_spec_constant_cpr() {
 
 #[test]
 fn test_default_spec_sda() {
-    let spec = DefaultModelSpec::sda(2.0).expect("valid model"); // 200% SDA
+    let spec = DefaultModelSpec::sda_age(2.0).expect("valid model"); // 200% SDA
 
     // Should have ramp up and decline pattern
-    let month_10 = spec.mdr(10).expect("valid CDR");
-    let month_30 = spec.mdr(30).expect("valid CDR"); // Peak
-    let month_70 = spec.mdr(70).expect("valid CDR"); // Terminal
+    let month_10 = spec.mdr(10, None).expect("valid CDR");
+    let month_30 = spec.mdr(30, None).expect("valid CDR"); // Peak
+    let month_70 = spec.mdr(70, None).expect("valid CDR"); // Terminal
 
     assert!(month_30 > month_10);
     assert!(month_30 > month_70);
@@ -53,7 +53,7 @@ fn test_default_spec_sda() {
 fn test_default_spec_constant_cdr() {
     let spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
 
-    let mdr = spec.mdr(12).expect("valid CDR");
+    let mdr = spec.mdr(12, None).expect("valid CDR");
     let expected_mdr = 0.001_682_142_552_740;
     assert!((mdr - expected_mdr).abs() < 0.0001);
 }
@@ -62,8 +62,8 @@ fn test_default_spec_constant_cdr() {
 
 #[test]
 fn test_recovery_spec() {
-    let spec = RecoveryModelSpec::with_lag(0.40, 12).expect("valid model");
+    let spec = RecoveryModelSpec::constant(0.40, 12).expect("valid model");
 
-    assert_eq!(spec.rate, 0.40);
-    assert_eq!(spec.recovery_lag, 12);
+    assert_eq!(spec.get_rate(1).unwrap(), 0.40);
+    assert_eq!(spec.get_lag_months(), 12);
 }

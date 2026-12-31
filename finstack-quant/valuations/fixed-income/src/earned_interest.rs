@@ -1,56 +1,72 @@
 //! Accrued cash and unposted PIK on the contractual loan timeline.
 
 use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, FloatingRateParams, OvernightCoupon, OvernightIndexConstraintApplication,
-    OvernightObservationSchedule, OvernightRateConstraints, calculate_floating_rate,
+    CashFlowSchedule, CouponCalculation, OvernightCoupon, OvernightIndexConstraintApplication,
+    OvernightObservationSchedule, OvernightRateConstraints, RateControls, calculate_floating_rate,
     contractual_accrual, overnight_index_basis,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, calendar_by_id_strict};
+use finstack_quant_core::decimal::decimal_to_f64_nearest;
 use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
 use std::collections::BTreeMap;
 
 /// The actual coupon observations, balances, and posting boundaries of one loan.
-pub(crate) struct EarnedCoupons {
-    coupons: Vec<CashFlow>,
-    overnight: Vec<PreparedOvernight>,
+pub(crate) struct EarnedCoupons<'a> {
+    parents: &'a [CouponCalculation],
+    unsegmented: Vec<&'a CashFlow>,
+    overnight: Vec<PreparedOvernight<'a>>,
     fixings: BTreeMap<String, BTreeMap<Date, f64>>,
     pub(crate) initial: Money,
 }
 
-struct PreparedOvernight {
-    parent: OvernightCoupon,
+struct PreparedOvernight<'a> {
+    parent: &'a OvernightCoupon,
     observations: OvernightObservationSchedule,
     series: String,
     basis: f64,
     coupon_years_per_weight_day: f64,
     constraints: OvernightRateConstraints,
-    rate: FloatingRateParams,
+    rate: RateControls,
 }
 
-impl EarnedCoupons {
-    pub(crate) fn new(schedule: &CashFlowSchedule, currency: Currency) -> Result<Self> {
-        let initial = schedule.get_notional().initial;
+impl<'a> EarnedCoupons<'a> {
+    pub(crate) fn new(schedule: &'a CashFlowSchedule, currency: Currency) -> Result<Self> {
+        let initial = schedule
+            .get_opening()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("tracked principal required".into())
+            })?
+            .balance;
         if initial.currency() != currency {
             return Err(Error::CurrencyMismatch {
                 expected: currency,
                 actual: initial.currency(),
             });
         }
-        let coupons: Vec<_> = schedule
-            .get_flows()
-            .iter()
-            .filter(|flow| flow.get_kind().is_coupon() || flow.get_kind() == CFKind::Pik)
-            .cloned()
-            .collect();
-        for flow in &coupons {
+        let indices = schedule.get_coupon_parent_indices()?;
+        let parents = schedule.get_meta().coupon_calculations.as_slice();
+        let mut unsegmented = Vec::new();
+        for (flow, owner) in schedule.get_flows().iter().zip(indices) {
+            if owner.is_some() || !(flow.get_kind().is_coupon() || flow.get_kind() == CFKind::Pik) {
+                continue;
+            }
+            unsegmented.push(flow);
             if flow.get_amount().currency() != currency {
                 return Err(Error::CurrencyMismatch {
                     expected: currency,
                     actual: flow.get_amount().currency(),
+                });
+            }
+        }
+        for parent in parents {
+            if parent.total.currency() != currency {
+                return Err(Error::CurrencyMismatch {
+                    expected: currency,
+                    actual: parent.total.currency(),
                 });
             }
         }
@@ -63,9 +79,7 @@ impl EarnedCoupons {
                 });
             }
             let spec = &parent.spec.rate_spec;
-            let method = spec.compounding.ok_or_else(|| {
-                Error::Validation("overnight exercise parent has no observation convention".into())
-            })?;
+            let method = spec.compounding;
             let calendar = calendar_by_id_strict(spec.get_fixing_calendar_id()?)?;
             let basis = overnight_index_basis(spec.index_id.as_str(), spec.overnight_basis)?;
             let observations = OvernightObservationSchedule::compile(
@@ -75,7 +89,7 @@ impl EarnedCoupons {
                 calendar,
             )?;
             let full_weight: u32 = observations
-                .observations()
+                .get_observations()
                 .iter()
                 .map(|day| day.weight_days)
                 .sum();
@@ -86,14 +100,18 @@ impl EarnedCoupons {
             }
             let coupon_years_per_weight_day =
                 parent.accrual.year_fraction()? / f64::from(full_weight);
-            let rate = FloatingRateParams::try_from(spec)?;
+            let rate = RateControls::try_from(spec)?;
             let constraints = OvernightRateConstraints {
-                application: spec.overnight_index_constraints,
+                application: spec.overnight_index_constraints.ok_or_else(|| {
+                    Error::Validation(
+                        "overnight exercise requires index constraint placement".into(),
+                    )
+                })?,
                 index_floor_bp: rate.index_floor_bp,
                 index_cap_bp: rate.index_cap_bp,
             };
             overnight.push(PreparedOvernight {
-                parent: parent.clone(),
+                parent,
                 observations,
                 series: fixing_series_id(spec.index_id.as_str()),
                 basis,
@@ -104,7 +122,8 @@ impl EarnedCoupons {
         }
         let fixings = resolved_fixings(schedule)?;
         Ok(Self {
-            coupons,
+            parents,
+            unsegmented,
             overnight,
             fixings,
             initial,
@@ -112,7 +131,7 @@ impl EarnedCoupons {
     }
 
     pub(crate) fn cash(
-        schedule: &CashFlowSchedule,
+        schedule: &'a CashFlowSchedule,
         date: Date,
         currency: Currency,
     ) -> Result<Money> {
@@ -125,7 +144,37 @@ impl EarnedCoupons {
     pub(crate) fn at(&self, date: Date, balances: &[(Date, Money)]) -> Result<(f64, f64)> {
         let mut cash = 0.0;
         let mut pik = 0.0;
-        for row in &self.coupons {
+        for parent in self.parents {
+            let accrual = &parent.accrual;
+            let posting = accrual.get_coupon_period().unwrap_or(accrual).get_end();
+            if date <= accrual.get_start() || date >= parent.payment_date.max(posting) {
+                continue;
+            }
+            // Before the end of an overnight accrual only the observed daily
+            // path below is admissible. A completed reset earns its own amount
+            // even when later resets share its settlement or capitalization.
+            let earned = if date >= accrual.get_end() {
+                1.0
+            } else if parent
+                .floating
+                .as_ref()
+                .is_some_and(|spec| spec.compounding.is_overnight())
+            {
+                continue;
+            } else {
+                simple_earned_share(parent, date)?
+            };
+            if date < parent.payment_date {
+                cash += parent.cash.amount() * earned;
+            }
+            if date < posting {
+                pik += parent.pik.amount() * earned;
+                if let Some(deferral) = &parent.deferral {
+                    pik += deferral.posted.amount() * earned;
+                }
+            }
+        }
+        for row in &self.unsegmented {
             // Cash has settled, or PIK has been posted to the economic principal book.
             let is_pik = row.get_kind() == CFKind::Pik;
             let settlement = if is_pik {
@@ -142,7 +191,7 @@ impl EarnedCoupons {
             }
             let accrual = row.get_accrual().as_ref().ok_or_else(|| {
                 Error::Validation(
-                    "loan exercise requires the original coupon accrual context".into(),
+                    "each loan exercise component requires its contractual accrual period".into(),
                 )
             })?;
             if date <= accrual.get_start() {
@@ -202,7 +251,7 @@ impl EarnedCoupons {
             })?;
             let amount = parent.earned(date, balances, self.initial, rates)?;
             let split = parent.parent.spec.coupon_type;
-            let cash_share = amount * split.get_cash_fraction().as_f64();
+            let cash_share = amount * decimal_to_f64_nearest(split.get_cash_fraction());
             if date < parent.parent.payment_date {
                 cash += cash_share;
             }
@@ -216,20 +265,37 @@ pub(crate) fn resolved_fixings(
     schedule: &CashFlowSchedule,
 ) -> Result<BTreeMap<String, BTreeMap<Date, f64>>> {
     let mut fixings: BTreeMap<String, BTreeMap<Date, f64>> = BTreeMap::new();
+    let mut insert = |id: &str, date: Date, rate: f64| -> Result<()> {
+        if fixings
+            .entry(fixing_series_id(id))
+            .or_default()
+            .insert(date, rate)
+            .is_some_and(|old| old.to_bits() != rate.to_bits())
+        {
+            return Err(Error::Validation(format!(
+                "conflicting coupon observations for {id} on {date}"
+            )));
+        }
+        Ok(())
+    };
     for fixing in &schedule.get_meta().projected_fixings {
-        if let Some(value) = fixing.value {
-            let replaced = fixings
-                .entry(fixing.series_id.clone())
-                .or_default()
-                .insert(fixing.date, value);
-            if replaced
-                .is_some_and(|old| old.partial_cmp(&value) != Some(std::cmp::Ordering::Equal))
-            {
-                return Err(Error::Validation(format!(
-                    "conflicting coupon observations for {} on {}",
-                    fixing.series_id, fixing.date
-                )));
-            }
+        insert(fixing.index_id(), fixing.date(), fixing.value())?;
+    }
+    for term in schedule
+        .get_meta()
+        .coupon_calculations
+        .iter()
+        .filter_map(|parent| parent.term.as_ref())
+    {
+        insert(term.index_id.as_str(), term.fixing_date, term.raw_rate)?;
+    }
+    for parent in &schedule.get_meta().overnight_coupons {
+        for row in &parent.observations {
+            insert(
+                parent.spec.rate_spec.index_id.as_str(),
+                row.observation_date,
+                row.raw_rate,
+            )?;
         }
     }
     Ok(fixings)
@@ -276,6 +342,23 @@ pub(crate) fn settle_coupon_on(row: &CashFlow, date: Date) -> Result<Option<Cash
     settled.build().map(Some)
 }
 
+// A simple coupon earns at one locked rate on successive balances. Weight each
+// interval by its original parent prefix difference. Prorating the settlement
+// by elapsed days alone would apply a later sweep retroactively.
+fn simple_earned_share(parent: &CouponCalculation, date: Date) -> Result<f64> {
+    let cutoff = earned_fraction(&parent.accrual, date)?;
+    let mut previous = 0.0;
+    let mut full = 0.0;
+    let mut earned = 0.0;
+    for part in &parent.contributions {
+        let prefix = decimal_to_f64_nearest(part.prefix);
+        full += part.balance.amount() * (prefix - previous);
+        earned += part.balance.amount() * (prefix.min(cutoff) - previous.min(cutoff));
+        previous = prefix;
+    }
+    Ok(if full == 0.0 { 0.0 } else { earned / full })
+}
+
 fn earned_fraction(component: &CashFlowAccrual, date: Date) -> Result<f64> {
     let parent = component.get_coupon_period().unwrap_or(component);
     if !parent.get_nominal_dates().is_empty() {
@@ -292,7 +375,7 @@ fn earned_fraction(component: &CashFlowAccrual, date: Date) -> Result<f64> {
     )
 }
 
-impl PreparedOvernight {
+impl PreparedOvernight<'_> {
     fn earned(
         &self,
         date: Date,
@@ -302,7 +385,7 @@ impl PreparedOvernight {
     ) -> Result<f64> {
         let period = &self.parent.accrual;
         let start = period.get_start();
-        let mut rate = self.rate.clone();
+        let mut rate = self.rate;
         if rate.all_in_cap_bp.is_some()
             || rate.all_in_floor_bp.is_some()
             || (self.constraints.application == OvernightIndexConstraintApplication::Period
@@ -315,7 +398,7 @@ impl PreparedOvernight {
         let mut state = self
             .observations
             .accumulator(self.basis, self.constraints)?;
-        let spread = calculate_floating_rate(0.0, &rate);
+        let spread = decimal_to_f64_nearest(calculate_floating_rate(0.0, &rate)?);
         let mut balance = crate::balance_path::balance_on(balances, start, initial).amount();
         let mut previous_growth = 0.0;
         let mut total = 0.0;
@@ -338,8 +421,11 @@ impl PreparedOvernight {
                     })
             })?;
             let elapsed = earned_fraction(period, end)?;
-            let weighted = self.coupon_years_per_weight_day * f64::from(replay.weight_days);
-            let growth = rate.gearing * replay.constrained_rate * weighted + spread * elapsed;
+            let weighted = self.coupon_years_per_weight_day * self.basis;
+            let growth = decimal_to_f64_nearest(rate.gearing)
+                * decimal_to_f64_nearest(replay.get_monetary_growth()?)
+                * weighted
+                + spread * elapsed;
             total += balance * (growth - previous_growth);
             previous_growth = growth;
             if let Some(next) = next_balance {

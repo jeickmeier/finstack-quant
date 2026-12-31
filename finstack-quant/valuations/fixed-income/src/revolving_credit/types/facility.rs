@@ -139,6 +139,10 @@ pub struct RevolvingCredit {
     /// Payment frequency for interest and fees.
     pub frequency: Tenor,
 
+    /// Independent term reset grid. Omit for one reset per payment period.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reset_frequency: Option<Tenor>,
+
     /// Quote compounding of the discount margin and z-spread (pricing,
     /// quote inversion and CS01), stated independently of `frequency`
     /// (record CORE-CONVENTIONS-007 #9, O6). Required: there is no default.
@@ -270,7 +274,7 @@ impl RevolvingCredit {
         let end = date!(2027 - 01 - 01);
         let base_rate = RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-3M"),
+            forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
             spread_bp: Decimal::from(250),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -278,12 +282,10 @@ impl RevolvingCredit {
             all_in_cap_bp: None,
             all_in_floor_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         });

@@ -140,17 +140,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AgencyMbsPassthrough {
                 self.id, self.wam_months
             ))
         })?;
-        let (mut flows, notional, day_count, meta) =
-            crate::mbs_passthrough::pricer::build_projected_schedule(
-                self,
-                as_of,
-                Some(max_periods),
-            )?
-            .into_parts();
-        flows.retain(|flow| flow.get_date() > as_of);
-        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-            flows, notional, day_count, meta,
-        )
+        crate::mbs_passthrough::pricer::build_projected_schedule(self, as_of, Some(max_periods))
     }
 }
 

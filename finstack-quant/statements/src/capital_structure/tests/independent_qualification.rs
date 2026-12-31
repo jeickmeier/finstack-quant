@@ -42,7 +42,9 @@ fn loan(
     loan.notional_limit = Money::new(face, currency).expect("face");
     loan.issue_date = date!(2025 - 01 - 01);
     loan.maturity = date!(2026 - 10 - 01);
-    loan.rate = RateSpec::Fixed { rate };
+    loan.rate = RateSpec::Fixed {
+        rate: finstack_quant_core::decimal::f64_to_decimal(rate).expect("exact fixture rate"),
+    };
     loan.frequency = Tenor::quarterly();
     loan.day_count = DayCount::Thirty360;
     loan.business_day_convention = BusinessDayConvention::Unadjusted;

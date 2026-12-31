@@ -1,134 +1,158 @@
 {
+  "$defs": {
+    "DefaultCurve": {
+      "description": "Default curve shape.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Constant CDR (no seasoning effect)",
+          "properties": {
+            "cdr": {
+              "description": "Annual decimal CDR in `[0, 1]`.",
+              "format": "double",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "curve": {
+              "const": "constant",
+              "type": "string"
+            }
+          },
+          "required": [
+            "curve",
+            "cdr"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "SDA age profile only, excluding maturity and liquidation rules.",
+          "properties": {
+            "curve": {
+              "const": "sda_age",
+              "type": "string"
+            },
+            "speed_multiplier": {
+              "description": "Speed multiplier (1.0 = 100% SDA)",
+              "format": "double",
+              "maximum": 166.66666666666666,
+              "minimum": 0.0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "curve",
+            "speed_multiplier"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Explicit annual CDR for each month of seasoning; the last value is\nheld for later months.",
+          "properties": {
+            "annual_cdr": {
+              "description": "Annual CDR per month of seasoning as decimals, month 1 first.",
+              "items": {
+                "format": "double",
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              "maxItems": 4294967295,
+              "minItems": 1,
+              "type": "array"
+            },
+            "curve": {
+              "const": "vector",
+              "type": "string"
+            }
+          },
+          "required": [
+            "curve",
+            "annual_cdr"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Cumulative net loss curve: losses as a\npercent of the original pool balance by month of seasoning, with a\nconstant loss severity. Defaults in month `t` are\n`Δloss_t / severity` of the original balance; see\n[`DefaultModelSpec::mdr`] for the conversion to a\nmonthly rate on the surviving balance. Cumulative defaults may exceed\nthe original balance after replenishment or par build.",
+          "properties": {
+            "cumulative_net_loss_pct": {
+              "description": "Cumulative net loss in percent of the original balance per month\nof seasoning (`1.5` = 1.5%), non-decreasing, month 1 first; the\nlast value is held.",
+              "items": {
+                "format": "double",
+                "minimum": 0.0,
+                "type": "number"
+              },
+              "maxItems": 4294967295,
+              "minItems": 1,
+              "type": "array"
+            },
+            "curve": {
+              "const": "cumulative_loss",
+              "type": "string"
+            },
+            "severity": {
+              "description": "Loss severity as a decimal fraction of defaulted par in `(0, 1]`.",
+              "format": "double",
+              "maximum": 1.0,
+              "minimum": 5e-324,
+              "type": "number"
+            }
+          },
+          "required": [
+            "curve",
+            "cumulative_net_loss_pct",
+            "severity"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Default timing: a lifetime cumulative default rate\nspread over the years of the pool's life. Defaults within a year\naccrue linearly by month.",
+          "properties": {
+            "annual_weights": {
+              "description": "Nonnegative relative weights by seasoning year. At least one weight must\nbe positive. For instance, `[1, 3]` allocates 25% and 75%.",
+              "items": {
+                "format": "double",
+                "minimum": 0.0,
+                "type": "number"
+              },
+              "maxItems": 357913941,
+              "minItems": 1,
+              "type": "array"
+            },
+            "cumulative_default_rate": {
+              "description": "Lifetime defaults as a decimal fraction of the original balance.",
+              "format": "double",
+              "maximum": 1.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "curve": {
+              "const": "timing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "curve",
+            "cumulative_default_rate",
+            "annual_weights"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
   "$id": "https://finstack_quant.dev/schemas/cashflow/1/default_model_spec.schema.json",
+  "$ref": "#/$defs/DefaultCurve",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Cashflow default-model specification.",
   "examples": [
     {
       "cdr": 0.02,
       "curve": "constant"
-    }
-  ],
-  "oneOf": [
-    {
-      "additionalProperties": false,
-      "description": "Constant CDR (no seasoning effect)",
-      "properties": {
-        "cdr": {
-          "description": "Annual decimal CDR in `[0, 1]`.",
-          "format": "double",
-          "type": "number"
-        },
-        "curve": {
-          "const": "constant",
-          "type": "string"
-        }
-      },
-      "required": [
-        "curve",
-        "cdr"
-      ],
-      "type": "object"
-    },
-    {
-      "additionalProperties": false,
-      "description": "SDA standard curve: ramps to peak then declines",
-      "properties": {
-        "curve": {
-          "const": "sda",
-          "type": "string"
-        },
-        "speed_multiplier": {
-          "description": "Speed multiplier (1.0 = 100% SDA)",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "curve",
-        "speed_multiplier"
-      ],
-      "type": "object"
-    },
-    {
-      "additionalProperties": false,
-      "description": "Explicit annual CDR for each month of seasoning; the last value is\nheld for later months.",
-      "properties": {
-        "curve": {
-          "const": "vector",
-          "type": "string"
-        },
-        "monthly_cdr": {
-          "description": "Annual CDR per month of seasoning as decimals, month 1 first.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "curve",
-        "monthly_cdr"
-      ],
-      "type": "object"
-    },
-    {
-      "additionalProperties": false,
-      "description": "Cumulative net loss curve (rating-agency ABS convention): losses as a\npercent of the original pool balance by month of seasoning, with a\nconstant loss severity. Defaults in month `t` are\n`Δloss_t / severity` of the original balance; see\n[`DefaultModelSpec::mdr_with_survival`] for the conversion to a\nmonthly rate on the surviving balance. Cumulative defaults may exceed\nthe original balance after replenishment or par build.",
-      "properties": {
-        "cumulative_net_loss_pct": {
-          "description": "Cumulative net loss in percent of the original balance per month\nof seasoning (`1.5` = 1.5%), non-decreasing, month 1 first; the\nlast value is held.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "curve": {
-          "const": "cumulative_loss",
-          "type": "string"
-        },
-        "severity": {
-          "description": "Loss severity as a decimal fraction of defaulted par in `(0, 1]`.",
-          "format": "double",
-          "type": "number"
-        }
-      },
-      "required": [
-        "curve",
-        "cumulative_net_loss_pct",
-        "severity"
-      ],
-      "type": "object"
-    },
-    {
-      "additionalProperties": false,
-      "description": "Rating-agency default timing: a lifetime cumulative default rate\nspread over the years of the pool's life. Defaults within a year\naccrue linearly by month.",
-      "properties": {
-        "annual_weights": {
-          "description": "Nonnegative relative weights by seasoning year. At least one weight must\nbe positive. For instance, `[1, 3]` allocates 25% and 75%.",
-          "items": {
-            "format": "double",
-            "type": "number"
-          },
-          "type": "array"
-        },
-        "cumulative_default_rate": {
-          "description": "Lifetime defaults as a decimal fraction of the original balance.",
-          "format": "double",
-          "type": "number"
-        },
-        "curve": {
-          "const": "timing",
-          "type": "string"
-        }
-      },
-      "required": [
-        "curve",
-        "cumulative_default_rate",
-        "annual_weights"
-      ],
-      "type": "object"
     }
   ],
   "title": "DefaultModelSpec"

@@ -6,24 +6,24 @@
 //! - Currency preservation through schedule building
 //! - Bus/252 day count year fraction with calendar context
 
-use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
+use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::money::Money;
 use time::Month;
 
 fn quarterly_act360() -> ScheduleParams {
-    ScheduleParams {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::ShortFront,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    })
+    .expect("valid schedule conventions")
 }
 
 /// Helper to construct dates concisely.
@@ -97,28 +97,38 @@ fn test_all_flows_preserve_currency() {
     let fixed = FixedCouponSpec {
         rate: Decimal::try_from(0.05).expect("valid"), // 5%
         coupon_type: CouponType::Cash,
-        schedule: finstack_quant_cashflows::builder::ScheduleParams {
-            frequency: Tenor::semi_annual(),
+        schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::semi_annual(),
 
-            day_count: DayCount::Thirty360,
+                day_count: DayCount::Thirty360,
 
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                business_day_convention: BusinessDayConvention::ModifiedFollowing,
 
-            calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
 
-            stub: StubKind::ShortFront,
+                stub: StubKind::ShortFront,
 
-            end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
 
-            payment_lag_days: 0,
+                payment_lag_days: 0,
 
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+                adjust_accrual_dates: false,
+            },
+        )
+        .expect("valid schedule conventions"),
     };
 
     let mut builder = CashFlowSchedule::builder();
-    let _ = builder.principal(notional, issue, maturity).fixed_cf(fixed);
+    let _ = builder
+        .principal(notional, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .fixed_cf(fixed)
+        .expect("valid fixed cf");
     let schedule = builder.build(None, None).expect("build should succeed");
 
     for flow in schedule.get_flows() {
@@ -185,25 +195,26 @@ fn contractual_accrual_boundaries_are_not_business_day_adjusted() {
         frequency: Tenor::annual(),
         stub: StubKind::None,
         business_day_convention: BusinessDayConvention::Following,
-        calendar_id: "weekends_only",
-        end_of_month: false,
+        calendar_id: Some("weekends_only"),
+        grid: finstack_quant_core::dates::GridMode::Natural,
         day_count: DayCount::Act365F,
         payment_lag_days: 0,
+        end_is_termination_date: Some(true),
+        fixing_calendar_id: None,
         reset_lag_days: None,
         adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
     })
     .expect("schedule should build");
 
     assert_eq!(periods.len(), 1);
     let period = periods[0];
-    assert_eq!(period.accrual_start, d(2024, 8, 31));
-    assert_eq!(period.accrual_end, d(2025, 8, 31));
-    assert_eq!(period.payment_date, d(2025, 9, 1));
+    assert_eq!(period.get_accrual_start(), d(2024, 8, 31));
+    assert_eq!(period.get_accrual_end(), d(2025, 8, 31));
+    assert_eq!(period.get_payment_date(), d(2025, 9, 1));
     assert_eq!(
         periods
             .iter()
-            .map(|period| period.payment_date)
+            .map(|period| period.get_payment_date())
             .collect::<Vec<_>>(),
         vec![d(2025, 9, 1)]
     );
@@ -229,24 +240,36 @@ fn swap_accrual_boundaries_follow_the_business_day_roll() {
     let build = |params: ScheduleParams| {
         let mut b = CashFlowSchedule::builder();
         let _ = b
-            .principal(notional, issue, maturity)
+            .principal(notional, issue, issue, maturity)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
             .step_up_cf(StepUpCouponSpec {
                 coupon_type: CouponType::Cash,
                 initial_rate: dec!(0.04),
                 step_schedule: Vec::new(),
                 schedule: params,
-            });
+            })
+            .expect("valid step up cf");
         b.build(None, None).expect("schedule builds")
     };
 
-    let bond_style = ScheduleParams {
-        calendar_id: "usny".into(),
-        ..quarterly_act360()
-    };
-    let swap = build(ScheduleParams {
-        adjust_accrual_dates: true,
-        ..bond_style.clone()
-    });
+    let bond_style = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+        calendar_id: Some("usny".into()),
+        ..quarterly_act360().get_input()
+    })
+    .expect("valid schedule conventions");
+    let swap = build(
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+            adjust_accrual_dates: true,
+            ..bond_style.get_input()
+        })
+        .expect("valid schedule conventions"),
+    );
     let bond = build(bond_style);
 
     let last_coupon_yf = |s: &CashFlowSchedule| {
@@ -286,35 +309,29 @@ fn preceding_adjusted_february_termination_matches_coupon_emission() {
 
     let issue = d(2024, 9, 1);
     let maturity = d(2025, 3, 1);
-    let mut schedule = ScheduleParams {
+    let schedule = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::semi_annual(),
-        day_count: DayCount::Thirty360,
-        business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
-        stub: StubKind::ShortFront,
-        end_of_month: false,
+        day_count: DayCount::ThirtyE360Isda,
+        business_day_convention: BusinessDayConvention::Preceding,
+        calendar_id: Some("weekends_only".into()),
+        stub: StubKind::None,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
-        adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    };
-    schedule.day_count = DayCount::ThirtyE360Isda;
-    schedule.stub = StubKind::None;
-    schedule.business_day_convention = BusinessDayConvention::Preceding;
-    schedule.adjust_accrual_dates = true;
-    let params = BuildPeriodsParams::from_schedule(&schedule, issue, maturity, None);
+        adjust_accrual_dates: true,
+    })
+    .expect("valid schedule conventions");
+    let params =
+        BuildPeriodsParams::from_schedule(&schedule, issue, maturity, None, None, Some(true));
     let periods = build_periods(params).expect("periods");
     let single = build_single_period(params).expect("single period");
     assert_eq!(periods.len(), 1);
-    assert_eq!(single.accrual_start, d(2024, 8, 30));
-    assert_eq!(single.accrual_end, d(2025, 2, 28));
+    assert_eq!(single.get_accrual_start(), d(2024, 8, 30));
+    assert_eq!(single.get_accrual_end(), d(2025, 2, 28));
     let expected = 0.49444444444444446;
-    assert!((single.accrual_year_fraction - expected).abs() < 1e-12);
-    assert_eq!(
-        periods[0].accrual_year_fraction,
-        single.accrual_year_fraction
-    );
+    assert!((single.get_accrual_year_fraction() - expected).abs() < 1e-12);
+    assert!((periods[0].get_accrual_year_fraction() - expected).abs() < 1e-12);
     // A partial interval must not inherit the final February exception.
-    let partial = period_accrual(&single, single.accrual_start, d(2025, 1, 31), &params)
+    let partial = period_accrual(&single, single.get_accrual_start(), d(2025, 1, 31))
         .expect("partial accrual");
     assert!((partial - 0.4166666666666667).abs() < 1e-12);
 
@@ -322,21 +339,28 @@ fn preceding_adjusted_february_termination_matches_coupon_emission() {
     let _ = builder
         .principal(
             Money::new(1_000_000.0, Currency::USD).expect("money"),
+            d(2024, 8, 30),
             issue,
             maturity,
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: rust_decimal::Decimal::new(5, 2),
             schedule,
-        });
+        })
+        .expect("valid fixed cf");
     let built = builder.build(None, None).expect("cashflows");
     let coupon = built
         .get_flows()
         .iter()
         .find(|flow| flow.get_accrual().is_some())
         .expect("coupon");
-    assert_eq!(coupon.get_accrual_factor(), single.accrual_year_fraction);
+    assert!((coupon.get_accrual_factor() - expected).abs() < 1e-12);
     assert!((coupon.get_amount().amount() - 24722.222222222223).abs() < 1e-8);
 }
 
@@ -347,9 +371,17 @@ fn public_period_builders_reject_negative_lags_without_panicking() {
     };
 
     let schedule = quarterly_act360();
-    let base = BuildPeriodsParams::from_schedule(&schedule, d(2025, 1, 15), d(2025, 4, 15), None);
+    let base = BuildPeriodsParams::from_schedule(
+        &schedule,
+        d(2025, 1, 15),
+        d(2025, 4, 15),
+        None,
+        None,
+        Some(true),
+    );
     for lag in [-2, i32::MIN] {
         let reset = BuildPeriodsParams {
+            fixing_calendar_id: Some("weekends_only"),
             reset_lag_days: Some(lag),
             ..base
         };
@@ -375,28 +407,50 @@ fn icma_eom_requires_a_month_end_reference_anchor() {
     use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 
     let mut schedule = quarterly_act360();
-    schedule.frequency = Tenor::monthly();
-    schedule.day_count = DayCount::ActActIsma;
-    schedule.business_day_convention = BusinessDayConvention::Unadjusted;
-    schedule.end_of_month = true;
-    schedule.stub = StubKind::ShortBack;
-    let params = BuildPeriodsParams::from_schedule(&schedule, d(2025, 1, 15), d(2025, 5, 15), None);
+    schedule
+        .update(|input| input.frequency = Tenor::monthly())
+        .expect("valid schedule update");
+    schedule
+        .update(|input| input.day_count = DayCount::ActActIsma)
+        .expect("valid schedule update");
+    schedule
+        .update(|input| input.business_day_convention = BusinessDayConvention::Unadjusted)
+        .expect("valid schedule update");
+    schedule
+        .update(|input| input.grid = finstack_quant_core::dates::GridMode::EndOfMonth)
+        .expect("valid schedule update");
+    schedule.set_stub(StubKind::ShortBack);
+    let params = BuildPeriodsParams::from_schedule(
+        &schedule,
+        d(2025, 1, 15),
+        d(2025, 5, 15),
+        None,
+        None,
+        Some(true),
+    );
     let error = build_periods(params).expect_err("ambiguous EOM grid");
-    assert!(error.to_string().contains("regular grid anchor"));
+    assert!(error.to_string().contains("month-end"));
 
-    schedule.stub = StubKind::ShortFront;
-    let params = BuildPeriodsParams::from_schedule(&schedule, d(2025, 1, 15), d(2025, 5, 31), None);
+    schedule.set_stub(StubKind::ShortFront);
+    let params = BuildPeriodsParams::from_schedule(
+        &schedule,
+        d(2025, 1, 15),
+        d(2025, 5, 31),
+        None,
+        None,
+        Some(true),
+    );
     let periods = build_periods(params).expect("month-end anchored ICMA front stub");
     assert_eq!(
-        periods.first().expect("front stub").accrual_start,
+        periods.first().expect("front stub").get_accrual_start(),
         d(2025, 1, 15)
     );
     assert_eq!(
-        periods.last().expect("last coupon").accrual_end,
+        periods.last().expect("last coupon").get_accrual_end(),
         d(2025, 5, 31)
     );
     for period in &periods[1..] {
-        assert!((period.accrual_year_fraction - 0.08333333333333333).abs() < 1e-12);
+        assert!((period.get_accrual_year_fraction() - 0.08333333333333333).abs() < 1e-12);
     }
 }
 

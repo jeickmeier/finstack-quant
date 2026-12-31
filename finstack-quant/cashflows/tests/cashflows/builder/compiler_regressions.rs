@@ -14,14 +14,22 @@ fn date(value: &str) -> finstack_quant_core::dates::Date {
 
 fn spec(issue: &str, maturity: &str) -> Value {
     json!({
-        "notional": {"initial": {"amount": "1000000", "currency": "USD"}, "amort": "none"},
+        "notional": {"initial": {"amount": "1000000", "currency": "USD"}, "amort": "none", "opening_date": issue},
+        "principal_exchange": "initial_and_final",
         "issue_date": issue,
         "maturity": maturity,
         "coupon_program": [{"kind": "fixed", "spec": {
             "coupon_type": "cash", "rate": "0.04",
-            "frequency": {"count": 3, "unit": "months"},
-            "day_count": "act_360", "business_day_convention": "unadjusted",
-            "calendar_id": "weekends_only", "stub": "short_back", "payment_lag_days": 0
+            "schedule": {
+              "frequency": {"count": 3, "unit": "months"},
+              "day_count": "act_360",
+              "business_day_convention": "unadjusted",
+              "calendar_id": "weekends_only",
+              "stub": "short_back",
+              "payment_lag_days": 0,
+              "grid": "natural",
+              "adjust_accrual_dates": false
+            }
         }}]
     })
 }
@@ -53,8 +61,8 @@ fn adjoining_windows_must_share_the_actual_accrual_boundary() {
     let maturity = "2025-12-01";
     let mut value = spec(issue, maturity);
     let mut coupon = value["coupon_program"][0]["spec"].clone();
-    coupon["frequency"]["count"] = json!(12);
-    coupon["business_day_convention"] = json!("following");
+    coupon["schedule"]["frequency"]["count"] = json!(12);
+    coupon["schedule"]["business_day_convention"] = json!("following");
     for (adjust_left, adjust_right, diagnostic) in [
         (
             false,
@@ -73,22 +81,23 @@ fn adjoining_windows_must_share_the_actual_accrual_boundary() {
         (true, true, None),
     ] {
         let mut left = coupon.clone();
-        left["adjust_accrual_dates"] = json!(adjust_left);
-        left["payment_lag_days"] = json!(2);
+        left["schedule"]["adjust_accrual_dates"] = json!(adjust_left);
+        left["schedule"]["payment_lag_days"] = json!(2);
         let mut right = coupon.clone();
-        right["adjust_accrual_dates"] = json!(adjust_right);
+        right["schedule"]["adjust_accrual_dates"] = json!(adjust_right);
         value["coupon_program"] = json!([
             {"kind": "fixed_window", "start": issue, "end": cut, "spec": left},
             {"kind": "fixed_window", "start": cut, "end": maturity, "spec": right}
         ]);
-        let result = serde_json::from_value::<CashflowScheduleBuildSpec>(value.clone())
-            .expect("valid window terms")
-            .build(None, None);
+        let result = serde_json::from_value::<CashflowScheduleBuildSpec>(value.clone());
         if let Some(message) = diagnostic {
             let error = result.expect_err("gap or overlap").to_string();
             assert!(error.contains(message), "{error}");
         } else {
-            let schedule = result.expect("matching adjusted boundary with distinct payment lags");
+            let schedule = result
+                .expect("matching adjusted boundary with distinct payment lags")
+                .build(None, None)
+                .expect("valid schedule");
             let mut coupons = schedule.coupons();
             let first = coupons.next().expect("left coupon");
             let second = coupons.next().expect("right coupon");
@@ -122,13 +131,16 @@ fn principal_draw_overflow_returns_an_error_at_issue_and_later() {
         value["coupon_program"] = json!([]);
         value["principal_events"] = json!([{
             "date": event_date, "payment_date": event_date, "kind": "notional",
-            "delta": {"amount": "50000000000000000000000000000", "currency": "USD"}
+            "cash": {"amount": "-50000000000000000000000000000", "currency": "USD"}, "delta": {"amount": "50000000000000000000000000000", "currency": "USD"}
         }]);
         let error = serde_json::from_value::<CashflowScheduleBuildSpec>(value)
             .expect("individually representable principal inputs")
             .build(None, None)
             .expect_err("sum exceeds the decimal balance range");
-        assert!(error.to_string().contains("outstanding principal exceeds"));
+        assert!(matches!(
+            error,
+            finstack_quant_core::Error::Input(finstack_quant_core::InputError::ConversionOverflow)
+        ));
     }
 }
 
@@ -138,8 +150,8 @@ fn modelled_pik_posts_exact_changes_until_full_redemption() {
     let coupon = &mut value["coupon_program"][0]["spec"];
     coupon["coupon_type"] = json!("pik");
     coupon["rate"] = json!("0.05");
-    coupon["day_count"] = json!("act_365f");
-    coupon["frequency"]["count"] = json!(6);
+    coupon["schedule"]["day_count"] = json!("act_365f");
+    coupon["schedule"]["frequency"]["count"] = json!(6);
     let schedule = build(value, None);
     // Ten ACT/365F half-years, including the 182-day first half of 2028.
     let postings: Vec<_> = schedule
@@ -193,7 +205,7 @@ fn pik_balance_overflow_returns_an_error() {
     value["notional"]["initial"]["amount"] = json!("70000000000000000000000000000");
     value["coupon_program"][0]["spec"]["coupon_type"] = json!("pik");
     value["coupon_program"][0]["spec"]["rate"] = json!("1.0");
-    value["coupon_program"][0]["spec"]["frequency"]["count"] = json!(12);
+    value["coupon_program"][0]["spec"]["schedule"]["frequency"]["count"] = json!(12);
     let error = serde_json::from_value::<CashflowScheduleBuildSpec>(value)
         .expect("individually representable principal and coupon")
         .build(None, None)
@@ -206,38 +218,46 @@ fn fixed_coupon_decimal_overflow_returns_an_error() {
     let mut value = spec("2025-01-01", "2026-01-01");
     value["notional"]["initial"]["amount"] = json!("50000000000000000000000000000");
     value["coupon_program"][0]["spec"]["rate"] = json!("2.0");
-    value["coupon_program"][0]["spec"]["frequency"]["count"] = json!(12);
+    value["coupon_program"][0]["spec"]["schedule"]["frequency"]["count"] = json!(12);
     let error = serde_json::from_value::<CashflowScheduleBuildSpec>(value)
         .expect("representable principal and decimal rate")
         .build(None, None)
         .expect_err("coupon product exceeds the decimal amount range");
     assert!(
-        error
-            .to_string()
-            .contains("fixed coupon amount exceeds Decimal range")
+        matches!(error, finstack_quant_core::Error::Validation(message) if message == "exact result exceeds Decimal range")
     );
 }
 
 #[test]
 fn ex_coupon_rebates_all_principal_segments_of_the_forfeited_payment() {
-    use finstack_quant_cashflows::accrual::{AccrualConfig, AccrualIndex, ExCouponRule};
+    use finstack_quant_cashflows::accrual::AccrualIndex;
 
     let mut value = spec("2025-01-01", "2025-07-01");
     value["notional"]["initial"]["amount"] = json!("100");
     value["coupon_program"][0]["spec"]["rate"] = json!("0.12");
-    value["coupon_program"][0]["spec"]["frequency"]["count"] = json!(6);
+    value["coupon_program"][0]["spec"]["schedule"]["frequency"]["count"] = json!(6);
     value["principal_events"] = json!([{
         "date": "2025-06-28", "payment_date": "2025-06-28", "kind": "notional",
-        "delta": {"amount": "100", "currency": "USD"}
+        "cash": {"amount": "-100", "currency": "USD"}, "delta": {"amount": "100", "currency": "USD"}
     }]);
     let schedule = build(value, None);
-    let config = AccrualConfig {
-        ex_coupon: Some(ExCouponRule {
-            days_before_coupon: 7,
-            calendar_id: None,
-        }),
-    };
-    let index = AccrualIndex::build(&schedule, &config).expect("segmented coupon index");
+    let config = [Some(date("2025-06-24"))];
+    let index = AccrualIndex::build(
+        &schedule,
+        finstack_quant_core::currency::Currency::USD,
+        &config,
+    )
+    .expect("segmented coupon index");
+    // Reusing an existing parent for another settlement violates the
+    // one-to-one association even when the duplicate cash row is identical.
+    let (mut flows, opening, meta) = schedule.clone().into_parts();
+    flows.push(schedule.coupons().next().expect("cash coupon").clone());
+    let duplicated =
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(flows, opening, meta)
+            .and_then(|input| {
+                AccrualIndex::build(&input, finstack_quant_core::currency::Currency::USD, &[])
+            });
+    assert!(duplicated.is_err());
     // Rebate 6 or 2 of 181 days on the USD 6.1333333333 segmented coupon.
     for (as_of, expected) in [
         ("2025-06-25", -0.20331491712707184),
@@ -245,15 +265,16 @@ fn ex_coupon_rebates_all_principal_segments_of_the_forfeited_payment() {
     ] {
         close(
             index
-                .accrued_at(date(as_of))
+                .get_accrued(date(as_of))
                 .expect("valid ex-coupon rebate")
                 .amount(),
             expected,
         );
         close(
-            finstack_quant_cashflows::accrual::accrued_interest_amount(
+            finstack_quant_cashflows::accrual::accrued_interest(
                 &schedule,
                 date(as_of),
+                finstack_quant_core::currency::Currency::USD,
                 &config,
             )
             .expect("direct segmented rebate")
@@ -268,22 +289,18 @@ fn ex_coupon_future_segment_keeps_the_zero_balance_prefix_in_its_window() {
     let mut value = spec("2025-01-01", "2025-07-01");
     value["notional"]["initial"]["amount"] = json!("0");
     value["coupon_program"][0]["spec"]["rate"] = json!("0.12");
-    value["coupon_program"][0]["spec"]["frequency"]["count"] = json!(6);
+    value["coupon_program"][0]["spec"]["schedule"]["frequency"]["count"] = json!(6);
     value["principal_events"] = json!([{
         "date": "2025-06-28", "payment_date": "2025-06-28", "kind": "notional",
-        "delta": {"amount": "100", "currency": "USD"}
+        "cash": {"amount": "-100", "currency": "USD"}, "delta": {"amount": "100", "currency": "USD"}
     }]);
     let schedule = build(value, None);
-    let config = finstack_quant_cashflows::accrual::AccrualConfig {
-        ex_coupon: Some(finstack_quant_cashflows::accrual::ExCouponRule {
-            days_before_coupon: 7,
-            calendar_id: None,
-        }),
-    };
+    let config = [Some(date("2025-06-24"))];
     close(
-        finstack_quant_cashflows::accrual::accrued_interest_amount(
+        finstack_quant_cashflows::accrual::accrued_interest(
             &schedule,
             date("2025-06-25"),
+            finstack_quant_core::currency::Currency::USD,
             &config,
         )
         .expect("future coupon was forfeited despite the zero-balance prefix")
@@ -297,14 +314,15 @@ fn schedule_act365l_accrual_preserves_the_contractual_leap_denominator() {
     let mut value = spec("2023-03-01", "2024-03-01");
     value["notional"]["initial"]["amount"] = json!("100");
     value["coupon_program"][0]["spec"]["rate"] = json!("0.12");
-    value["coupon_program"][0]["spec"]["day_count"] = json!("act_365l");
-    value["coupon_program"][0]["spec"]["frequency"]["count"] = json!(12);
+    value["coupon_program"][0]["spec"]["schedule"]["day_count"] = json!("act_365l");
+    value["coupon_program"][0]["spec"]["schedule"]["frequency"]["count"] = json!(12);
     let schedule = build(value, None);
     close(
-        finstack_quant_cashflows::accrual::accrued_interest_amount(
+        finstack_quant_cashflows::accrual::accrued_interest(
             &schedule,
             date("2023-04-01"),
-            &finstack_quant_cashflows::accrual::AccrualConfig::default(),
+            finstack_quant_core::currency::Currency::USD,
+            &[],
         )
         .expect("elapsed accrual before the contractual leap day")
         .amount(),
@@ -340,8 +358,8 @@ fn step_up_uses_contractual_start_under_both_adjustment_directions() {
         coupon.remove("rate");
         coupon.insert("initial_rate".into(), json!("0.04"));
         coupon.insert("step_schedule".into(), json!([[step, "0.08"]]));
-        coupon.insert("business_day_convention".into(), json!(convention));
-        coupon.insert("adjust_accrual_dates".into(), json!(true));
+        coupon["schedule"]["business_day_convention"] = json!(convention);
+        coupon["schedule"]["adjust_accrual_dates"] = json!(true);
         let schedule = build(value, None);
         let coupon = schedule.coupons().last().expect("last coupon");
         close(coupon.get_rate().expect("coupon rate"), expected_rate);
@@ -350,25 +368,78 @@ fn step_up_uses_contractual_start_under_both_adjustment_directions() {
 }
 
 #[test]
+fn principal_event_on_later_adjusted_end_settles_independently() {
+    // Sunday March 30 rolls to Monday March 31. Two business days later
+    // the remaining 900,000 settles. The prepayment cash settles separately.
+    let mut value = spec("2024-12-31", "2025-03-30");
+    let schedule = &mut value["coupon_program"][0]["spec"]["schedule"];
+    schedule["business_day_convention"] = json!("following");
+    schedule["adjust_accrual_dates"] = json!(true);
+    schedule["payment_lag_days"] = json!(2);
+    value["principal_events"] = json!([{
+        "date": "2025-03-31", "payment_date":"2025-04-04","kind":"pre_payment",
+        "cash":{"amount":"102000","currency":"USD"},
+        "delta":{"amount":"-100000","currency":"USD"}
+    }]);
+    let schedule = build(value, None);
+    let redemption = schedule
+        .get_flows()
+        .iter()
+        .find(|flow| flow.get_kind() == CFKind::Notional && flow.get_date() == date("2025-04-02"))
+        .expect("lagged final redemption");
+    assert_eq!(redemption.get_balance_date(), Some(date("2025-03-31")));
+    assert_eq!(
+        redemption.get_amount().amount_decimal(),
+        rust_decimal_macros::dec!(900000)
+    );
+    let payment = schedule
+        .get_flows()
+        .iter()
+        .find(|flow| flow.get_kind() == CFKind::PrePayment)
+        .unwrap();
+    assert_eq!(payment.get_date(), date("2025-04-04"));
+    assert_eq!(
+        payment.get_amount().amount_decimal(),
+        rust_decimal_macros::dec!(102000)
+    );
+}
+
+#[test]
+fn principal_must_cover_adjusted_history_and_every_zero_event() {
+    let mut value = spec("2025-02-01", "2025-05-01");
+    let schedule = &mut value["coupon_program"][0]["spec"]["schedule"];
+    schedule["business_day_convention"] = json!("preceding");
+    schedule["adjust_accrual_dates"] = json!(true);
+    let error = serde_json::from_value::<CashflowScheduleBuildSpec>(value.clone()).unwrap_err();
+    assert!(error.to_string().contains("opening date"));
+    value["notional"]["opening_date"] = json!("2025-01-31");
+    value["principal_events"] = json!([{
+        "date":"2025-01-30","payment_date":"2025-02-01","kind":"notional",
+        "cash":{"amount":"0","currency":"USD"},"delta":{"amount":"0","currency":"USD"}
+    }]);
+    let error = serde_json::from_value::<CashflowScheduleBuildSpec>(value).unwrap_err();
+    assert!(error.to_string().contains("before opening date"));
+}
+
+#[test]
 fn principal_events_after_adjusted_terminal_boundary_are_rejected() {
     for (kind, amount) in [("notional", "100000"), ("amortization", "-100000")] {
         let mut value = spec("2024-12-31", "2025-03-30");
-        value["coupon_program"][0]["spec"]["business_day_convention"] = json!("preceding");
-        value["coupon_program"][0]["spec"]["adjust_accrual_dates"] = json!(true);
+        value["coupon_program"][0]["spec"]["schedule"]["business_day_convention"] =
+            json!("preceding");
+        value["coupon_program"][0]["spec"]["schedule"]["adjust_accrual_dates"] = json!(true);
         value["principal_events"] = json!([{
             "date": "2025-03-30", "payment_date": "2025-03-30", "kind": kind,
-            "delta": {"amount": amount, "currency": "USD"}
+            "cash": {"amount": "0", "currency": "USD"}, "delta": {"amount": amount, "currency": "USD"}
         }]);
         let error = serde_json::from_value::<CashflowScheduleBuildSpec>(value.clone())
-            .expect("valid spec")
-            .build(None, None)
             .expect_err("event after final economic boundary");
         assert!(
             error
                 .to_string()
                 .contains("effective terminal accrual date 2025-03-28")
         );
-        value["coupon_program"][0]["spec"]["adjust_accrual_dates"] = json!(false);
+        value["coupon_program"][0]["spec"]["schedule"]["adjust_accrual_dates"] = json!(false);
         let schedule = build(value, None);
         close(
             schedule
@@ -392,7 +463,7 @@ fn pik_and_same_date_draws_are_included_in_remaining_principal_targets() {
     ]}});
     value["principal_events"] = json!([{
         "date": "2025-04-15", "payment_date": "2025-04-15", "kind": "notional",
-        "delta": {"amount": "50000", "currency": "USD"}
+        "cash": {"amount": "-50000", "currency": "USD"}, "delta": {"amount": "50000", "currency": "USD"}
     }]);
     let schedule = build(value, None);
     let remaining = schedule
@@ -426,7 +497,7 @@ fn linear_between_full_payoff_includes_final_pik_and_principal_movements() {
     }});
     value["principal_events"] = json!([{
         "date": "2025-07-15", "payment_date": "2025-07-15", "kind": "notional",
-        "delta": {"amount": "50000", "currency": "USD"}
+        "cash": {"amount": "-50000", "currency": "USD"}, "delta": {"amount": "50000", "currency": "USD"}
     }]);
     let schedule = build(value, None);
     let remaining = schedule
@@ -492,7 +563,7 @@ fn linear_between_installments_use_the_balance_entering_the_window() {
         }});
         value["principal_events"] = json!([{
             "date": event_date, "payment_date": event_date, "kind": kind,
-            "delta": {"amount": delta, "currency": "USD"}
+            "cash": {"amount": "0", "currency": "USD"}, "delta": {"amount": delta, "currency": "USD"}
         }]);
         let schedule = build(value, None);
         let installments: Vec<_> = schedule
@@ -520,7 +591,7 @@ fn linear_between_uses_effective_boundaries_and_lagged_cash_settlement() {
     value["notional"]["amort"] = json!({"linear_between": {
         "start": "2025-01-15", "end": "2025-07-15"
     }});
-    value["coupon_program"][0]["spec"]["payment_lag_days"] = json!(2);
+    value["coupon_program"][0]["spec"]["schedule"]["payment_lag_days"] = json!(2);
     let schedule = build(value, None);
     let final_installment = schedule
         .get_flows()
@@ -561,8 +632,6 @@ fn linear_between_rejects_unaligned_or_out_of_horizon_windows() {
         let mut value = spec("2025-01-15", "2026-01-15");
         value["notional"]["amort"] = json!({"linear_between": {"start": start, "end": end}});
         let error = serde_json::from_value::<CashflowScheduleBuildSpec>(value)
-            .expect("valid wire spec")
-            .build(None, None)
             .expect_err("invalid economic amortization window");
         assert!(error.to_string().contains(message), "{error}");
     }
@@ -580,16 +649,15 @@ fn explicit_amortization_after_adjusted_terminal_boundary_is_rejected() {
     ] {
         let mut value = spec("2024-12-31", "2025-03-30");
         value["notional"]["amort"] = amortization;
-        value["coupon_program"][0]["spec"]["business_day_convention"] = json!("preceding");
-        value["coupon_program"][0]["spec"]["adjust_accrual_dates"] = json!(true);
+        value["coupon_program"][0]["spec"]["schedule"]["business_day_convention"] =
+            json!("preceding");
+        value["coupon_program"][0]["spec"]["schedule"]["adjust_accrual_dates"] = json!(true);
         let error = serde_json::from_value::<CashflowScheduleBuildSpec>(value.clone())
-            .expect("valid wire spec")
-            .build(None, None)
             .expect_err("amortization after final economic boundary");
         assert!(error.to_string().contains(
             "amortization on 2025-03-30 is after the effective terminal accrual date 2025-03-28"
         ));
-        value["coupon_program"][0]["spec"]["adjust_accrual_dates"] = json!(false);
+        value["coupon_program"][0]["spec"]["schedule"]["adjust_accrual_dates"] = json!(false);
         let schedule = build(value, None);
         assert!(schedule.get_flows().iter().any(|flow| {
             flow.get_kind() == CFKind::Amortization
@@ -607,13 +675,13 @@ fn overnight_spec() -> Value {
         .remove("rate");
     value["coupon_program"][0]["spec"]["rate_spec"] = json!({
         "index_id": "RFR", "forward_curve_id": "RFR", "spread_bp": "0",
-        "reset_frequency": {"count": 3, "unit": "months"}, "reset_lag_days": 0,
+        "gearing": "1", "gearing_includes_spread": true, "reset_lag_days": 0,
         "compounding": {"compounded_in_arrears": {"lookback_days": 0}},
         "overnight_index_constraints": "period", "overnight_basis": "act_360"
     });
     value["principal_events"] = json!([{
         "date": "2025-01-07", "payment_date": "2025-01-07", "kind": "amortization",
-        "delta": {"amount": "-500000", "currency": "USD"}
+        "cash": {"amount": "500000", "currency": "USD"}, "delta": {"amount": "-500000", "currency": "USD"}
     }]);
     value
 }
@@ -633,7 +701,7 @@ fn overnight_market() -> MarketContext {
         .expect("insert market curve")
 }
 
-fn assert_segment_cash(schedule: &CashFlowSchedule, payment: &str, expected: &[f64]) {
+fn assert_parent_cash(schedule: &CashFlowSchedule, payment: &str, expected: &[f64]) {
     let rows: Vec<_> = schedule.coupons().collect();
     assert_eq!(rows.len(), expected.len());
     for (row, amount) in rows.iter().zip(expected) {
@@ -648,11 +716,11 @@ fn overnight_period_bounds_use_final_rate_and_uniform_accrual_adjustment() {
     let unbounded = build(overnight_spec(), Some((&market, "2025-01-06")));
     // Two daily deposits at 10% and 0%. The period accrues at 5% before
     // bounds. A binding bound shifts each day by 200 bp on USD 1m / 0.5m.
-    // Same-date cash rows appear in ascending amount order.
-    let raw = [0.0, 277.77777777777777];
-    let capped = [-27.77777777777778, 222.22222222222223];
-    let floored = [27.77777777777778, 333.3333333333333];
-    assert_segment_cash(&unbounded, "2025-01-08", &raw);
+    // The two signed contributions settle in one parent cash row.
+    let raw = [277.77777777777777];
+    let capped = [194.44444444444446];
+    let floored = [361.1111111111111];
+    assert_parent_cash(&unbounded, "2025-01-08", &raw);
     for (field, bound, expected) in [
         ("index_cap_bp", "600", raw),
         ("index_floor_bp", "400", raw),
@@ -664,7 +732,7 @@ fn overnight_period_bounds_use_final_rate_and_uniform_accrual_adjustment() {
         let mut value = overnight_spec();
         value["coupon_program"][0]["spec"]["rate_spec"][field] = json!(bound);
         let schedule = build(value, Some((&market, "2025-01-06")));
-        assert_segment_cash(&schedule, "2025-01-08", &expected);
+        assert_parent_cash(&schedule, "2025-01-08", &expected);
     }
 }
 
@@ -676,25 +744,25 @@ fn overnight_daily_bounds_are_applied_before_compounding() {
     rate["overnight_index_constraints"] = json!("daily");
     rate["index_cap_bp"] = json!("600");
     let schedule = build(value, Some((&market, "2025-01-06")));
-    assert_segment_cash(&schedule, "2025-01-08", &[0.0, 166.66666666666666]);
+    assert_parent_cash(&schedule, "2025-01-08", &[166.66666666666666]);
 }
 
 #[test]
 fn bounded_split_pik_capitalizes_net_coupon_on_one_contractual_boundary() {
     let market = overnight_market();
-    // Signed postings from the same capped period, either wholly
+    // Signed contributions from the same capped period, either wholly
     // capitalized or split into 40% cash and 60% principal.
     for (coupon_type, cash, pik, redemption) in [
         (
             json!("pik"),
             vec![],
-            [-27.77777777777778, 222.22222222222223],
+            [194.44444444444446],
             500194.44444444444,
         ),
         (
-            json!({"split": {"cash_fraction": "0.4", "pik_fraction": "0.6"}}),
-            vec![-11.11111111111111, 88.88888888888889],
-            [-16.666666666666668, 133.33333333333334],
+            json!({"split": {"cash_fraction": "0.4"}}),
+            vec![77.77777777777777],
+            [116.66666666666667],
             500116.6666666667,
         ),
     ] {
@@ -702,7 +770,7 @@ fn bounded_split_pik_capitalizes_net_coupon_on_one_contractual_boundary() {
         value["coupon_program"][0]["spec"]["coupon_type"] = coupon_type;
         value["coupon_program"][0]["spec"]["rate_spec"]["index_cap_bp"] = json!("300");
         let schedule = build(value, Some((&market, "2025-01-06")));
-        assert_segment_cash(&schedule, "2025-01-08", &cash);
+        assert_parent_cash(&schedule, "2025-01-08", &cash);
         let postings: Vec<_> = schedule
             .get_flows()
             .iter()
@@ -742,7 +810,7 @@ fn overnight_zero_daycount_segment_keeps_its_index_growth() {
     value["maturity"] = json!("2025-02-03");
     value["principal_events"][0]["date"] = json!("2025-01-31");
     value["principal_events"][0]["payment_date"] = json!("2025-01-31");
-    value["coupon_program"][0]["spec"]["day_count"] = json!("30_360");
+    value["coupon_program"][0]["spec"]["schedule"]["day_count"] = json!("30_360");
     let cont_rate = 0.09998611368259186;
     let curve = ForwardCurve::flat("RFR", date("2025-01-30"), cont_rate, DayCount::Act360)
         .expect("flat curve");
@@ -755,29 +823,21 @@ fn overnight_zero_daycount_segment_keeps_its_index_growth() {
             "2025-01-30",
         )),
     );
-    let zero = schedule
-        .coupons()
-        .find(|flow| {
-            flow.get_accrual()
-                .as_ref()
-                .is_some_and(|accrual| accrual.get_end() == date("2025-01-31"))
-        })
-        .expect("zero-daycount segment");
-    close(zero.get_accrual_factor(), 0.0);
-    // One of the four observed days, at 10% on USD 1m, times the 3 coupon days
-    // that 30/360 counts for those four: 277.7778 x 3/4.
-    close(zero.get_amount().amount(), 208.33333333333334);
-    assert!(
-        schedule
-            .coupons()
-            .all(|flow| flow.get_amount().amount().is_finite())
-    );
+    let calculation = &schedule.get_meta().coupon_calculations[0];
+    let zero = &calculation.contributions[0];
+    assert_eq!(zero.end, date("2025-01-31"));
+    assert_eq!(zero.prefix, rust_decimal::Decimal::ZERO);
+    assert!(zero.unit_growth > num_rational::BigRational::default());
+    // Independent daily-deposit ledger: one day on 1m plus three on 0.5m.
+    // The full 30/360 period scales the four observed days by 3/4.
+    assert_parent_cash(&schedule, "2025-02-03", &[521.0069765968829]);
 }
 
 #[test]
 fn weekend_balance_splits_record_one_raw_fixing_and_materialize_without_conflicts() {
     let mut value = overnight_spec();
     value["issue_date"] = json!("2025-01-04");
+    value["notional"]["opening_date"] = json!("2025-01-04");
     value["maturity"] = json!("2025-01-07");
     value["principal_events"][0]["date"] = json!("2025-01-05");
     value["principal_events"][0]["payment_date"] = json!("2025-01-05");
@@ -795,21 +855,31 @@ fn weekend_balance_splits_record_one_raw_fixing_and_materialize_without_conflict
     let market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
+    let market = market.insert_series(
+        finstack_quant_core::market_data::scalars::ScalarTimeSeries::new(
+            "FIXING:RFR",
+            vec![],
+            None,
+            finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+            finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+        )
+        .unwrap(),
+    );
     let schedule = build(value.clone(), Some((&market, "2025-01-03")));
     let known: Vec<_> = schedule
         .get_meta()
         .projected_fixings
         .iter()
-        .filter(|fixing| fixing.date == base && fixing.value.is_some())
+        .filter(|fixing| fixing.date() == base)
         .collect();
     assert_eq!(known.len(), 1);
     // Friday's three-day deposit follows the 15% continuous slope.
     let expected = 0.15009378907471005;
-    close(known[0].value.expect("raw fixing"), expected);
-    let realized = finstack_quant_cashflows::fixings::materialize_fixings(
+    close(known[0].value(), expected);
+    let realized = finstack_quant_cashflows::fixings::roll_fixings(
         &market,
         &schedule.get_meta().projected_fixings,
-        date("2025-01-02"),
+        date("2025-01-03"),
         date("2025-01-07"),
     )
     .expect("raw published observations have no conflicting slice-tenor values")
@@ -819,11 +889,13 @@ fn weekend_balance_splits_record_one_raw_fixing_and_materialize_without_conflict
     )
     .expect("insert market curve");
     let replayed = build(value, Some((&realized, "2025-01-07")));
-    // One Friday-weighted day at USD 1m, then the second Friday day
-    // and Monday deposit on the USD 0.5m balance.
-    let reference = [416.9271918741946, 417.01409393690454];
-    assert_segment_cash(&schedule, "2025-01-07", &reference);
-    assert_segment_cash(&replayed, "2025-01-07", &reference);
+    // Independent Decimal calculation at 60 digits with a continuous 15%
+    // slope. The first Friday-weighted day at USD 1m earns 416.9271918741946.
+    // The second day and Monday deposit at USD 0.5m earn 417.01409393690454.
+    // CASHFLOWS-007 allocates both contributions to one parent settlement.
+    let reference = [833.9412858110993];
+    assert_parent_cash(&schedule, "2025-01-07", &reference);
+    assert_parent_cash(&replayed, "2025-01-07", &reference);
 }
 
 #[test]
@@ -834,7 +906,7 @@ fn linear_between_includes_a_draw_on_its_funding_boundary() {
     }});
     value["principal_events"] = json!([{
         "date": "2025-04-15", "payment_date": "2025-04-15", "kind": "notional",
-        "delta": {"amount": "600000", "currency": "USD"}
+        "cash": {"amount": "-600000", "currency": "USD"}, "delta": {"amount": "600000", "currency": "USD"}
     }]);
     let schedule = build(value, None);
     let amounts: Vec<_> = schedule
@@ -856,11 +928,11 @@ fn refinancing_on_an_installment_date_preserves_scheduled_amortization() {
     for kind in ["notional", "revolving_draw"] {
         let draw = json!({
             "date": "2025-04-15", "payment_date": "2025-04-15", "kind": kind,
-            "delta": {"amount": "100000000", "currency": "USD"}
+            "cash": {"amount": "-100000000", "currency": "USD"}, "delta": {"amount": "100000000", "currency": "USD"}
         });
         let repay = json!({
             "date": "2025-04-15", "payment_date": "2025-04-15", "kind": "revolving_repayment",
-            "delta": {"amount": "-100000000", "currency": "USD"}
+            "cash": {"amount": "100000000", "currency": "USD"}, "delta": {"amount": "-100000000", "currency": "USD"}
         });
         for events in [json!([repay, draw]), json!([draw, repay])] {
             value["principal_events"] = events;
@@ -876,4 +948,77 @@ fn refinancing_on_an_installment_date_preserves_scheduled_amortization() {
             close(final_coupon.get_amount().amount(), 505555.55555555556);
         }
     }
+}
+
+#[test]
+fn thirty_360_parent_prefixes_and_one_split_posting() {
+    use rust_decimal_macros::dec;
+
+    // CASHFLOWS-005 independent US 30/360 example. Original prefixes are
+    // 2/360 and 29/360. Re-anchoring on Jan 31 would count one extra day.
+    // Decimal expectations include the shortest binary64 spelling of each prefix.
+    let mut input = spec("2025-01-29", "2025-02-28");
+    input["notional"]["initial"]["amount"] = json!("100");
+    input["principal_events"] = json!([{
+        "date":"2025-01-31", "payment_date":"2025-01-31", "kind":"notional",
+        "cash":{"amount":"-1","currency":"USD"}, "delta":{"amount":"1","currency":"USD"}
+    }]);
+    let coupon = &mut input["coupon_program"][0]["spec"];
+    coupon["rate"] = json!("0.36");
+    coupon["coupon_type"] = json!({"split":{"cash_fraction":"0.5"}});
+    coupon["schedule"]["day_count"] = json!("30_360");
+    coupon["schedule"]["payment_lag_days"] = json!(1);
+    let schedule = build(input, None);
+    let parents = &schedule.get_meta().coupon_calculations;
+    assert_eq!(parents.len(), 1);
+    let parent = &parents[0];
+    assert_eq!(parent.contributions.len(), 2);
+    assert_eq!(parent.contributions[0].prefix, dec!(0.005555555555555556));
+    assert_eq!(parent.contributions[1].prefix, dec!(0.08055555555555556));
+    assert_eq!(parent.total.amount_decimal(), dec!(2.92700000000000016144));
+    assert!(parent.clone().negate_cash().is_err());
+    let coupons: Vec<_> = schedule.coupons().collect();
+    assert_eq!(coupons.len(), 1);
+    assert_eq!(
+        coupons[0].get_amount().amount_decimal(),
+        dec!(1.46350000000000016144)
+    );
+    assert_eq!(coupons[0].get_date(), date("2025-03-03"));
+    assert!(coupons[0].get_accrual().is_none());
+    let pik: Vec<_> = schedule
+        .get_flows()
+        .iter()
+        .filter(|f| f.get_kind() == CFKind::Pik)
+        .collect();
+    assert_eq!(pik.len(), 1);
+    assert!(pik[0].get_amount().amount_decimal().is_zero());
+    assert_eq!(
+        pik[0]
+            .get_principal_delta()
+            .expect("posted PIK")
+            .amount_decimal(),
+        dec!(1.4635)
+    );
+    assert_eq!(pik[0].get_balance_date(), Some(date("2025-02-28")));
+    let mut wire = serde_json::to_value(schedule).expect("parent wire");
+    wire["meta"]["coupon_calculations"][0]["contributions"][0]["prefix"] = json!("0.01");
+    assert!(serde_json::from_value::<CashFlowSchedule>(wire).is_err());
+}
+
+#[test]
+fn reversing_a_cash_leg_preserves_the_rate_and_changes_the_settlement_side() {
+    use rust_decimal_macros::dec;
+
+    // Act/360 over the 90-day first quarter of 2025 on USD 1m at four percent.
+    let schedule = build(spec("2025-01-01", "2025-04-01"), None);
+    let parent = &schedule.get_meta().coupon_calculations[0];
+    let payer = parent.clone().negate_cash().expect("cash-only pay leg");
+    assert_eq!(payer.rate, dec!(0.04));
+    assert_eq!(payer.total.amount_decimal(), dec!(-10000));
+    assert_eq!(payer.cash.amount_decimal(), dec!(-10000));
+    payer.validate().expect("signed parent");
+    let receiver = payer.negate_cash().expect("reverse payment side");
+    assert_eq!(receiver.total.amount_decimal(), dec!(10000));
+    assert_eq!(receiver.cash.amount_decimal(), dec!(10000));
+    receiver.validate().expect("receiver parent");
 }

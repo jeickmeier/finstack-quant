@@ -2658,7 +2658,29 @@
       "unitless": 0.02
     }
   },
-  "series": [],
+  "series": [
+    {
+      "id": "FIXING:EUR-EURIBOR-3M",
+      "currency": "EUR",
+      "observations": [],
+      "interpolation": "step",
+      "extrapolation": "error"
+    },
+    {
+      "id": "FIXING:USD-SOFR-1M",
+      "currency": "USD",
+      "observations": [],
+      "interpolation": "step",
+      "extrapolation": "error"
+    },
+    {
+      "id": "FIXING:USD-SOFR-3M",
+      "currency": "USD",
+      "observations": [],
+      "interpolation": "step",
+      "extrapolation": "error"
+    }
+  ],
   "inflation_indices": [
     {
       "id": "US-CPI",

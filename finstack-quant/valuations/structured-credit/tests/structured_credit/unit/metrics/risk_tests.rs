@@ -153,7 +153,7 @@ mod discount_margin_tests {
     use finstack_quant_cashflows::builder::FloatingRateSpec;
     use finstack_quant_cashflows::builder::RateSpec;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{Date, DayCount, Tenor};
+    use finstack_quant_core::dates::{Date, DayCount};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
@@ -217,7 +217,7 @@ mod discount_margin_tests {
     fn floating_spec() -> FloatingRateSpec {
         FloatingRateSpec {
             index_id: "SOFR-3M".into(),
-            forward_curve_id: CurveId::new("SOFR-3M"),
+            forward_curve_id: Some(CurveId::new("SOFR-3M")),
             spread_bp: rust_decimal_macros::dec!(150),
             gearing: rust_decimal_macros::dec!(1),
             gearing_includes_spread: true,
@@ -225,12 +225,10 @@ mod discount_margin_tests {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         }
@@ -248,7 +246,9 @@ mod discount_margin_tests {
         let senior_coupon = if floating_senior {
             RateSpec::Floating(floating_spec())
         } else {
-            RateSpec::Fixed { rate: 0.05 }
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            }
         };
         let tranches = TrancheStructure::new(vec![
             Tranche::new(
@@ -267,7 +267,9 @@ mod discount_margin_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -507,7 +509,9 @@ mod breakeven_cdr_tests {
                 80.0,
                 TrancheSeniority::Senior,
                 Money::new(800_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -517,7 +521,9 @@ mod breakeven_cdr_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -539,7 +545,7 @@ mod breakeven_cdr_tests {
         .with_calendar_id("nyse");
         sc.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         sc
     }
 
@@ -633,7 +639,9 @@ mod scenario_table_tests {
                 80.0,
                 TrancheSeniority::Senior,
                 Money::new(800_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -643,7 +651,9 @@ mod scenario_table_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -665,7 +675,7 @@ mod scenario_table_tests {
         .with_calendar_id("nyse");
         sc.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         sc
     }
 
@@ -709,7 +719,7 @@ mod scenario_table_tests {
         // scenario must inherit it; an explicit override of 0 settles recoveries
         // immediately — different recovery timing, so the SR price/WAL differ.
         let mut sc = deal();
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.50, 24).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.50, 24).expect("valid model");
         let mkt = market();
         let inherited = ScenarioGrid {
             cprs: vec![0.0],
@@ -726,7 +736,9 @@ mod scenario_table_tests {
         let a = tranche_scenario_table(&sc, "SR", &mkt, closing(), &inherited).unwrap();
         let b = tranche_scenario_table(&sc, "SR", &mkt, closing(), &overridden).unwrap();
         let d_price = (a.cells[0].price - b.cells[0].price).abs();
-        let d_wal = (a.cells[0].wal - b.cells[0].wal).abs();
+        let d_wal = (a.cells[0].wal.expect("positive repayments")
+            - b.cells[0].wal.expect("positive repayments"))
+        .abs();
         assert!(
             d_price > 1e-6 || d_wal > 1e-6,
             "recovery lag must affect the scenario (Δprice={d_price}, Δwal={d_wal})"
@@ -815,7 +827,9 @@ mod oas_tests {
                 80.0,
                 TrancheSeniority::Senior,
                 Money::new(800_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -825,7 +839,9 @@ mod oas_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .unwrap(),
@@ -848,7 +864,7 @@ mod oas_tests {
         sc.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
         sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         sc
     }
 
@@ -954,7 +970,7 @@ mod oas_tests {
             b
         });
         sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(2.0).expect("valid model");
-        sc.credit_model.default_spec = DefaultModelSpec::sda(2.0).expect("valid model");
+        sc.credit_model.default_spec = DefaultModelSpec::sda_age(2.0).expect("valid model");
         sc.credit_model.delinquency = Some(DelinquencyModel::new(
             vec![0.5, 0.5, 0.5],
             vec![0.5, 0.5, 0.5],

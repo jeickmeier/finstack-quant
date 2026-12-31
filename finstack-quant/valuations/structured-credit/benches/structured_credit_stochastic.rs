@@ -52,7 +52,9 @@ fn single_tranche_structure(balance: f64) -> TrancheStructure {
         100.0,
         TrancheSeniority::Senior,
         Money::new(balance, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         legal_maturity(),
     )
     .unwrap();
@@ -142,7 +144,14 @@ fn validate_stochastic(
     ] {
         validate_money(&money);
     }
-    for value in [tranche.price_pct, tranche.wal, tranche.credit_duration] {
+    for value in [
+        tranche.price_pct,
+        tranche.principal_path_fraction,
+        tranche.credit_duration,
+    ]
+    .into_iter()
+    .chain(tranche.wal)
+    {
         assert!(value.is_finite());
     }
     assert!(result.capture.is_none());

@@ -53,7 +53,9 @@ fn seasoned(draw_repay_spec: DrawRepaySpec) -> RevolvingCredit {
         .drawn(usd(4_000_000.0))
         .issue_date(COMMITMENT)
         .maturity(MATURITY)
-        .rate(RateSpec::Fixed { rate: 0.07 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(7, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -187,7 +189,9 @@ fn conventions(
         .drawn(usd(4_000_000.0))
         .issue_date(AS_OF)
         .maturity(maturity)
-        .rate(RateSpec::Fixed { rate: 0.07 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(7, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -355,7 +359,9 @@ fn stepped(
         .drawn(usd(drawn))
         .issue_date(AS_OF)
         .maturity(date!(2027 - 01 - 15))
-        .rate(RateSpec::Fixed { rate: 0.07 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(7, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -537,7 +543,9 @@ fn with_steps(
         .drawn(usd(5_000_000.0))
         .issue_date(AS_OF)
         .maturity(date!(2027 - 01 - 15))
-        .rate(RateSpec::Fixed { rate: 0.07 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(7, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -659,7 +667,7 @@ use finstack_quant_valuations_fixed_income::loan_terms::{LcEvent, LetterOfCredit
 fn sofr_plus(spread_bp: i64) -> RateSpec {
     RateSpec::Floating(FloatingRateSpec {
         index_id: "USD-SOFR-3M".into(),
-        forward_curve_id: "USD-SOFR-3M".into(),
+        forward_curve_id: Some("USD-SOFR-3M".into()),
         spread_bp: rust_decimal::Decimal::from(spread_bp),
         gearing: rust_decimal::Decimal::ONE,
         gearing_includes_spread: true,
@@ -667,12 +675,10 @@ fn sofr_plus(spread_bp: i64) -> RateSpec {
         all_in_cap_bp: None,
         all_in_floor_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 0,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     })
@@ -902,7 +908,9 @@ fn lc_validation_rejects_infeasible_sublimits() {
         None,
     )
     .expect("facility");
-    fixed.rate = RateSpec::Fixed { rate: 0.07 };
+    fixed.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(7, 2),
+    };
     let err = fixed
         .validate()
         .expect_err("fixed rate needs lc.fee_bp")
@@ -1070,7 +1078,14 @@ fn model_discount_margin_excludes_flows_inside_the_settlement_window() {
 /// current period's interest on the facility day count.
 #[test]
 fn accrued_interest_is_pro_rata_within_the_current_period() {
-    let mut facility = quote_facility(RateSpec::Fixed { rate: 0.06 }, 5_000_000.0, None, None);
+    let mut facility = quote_facility(
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
+        5_000_000.0,
+        None,
+        None,
+    );
     facility.issue_date = date!(2024 - 10 - 15);
     // Valuation 2025-01-15 sits 92 days into the 2024-10-15 -> 2025-01-15 ... no:
     // the period is 2025-01-15 -> 2025-04-15 with settlement on its start, so
@@ -1101,13 +1116,17 @@ fn accrued_interest_is_pro_rata_within_the_current_period() {
 fn yield_to_maturity_moves_inversely_with_the_quote() {
     let m = flat_consistent_market();
     let par = quote_facility(
-        RateSpec::Fixed { rate: 0.06 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
         10_000_000.0,
         Some(100.0),
         None,
     );
     let discount = quote_facility(
-        RateSpec::Fixed { rate: 0.06 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
         10_000_000.0,
         Some(98.0),
         None,
@@ -1122,7 +1141,14 @@ fn yield_to_maturity_moves_inversely_with_the_quote() {
 /// fee on the undrawn, over the drawn balance.
 #[test]
 fn all_in_rate_is_cash_cost_over_time_weighted_drawn_balance() {
-    let facility = quote_facility(RateSpec::Fixed { rate: 0.07 }, 5_000_000.0, None, None);
+    let facility = quote_facility(
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(7, 2),
+        },
+        5_000_000.0,
+        None,
+        None,
+    );
     let rate = quote_metric(&facility, &flat_consistent_market(), MetricId::AllInRate);
     // (5M × 7% + 5M × 0.5%) / 5M = 7.5%, both legs on ACT/360.
     assert!((rate - 0.075).abs() < 1e-6, "all-in {rate}");
@@ -1384,7 +1410,9 @@ fn origination_facility(upfront: Option<UpfrontFee>, fees_bp: f64) -> RevolvingC
         .drawn(usd(10_000_000.0))
         .issue_date(date!(2025 - 02 - 15))
         .maturity(date!(2028 - 02 - 15))
-        .rate(RateSpec::Fixed { rate: 0.07 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(7, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())

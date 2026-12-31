@@ -14,7 +14,7 @@ Examples
 >>> from finstack_quant.core.dates import build_periods
 >>> from finstack_quant.core.money import Money
 >>> flows = [(datetime.date(2025, 1, 1), Money(10.0, "USD")), (datetime.date(2025, 1, 2), Money(5.0, "USD"))]
->>> aggregate_by_period(flows, build_periods("2025M01..M01").periods)["2025M01"]["USD"].amount
+>>> aggregate_by_period(flows, build_periods("2025M01..M01"))["2025M01"]["USD"].amount
 15.0
 
 """
@@ -30,7 +30,7 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.cashflow import CashFlow
 from finstack_quant.core.currency import Currency
-from finstack_quant.core.dates import Period
+from finstack_quant.core.dates import PeriodPlan
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 
@@ -51,7 +51,8 @@ class PeriodAggregation(_FactoryOnly):
     ``to_arrow()``, ``to_pandas()``, ``to_polars()``, and ``to_pyarrow()``
     exports with one ``(period, currency, amount)`` row per cell.
     Amounts are never FX-converted. Aggregators omit periods receiving no flows;
-    empty buckets supplied through JSON remain present.
+    the complete reporting calendar is retained on ``plan``. Tabular amounts
+    are exact major-unit decimal strings.
 
     Examples
     --------
@@ -59,9 +60,7 @@ class PeriodAggregation(_FactoryOnly):
     >>> from finstack_quant.cashflows.aggregation import aggregate_by_period
     >>> from finstack_quant.core.dates import build_periods
     >>> from finstack_quant.core.money import Money
-    >>> agg = aggregate_by_period(
-    ...     [(datetime.date(2025, 3, 15), Money(100.0, "USD"))], build_periods("2025Q1..Q4").periods
-    ... )
+    >>> agg = aggregate_by_period([(datetime.date(2025, 3, 15), Money(100.0, "USD"))], build_periods("2025Q1..Q4"))
     >>> agg.periods
     ['2025Q1']
     >>> agg.get_period("2025Q1")["USD"].amount
@@ -69,9 +68,24 @@ class PeriodAggregation(_FactoryOnly):
     """
 
     @property
+    def plan(self) -> PeriodPlan:
+        """Return the full reporting calendar, including periods with no contribution.
+
+        Returns
+        -------
+        PeriodPlan
+            The Gregorian or fiscal plan with actual and forecast flags.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
     def periods(self) -> list[str]:
         """
-        Stored period id labels in reporting-period order, including empty buckets.
+        Contributing period labels in reporting order.
 
         Returns
         -------
@@ -96,14 +110,13 @@ class PeriodAggregation(_FactoryOnly):
         -------
         dict[str, Money] or None
             Independent dictionary of currency totals, with no FX conversion.
-            Returns an empty dictionary for a stored empty bucket, or ``None``
-            for a period with no flow. Editing the dictionary does not change
+            Returns ``None`` for an in-plan period with no flow. Editing the dictionary does not change
             the aggregation.
 
         Raises
         ------
         ValueError
-            If ``period`` is not a period label.
+            If ``period`` is malformed or outside the plan.
         """
         ...
 
@@ -126,23 +139,8 @@ class PeriodAggregation(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``period`` is not a period label or ``currency`` is not a valid
+            If ``period`` is malformed or outside the plan or ``currency`` is not a valid
             ISO 4217 code.
-        """
-        ...
-
-    def to_dict(self) -> dict[str, dict[str, Money]]:
-        """
-        Nested ``{period_id_label: {currency_code: Money}}`` dictionary.
-
-        Returns
-        -------
-        dict[str, dict[str, Money]]
-            Plain-dict copy of the totals.
-
-        Notes
-        -----
-        This method does not raise.
         """
         ...
 
@@ -153,7 +151,7 @@ class PeriodAggregation(_FactoryOnly):
         Parameters
         ----------
         period : str
-            Exact case-sensitive display label; whitespace is not trimmed.
+            Period label accepted by ``PeriodId.parse``, such as ``"2025Q1"``.
 
         Returns
         -------
@@ -163,33 +161,36 @@ class PeriodAggregation(_FactoryOnly):
         Raises
         ------
         KeyError
-            If the exact period label is absent.
+            If the period received no contributions.
+        ValueError
+            If the label is malformed or outside the plan.
         """
         ...
 
     def __contains__(self, period: str) -> bool:
         """
-        Whether the exact period label is present, including an empty bucket.
+        Whether an in-plan period has any contributions.
 
         Parameters
         ----------
         period : str
-            Exact case-sensitive display label; whitespace is not trimmed.
+            Period label accepted by ``PeriodId.parse``, such as ``"2025Q1"``.
 
         Returns
         -------
         bool
-            ``True`` when the period is present.
+            ``True`` when the period has contributions.
 
-        Notes
-        -----
-        This method does not raise.
+        Raises
+        ------
+        ValueError
+            If the period label is malformed or outside the plan.
         """
         ...
 
     def __len__(self) -> int:
         """
-        Number of stored periods, including empty buckets.
+        Number of periods receiving contributions.
 
         Returns
         -------
@@ -204,7 +205,7 @@ class PeriodAggregation(_FactoryOnly):
 
     def to_json(self) -> str:
         """
-        Serialize to JSON (``{period: {currency: money}}``).
+        Serialize the full plan and ordered native Money contributions to JSON.
 
         Returns
         -------
@@ -236,12 +237,16 @@ class PeriodAggregation(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the JSON is malformed or a currency key differs from its Money currency.
+            If the plan is invalid, a row lies outside it, rows repeat or are unordered,
+            a currency disagrees with the amount, or the document is malformed.
 
         Examples
         --------
         >>> from finstack_quant.cashflows.aggregation import PeriodAggregation
-        >>> len(PeriodAggregation.from_json("{}"))
+        >>> from finstack_quant.cashflows.aggregation import aggregate_by_period
+        >>> from finstack_quant.core.dates import build_periods
+        >>> empty = aggregate_by_period([], build_periods("2025Q1..Q4"))
+        >>> len(PeriodAggregation.from_json(empty.to_json()))
         0
         """
         ...
@@ -270,8 +275,8 @@ class PeriodAggregation(_FactoryOnly):
         -------
         ArrowTable
             One row per non-empty ``(period, currency)`` cell in
-            reporting-period order; ``amount`` is a float in ``currency``
-            units.
+            reporting-period order. ``amount`` is an exact decimal string
+            in major units of ``currency``.
 
         Raises
         ------
@@ -288,8 +293,8 @@ class PeriodAggregation(_FactoryOnly):
         -------
         pandas.DataFrame
             One row per non-empty ``(period, currency)`` cell in
-            reporting-period order; ``amount`` is a float in ``currency``
-            units.
+            reporting-period order. ``amount`` is an exact decimal string
+            in major units of ``currency``.
 
         Raises
         ------
@@ -337,7 +342,7 @@ class PeriodAggregation(_FactoryOnly):
 
 def aggregate_by_period(
     flows: list[tuple[datetime.date, Money]],
-    periods: list[Period],
+    periods: PeriodPlan,
 ) -> PeriodAggregation:
     """
     Aggregate dated flows into reporting periods (half-open ``[start, end)``).
@@ -346,8 +351,8 @@ def aggregate_by_period(
     ----------
     flows : list[tuple[datetime.date, Money]]
         Dated cashflows; unsorted input is sorted internally.
-    periods : list[Period]
-        Sorted, disjoint reporting periods.
+    periods : PeriodPlan
+        One Gregorian or fiscal plan of 1 to 100,000 contiguous periods.
 
     Returns
     -------
@@ -358,8 +363,10 @@ def aggregate_by_period(
     Raises
     ------
     ValueError
-        If periods are unsorted, overlapping, or contain duplicate ids, or
-        if a per-currency total is non-finite or exceeds the Decimal range.
+        If the plan is empty, too long, or contains a gap, or
+        if a total would overflow Decimal or lose a minor unit.
+    TypeError
+        If periods is not a PeriodPlan.
 
     Examples
     --------
@@ -368,7 +375,7 @@ def aggregate_by_period(
     >>> from finstack_quant.core.dates import build_periods
     >>> from finstack_quant.core.money import Money
     >>> flows = [(datetime.date(2025, 3, 15), Money(100.0, "USD"))]
-    >>> periods = build_periods("2025Q1..Q4").periods
+    >>> periods = build_periods("2025Q1..Q4")
     >>> aggregate_by_period(flows, periods)["2025Q1"]["USD"].amount
     100.0
     """
@@ -429,7 +436,8 @@ def calendar_year_ladder(flows: list[CashFlow]) -> ArrowTable:
     ArrowTable
         Columns ``year``, ``currency``, ``principal_cash`` (draws, repayments
         and exchanges) and ``other_cash`` (coupons, fees, recoveries and
-        settlements), sorted by year and then currency code.
+        settlements), sorted by year and then currency code. Both cash columns
+        hold exact decimal strings in major currency units.
 
     Raises
     ------
@@ -449,6 +457,6 @@ def calendar_year_ladder(flows: list[CashFlow]) -> ArrowTable:
     >>> repayment = CashFlow(maturity, Money(1000.0, "USD"), CFKind.NOTIONAL, 0.0, principal=repaid)
     >>> table = calendar_year_ladder([coupon, repayment]).to_polars()
     >>> table["year"].to_list(), table["other_cash"].to_list()
-    ([2027, 2034], [100.0, 0.0])
+    ([2027, 2034], ['100', '0'])
     """
     ...

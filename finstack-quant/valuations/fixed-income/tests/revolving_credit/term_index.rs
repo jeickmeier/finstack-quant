@@ -10,7 +10,7 @@ use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowSchedule, CouponType, FloatingRateSpec, RateSpec,
 };
-use finstack_quant_cashflows::fixings::project_fixings;
+use finstack_quant_cashflows::fixings::roll_fixings;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, StubKind, Tenor, TenorUnit};
@@ -127,10 +127,10 @@ fn market() -> MarketContext {
     market
 }
 
-fn floating(index: &str, reset: Tenor) -> RateSpec {
+fn floating(index: &str) -> RateSpec {
     RateSpec::Floating(FloatingRateSpec {
         index_id: index.into(),
-        forward_curve_id: index.into(),
+        forward_curve_id: Some(index.into()),
         spread_bp: rust_decimal::Decimal::from(250),
         gearing: rust_decimal::Decimal::ONE,
         gearing_includes_spread: true,
@@ -138,19 +138,22 @@ fn floating(index: &str, reset: Tenor) -> RateSpec {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: reset,
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 2,
         fixing_calendar_id: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
-        index_day_count: None,
+        index_day_count: Some(DayCount::Act360),
     })
 }
 
 /// Monthly-pay facility with 15m drawn and no scheduled activity.
-fn facility(rate: RateSpec, day_count: DayCount, draws: DrawRepaySpec) -> RevolvingCredit {
+fn facility(
+    rate: RateSpec,
+    reset: Tenor,
+    day_count: DayCount,
+    draws: DrawRepaySpec,
+) -> RevolvingCredit {
     RevolvingCredit::builder()
         .id("RC-TERM-INDEX".into())
         .commitment(usd(30_000_000.0))
@@ -158,6 +161,7 @@ fn facility(rate: RateSpec, day_count: DayCount, draws: DrawRepaySpec) -> Revolv
         .issue_date(ISSUE)
         .maturity(MATURITY)
         .rate(rate)
+        .reset_frequency_opt(Some(reset))
         .day_count(day_count)
         .yield_basis(YieldBasis::Act360)
         .frequency(months(1))
@@ -212,10 +216,15 @@ fn assert_index(coupons: &[(Date, f64, f64)], resets: &[(Date, f64)], expected_c
 
 #[test]
 fn quarterly_reset_sets_one_index_for_its_three_monthly_coupons() {
-    let quarterly = floating(TERM_SOFR, Tenor::quarterly());
-    let schedule = facility(quarterly.clone(), DayCount::Act360, undrawn_events())
-        .raw_cashflow_schedule(&market(), AS_OF)
-        .expect("schedule");
+    let quarterly = floating(TERM_SOFR);
+    let schedule = facility(
+        quarterly.clone(),
+        Tenor::quarterly(),
+        DayCount::Act360,
+        undrawn_events(),
+    )
+    .raw_cashflow_schedule(&market(), AS_OF)
+    .expect("schedule");
     let act360 = coupons(&schedule);
     assert_index(&act360, &QUARTERLY_RESETS, 21);
 
@@ -239,18 +248,28 @@ fn quarterly_reset_sets_one_index_for_its_three_monthly_coupons() {
     }
 
     // The index keeps its own ACT/360 basis when the facility accrues ACT/365F.
-    let act365 = facility(quarterly, DayCount::Act365F, undrawn_events())
-        .raw_cashflow_schedule(&market(), AS_OF)
-        .expect("schedule");
+    let act365 = facility(
+        quarterly,
+        Tenor::quarterly(),
+        DayCount::Act365F,
+        undrawn_events(),
+    )
+    .raw_cashflow_schedule(&market(), AS_OF)
+    .expect("schedule");
     assert_index(&coupons(&act365), &QUARTERLY_RESETS, 21);
 }
 
 #[test]
 fn monthly_reset_projects_the_three_month_index_as_a_term_loan_does() {
-    let monthly = floating(TERM_SOFR, months(1));
-    let revolver = facility(monthly.clone(), DayCount::Act360, undrawn_events())
-        .raw_cashflow_schedule(&market(), AS_OF)
-        .expect("schedule");
+    let monthly = floating(TERM_SOFR);
+    let revolver = facility(
+        monthly.clone(),
+        months(1),
+        DayCount::Act360,
+        undrawn_events(),
+    )
+    .raw_cashflow_schedule(&market(), AS_OF)
+    .expect("schedule");
     let revolver = coupons(&revolver);
     assert_index(&revolver, &MONTHLY_RESETS, 22);
 
@@ -293,7 +312,8 @@ fn index_without_a_tenor_runs_from_reset_to_reset() {
     // The lender's index pays the deposit from one quarterly reset to the
     // next. Those dates coincide with the term index's own deposit here.
     let schedule = facility(
-        floating(COST_OF_FUNDS, Tenor::quarterly()),
+        floating(COST_OF_FUNDS),
+        Tenor::quarterly(),
         DayCount::Act360,
         undrawn_events(),
     )
@@ -310,7 +330,8 @@ fn simulated_path_projects_the_same_index() {
     ] {
         // Zero volatility at the current 50% utilization leaves the balance flat.
         let mut simulated = facility(
-            floating(TERM_SOFR, reset),
+            floating(TERM_SOFR),
+            reset,
             DayCount::Act360,
             DrawRepaySpec::Stochastic(Box::new(StochasticUtilizationSpec {
                 utilization_process: UtilizationProcess::MeanReverting {
@@ -339,13 +360,14 @@ fn rolling_across_a_reset_freezes_one_projection_per_fixing_date() {
     let rolled = date!(2025 - 05 - 12);
     for reset in [Tenor::quarterly(), months(1)] {
         let schedule = facility(
-            floating(TERM_SOFR, reset),
+            floating(TERM_SOFR),
+            reset,
             DayCount::Act360,
             undrawn_events(),
         )
         .raw_cashflow_schedule(&market(), AS_OF)
         .expect("schedule");
-        let frozen = project_fixings(
+        let frozen = roll_fixings(
             &market(),
             &schedule.get_meta().projected_fixings,
             AS_OF,

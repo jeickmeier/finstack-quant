@@ -58,7 +58,7 @@ class StochasticPricingResult(_FactoryOnly):
     ...     .detach_pct(100.0)
     ...     .seniority("senior")
     ...     .balance(Money(80_000_000.0, Currency("USD")))
-    ...     .coupon({"fixed": {"rate": 0.05}})
+    ...     .coupon({"fixed": {"rate": "0.05"}})
     ...     .maturity(maturity)
     ...     .build()
     ... )
@@ -153,7 +153,8 @@ class StochasticPricingResult(_FactoryOnly):
         ``expected_loss``, ``unexpected_loss``, ``expected_shortfall``
         (currency units), ``attach_pct``, ``detach_pct`` (percent of the
         capital structure), ``wal`` (years, over the paths that returned
-        principal), ``paths_with_principal``, ``credit_duration`` and
+        principal, null if no path did), ``paths_with_principal``,
+        ``principal_path_fraction`` (share of all paths), ``credit_duration`` and
         ``draw_option_cost`` (currency units).
 
         Returns
@@ -176,7 +177,8 @@ class StochasticPricingResult(_FactoryOnly):
         ``expected_loss``, ``unexpected_loss``, ``expected_shortfall``
         (currency units), ``attach_pct``, ``detach_pct`` (percent of the
         capital structure), ``wal`` (years, over the paths that returned
-        principal), ``paths_with_principal``, ``credit_duration`` and
+        principal, null if no path did), ``paths_with_principal``,
+        ``principal_path_fraction`` (share of all paths), ``credit_duration`` and
         ``draw_option_cost`` (currency units).
 
         Returns

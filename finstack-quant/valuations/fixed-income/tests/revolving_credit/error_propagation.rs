@@ -44,7 +44,9 @@ fn unknown_pricing_model_override_is_an_error() {
         .drawn(usd(5_000_000.0))
         .issue_date(as_of)
         .maturity(date!(2027 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.06 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())

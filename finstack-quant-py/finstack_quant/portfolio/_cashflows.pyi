@@ -577,6 +577,8 @@ class PortfolioCashflows(_FactoryOnly):
 def aggregate_full_cashflows(
     portfolio: Portfolio,
     market: MarketContext,
+    cutoff: datetime.date | str,
+    include_cutoff: bool,
     allow_partial: bool | None = None,
 ) -> PortfolioCashflows:
     """
@@ -595,6 +597,11 @@ def aggregate_full_cashflows(
         Built portfolio to expand.
     market : MarketContext
         Market context needed for instrument cashflow generation.
+    cutoff : datetime.date or str
+        Earliest payment date, supplied as a date or ISO YYYY-MM-DD string.
+        The portfolio valuation date still controls market observations.
+    include_cutoff : bool
+        Include payments on the cutoff date when true. False selects only later payments.
     allow_partial : bool or None, default None
         ``None`` uses the Rust ``CashflowAggregationOptions`` default,
         ``False``: any schedule-construction issue aborts the call. When
@@ -609,9 +616,9 @@ def aggregate_full_cashflows(
     Raises
     ------
     TypeError
-        If ``portfolio`` or ``market`` is not its typed class.
+        If the portfolio, market, date or inclusion flag has an unsupported type.
     ValueError
-        If cashflow aggregation cannot represent a monetary result.
+        If the cutoff is invalid or aggregation cannot represent a monetary result.
     PortfolioError
         If any position fails schedule construction while ``allow_partial``
         is ``False``.
@@ -621,7 +628,7 @@ def aggregate_full_cashflows(
     >>> from finstack_quant.core.market_data import MarketContext
     >>> from finstack_quant.portfolio import Portfolio, aggregate_full_cashflows
     >>> spec = '{"id":"empty","base_currency":"USD","as_of":"2025-01-01","entities":{},"positions":[]}'
-    >>> cashflows = aggregate_full_cashflows(Portfolio.from_json(spec), MarketContext())
+    >>> cashflows = aggregate_full_cashflows(Portfolio.from_json(spec), MarketContext(), "2025-01-01", True)
     >>> (len(cashflows.by_position), len(cashflows.issues))
     (0, 0)
     """

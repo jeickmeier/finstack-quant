@@ -201,7 +201,7 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
     assert!(
         periods
             .windows(2)
-            .all(|pair| pair[0].accrual_end <= pair[1].accrual_end)
+            .all(|pair| pair[0].get_accrual_end() <= pair[1].get_accrual_end())
     );
     if case.expect_loss {
         assert!(
@@ -241,10 +241,10 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
         .get_discount(&tranche.discount_curve_id)
         .expect("discount curve");
     let records: Vec<_> = periods.iter().zip(&el_wd).enumerate().map(|(i, (period, point))| {
-        assert!(period.accrual_end > case.as_of, "frozen B4 periods must be prospective");
+        assert!(period.get_accrual_end() > case.as_of, "frozen B4 periods must be prospective");
         let super::prepared::PeriodTiming {protection_start, remaining_accrual, default_fraction} = projection.timing[i];
-        let default_date = super::prepared::default_date(case.as_of, protection_start, period.accrual_end, default_fraction);
-        let dpay = discount.df_between_dates(case.as_of, period.payment_date).expect("payment DF");
+        let default_date = super::prepared::default_date(case.as_of, protection_start, period.get_accrual_end(), default_fraction);
+        let dpay = discount.df_between_dates(case.as_of, period.get_payment_date()).expect("payment DF");
         let ddef = discount.df_between_dates(case.as_of, default_date).expect("default DF");
         let prepared = &projection.losses.pools[i];
         let marginals = match &prepared.kind {
@@ -281,10 +281,10 @@ fn scenario_record(case: &FrozenCase, market: &MarketContext, name: &str, bump: 
             json!({"factors": factors, "weight": null, "conditioning_hash": conditioning_hash, "conditional_probabilities": probabilities, "actual_caps": actual_caps})
         }).collect();
         json!({
-            "accrual_start": period.accrual_start, "accrual_end": period.accrual_end,
-            "payment_date": period.payment_date, "known": false,
+            "accrual_start": period.get_accrual_start(), "accrual_end": period.get_accrual_end(),
+            "payment_date": period.get_payment_date(), "known": false,
             "protection_start": protection_start, "default_date": default_date,
-            "accrual": period.accrual_year_fraction, "remaining_accrual": remaining_accrual,
+            "accrual": period.get_accrual_year_fraction(), "remaining_accrual": remaining_accrual,
             "default_fraction": default_fraction, "discount_payment": dpay, "discount_default": ddef,
             "el": point.el_fraction, "wd": point.wd_fraction,
 

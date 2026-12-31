@@ -52,7 +52,9 @@ mod core_tests {
             100.0,
             TrancheSeniority::Senior,
             Money::from((1_000_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             Date::from_calendar_date(2030, Month::January, 1).expect("valid date"),
         )
         .expect("senior tranche");
@@ -104,6 +106,10 @@ mod core_tests {
             detailed_flows: vec![
                 CashFlowParams::new(first, None, draw.checked_neg(), CFKind::Notional, 0.0, None)
                     .with_principal(draw, first)
+                    .build()
+                    .unwrap(),
+                CashFlowParams::new(second, None, repayment, CFKind::Amortization, 0.0, None)
+                    .with_principal(Money::from((-100_i64, Currency::USD)), second)
                     .build()
                     .unwrap(),
             ],
@@ -158,6 +164,7 @@ mod core_tests {
 
     #[test]
     fn path_metrics_wal_matches_the_canonical_kernel() {
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
         let as_of = test_date();
         let first = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
         let second = Date::from_calendar_date(2026, Month::January, 1).expect("valid date");
@@ -169,7 +176,30 @@ mod core_tests {
         let cashflows = TrancheCashflows {
             tranche_id: "A".to_string(),
             cashflows: principal_flows.clone(),
-            detailed_flows: Vec::new(),
+            detailed_flows: vec![
+                CashFlowParams::new(
+                    first,
+                    None,
+                    Money::from((40_i64, Currency::USD)),
+                    CFKind::Amortization,
+                    0.0,
+                    None,
+                )
+                .with_principal(Money::from((-40_i64, Currency::USD)), first)
+                .build()
+                .unwrap(),
+                CashFlowParams::new(
+                    second,
+                    None,
+                    Money::from((60_i64, Currency::USD)),
+                    CFKind::Amortization,
+                    0.0,
+                    None,
+                )
+                .with_principal(Money::from((-60_i64, Currency::USD)), second)
+                .build()
+                .unwrap(),
+            ],
             accrual_periods: Vec::new(),
             interest_flows: Vec::new(),
             principal_flows,
@@ -191,10 +221,14 @@ mod core_tests {
             None,
         )
         .expect("path metrics");
-        let expected = crate::structured_credit::calculate_tranche_wal(&cashflows, as_of)
-            .expect("canonical WAL");
-
-        assert_eq!(metrics.wal, Some(expected));
+        // 40 par at 366 days, 60 at 731 days. The independent ACT/365F
+        // weighted average is 585/365, rounded to nearest binary64.
+        assert_eq!(metrics.wal, Some(1.602_739_726_027_397_2));
+        assert_eq!(
+            crate::structured_credit::calculate_tranche_wal(&cashflows, as_of)
+                .expect("canonical WAL"),
+            Some(1.602_739_726_027_397_2),
+        );
 
         let unpaid = TrancheCashflows {
             final_balance: Money::from((50_i64, Currency::USD)),
@@ -226,7 +260,9 @@ mod core_tests {
             100.0,
             TrancheSeniority::Senior,
             Money::from((1_000_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity,
         )
         .expect("tranche");
@@ -247,7 +283,7 @@ mod core_tests {
         instrument.credit_model.default_spec =
             DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         instrument.credit_model.recovery_spec =
-            RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+            RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         instrument
     }
 
@@ -708,7 +744,9 @@ mod per_name_copula_tests {
                 80.0,
                 TrancheSeniority::Senior,
                 Money::new(80_000_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity(),
             )
             .expect("senior"),
@@ -718,7 +756,9 @@ mod per_name_copula_tests {
                 92.0,
                 TrancheSeniority::Mezzanine,
                 Money::new(12_000_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.08 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(8, 2),
+                },
                 maturity(),
             )
             .expect("mezz"),
@@ -728,7 +768,9 @@ mod per_name_copula_tests {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(8_000_000.0, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity(),
             )
             .expect("equity"),
@@ -749,7 +791,7 @@ mod per_name_copula_tests {
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
         sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         sc
     }
 
@@ -1611,21 +1653,21 @@ mod per_name_copula_tests {
             let mut config =
                 copula_config_with_spec(spec, 12, PoolGranularity::ConditionalFraction, 4);
             config.tree_config.prepay_spec = StochasticPrepaySpec::factor_correlated(
-                PrepaymentModelSpec::Constant { cpr },
+                PrepaymentModelSpec::constant_cpr(cpr).expect("valid CPR"),
                 0.4,
                 0.2,
             );
             StochasticPricer::new(config)
         };
-        let invalid_cdr = scenario(DefaultModelSpec::Constant { cdr: -0.1 }, 0.0);
-        assert!(invalid_cdr.prepare_run(&deal, &market).is_err());
-        let invalid_cpr = scenario(
-            DefaultModelSpec::constant_cdr(0.0).expect("valid model"),
-            1.1,
-        );
-        assert!(invalid_cpr.prepare_run(&deal, &market).is_err());
+        assert!(DefaultModelSpec::constant_cdr(-0.1).is_err());
+        assert!(PrepaymentModelSpec::constant_cpr(1.1).is_err());
         let pricer = scenario(
             DefaultModelSpec::cumulative_loss(vec![0.0, 60.0], 0.5).expect("valid model"),
+            0.0,
+        );
+        assert!(pricer.prepare_run(&deal, &market).is_err());
+        let pricer = scenario(
+            DefaultModelSpec::constant_cdr(0.0).expect("valid curve"),
             0.0,
         );
         let prepared = pricer.prepare_run(&deal, &market).unwrap();
@@ -1639,11 +1681,6 @@ mod per_name_copula_tests {
             .monthly_shock(&prepared, 1, 0.0, &mut prepayment)
             .unwrap();
         assert_eq!((first.smm, first.mdr), (0.0, 0.0));
-        // The second month's 60% loss at 50% severity requires 120% of the pool.
-        assert!(matches!(
-            pricer.monthly_shock(&prepared, 2, 0.0, &mut prepayment),
-            Err(finstack_quant_core::Error::Validation(message)) if message.contains("surviving balance")
-        ));
     }
 
     #[test]

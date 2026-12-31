@@ -2,7 +2,7 @@
 //!
 //! Expected dates are read off a calendar.
 use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
+    CashFlowSchedule, CouponType, FixedCouponSpec, ScheduleParams,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -12,17 +12,17 @@ use rust_decimal_macros::dec;
 use time::macros::date;
 
 fn quarterly_act360() -> ScheduleParams {
-    ScheduleParams {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::ShortFront,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    })
+    .expect("valid schedule conventions")
 }
 
 /// An election dated inside the third quarter starts with the fourth, and every
@@ -32,16 +32,28 @@ fn a_settlement_step_starts_with_the_next_period_and_moves_no_date() {
     let issue = date!(2024 - 12 - 31);
     let maturity = date!(2025 - 12 - 31);
     let schedule = CashFlowSchedule::builder()
-        .principal(Money::from((3_600_000_i64, Currency::USD)), issue, maturity)
+        .principal(
+            Money::from((3_600_000_i64, Currency::USD)),
+            issue,
+            issue,
+            maturity,
+        )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.08),
             schedule: quarterly_act360(),
         })
+        .expect("valid fixed cf")
         .coupon_type_steps(vec![
             (date!(2025 - 03 - 31), CouponType::Pik),
             (date!(2025 - 08 - 14), CouponType::Cash),
         ])
+        .expect("valid coupon type steps")
         .build(None, None)
         .expect("schedule builds");
     let coupons: Vec<_> = schedule
@@ -73,9 +85,13 @@ fn a_settlement_step_starts_with_the_next_period_and_moves_no_date() {
         assert!((coupon.2 - wanted.2).abs() < dec!(0.000001), "{coupon:?}");
     }
 
-    let unordered = CashFlowSchedule::builder()
-        .principal(Money::from((100_i64, Currency::USD)), issue, maturity)
+    let mut builder = CashFlowSchedule::builder();
+    let error = builder
         .coupon_type_steps(vec![(maturity, CouponType::Pik), (issue, CouponType::Cash)])
-        .build(None, None);
-    assert!(unordered.is_err());
+        .expect_err("out-of-order instruction");
+    assert!(
+        error
+            .to_string()
+            .contains("coupon_type_steps dates must be strictly increasing")
+    );
 }

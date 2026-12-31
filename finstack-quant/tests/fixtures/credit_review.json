@@ -1657,7 +1657,7 @@
           "maturity": "2028-11-15",
           "rate": {
             "fixed": {
-              "rate": 0.08
+              "rate": "0.08"
             }
           },
           "frequency": {

@@ -49,7 +49,9 @@ fn recovery_leg_does_not_double_count_lgd_on_principal() {
         .issue_date(start)
         .maturity(end)
         // Zero coupon isolates the principal leg.
-        .rate(RateSpec::Fixed { rate: 0.0 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(0, 1),
+        })
         .day_count(DayCount::Act365F)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
         .frequency(Tenor::annual())
@@ -126,7 +128,9 @@ fn seasoned_facility_survival_is_conditioned_on_as_of() {
         .drawn(Money::from((1_000_000_i64, Currency::USD)))
         .issue_date(start)
         .maturity(end)
-        .rate(RateSpec::Fixed { rate: 0.0 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(0, 1),
+        })
         .day_count(DayCount::Act365F)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
         .frequency(Tenor::annual())
@@ -310,7 +314,7 @@ fn captured_distribution_keeps_full_run_estimator() {
         .drawn(Money::from((400_000_i64, Currency::USD)))
         .issue_date(start)
         .maturity(end)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed { rate: rust_decimal::Decimal::new(5, 2) })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -399,7 +403,7 @@ fn default_config_embeds_adverse_selection_vs_explicit_zero_corr() {
             .drawn(Money::from((5_000_000_i64, Currency::USD)))
             .issue_date(start)
             .maturity(end)
-            .rate(RateSpec::Fixed { rate: 0.06 })
+            .rate(RateSpec::Fixed { rate: rust_decimal::Decimal::new(6, 2) })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())
@@ -503,7 +507,9 @@ fn seed_test_facility(
         .drawn(Money::from((400_000_i64, Currency::USD)))
         .issue_date(start)
         .maturity(end)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -749,7 +755,9 @@ fn forward_start_deterministic_revolver_applies_pre_issue_survival_with_curve_co
             .drawn(Money::from((5_000_000_i64, Currency::USD)))
             .issue_date(issue_date)
             .maturity(maturity)
-            .rate(RateSpec::Fixed { rate: 0.05 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())
@@ -827,7 +835,9 @@ fn forward_start_deterministic_revolver_applies_pre_issue_survival_on_bus252_cur
             .drawn(Money::from((5_000_000_i64, Currency::USD)))
             .issue_date(issue_date)
             .maturity(maturity)
-            .rate(RateSpec::Fixed { rate: 0.05 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())

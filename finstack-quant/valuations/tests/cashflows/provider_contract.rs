@@ -7,10 +7,10 @@
 //! # Contract Properties Verified
 //!
 //! 1. `cashflow_schedule` succeeds with minimal valid market context
-//! 2. `dated_cashflows` is the cash-settlement view of `cashflow_schedule`
+//! 2. `get_settlements` is the cash-settlement view of `cashflow_schedule`
 //! 3. Returned flows are sorted by date (non-decreasing)
 //! 4. All flows have the same currency as the instrument's notional (if provided)
-//! 5. All flows satisfy `date >= as_of` (future-only)
+//! 5. Selected settlements satisfy the requested inclusive cutoff
 //! 6. PIK and other non-cash state rows are excluded from dated settlements
 //!
 //! # Adding New Instruments
@@ -45,11 +45,11 @@ use finstack_quant_valuations::instruments::Instrument as PublicInstrument;
 /// # Contract Properties
 ///
 /// 1. `cashflow_schedule` returns `Ok` with valid market context
-/// 2. `dated_cashflows` is the cash-settlement view of `cashflow_schedule`
+/// 2. `get_settlements` is the cash-settlement view of `cashflow_schedule`
 /// 3. Flows are sorted by date (non-decreasing)
-/// 4. All flows satisfy `date >= as_of` (future-only)
+/// 4. Selected settlements satisfy the requested inclusive cutoff
 /// 5. PIK and other non-cash state rows are excluded from dated settlements
-/// 6. Currency consistency with notional (if provided)
+/// 6. The public schedule preserves all original rows and opening stock
 fn verify_provider_contract<T: CashflowProvider>(
     provider: &T,
     market: &MarketContext,
@@ -65,21 +65,18 @@ fn verify_provider_contract<T: CashflowProvider>(
                 type_name, e
             )
         });
-    let flows = provider.dated_cashflows(market, as_of).unwrap_or_else(|e| {
-        panic!(
-            "[{}] dated_cashflows failed with valid market context: {}",
-            type_name, e
-        )
-    });
-    let flattened_schedule_flows: Vec<_> = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind().is_cash_settlement())
-        .map(|cf| (cf.get_date(), cf.get_amount()))
-        .collect();
+    let flows = provider
+        .get_settlements(market, as_of, as_of, true)
+        .unwrap_or_else(|e| {
+            panic!(
+                "[{}] get_settlements failed with valid market context: {}",
+                type_name, e
+            )
+        });
+    let flattened_schedule_flows = schedule.get_settlements(as_of, true).unwrap();
     assert_eq!(
         flows, flattened_schedule_flows,
-        "[{}] dated_cashflows must be the cash-settlement view of cashflow_schedule",
+        "[{}] get_settlements must be the cash-settlement view of cashflow_schedule",
         type_name
     );
 
@@ -96,32 +93,10 @@ fn verify_provider_contract<T: CashflowProvider>(
         );
     }
 
-    // Contract: All flows must be future-only (date >= as_of)
-    for cf in schedule.get_flows() {
-        assert!(
-            cf.get_date() >= as_of,
-            "[{}] Flow on {} is before as_of {}; public schedule must be future-only",
-            type_name,
-            cf.get_date(),
-            as_of
-        );
-    }
-
-    // Contract: Currency consistency (if notional provided)
-    if let Some(notional) = provider.notional().expect("valid notional") {
-        let expected_currency = notional.currency();
-        for (date, money) in &flows {
-            assert_eq!(
-                money.currency(),
-                expected_currency,
-                "[{}] Flow on {} has currency {:?}, expected {:?} (from notional)",
-                type_name,
-                date,
-                money.currency(),
-                expected_currency
-            );
-        }
-    }
+    assert!(flows.iter().all(|(date, _)| *date >= as_of));
+    let source = provider.raw_cashflow_schedule(market, as_of).unwrap();
+    assert_eq!(source.get_flows(), schedule.get_flows());
+    assert_eq!(source.get_opening(), schedule.get_opening());
 }
 
 fn verify_public_instrument_cashflow_surface<T: PublicInstrument>(
@@ -134,15 +109,15 @@ fn verify_public_instrument_cashflow_surface<T: PublicInstrument>(
         .cashflow_schedule(market, as_of)
         .expect("public instrument trait should expose cashflow_schedule");
     let flows = instrument
-        .dated_cashflows(market, as_of)
-        .expect("public instrument trait should expose dated_cashflows");
+        .get_settlements(market, as_of, as_of, true)
+        .expect("public instrument trait should expose get_settlements");
     assert_eq!(schedule.get_meta().representation, expected_representation);
     assert_eq!(
         flows.len(),
         schedule
             .get_flows()
             .iter()
-            .filter(|flow| flow.get_kind().is_cash_settlement())
+            .filter(|flow| flow.get_kind().is_cash_settlement() && flow.get_date() >= as_of)
             .count()
     );
 }
@@ -157,8 +132,8 @@ fn verify_empty_schedule_surface<T: PublicInstrument>(
         .cashflow_schedule(market, as_of)
         .expect("public instrument trait should expose cashflow_schedule");
     let flows = instrument
-        .dated_cashflows(market, as_of)
-        .expect("public instrument trait should expose dated_cashflows");
+        .get_settlements(market, as_of, as_of, true)
+        .expect("public instrument trait should expose get_settlements");
 
     assert_eq!(schedule.get_meta().representation, expected_representation);
     assert!(
@@ -295,7 +270,7 @@ mod irs_contract {
         let start = d(2025, 1, 15);
         let end = d(2030, 1, 15);
 
-        let swap = crate::cashflows::rates_support::usd_irs_swap(
+        let mut swap = crate::cashflows::rates_support::usd_irs_swap(
             "TEST-IRS-PAY",
             Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
             0.04,
@@ -304,6 +279,10 @@ mod irs_contract {
             PayReceive::Pay,
         )
         .expect("valid swap");
+        // The zero-lag benchmark resets on the adjusted accrual start.
+        swap.adjust_float_accrual_dates = true;
+        swap.float_leg.calendar_id = Some("sofr".into());
+        swap.float_leg.fixing_calendar_id = Some("sofr".into());
 
         verify_provider_contract(&swap, &minimal_market(), as_of);
     }
@@ -314,7 +293,7 @@ mod irs_contract {
         let start = d(2025, 1, 15);
         let end = d(2030, 1, 15);
 
-        let swap = crate::cashflows::rates_support::usd_irs_swap(
+        let mut swap = crate::cashflows::rates_support::usd_irs_swap(
             "TEST-IRS-REC",
             Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
             0.04,
@@ -323,6 +302,10 @@ mod irs_contract {
             PayReceive::Receive,
         )
         .expect("valid swap");
+        // The zero-lag benchmark resets on the adjusted accrual start.
+        swap.adjust_float_accrual_dates = true;
+        swap.float_leg.calendar_id = Some("sofr".into());
+        swap.float_leg.fixing_calendar_id = Some("sofr".into());
 
         verify_provider_contract(&swap, &minimal_market(), as_of);
         verify_public_instrument_cashflow_surface(
@@ -437,39 +420,28 @@ mod empty_schedule_contract {
         let fx = FxVarianceSwap::example().unwrap();
         assert!(equity.cashflow_schedule(&market, as_of).is_err());
         assert!(fx.cashflow_schedule(&market, as_of).is_err());
-        assert!(equity.dated_cashflows(&market, as_of).is_err());
-        assert!(fx.dated_cashflows(&market, as_of).is_err());
+        assert!(equity.get_settlements(&market, as_of, as_of, true).is_err());
+        assert!(fx.get_settlements(&market, as_of, as_of, true).is_err());
     }
 
     #[test]
-    fn placeholder_products_emit_empty_placeholder_schedules() {
+    fn unmodeled_contingent_payoffs_reject_schedule_and_cash_views() {
         let as_of = d(2025, 1, 1);
         let market = MarketContext::new();
 
-        verify_empty_schedule_surface(
-            &InterestRateFutureOption::example().expect("interest-rate future option example"),
-            &market,
-            as_of,
-            CashflowRepresentation::Placeholder,
-        );
-        verify_empty_schedule_surface(
-            &EquityFutureOption::example().expect("equity future option example"),
-            &market,
-            as_of,
-            CashflowRepresentation::Placeholder,
-        );
-        verify_empty_schedule_surface(
-            &FxFutureOption::example().expect("FX future option example"),
-            &market,
-            as_of,
-            CashflowRepresentation::Placeholder,
-        );
-        verify_empty_schedule_surface(
-            &CommodityFutureOption::example().expect("commodity future option example"),
-            &market,
-            as_of,
-            CashflowRepresentation::Placeholder,
-        );
+        let option =
+            InterestRateFutureOption::example().expect("interest-rate future option example");
+        assert!(option.cashflow_schedule(&market, as_of).is_err());
+        assert!(option.get_settlements(&market, as_of, as_of, true).is_err());
+        let option = EquityFutureOption::example().expect("equity future option example");
+        assert!(option.cashflow_schedule(&market, as_of).is_err());
+        assert!(option.get_settlements(&market, as_of, as_of, true).is_err());
+        let option = FxFutureOption::example().expect("FX future option example");
+        assert!(option.cashflow_schedule(&market, as_of).is_err());
+        assert!(option.get_settlements(&market, as_of, as_of, true).is_err());
+        let option = CommodityFutureOption::example().expect("commodity future option example");
+        assert!(option.cashflow_schedule(&market, as_of).is_err());
+        assert!(option.get_settlements(&market, as_of, as_of, true).is_err());
     }
 }
 

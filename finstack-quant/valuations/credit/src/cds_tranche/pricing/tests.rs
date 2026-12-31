@@ -4,7 +4,7 @@ use super::pricer::{DiscountAt, PoolExposure};
 use super::*;
 use crate::cds_tranche::CdsTranche;
 use crate::cds_tranche::parameters::CdsTrancheParams;
-use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
+use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
@@ -19,17 +19,17 @@ use std::sync::Arc;
 use time::Month;
 
 fn quarterly_act360() -> ScheduleParams {
-    ScheduleParams {
+    ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::ShortFront,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    })
+    .expect("valid schedule conventions")
 }
 
 fn sample_market_context() -> MarketContext {
@@ -979,17 +979,17 @@ fn test_payment_schedule_generation() {
         .generate_coupon_periods(&tranche, as_of)
         .expect("coupon periods");
     assert_eq!(
-        periods.first().expect("initial coupon").payment_date,
+        periods.first().expect("initial coupon").get_payment_date(),
         time::macros::date!(2025 - 03 - 20)
     );
     assert_eq!(
-        periods.last().expect("last coupon").payment_date,
+        periods.last().expect("last coupon").get_payment_date(),
         time::macros::date!(2030 - 01 - 01)
     );
     assert!(
         periods
             .windows(2)
-            .all(|pair| pair[0].payment_date < pair[1].payment_date)
+            .all(|pair| pair[0].get_payment_date() < pair[1].get_payment_date())
     );
 }
 
@@ -1006,8 +1006,11 @@ fn test_payment_schedule_imm_vs_non_imm() {
         .generate_coupon_periods(&tranche, as_of)
         .expect("standard schedule");
     // Contractual roll dates, independently adjusted following on a weekends-only calendar.
-    let payments: Vec<_> = periods.iter().map(|period| period.payment_date).collect();
-    assert_eq!(periods[0].accrual_start, date!(2025 - 03 - 20));
+    let payments: Vec<_> = periods
+        .iter()
+        .map(|period| period.get_payment_date())
+        .collect();
+    assert_eq!(periods[0].get_accrual_start(), date!(2025 - 03 - 20));
     assert_eq!(
         payments,
         [
@@ -1040,8 +1043,11 @@ fn test_payment_schedule_imm_vs_non_imm() {
     let periods = model
         .generate_coupon_periods(&tranche, as_of)
         .expect("bespoke schedule");
-    let payments: Vec<_> = periods.iter().map(|period| period.payment_date).collect();
-    assert_eq!(periods[0].accrual_start, date!(2025 - 01 - 15));
+    let payments: Vec<_> = periods
+        .iter()
+        .map(|period| period.get_payment_date())
+        .collect();
+    assert_eq!(periods[0].get_accrual_start(), date!(2025 - 01 - 15));
     assert_eq!(
         payments,
         [
@@ -1069,7 +1075,9 @@ fn new_honors_monthly_schedule_params() {
     )
     .expect("valid tranche parameters");
     let mut schedule_params = quarterly_act360();
-    schedule_params.frequency = finstack_quant_core::dates::Tenor::monthly();
+    schedule_params
+        .update(|input| input.frequency = finstack_quant_core::dates::Tenor::monthly())
+        .expect("valid schedule update");
     let mut tranche = CdsTranche::new(
         "CDX_MONTHLY",
         &tranche_params,
@@ -1097,12 +1105,15 @@ fn new_honors_monthly_schedule_params() {
         .expect("monthly schedule");
     assert_eq!(periods.len(), 12);
     assert_eq!(
-        periods[0].accrual_start,
+        periods[0].get_accrual_start(),
         time::macros::date!(2025 - 01 - 15)
     );
-    assert_eq!(periods[0].payment_date, time::macros::date!(2025 - 02 - 17));
     assert_eq!(
-        periods[11].payment_date,
+        periods[0].get_payment_date(),
+        time::macros::date!(2025 - 02 - 17)
+    );
+    assert_eq!(
+        periods[11].get_payment_date(),
         time::macros::date!(2026 - 01 - 15)
     );
 }
@@ -1140,16 +1151,16 @@ fn standard_constructor_uses_imm_cds_dates() {
     assert!(
         periods
             .iter()
-            .all(|p| finstack_quant_core::dates::is_cds_date(p.accrual_end)),
+            .all(|p| finstack_quant_core::dates::is_cds_date(p.get_accrual_end())),
         "contractual accrual boundaries must stay on CDS roll dates"
     );
     let calendar =
         finstack_quant_core::dates::calendar_by_id_strict("weekends_only").expect("calendar");
     for period in periods {
         assert_eq!(
-            period.payment_date,
+            period.get_payment_date(),
             finstack_quant_core::dates::adjust(
-                period.accrual_end,
+                period.get_accrual_end(),
                 tranche.business_day_convention,
                 calendar
             )
@@ -1169,7 +1180,7 @@ fn test_el_curve_monotonicity() {
         .generate_coupon_periods(&tranche, as_of)
         .expect("contractual coupon periods")
         .into_iter()
-        .map(|period| period.payment_date)
+        .map(|period| period.get_payment_date())
         .collect();
     let index_data_arc = market_ctx
         .get_credit_index(&tranche.credit_index_id)
@@ -2046,10 +2057,13 @@ fn named_index_roll_does_not_move_the_coupon_anchor_to_upfront_settlement() {
             .generate_coupon_periods(&tranche, as_of)
             .expect("schedule");
         assert_eq!(
-            periods[0].accrual_start,
+            periods[0].get_accrual_start(),
             time::macros::date!(2024 - 12 - 20)
         );
-        assert_eq!(periods[0].accrual_end, time::macros::date!(2025 - 03 - 20));
+        assert_eq!(
+            periods[0].get_accrual_end(),
+            time::macros::date!(2025 - 03 - 20)
+        );
     }
 }
 
@@ -2629,7 +2643,7 @@ fn zero_recovery_has_no_senior_writedown() {
         .generate_coupon_periods(&tranche, as_of)
         .expect("contractual coupon periods")
         .into_iter()
-        .map(|period| period.payment_date)
+        .map(|period| period.get_payment_date())
         .collect();
     let curve = pricer
         .build_el_wd_curve(&tranche, &index_data, &dates)
@@ -2691,7 +2705,7 @@ fn super_senior_premium_falls_as_hazard_rises() {
         .generate_coupon_periods(&tranche, as_of)
         .expect("contractual coupon periods")
         .into_iter()
-        .map(|period| period.payment_date)
+        .map(|period| period.get_payment_date())
         .collect();
     let curve = pricer
         .build_el_wd_curve(&tranche, &index_data, &dates)

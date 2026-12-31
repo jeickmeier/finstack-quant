@@ -62,7 +62,9 @@ fn tranche(id: &str, points: (f64, f64), seniority: TrancheSeniority, balance: f
         points.1,
         seniority,
         usd(balance),
-        RateSpec::Fixed { rate },
+        RateSpec::Fixed {
+            rate: finstack_quant_core::decimal::f64_to_decimal(rate).expect("exact fixture rate"),
+        },
         MATURITY,
     )
     .expect("tranche")
@@ -103,11 +105,9 @@ fn mortgage_pool_follows_the_psa_sda_ledger() {
     .expect("deal");
     deal.fees = None;
     deal.credit_model.prepayment_spec = PrepaymentModelSpec::psa(1.5).expect("PSA");
-    deal.credit_model.default_spec = DefaultModelSpec::sda(1.0).expect("SDA");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12)
-        .expect("recovery")
-        .with_severity_vector(vec![0.45, 0.50, 0.55, 0.60])
-        .expect("severities");
+    deal.credit_model.default_spec = DefaultModelSpec::sda_age(1.0).expect("SDA");
+    deal.credit_model.recovery_spec =
+        RecoveryModelSpec::vector(vec![0.45, 0.50, 0.55, 0.60], 12).expect("severities");
     let market = MarketContext::new()
         .insert(DiscountCurve::flat("USD-OIS", CLOSE, 0.05, DayCount::Act365F).expect("curve"))
         .expect("market");

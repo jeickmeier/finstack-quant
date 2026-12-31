@@ -49,7 +49,8 @@ pub struct AssetPool {
     /// `cumulative_defaults`, `cumulative_prepayments` and
     /// `cumulative_scheduled_amortization` (see
     /// [`Self::original_balance_or_reconstructed`]); supply it when those
-    /// tallies are incomplete. Must be at least the current total balance.
+    /// tallies are incomplete. Target curves require an explicit positive balance.
+    /// Current collateral may exceed it following par build.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_balance: Option<Money>,
 
@@ -559,7 +560,7 @@ impl AssetPool {
     }
 
     /// An explicit original balance must be a finite amount in the pool
-    /// currency and at least the current total balance.
+    /// currency and strictly positive, including after par build.
     ///
     /// # Errors
     ///
@@ -574,13 +575,10 @@ impl AssetPool {
                 actual: original.currency(),
             });
         }
-        let current = self.total_balance()?;
-        if !original.amount().is_finite() || original.amount() + 1e-6 < current.amount() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "pool original_balance {} must be finite and at least the current balance {}",
-                original.amount(),
-                current.amount()
-            )));
+        if !original.amount().is_finite() || original.amount() <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "pool original_balance must be finite and positive".into(),
+            ));
         }
         Ok(())
     }

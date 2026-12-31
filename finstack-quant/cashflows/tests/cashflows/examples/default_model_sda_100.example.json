@@ -1,7 +1,7 @@
 {
   "schema": "finstack_quant.cashflow/1",
   "default_model_spec": {
-    "curve": "sda",
+    "curve": "sda_age",
     "speed_multiplier": 1.0
   }
 }

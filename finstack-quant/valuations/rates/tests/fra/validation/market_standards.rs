@@ -17,7 +17,9 @@ use finstack_quant_valuations_test_support::assertions::{assert_finite, assert_p
 fn test_advance_settlement_amount() {
     // QuantLib 1.43 ForwardRateAgreement.amount(), 6% receiver, 5% quarterly term rate.
     let fra = TestFraBuilder::new().fixed_rate(0.06).build();
-    let flows = fra.dated_cashflows(&standard_market(), BASE_DATE).unwrap();
+    let flows = fra
+        .get_settlements(&standard_market(), BASE_DATE, BASE_DATE, true)
+        .unwrap();
     assert_eq!(flows.len(), 1);
     assert_eq!(flows[0].0, fra.start_date);
     approx_eq(

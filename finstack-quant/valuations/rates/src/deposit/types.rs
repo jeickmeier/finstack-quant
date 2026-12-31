@@ -429,13 +429,16 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Deposit {
             .build()?,
         ];
 
-        finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            self.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: self.notional()?,
-                ..Default::default()
-            },
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: effective_start,
+                balance: self.notional,
+                through_date: effective_end,
+            }),
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
         )
     }
 }

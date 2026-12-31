@@ -23,7 +23,9 @@ fn loan(maturity: Date, calls: Vec<LoanCall>, friction_cents: Option<f64>) -> Te
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(AS_OF)
         .maturity(maturity)
-        .rate(RateSpec::Fixed { rate: 0.08 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        })
         .frequency(Tenor::annual())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .day_count(DayCount::Thirty360)

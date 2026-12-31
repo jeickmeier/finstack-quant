@@ -170,7 +170,15 @@ fn rates_credit_tree_correlation_extremes_price_survival_weighted_coupon() {
         base_index_rate: 0.0410310093532468,
         base_discount_forward: 0.0410310093532468,
         timing_scale: 1.0,
-        params: Default::default(),
+        params: finstack_quant_cashflows::builder::RateControls {
+            spread_bp: rust_decimal::Decimal::ZERO,
+            gearing: rust_decimal::Decimal::ONE,
+            gearing_includes_spread: false,
+            index_floor_bp: None,
+            index_cap_bp: None,
+            all_in_floor_bp: None,
+            all_in_cap_bp: None,
+        },
     };
     // Decimal enumeration of all 16 two-step joint paths. Only the upper
     // hazard node at step 2 has nonzero intensity (survival 0.9924929379118537).

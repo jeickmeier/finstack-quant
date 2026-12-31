@@ -4,8 +4,7 @@
 //!
 //! All aggregation functions bucket flows into half-open intervals
 //! `[period.start, period.end)`: a flow dated exactly on `period.end` belongs
-//! to the *next* period. Periods must be sorted by start date and
-//! non-overlapping; the public entry points validate this and return
+//! to the *next* period. A complete contiguous PeriodPlan is required; the public entry points validate this and return
 //! [`finstack_quant_core::Error::Validation`] otherwise.
 //!
 //! # Summation Policy
@@ -28,6 +27,6 @@ mod tests;
 
 pub use life::repayment_life;
 pub use periods::{
-    CalendarYearCash, PeriodAggregation, aggregate_by_period, calendar_year_ladder,
-    calendar_year_ladder_table, cash_total,
+    CalendarYearCash, CalendarYearLadder, PeriodAggregation, aggregate_by_period,
+    calendar_year_ladder, calendar_year_ladder_table, cash_total,
 };

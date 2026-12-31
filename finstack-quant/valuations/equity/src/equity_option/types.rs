@@ -884,10 +884,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    EquityOption,
-    finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for EquityOption {}
 
 #[cfg(test)]
 #[path = "tests/types.rs"]

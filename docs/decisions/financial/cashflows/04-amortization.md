@@ -1,13 +1,13 @@
 # CASHFLOWS-004 — Scheduled principal amortization
 
 - Decision status: **Accepted — complete scheduled-amortization package, 2026-11-08; clause 14's unbounded precision for generated installments superseded by the owner decision of 2026-12-21 ([amendment](#amendment-2026-12-21-bounded-installment-scale))**.
-- Implementation status: **Observed; reconciliation pending**, scoped below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact-arithmetic/date-policy examples and read-only formula/host/consumer reviews are reported below; they do not qualify production execution or contractual amortization schedules.
+- Implementation status: **Implemented for the seven generic rules and the bounded installment amendment**. The term-loan owner explicitly elects its own funded-base rule.
+- Validation status: **54 Rust builder amortization and installment tests passed on 2026-12-30**, including opening and live percentage bases, exact duplicate aggregation and adjusted terminal spillover. Separate regressions passed for target floors and same-day refinancing. These checks cover the generic rules. They do not establish vendor equivalence or qualify every product-specific payment policy.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice and input domain
 
-The observed builder prepares one amortization rule from all fixed and floating economic accrual boundaries, including coupon windows and rate groups. It distinguishes contractual amortization from final redemption. Opening and target notionals are same-currency nonnegative amounts; percentage inputs are finite f64 fractions in `[0,1]`. The observed default is no scheduled amortization. No level-payment annuity solver is present in this slice. The accepted rules below replace the specified defaults, fields and formulas; observed behavior is retained separately.
+The builder requires a dated opening balance and an explicit amortization rule. It derives the repayment cadence from distinct economic coupon ends across all coupon windows. A scheduled reduction is separate from any terminal redemption. The percentage rules use exact per-boundary Decimal fractions in the closed unit interval. Level payment, weighted and sculpted schedules have additional terms outside the seven-rule decision.
 
 ## Amendment 2026-12-21: bounded installment scale
 
@@ -52,7 +52,7 @@ the final payment, for generated installments only; every other clause stands.
 
 ## Accepted decision: explicit amortization laws, live-balance installments and monetary boundaries
 
-Accepted on **2026-11-08** after complete whole-record review. Runtime/caller/host/schema reconciliation and independent qualification remain pending.
+Accepted on **2026-11-08** after complete whole-record review.
 Inherit accepted [001's actual periods and original context](01-schedule-periods.md#accepted-decision-contractual-periods-calendars-and-day-count-context),
 [002's independent-window operator](02-program-compilation.md#accepted-decision-coupon-and-payment-program-compilation),
 [003's dated opening/history, atomic principal batches and phase order](03-principal-and-emission-order.md#accepted-decision-dated-opening-principal-signed-cash-and-atomic-event-phases),
@@ -60,7 +60,6 @@ Inherit accepted [001's actual periods and original context](01-schedule-periods
 and [core015's literal cash/principal effects](../core-conventions/015-cashflow-semantics.md#accepted-decision-cash-settlement-principal-effects-and-accrual-metadata).
 The seven rules below are explicit deterministic builder operators. They are not
 universal loan, bond, swap, annuity, prepayment-allocation or settlement conventions.
-This review changes no runtime or generated artifact.
 
 1. **Require one explicit amortization rule and define its original base.** Keep
    the seven existing AmortizationSpec variants with no automatic mode selection.
@@ -271,29 +270,21 @@ This review changes no runtime or generated artifact.
     references. The bounded examples below support accepted definitions, not
     production conformance, universal market adoption or vendor equivalence.
 
-## Observed formula and branch inventory — not the accepted target
+## Implementation and ownership
 
-Let `B` be live principal after same-date PIK and explicit events, `B0` original notional, and `n` the number of distinct coupon accrual boundaries.
+The [terms](../../../../finstack-quant/cashflows/src/builder/specs/amortization.rs) and [compiler](../../../../finstack-quant/cashflows/src/builder/orchestrator.rs) validate the explicit rule and the opening currency. Date validation uses the effective economic terminal boundary. An earlier settlement or later payment never moves the principal change. The [emitter](../../../../finstack-quant/cashflows/src/builder/emission/amortization.rs) checks each repayment against outstanding principal and posts exact opposite cash and principal effects.
 
-| Rule | Prepared amount and emission |
+| Rule | Scheduled principal |
 |---|---|
-| None | No scheduled principal reduction. |
-| LinearTo(F) | Require `0 ≤ F ≤ B0`; equal installment `(B0-F)/n`. On the last boundary replace it with `max(B-F,0)`, so PIK/draws can change the terminal scheduled amount. |
-| StepRemaining | Strictly increasing dated targets. At each supplied date pay `B-target`; reject target above the live balance. A target above original principal can be valid after funding/PIK. |
-| PercentOfOriginalPerPeriod(p) | Pay `B0 × p` on each boundary, capped at live balance. |
-| PercentOfRemainingPerPeriod(p) | Pay `B × p` on each boundary, including that date's PIK/events in the base. |
-| LinearBetween(start,end) | End must be a coupon boundary; start must be on/after issue. Count boundaries in `(start,end]`; capture equal installment from balance after all start-date movements. Pay it on each eligible boundary and sweep all remaining principal on `end`. |
-| CustomPrincipal | Sum nonnegative same-date supplied amounts in Money; reject an amount above live balance. Zero entries do not create repayments. |
+| None | No scheduled principal movement. |
+| LinearTo | Use the original installment subject to the target floor. Pay the exact excess at the final boundary and reject an unmet target. |
+| StepRemaining | Reduce live principal to the dated target before redemption. |
+| PercentOfOriginalPerPeriod | Apply the exact fraction to opening stock and cap by current stock. |
+| PercentOfRemainingPerPeriod | Apply the fraction to stock after same-day movements. |
+| LinearBetween | Divide current stock by remaining selected boundaries, including today, and sweep the balance at the end. |
+| CustomPrincipal | Add same-date amounts exactly and settle one par repayment. |
 
-`LinearBetween` adds later Notional draws to the installment only **after** the current date's scheduled payment, dividing the added draw by remaining boundaries strictly after its funding date and on/before end. Draws at the end enter the final sweep. Early repayments reduce live balance; the fixed installment is capped, and final payoff includes new PIK. The installment update specifically recognizes positive `Notional` events, not every possible positive delta kind.
-
-All variants emit at the matching coupon payment date when the economic date is a coupon boundary, otherwise on the raw supplied date. `principal_date` records the economic date. The common emitter caps computed repayment at outstanding, suppresses nonpositive amounts and subtracts it in Decimal. Explicit CustomPrincipal excess and StepRemaining increases are errors rather than silent caps. Any residual is later redeemed if automatic principal exchange is enabled.
-
-## Observed selection, validation and limitations
-
-Schedule-based rules require at least one coupon boundary; no coupon schedule means an error for LinearTo, either percentage rule or LinearBetween. Ambiguous payment dates for the same accrual boundary error. Dated rules must lie within issue/raw maturity and also not after effective terminal accrual. LinearBetween requires a nonempty ordered window and an aligned end. Fee periods do not create amortization cadence.
-
-The prepared arithmetic uses Decimal; percentages and Money inputs cross through checked f64-to-Decimal conversion. No per-period currency-minor-unit rounding or contractual payment-rounding mode is selected here. Changing the number of coupon windows can change equal installment amounts. A calendar-month loan amortizer or annuity schedule is an unimplemented alternative in this builder.
+Explicit prepayment allocation remains governed by the selected ordering policy. The [term-loan adapter](../../../../finstack-quant/valuations/fixed-income/src/term_loan/cashflows.rs) selects the funded-base election for original-percentage loans whose draws are recorded as events. The [term-loan decision](../valuations-other-fixed-income/07-term-loan-cashflows.md) specifies the cutoff immediately before the installment accrual end. Generic opening-based calculations exclude later draws.
 
 ## Independent reference examples and ownership limits
 
@@ -303,7 +294,7 @@ adapters. Independent bounded Fraction/Decimal/date-policy examples on2026-11-08
 without production helpers, checked these accepted targets:
 
 - LinearTo B0=100,F=40,n=3 gives I=20. After external repayment leaves B=50,
-  ordinary scheduled payment is10 and retains40; the observed20 would leave30.
+  the ordinary scheduled payment is 10 and retains 40.
   Final B=39 cannot reach F=40 and errors; no artificial funding. Subsequent
   automatic par redemption can separately repay the retained40.
 - Original fraction0.25 on B0=100 pays25 each boundary up to available stock;
@@ -314,11 +305,10 @@ without production helpers, checked these accepted targets:
   leaves40/40/40. With initial100 over2 dates and PIK20 before the first payment,
   it pays60/60. A repayment before a later due date reduces the live reamortized
   payment instead of preserving a stale installment.
-- For B=1 over3 dates, core012 bounded payments are
- 0.3333333333333333333333333333,
- 0.3333333333333333333333333334,
- 0.3333333333333333333333333333, summing exactly1. For B=1e-28 and k=2 the
-  nonzero quotient rounds to zero at the storage boundary and errors.
+- For B=1 over three dates, the amended 12-place installments are
+  0.333333333333, 0.333333333333 and 0.333333333334. The last installment
+  absorbs the remainder exactly. A nonzero quotient below the Decimal
+  storage boundary still errors.
 - Custom amounts7+5 at one economic date aggregate to12 independent of input
   order;12 against live11 errors, while live12 is repaid exactly. Duplicate
   StepRemaining target dates, currency mismatch and out-of-range zero instructions
@@ -338,12 +328,6 @@ settlement clocks. No independent vendor/contract conformance claim is made.
 
 ## Evidence
 
-- [amortization spec and validation](../../../../finstack-quant/cashflows/src/builder/specs/amortization.rs), [preparation](../../../../finstack-quant/cashflows/src/builder/orchestrator.rs), [emission](../../../../finstack-quant/cashflows/src/builder/emission/amortization.rs), [later-draw update](../../../../finstack-quant/cashflows/src/builder/pipeline.rs).
-- Located hand-computed/identity tests in [amortization.rs](../../../../finstack-quant/cashflows/tests/cashflows/builder/amortization.rs): equal principal, geometric remaining balance, maturity residual and issue-date emission. [compiler_regressions.rs](../../../../finstack-quant/cashflows/tests/cashflows/builder/compiler_regressions.rs) locates `linear_between_installments_use_the_balance_entering_the_window`, `linear_between_later_draw_starts_repayment_after_its_funding_boundary` and adjusted-endpoint rejection.
-- Consumer inspection includes [term-loan amortization translation](../../../../finstack-quant/valuations/fixed-income/src/term_loan/cashflows.rs), [bond specification forwarding](../../../../finstack-quant/valuations/fixed-income/src/bond/cashflow_spec.rs), [Python factories](../../../../finstack-quant-py/src/bindings/cashflows/builder/specs/amortization.rs) and the [parity ledger](../../../../finstack-quant-py/parity_contract.toml).
-- No independent vendor amortization comparison or contract-specific qualification of the complete selected operators was established. Production tests/builds/generators were not run. Bounded independent reference checks do not establish production conformance. The complete package is accepted; runtime/caller/host/schema reconciliation and independent qualification remain pending.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).
+- [Builder tests](../../../../finstack-quant/cashflows/tests/cashflows/builder/amortization.rs) exercise opening versus same-day funding, exact duplicate aggregation, adjusted terminal spillover, lagged settlement, underflow, and separate residual redemption.
+- [Compiler regressions](../../../../finstack-quant/cashflows/tests/cashflows/builder/compiler_regressions.rs) cover same-day draws and net-zero refinancing. [Decimal range checks](../../../../finstack-quant/cashflows/tests/cashflows/decimal_range.rs) cover the amended recurring installment precision. [Installment tests](../../../../finstack-quant/cashflows/tests/cashflows/installments.rs) distinguish original-base, weighted and live-balance behavior after prepayment.
+- [Python](../../../../finstack-quant-py/tests/test_cashflows_typed.py) and [WASM](../../../../finstack-quant-wasm/tests/facade/cashflows_parity.test.mjs) exercise explicit rule selection, exact percentages and target admission. These checks do not establish equivalence to a vendor or any individual credit agreement.

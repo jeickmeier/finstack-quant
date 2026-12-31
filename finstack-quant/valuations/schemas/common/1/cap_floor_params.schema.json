@@ -1037,7 +1037,7 @@
           "type": "null"
         }
       ],
-      "description": "Payment frequency generating the period schedule. `None` infers a\nsingle period spanning `[start_date, maturity]` (the caplet/floorlet\nconvention)."
+      "description": "Payment frequency generating the period schedule. `None` requests one\nperiod with the exact calendar-day span from start to maturity. Supply\nthe contractual tenor for accrual conventions requiring a nominal frequency."
     },
     "id": {
       "$ref": "#/$defs/Id",

@@ -39,13 +39,13 @@ ISSUE = dt.date(2025, 1, 15)
 SWITCH = dt.date(2026, 1, 15)
 MATURITY = dt.date(2027, 1, 15)
 SCHEDULE = {
-    "coupon_type": "cash",
     "frequency": {"count": 6, "unit": "months"},
     "day_count": "30_360",
     "business_day_convention": "following",
     "calendar_id": "weekends_only",
     "stub": "none",
-    "end_of_month": False,
+    "grid": "natural",
+    "adjust_accrual_dates": False,
     "payment_lag_days": 0,
 }
 
@@ -55,15 +55,26 @@ def _usd(amount: float) -> Money:
 
 
 def _fixed(rate: str = "0.06") -> FixedCouponSpec:
-    return FixedCouponSpec.from_json(json.dumps({**SCHEDULE, "rate": rate}))
+    return FixedCouponSpec.from_json(json.dumps({"schedule": SCHEDULE, "coupon_type": "cash", "rate": rate}))
 
 
-def _builder() -> Any:
-    return CashFlowSchedule.builder().principal(_usd(1_000_000), ISSUE, MATURITY)
+def _builder(amortization: AmortizationSpec = AmortizationSpec.NONE) -> Any:
+    return (
+        CashFlowSchedule
+        .builder()
+        .principal(_usd(1_000_000), ISSUE, ISSUE, MATURITY)
+        .principal_exchange(PrincipalExchange.INITIAL_AND_FINAL)
+        .amortization(amortization)
+    )
 
 
 def _step_up() -> Any:
-    spec = {**SCHEDULE, "initial_rate": "0.05", "step_schedule": [["2026-01-15", "0.07"]]}
+    spec = {
+        "schedule": SCHEDULE,
+        "coupon_type": "cash",
+        "initial_rate": "0.05",
+        "step_schedule": [["2026-01-15", "0.07"]],
+    }
     return _builder().step_up_cf(StepUpCouponSpec.from_json(json.dumps(spec)))
 
 
@@ -72,21 +83,20 @@ def _windows() -> Any:
         _builder()
         .add_fixed_window(ISSUE, SWITCH, _fixed("0.04"))
         .add_fixed_window(SWITCH, MATURITY, _fixed("0.08"))
-        .payment_split_program([(SWITCH, CouponType.PIK), (MATURITY, CouponType.split("0.5", "0.5"))])
+        .payment_splits_until([(SWITCH, CouponType.PIK), (MATURITY, CouponType.split("0.5"))])
     )
 
 
 def _amortizing() -> Any:
     return (
-        _builder()
-        .principal_exchange(PrincipalExchange.INITIAL_AND_FINAL)
-        .amortization(AmortizationSpec.linear_to(_usd(400_000)))
+        _builder(AmortizationSpec.linear_to(_usd(400_000)))
         .fixed_cf(_fixed())
         .fee(FeeSpec.fixed(dt.date(2025, 7, 15), _usd(2500)))
         .add_principal_event({
             "date": "2025-10-15",
             "payment_date": "2025-10-17",
             "delta": _usd(-100_000),
+            "cash": _usd(100_000),
             "kind": "amortization",
         })
     )
@@ -111,24 +121,26 @@ def test_contractual_schedule_amounts(name: str) -> None:
     assert [row["amount"]["amount"] for row in flows] == REFERENCES["amounts"][name]
 
 
+def _prepayment_builder() -> Any:
+    return _builder(AmortizationSpec.custom_principal([(dt.date(2025, 7, 15), _usd(250_000))])).add_principal_event({
+        "date": "2025-04-15",
+        "payment_date": "2025-04-17",
+        "kind": "pre_payment",
+        "delta": _usd(-100_000),
+        "cash": _usd(100_000),
+        "application_order": "forward_order",
+    })
+
+
 def test_prepayments_reduce_later_principal() -> None:
     schedule = (
-        _builder()
-        .amortization(AmortizationSpec.custom_principal([(dt.date(2025, 7, 15), _usd(250_000))]))
-        .add_principal_event({
-            "date": "2025-04-15",
-            "payment_date": "2025-04-17",
-            "kind": "pre_payment",
-            "delta": _usd(-100_000),
-            "application_order": "forward_order",
-        })
+        _prepayment_builder()
         .add_principal_event({
             "date": "2025-10-15",
             "payment_date": "2025-10-17",
             "kind": "pre_payment",
-            "delta": _usd(-900_000),
-            "settlement_cash": _usd(900_000),
-            "cap_to_outstanding": True,
+            "delta": _usd(-750_000),
+            "cash": _usd(750_000),
         })
         .build()
     )
@@ -139,6 +151,18 @@ def test_prepayments_reduce_later_principal() -> None:
     assert rows == REFERENCES["prepayments"]
 
 
+def test_oversized_prepayment_is_rejected() -> None:
+    builder = _prepayment_builder().add_principal_event({
+        "date": "2025-10-15",
+        "payment_date": "2025-10-17",
+        "kind": "pre_payment",
+        "delta": _usd(-900_000),
+        "cash": _usd(900_000),
+    })
+    with pytest.raises(ValueError, match="outstanding balance negative"):
+        builder.build()
+
+
 def test_calendar_year_ladder_of_the_fixed_bond() -> None:
     rows = _builder().fixed_cf(_fixed()).build().calendar_year_ladder().to_records()
     assert len(rows) == len(REFERENCES["ladder"])
@@ -146,12 +170,12 @@ def test_calendar_year_ladder_of_the_fixed_bond() -> None:
         assert row["year"] == expected["year"]
         for column in ("principal_cash", "other_cash"):
             assert row["currency"] == expected[column]["currency"]
-            assert row[column] == float(expected[column]["amount"])
+            assert row[column] == expected[column]["amount"]
 
 
 DEFAULT_MODELS = [
     DefaultModelSpec.constant_cdr(0.03),
-    DefaultModelSpec.sda(1.5),
+    DefaultModelSpec.sda_age(1.5),
     DefaultModelSpec.constant_cdr(0.02),
     DefaultModelSpec.vector([0.01, 0.02, 0.04]),
     DefaultModelSpec.cumulative_loss([0.5, 1.5, 2.0], 0.4),
@@ -161,12 +185,12 @@ PREPAYMENT_MODELS = [
     PrepaymentModelSpec.constant_cpr(0.06),
     PrepaymentModelSpec.psa(1.5),
     PrepaymentModelSpec.psa(1.0),
-    PrepaymentModelSpec.cmbs_with_lockout(60, 0.1),
+    PrepaymentModelSpec.lockout(60, 0.1),
     PrepaymentModelSpec.abs(0.015),
     PrepaymentModelSpec.vector([0.02, 0.05, 0.08]),
 ]
-FLAT_RECOVERY = RecoveryModelSpec.from_json(json.dumps({"rate": 0.4, "recovery_lag": 6}))
-RECOVERY_MODELS = [FLAT_RECOVERY, FLAT_RECOVERY.with_severity_vector([0.7, 0.6, 0.55])]
+FLAT_RECOVERY = RecoveryModelSpec.from_json(json.dumps({"curve": "constant", "rate": 0.4, "lag_months": 6}))
+RECOVERY_MODELS = [FLAT_RECOVERY, RecoveryModelSpec.vector([0.7, 0.6, 0.55], 6)]
 
 
 @pytest.mark.parametrize(
@@ -179,8 +203,15 @@ RECOVERY_MODELS = [FLAT_RECOVERY, FLAT_RECOVERY.with_severity_vector([0.7, 0.6, 
     ids=["default", "prepayment", "recovery"],
 )
 def test_monthly_rates(models: list[Any], field: str, months: tuple[int, ...]) -> None:
-    for model, expected in zip(models, REFERENCES[field], strict=True):
-        actual = [getattr(model, field)(month) for month in months]
+    for i, (model, expected) in enumerate(zip(models, REFERENCES[field], strict=True)):
+        if field == "mdr":
+            # Original-par exposure at each fixture month, from the independent ledger.
+            available = {4: (1.0, 0.95, 0.95, 0.95), 5: (1.0, 0.98625, 0.94, 0.9)}.get(i, (None, None, None, None))
+            actual = [model.mdr(month, capacity) for month, capacity in zip(months, available, strict=True)]
+        elif field == "recovery_rate":
+            actual = [model.get_rate(month) for month in months]
+        else:
+            actual = [model.smm(month) for month in months]
         assert actual == pytest.approx(expected, abs=REFERENCES["rate_abs_tol"])
 
 

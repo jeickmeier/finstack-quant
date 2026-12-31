@@ -131,7 +131,9 @@ mod cases {
                 100.0,
                 TrancheSeniority::Senior,
                 Money::new(80_000_000.0, Currency::USD).expect("senior"),
-                RateSpec::Fixed { rate: 0.04 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(4, 2),
+                },
                 deal.maturity,
             )
             .expect("senior"),
@@ -141,7 +143,9 @@ mod cases {
                 20.0,
                 TrancheSeniority::Equity,
                 Money::new(20_000_000.0, Currency::USD).expect("equity"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 deal.maturity,
             )
             .expect("equity"),
@@ -409,7 +413,11 @@ mod cases {
                 .all(|balance| *balance == 0.0)
         );
         assert_eq!(
-            state.recovery_queue.pending_amount(Currency::USD).amount(),
+            state
+                .recovery_queue
+                .pending_amount(Currency::USD)
+                .expect("pending amount")
+                .amount(),
             70_000_000.0
         );
         assert_eq!(state.initial_realized_loss, 30_000_000.0);
@@ -425,7 +433,9 @@ mod cases {
                 100.0,
                 TrancheSeniority::Senior,
                 Money::new(80_000_000.0, Currency::USD).expect("balance"),
-                RateSpec::Fixed { rate: 0.06 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(6, 2),
+                },
                 deal.maturity,
             )
             .expect("senior"),
@@ -435,7 +445,9 @@ mod cases {
                 20.0,
                 TrancheSeniority::Equity,
                 Money::new(20_000_000.0, Currency::USD).expect("balance"),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 deal.maturity,
             )
             .expect("equity"),
@@ -848,7 +860,9 @@ mod cases {
             100.0,
             TrancheSeniority::Senior,
             Money::from((200_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity,
         )
         .expect("tranche");
@@ -905,7 +919,9 @@ mod cases {
             100.0,
             TrancheSeniority::Senior,
             Money::from((200_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity,
         )
         .expect("tranche");
@@ -968,7 +984,9 @@ mod cases {
             100.0,
             TrancheSeniority::Senior,
             usd(60),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity,
         )
         .expect("tranche");
@@ -1031,7 +1049,9 @@ mod cases {
             TrancheSeniority::Senior,
             Money::from((10_000_000_i64, Currency::USD)),
             // Non-zero coupon so the stub-period accrued interest is non-zero.
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity,
         )
         .expect("tranche");
@@ -1059,7 +1079,7 @@ mod cases {
         instrument.credit_model.default_spec =
             DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         instrument.credit_model.recovery_spec =
-            RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+            RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         instrument
     }
 
@@ -1146,7 +1166,9 @@ mod cases {
                 100.0,
                 TrancheSeniority::Senior,
                 Money::from((100_000_000_i64, Currency::USD)),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity,
             )
             .expect("tranche");
@@ -1169,7 +1191,7 @@ mod cases {
             instrument.credit_model.default_spec =
                 DefaultModelSpec::constant_cdr(0.0).expect("valid model");
             instrument.credit_model.recovery_spec =
-                RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+                RecoveryModelSpec::constant(0.40, 0).expect("valid model");
             instrument
         };
 
@@ -1232,7 +1254,9 @@ mod cases {
                 70.0,
                 TrancheSeniority::Senior,
                 Money::from((70_000_000_i64, Currency::USD)),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity,
             )
             .expect("senior"),
@@ -1242,7 +1266,9 @@ mod cases {
                 92.0,
                 TrancheSeniority::Subordinated,
                 Money::from((22_000_000_i64, Currency::USD)),
-                RateSpec::Fixed { rate: 0.07 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(7, 2),
+                },
                 maturity,
             )
             .expect("subordinated"),
@@ -1252,7 +1278,9 @@ mod cases {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::from((8_000_000_i64, Currency::USD)),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity,
             )
             .expect("equity"),
@@ -1278,7 +1306,7 @@ mod cases {
         instrument.credit_model.default_spec =
             DefaultModelSpec::constant_cdr(0.30).expect("valid model");
         instrument.credit_model.recovery_spec =
-            RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
+            RecoveryModelSpec::constant(0.0, 0).expect("valid model");
 
         let market = MarketContext::new()
             .insert(cc_discount_curve())
@@ -1343,7 +1371,9 @@ mod cases {
                 80.0,
                 TrancheSeniority::Senior,
                 Money::from((80_000_000_i64, Currency::USD)),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity,
             )
             .expect("senior"),
@@ -1353,7 +1383,9 @@ mod cases {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::from((20_000_000_i64, Currency::USD)),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity,
             )
             .expect("equity"),
@@ -1378,7 +1410,7 @@ mod cases {
         instrument.credit_model.default_spec =
             DefaultModelSpec::constant_cdr(0.05).expect("valid model");
         instrument.credit_model.recovery_spec =
-            RecoveryModelSpec::with_lag(0.40, 6).expect("valid model");
+            RecoveryModelSpec::constant(0.40, 6).expect("valid model");
 
         let market = MarketContext::new()
             .insert(cc_discount_curve())
@@ -1426,7 +1458,7 @@ mod cases {
         let rates = PoolFlowRates {
             smm: 0.206_299_474_015_900_2,
             mdr: 0.0,
-            recovery_rate: 0.0,
+            recovery_rate: super::super::recovery::RecoveryFactor::Rate(0.0),
         };
         let flows1 = calculate_pool_flows_with_rates(RatedPoolFlowRequest {
             state: &mut state,
@@ -1465,7 +1497,7 @@ mod cases {
             rates: PoolFlowRates {
                 smm: 0.0,
                 mdr: 0.0,
-                recovery_rate: 0.0,
+                recovery_rate: super::super::recovery::RecoveryFactor::Rate(0.0),
             },
             asset_rates: AssetSeasonedRates::default(),
             copula_outcome: None,
@@ -1536,7 +1568,9 @@ mod cases {
             100.0,
             TrancheSeniority::Senior,
             Money::new(balance, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity,
         )
         .expect("tranche");
@@ -1566,7 +1600,7 @@ mod cases {
             rates: PoolFlowRates {
                 smm: rate,
                 mdr: rate,
-                recovery_rate: 0.0,
+                recovery_rate: super::super::recovery::RecoveryFactor::Rate(0.0),
             },
             asset_rates: AssetSeasonedRates::default(),
             copula_outcome: None,
@@ -1626,7 +1660,9 @@ mod cases {
             assert_eq!(note.principal_flows[359].0, date!(2054 - 01 - 02));
             assert!((note.total_principal.amount() - 100_000_000.0).abs() < 1e-6);
             assert!(note.final_balance.amount().abs() < 1e-6);
-            let wal = calculate_tranche_wal(note, closing).expect("tranche WAL");
+            let wal = calculate_tranche_wal(note, closing)
+                .expect("tranche WAL")
+                .expect("positive repayments");
             assert!((wal - expected_wal).abs() < 1e-5, "CPR {cpr}, WAL {wal}");
         }
     }
@@ -1689,9 +1725,9 @@ mod cases {
                 .calculate_pool_flows(PoolFlowRequest {
                     state: &mut state,
                     instrument: &deal,
-                    pay_date: period.payment_date,
-                    accrual_end: period.accrual_end,
-                    prev_date: period.accrual_start,
+                    pay_date: period.get_payment_date(),
+                    accrual_end: period.get_accrual_end(),
+                    prev_date: period.get_accrual_start(),
                     seasoning: u32::try_from(index).expect("period")
                         ..u32::try_from(index + 1).expect("period"),
                     months_per_period: 1.0,
@@ -1722,7 +1758,9 @@ mod cases {
                 detach,
                 seniority,
                 Money::new(bal, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity,
             )
             .expect("tranche")
@@ -1768,7 +1806,9 @@ mod cases {
             100.0,
             TrancheSeniority::Senior,
             Money::from((10_000_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity,
         )
         .expect("tranche");
@@ -1791,7 +1831,7 @@ mod cases {
         instrument.credit_model.default_spec =
             DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         instrument.credit_model.recovery_spec =
-            RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+            RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         instrument
     }
 
@@ -1818,7 +1858,9 @@ mod cases {
         use crate::structured_credit::types::{ExcessSpreadSpec, WaterfallRules};
         let mut deal = reserve_account_deal(0.0);
         // Note coupon well below collateral, so genuine excess spread exists.
-        deal.tranches.tranches[0].coupon = RateSpec::Fixed { rate: 0.02 };
+        deal.tranches.tranches[0].coupon = RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(2, 2),
+        };
         deal.waterfall_rules = Some(WaterfallRules {
             excess_spread: Some(ExcessSpreadSpec {
                 target_balance: Money::from((10_000_000_i64, Currency::USD)),
@@ -1866,7 +1908,9 @@ mod cases {
                     detach,
                     sen,
                     Money::new(bal, Currency::USD).expect("valid money fixture"),
-                    RateSpec::Fixed { rate: 0.02 },
+                    RateSpec::Fixed {
+                        rate: rust_decimal::Decimal::new(2, 2),
+                    },
                     maturity,
                 )
                 .expect("tranche")
@@ -1895,7 +1939,7 @@ mod cases {
             deal.credit_model.default_spec =
                 DefaultModelSpec::constant_cdr(0.0).expect("valid model");
             deal.credit_model.recovery_spec =
-                RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+                RecoveryModelSpec::constant(0.40, 0).expect("valid model");
             deal.waterfall_rules = Some(WaterfallRules {
                 excess_spread: Some(ExcessSpreadSpec {
                     target_balance: Money::from((10_000_000_i64, Currency::USD)),
@@ -1976,7 +2020,9 @@ mod cases {
             .expect("market");
         for (reserve, expected) in [(0.0, 50_000.0), (250_000.0, 77_500.0)] {
             let mut deal = reserve_account_deal(reserve);
-            deal.tranches.tranches[0].coupon = RateSpec::Fixed { rate: 0.09 };
+            deal.tranches.tranches[0].coupon = RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(9, 2),
+            };
             let run = deal
                 .run_simulation(&market, cleanup_test_date())
                 .expect("simulation");
@@ -2012,7 +2058,9 @@ mod cases {
             100.0,
             TrancheSeniority::Senior,
             Money::from((8_000_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity,
         )
         .expect("senior");
@@ -2022,7 +2070,9 @@ mod cases {
             20.0,
             TrancheSeniority::Equity,
             Money::from((2_000_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity,
         )
         .expect("equity");
@@ -2046,7 +2096,7 @@ mod cases {
         instrument.credit_model.default_spec =
             DefaultModelSpec::constant_cdr(0.05).expect("valid model");
         instrument.credit_model.recovery_spec =
-            RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+            RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         instrument.coverage_triggers = triggers;
         instrument
     }
@@ -2072,7 +2122,10 @@ mod cases {
                 detach,
                 seniority,
                 Money::new(bal, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate },
+                RateSpec::Fixed {
+                    rate: finstack_quant_core::decimal::f64_to_decimal(rate)
+                        .expect("exact fixture rate"),
+                },
                 maturity,
             )
             .expect("tranche")
@@ -2123,7 +2176,7 @@ mod cases {
         instrument.credit_model.default_spec =
             DefaultModelSpec::constant_cdr(0.03).expect("valid model");
         instrument.credit_model.recovery_spec =
-            RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+            RecoveryModelSpec::constant(0.40, 0).expect("valid model");
         instrument.coverage_triggers = triggers;
         instrument
     }
@@ -2188,6 +2241,7 @@ mod cases {
                 cleanup_test_date(),
             )
             .expect("senior principal WAL")
+            .expect("positive repayments")
         };
 
         let wal_without = senior_principal_wal(&untriggered);
@@ -2483,7 +2537,9 @@ mod cases {
             100.0,
             TrancheSeniority::Senior,
             Money::from((senior_face, Currency::USD)),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity,
         )
         .expect("senior");
@@ -2493,7 +2549,9 @@ mod cases {
             attachment,
             TrancheSeniority::Equity,
             Money::from((equity_face, Currency::USD)),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity,
         )
         .expect("equity");
@@ -2519,7 +2577,7 @@ mod cases {
         instrument.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
         instrument.credit_model.recovery_spec =
-            RecoveryModelSpec::with_lag(0.40, 24).expect("valid model");
+            RecoveryModelSpec::constant(0.40, 24).expect("valid model");
         instrument
     }
 
@@ -2602,7 +2660,9 @@ mod cases {
                 100.0,
                 TrancheSeniority::Senior,
                 Money::new(balance, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity,
             )
             .expect("tranche");
@@ -2622,7 +2682,7 @@ mod cases {
                 rates: PoolFlowRates {
                     smm: 0.0,
                     mdr,
-                    recovery_rate: 0.40,
+                    recovery_rate: super::super::recovery::RecoveryFactor::Rate(0.40),
                 },
                 asset_rates: AssetSeasonedRates::default(),
                 copula_outcome: None,
@@ -2666,7 +2726,9 @@ mod cases {
                     90.0,
                     TrancheSeniority::Senior,
                     Money::new(face_senior, Currency::USD).expect("valid money fixture"),
-                    RateSpec::Fixed { rate: 0.05 },
+                    RateSpec::Fixed {
+                        rate: rust_decimal::Decimal::new(5, 2),
+                    },
                     maturity,
                 )
                 .expect("senior"),
@@ -2676,7 +2738,9 @@ mod cases {
                     100.0,
                     TrancheSeniority::Equity,
                     Money::from((10_000_000_i64, Currency::USD)),
-                    RateSpec::Fixed { rate: 0.0 },
+                    RateSpec::Fixed {
+                        rate: rust_decimal::Decimal::new(0, 1),
+                    },
                     maturity,
                 )
                 .expect("equity"),
@@ -2704,7 +2768,7 @@ mod cases {
             instrument.credit_model.prepayment_spec =
                 PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
             instrument.credit_model.recovery_spec =
-                RecoveryModelSpec::with_lag(0.40, lag_months).expect("valid model");
+                RecoveryModelSpec::constant(0.40, lag_months).expect("valid model");
             instrument
         };
 
@@ -3025,7 +3089,7 @@ mod cases {
         let mut deal = clo_with_mezz(Vec::new());
         deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.20).expect("valid model");
         deal.credit_model.recovery_spec =
-            RecoveryModelSpec::with_lag(0.40, 18).expect("valid model");
+            RecoveryModelSpec::constant(0.40, 18).expect("valid model");
         let run = run_reconciled(&deal);
         let last = run.diagnostics.periods.last().expect("period");
         let later = last
@@ -3358,7 +3422,7 @@ mod cases {
         use crate::structured_credit::types::CoverageTestSpec;
         let mut deal = oc_trigger_deal(vec![CoverageTestSpec::oc("CLASS_A", 1.20)]);
         // No recovery cash pays the senior note down, so the ratio only erodes.
-        deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
+        deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.0, 0).expect("valid model");
         let run = run_reconciled(&deal);
         let tests: Vec<(Date, bool)> = run
             .diagnostics
@@ -3539,7 +3603,10 @@ mod cases {
                 detach,
                 seniority,
                 Money::new(bal, Currency::USD).expect("valid money fixture"),
-                RateSpec::Fixed { rate },
+                RateSpec::Fixed {
+                    rate: finstack_quant_core::decimal::f64_to_decimal(rate)
+                        .expect("exact fixture rate"),
+                },
                 maturity,
             )
             .expect("tranche")

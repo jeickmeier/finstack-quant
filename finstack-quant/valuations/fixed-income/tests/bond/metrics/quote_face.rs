@@ -132,22 +132,22 @@ fn a_price_per_100_is_refused_without_a_tracked_principal() {
         .expect("contractual schedule");
     let untracked = CashFlowSchedule::from_flows(
         tracked.get_flows().to_vec(),
-        tracked.get_notional().clone(),
-        tracked.get_day_count(),
+        None,
         CashFlowMeta {
-            untracked_principal: true,
             ..tracked.get_meta().clone()
         },
     )
     .expect("untracked schedule");
-    let bond = Bond::from_cashflows(
+    Bond::from_cashflows(
         "UNTRACKED",
-        untracked,
+        untracked.clone(),
+        finstack_quant_core::dates::DayCount::Act365F,
         finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         "USD-OIS",
         None,
     )
-    .expect("bond");
+    .expect_err("a schedule alone cannot supply face without tracked principal");
+    let bond = same_day(amortizing()).with_custom_cashflows(untracked);
 
     let error = quoted(bond.clone(), 100.0)
         .value(&market, COUPON_DATE)

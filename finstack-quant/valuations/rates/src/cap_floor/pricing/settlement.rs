@@ -7,7 +7,7 @@ use finstack_quant_cashflows::fixings::ProjectedFixing;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::fixings::{fixing_series_id, validate_fixing_index_id};
+use finstack_quant_core::market_data::fixings::validate_fixing_index_id;
 use finstack_quant_models::types::OptionType;
 
 /// Payments in `(start, end]`: coupon payoffs less the holder's premium.
@@ -30,10 +30,10 @@ pub(crate) fn settled_payments(
     let direction = OptionType::from(option.rate_option_type.is_cap());
     let strike = option.strike_f64()?;
     for period in option.pricing_periods()? {
-        if paid(&period.payment_date) {
+        if paid(&period.get_payment_date()) {
             let coupon = resolve_optioned_coupon(option, &period, market, start)?;
             payments.push((
-                period.payment_date,
+                period.get_payment_date(),
                 option.notional.amount()
                     * coupon.accrual_year_fraction
                     * direction.intrinsic(coupon.forward, strike),
@@ -51,26 +51,36 @@ pub(crate) fn projected_fixings(
     as_of: Date,
 ) -> Result<Vec<ProjectedFixing>> {
     let index_id = validate_fixing_index_id(option.contractual_index())?;
-    let series_id = fixing_series_id(index_id);
+    let source = option.forward_curve_id.as_str();
     if option.overnight_coupon.is_some() {
         let coupon = resolve_optioned_coupon(option, period, market, as_of)?;
-        return Ok(coupon
+        return coupon
             .observation_exposures
             .into_iter()
-            .map(|observation| ProjectedFixing {
-                series_id: series_id.clone(),
-                date: observation.observation_start,
-                value: Some(observation.projected_rate),
+            .filter(|observation| observation.projected)
+            .map(|observation| {
+                ProjectedFixing::new(
+                    index_id,
+                    observation.observation_start,
+                    observation.projected_rate,
+                    as_of,
+                    source,
+                )
             })
-            .collect());
+            .collect();
     }
-    let date = period.reset_date.unwrap_or(period.accrual_start);
-    if finstack_quant_cashflows::builder::rate_publication_date(index_id, date)? < as_of {
+    let date = period
+        .get_reset_date()
+        .unwrap_or(period.get_accrual_start());
+    let release = finstack_quant_cashflows::builder::rate_publication_date(index_id, date)?;
+    if release < as_of || (release == as_of && market.get_fixing_published(index_id, as_of)) {
         return Ok(Vec::new());
     }
-    Ok(vec![ProjectedFixing {
-        series_id,
+    Ok(vec![ProjectedFixing::new(
+        index_id,
         date,
-        value: Some(term_index_rate(option, period, market, as_of)?),
-    }])
+        term_index_rate(option, period, market, as_of)?,
+        as_of,
+        source,
+    )?])
 }

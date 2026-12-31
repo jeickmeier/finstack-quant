@@ -181,6 +181,10 @@ macro_rules! impl_future_option_instrument {
                 Some(self.terms.settlement.terminal_date())
             }
 
+            fn has_only_terminal_payment(&self) -> bool {
+                true
+            }
+
             /// Record the expiry observation a theta roll reaches.
             ///
             /// Theta holds the market fixed, and the futures price is a
@@ -239,28 +243,6 @@ macro_rules! impl_future_option_instrument {
                     self.terms.contracts * self.terms.multiplier,
                     self.terms.currency,
                 )?))
-            }
-
-            fn raw_cashflow_schedule(
-                &self,
-                _market: &finstack_quant_core::market_data::context::MarketContext,
-                _as_of: finstack_quant_core::dates::Date,
-            ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-                finstack_quant_cashflows::schedule_from_classified_flows(
-                    Vec::new(),
-                    self.terms.day_count,
-                    finstack_quant_cashflows::ScheduleBuildOpts {
-                        notional_hint: Some(finstack_quant_core::money::Money::new(
-                            self.terms.contracts * self.terms.multiplier,
-                            self.terms.currency,
-                        )?),
-                        meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                            representation:
-                                finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder,
-                            ..Default::default()
-                        },
-                    },
-                )
             }
         }
     };

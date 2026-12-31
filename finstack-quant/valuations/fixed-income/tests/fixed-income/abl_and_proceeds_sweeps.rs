@@ -53,7 +53,9 @@ fn base_revolver(issue: Date, maturity: Date, commitment: f64, drawn: f64) -> Re
         .drawn(usd(drawn))
         .issue_date(issue)
         .maturity(maturity)
-        .rate(RateSpec::Fixed { rate: 0.08 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        })
         .day_count(DayCount::Thirty360)
         .yield_basis(YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -337,7 +339,9 @@ fn term_loan_proceeds_sweeps_apply_de_minimis_reinvestment_window_and_order_over
     loan.notional_limit = usd(1_000_000.0);
     loan.issue_date = issue;
     loan.maturity = maturity;
-    loan.rate = RateSpec::Fixed { rate: 0.08 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(8, 2),
+    };
     loan.frequency = Tenor::quarterly();
     loan.day_count = DayCount::Thirty360;
     loan.business_day_convention = BusinessDayConvention::Unadjusted;

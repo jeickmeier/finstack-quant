@@ -500,19 +500,35 @@ fn resolved_value(
     )?))
 }
 
-/// Date from which `flow` belongs to the holder whatever is exercised later:
-/// its payment, or the coupon period end or principal reduction it settles if
-/// that is earlier. Amortization and rate resets split one coupon into slices,
-/// none of which is earned before the whole contractual period ends.
-pub(super) fn entitlement_date(flow: &CashFlow) -> Date {
-    let earned = if flow.get_kind().is_principal_like() {
-        flow.get_balance_date()
-    } else {
-        flow.get_accrual()
-            .as_ref()
-            .map(|slice| slice.get_coupon_period().unwrap_or(slice).get_end())
-    };
-    earned.map_or(flow.get_date(), |date| date.min(flow.get_date()))
+/// Entitlement belongs to the holder at the earlier of cash payment and the
+/// economic event. A composite coupon has one owner, even when the physical
+/// settlement cannot carry a single accrual interval.
+pub(crate) fn entitlement_dates(schedule: &CashFlowSchedule) -> Result<Vec<Date>> {
+    let parents = &schedule.get_meta().coupon_calculations;
+    let indices = schedule.get_coupon_parent_indices()?;
+    schedule
+        .get_flows()
+        .iter()
+        .zip(indices)
+        .map(|(flow, index)| {
+            let earned = if flow.get_kind().is_principal_like() {
+                flow.get_balance_date()
+            } else if flow.get_kind().is_coupon() {
+                let accrual = index
+                    .map(|i| &parents[i].accrual)
+                    .or_else(|| flow.get_accrual().as_ref())
+                    .ok_or_else(|| {
+                        Error::Validation(
+                            "convertible coupon is missing its original accrual".into(),
+                        )
+                    })?;
+                Some(accrual.get_coupon_period().unwrap_or(accrual).get_end())
+            } else {
+                None
+            };
+            Ok(earned.map_or(flow.get_date(), |date| date.min(flow.get_date())))
+        })
+        .collect()
 }
 
 /// Whether `flow` is the redemption that a conversion at maturity replaces.
@@ -526,10 +542,15 @@ pub(crate) fn is_final_redemption(flow: &CashFlow, maturity: Date) -> bool {
 }
 
 /// Whether `flow` is cash the holder keeps after converting on `exercise`.
-pub(crate) fn survives_conversion(flow: &CashFlow, exercise: Date, maturity: Date) -> bool {
+pub(crate) fn survives_conversion(
+    flow: &CashFlow,
+    entitlement: Date,
+    exercise: Date,
+    maturity: Date,
+) -> bool {
     flow.get_kind().is_cash_settlement()
         && !is_final_redemption(flow, maturity)
-        && entitlement_date(flow) <= exercise
+        && entitlement <= exercise
 }
 
 /// Value at the original cut of cash still unpaid after mandatory delivery
@@ -545,13 +566,14 @@ fn pending_cash_value(
     let ended = mandatory_date.unwrap_or(bond.maturity);
     let schedule = build_convertible_schedule(bond, market, as_of)?;
     let mut value = 0.0;
-    for cf in schedule
+    for (cf, entitlement) in schedule
         .get_flows()
         .iter()
-        .filter(|cf| cf.get_date() > paid_through && cf.get_kind().is_cash_settlement())
+        .zip(entitlement_dates(&schedule)?)
+        .filter(|(cf, _)| cf.get_date() > paid_through && cf.get_kind().is_cash_settlement())
     {
         let pending_redemption = mandatory_date.is_none() && cf.get_kind().is_principal_like();
-        if survives_conversion(cf, ended, bond.maturity) || pending_redemption {
+        if survives_conversion(cf, entitlement, ended, bond.maturity) || pending_redemption {
             let factors = cash_factors(model, bond, market, as_of, cf.get_date())?;
             let recovery = if pending_redemption {
                 factors.recovery
@@ -586,6 +608,9 @@ pub(crate) fn recoverable_principal(
         } else {
             claim.recovery_basis.amount()
         });
+    }
+    if as_of < bond.issue_date {
+        return Ok(0.0);
     }
     if mandatory_conversion_date(&bond.conversion.policy).is_some_and(|date| date <= as_of) {
         return Ok(0.0);
@@ -1030,10 +1055,9 @@ pub(crate) fn build_convertible_schedule(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<CashFlowSchedule> {
-    let mut builder = CashFlowSchedule::builder();
-    let _ = builder.principal(bond.notional, bond.issue_date, bond.maturity);
-    bond.cashflow_spec.add_to_builder(&mut builder)?;
-    builder.build(Some(market), Some(as_of))
+    bond.cashflow_spec
+        .compile_plan(bond.notional, bond.issue_date, bond.maturity)?
+        .project_as_of(market, as_of)
 }
 
 /// Calculate convertible bond parity
@@ -1078,8 +1102,15 @@ pub fn settlement_date(bond: &ConvertibleBond, as_of: Date) -> Result<Date> {
     let schedule = bond.cashflow_spec.schedule();
     crate::bond::pricing::settlement::resolve_settlement_date(
         bond.settlement_days,
-        &schedule.calendar_id,
-        schedule.business_day_convention,
+        schedule
+            .get_calendar_id()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "convertible settlement requires a calendar".into(),
+                )
+            })?
+            .as_str(),
+        schedule.get_business_day_convention(),
         bond.issue_date,
         as_of,
     )
@@ -1157,7 +1188,13 @@ pub fn calculate_accrued_interest(
     }
 
     let schedule = build_convertible_schedule(bond, market, as_of)?;
-    Ok(accrual_index(&schedule)?.accrued_at(settle)?.amount())
+    Ok(crate::bond::pricing::settlement::settlement_accrual(
+        &schedule,
+        settle,
+        bond.notional.currency(),
+        &[],
+    )?
+    .amount())
 }
 
 /// Reusable coupon-accrual state for a convertible's schedule.
@@ -1166,11 +1203,9 @@ pub fn calculate_accrued_interest(
 /// not apply settlement lag.
 pub(super) fn accrual_index(
     schedule: &CashFlowSchedule,
+    currency: finstack_quant_core::currency::Currency,
 ) -> Result<finstack_quant_cashflows::accrual::AccrualIndex> {
-    finstack_quant_cashflows::accrual::AccrualIndex::build(
-        schedule,
-        &finstack_quant_cashflows::accrual::AccrualConfig::default(),
-    )
+    finstack_quant_cashflows::accrual::AccrualIndex::build(schedule, currency, &[])
 }
 
 #[cfg(test)]

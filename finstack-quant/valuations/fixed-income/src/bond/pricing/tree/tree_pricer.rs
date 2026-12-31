@@ -123,50 +123,22 @@ impl TreePricer {
             .map(|flow| flow.get_date())
             .max()
         {
-            if let Some(spec) = bond.cashflow_spec.floating_coupon_spec() {
-                let calendar = finstack_quant_core::dates::calendar_by_id_strict(
-                    spec.rate_spec.get_fixing_calendar_id()?,
-                )?;
-                if spec
-                    .rate_spec
-                    .compounding
-                    .is_some_and(|method| method.is_overnight())
-                {
-                    use finstack_quant_core::dates::DateExt;
-                    if let Some(last) = schedule
-                        .get_meta()
-                        .projected_fixings
-                        .iter()
-                        .map(|fixing| fixing.date)
-                        .filter(|&d| d >= origin)
-                        .max()
+            if bond.cashflow_spec.floating_coupon_spec().is_some() {
+                // A composite coupon or a PIK-only parent has no single cash
+                // reset row. Use the clocks resolved by the schedule owner.
+                for parent in &schedule.get_meta().coupon_calculations {
+                    horizon = horizon.max(parent.accrual.get_end());
+                    if let Some(term) = &parent.term
+                        && term.fixing_date >= origin
                     {
-                        horizon = horizon.max(last.add_business_days(1, calendar)?);
+                        horizon = horizon.max(term.end);
                     }
-                } else {
-                    for flow in schedule.get_flows() {
-                        let (Some(reset), Some(accrual)) =
-                            (flow.get_reset_date(), flow.get_accrual().as_ref())
-                        else {
-                            continue;
-                        };
-                        if reset < origin || flow.get_date() < origin {
-                            continue;
+                }
+                for parent in &schedule.get_meta().overnight_coupons {
+                    for row in &parent.observations {
+                        if !row.published && row.model.is_none() && row.observation_date >= origin {
+                            horizon = horizon.max(row.observation_end);
                         }
-                        let (_, maturity, _) =
-                            finstack_quant_cashflows::builder::term_index_interval(
-                                spec.rate_spec.index_id.as_str(),
-                                spec.rate_spec.index_tenor,
-                                spec.rate_spec.index_day_count,
-                                reset,
-                                (
-                                    accrual.get_start(),
-                                    accrual.get_end(),
-                                    flow.get_accrual_factor(),
-                                ),
-                                calendar,
-                            )?;
-                        horizon = horizon.max(maturity);
                     }
                 }
             }

@@ -165,7 +165,11 @@ pub(crate) fn build_reference_tranche_schedule(
     let mut opening = tranche.current_face;
     let ccy = opening.currency();
     let interest_only = tranche.tranche_type == CmoTrancheType::InterestOnly;
+    // Each projection period supplies a closing stock, including periods
+    // with no settlement cash and payments delayed beyond legal maturity.
+    let mut through_date = as_of;
     for cf in tranche_cashflows {
+        through_date = cf.payment_date;
         let interest = Money::from_model_value(cf.interest, ccy)?;
         if !interest.amount_decimal().is_zero() {
             flows.push(
@@ -242,22 +246,28 @@ pub(crate) fn build_reference_tranche_schedule(
         opening = closing;
     }
 
-    finstack_quant_cashflows::schedule_from_classified_flows(
+    finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
         flows,
-        DayCount::Thirty360,
-        finstack_quant_cashflows::ScheduleBuildOpts {
-            notional_hint: Some(tranche.current_face),
-            meta: CashFlowMeta {
-                overnight_coupons: Vec::new(),
-                untracked_principal: interest_only,
-                projected_fixings: Vec::new(),
-                representation:
-                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                calendar_ids: Vec::new(),
-                commitment: None,
-                issue_date: Some(cmo.issue_date),
-                maturity: None,
-            },
+        if interest_only {
+            None
+        } else {
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: as_of,
+                balance: tranche.current_face,
+                through_date,
+            })
+        },
+        CashFlowMeta {
+            coupon_calculations: Vec::new(),
+            retained_fixings: None,
+            overnight_coupons: Vec::new(),
+
+            projected_fixings: Vec::new(),
+            representation: finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+            calendar_ids: Vec::new(),
+            commitment: None,
+            issue_date: Some(cmo.issue_date),
+            maturity: None,
         },
     )
 }

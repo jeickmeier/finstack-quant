@@ -15,17 +15,7 @@
         },
         "cashflow_spec": {
           "floating": {
-            "adjust_accrual_dates": true,
-            "business_day_convention": "following",
-            "calendar_id": "weekends_only",
             "coupon_type": "cash",
-            "day_count": "act_360",
-            "end_of_month": false,
-            "frequency": {
-              "count": 3,
-              "unit": "months"
-            },
-            "payment_lag_days": 0,
             "rate_spec": {
               "all_in_cap_bp": null,
               "all_in_floor_bp": null,
@@ -36,14 +26,23 @@
               "index_cap_bp": null,
               "index_floor_bp": null,
               "index_id": "USD-SOFR-3M",
-              "reset_frequency": {
+              "reset_lag_days": 2,
+              "spread_bp": "100",
+              "compounding": "simple"
+            },
+            "schedule": {
+              "frequency": {
                 "count": 3,
                 "unit": "months"
               },
-              "reset_lag_days": 2,
-              "spread_bp": "100"
-            },
-            "stub": "short_front"
+              "day_count": "act_360",
+              "business_day_convention": "following",
+              "calendar_id": "weekends_only",
+              "stub": "short_front",
+              "payment_lag_days": 0,
+              "adjust_accrual_dates": true,
+              "grid": "natural"
+            }
           }
         },
         "credit_curve_id": "USD-CREDIT",

@@ -16,52 +16,59 @@ use super::specs::{
     PrepaymentApplicationOrder, PrincipalEventSpec, PrincipalExchange, StepUpCouponSpec,
 };
 
+use finstack_quant_core::{Error, Result};
+
+pub(crate) fn reserve<T>(items: &mut Vec<T>, additional: usize) -> Result<()> {
+    items.try_reserve(additional).map_err(|error| {
+        Error::Validation(format!("cannot reserve cashflow program capacity: {error}"))
+    })
+}
+
+pub(super) fn valid_step_dates(method: &str, dates: impl Iterator<Item = Date>) -> Result<()> {
+    let mut previous = None;
+    for date in dates {
+        if let Some(prev) = previous
+            && prev >= date
+        {
+            return Err(Error::Validation(format!(
+                "{method} dates must be strictly increasing; found {prev} followed by {date}"
+            )));
+        }
+        previous = Some(date);
+    }
+    Ok(())
+}
+
 impl CashFlowBuilder {
-    fn record_error(&mut self, error: finstack_quant_core::Error) {
-        if self.pending_error.is_none() {
-            self.pending_error = Some(error);
-        }
-    }
-
-    fn push_coupon_program(&mut self, window: ProgramWindow, coupon: CouponSpec) -> &mut Self {
+    fn push_coupon_program(
+        &mut self,
+        window: ProgramWindow,
+        coupon: CouponSpec,
+    ) -> Result<&mut Self> {
+        coupon.validate()?;
+        reserve(&mut self.coupon_program, 1)?;
         self.coupon_program.push((window, coupon));
-        self
-    }
-
-    // Check the entire program before adding any windows. The builder reports
-    // the first configuration error when the caller builds the schedule.
-    fn valid_step_dates(&mut self, method: &str, dates: impl Iterator<Item = Date>) -> bool {
-        if self.pending_error.is_some() {
-            return false;
-        }
-        let mut previous = None;
-        for date in dates {
-            if let Some(prev) = previous
-                && prev >= date
-            {
-                self.record_error(finstack_quant_core::Error::Validation(format!(
-                    "{method} dates must be strictly increasing; found {prev} followed by {date}"
-                )));
-                return false;
-            }
-            previous = Some(date);
-        }
-        true
-    }
-
-    fn push_payment_program(&mut self, window: ProgramWindow, split: CouponType) -> &mut Self {
-        self.payment_program.push((window, split));
-        self
+        Ok(self)
     }
 
     /// Adds a fixed coupon over the half-open window `[start, end)`.
     ///
     /// `start` and `end` are horizon cut points that regenerate the coupon
     /// dates on each side; see [window boundaries](CashFlowBuilder#window-boundaries).
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn add_fixed_window(&mut self, start: Date, end: Date, spec: FixedCouponSpec) -> &mut Self {
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - Inclusive unadjusted first accrual boundary.
+    /// * `end` - Exclusive unadjusted last boundary, strictly after `start`.
+    /// * `spec` - Fixed annual decimal rate, settlement and schedule for this window.
+    pub fn add_fixed_window(
+        &mut self,
+        start: Date,
+        end: Date,
+        spec: FixedCouponSpec,
+    ) -> Result<&mut Self> {
         self.push_coupon_program(
-            ProgramWindow::explicit(start, end),
+            ProgramWindow::explicit(start, end)?,
             CouponSpec::Fixed(spec, Vec::new()),
         )
     }
@@ -70,15 +77,20 @@ impl CashFlowBuilder {
     ///
     /// `start` and `end` are horizon cut points that regenerate the coupon
     /// dates on each side; see [window boundaries](CashFlowBuilder#window-boundaries).
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - Inclusive unadjusted first accrual boundary.
+    /// * `end` - Exclusive unadjusted last boundary, strictly after `start`.
+    /// * `spec` - Floating index, margin and observation controls, settlement and schedule for this window.
     pub fn add_floating_window(
         &mut self,
         start: Date,
         end: Date,
         spec: FloatingCouponSpec,
-    ) -> &mut Self {
+    ) -> Result<&mut Self> {
         self.push_coupon_program(
-            ProgramWindow::explicit(start, end),
+            ProgramWindow::explicit(start, end)?,
             CouponSpec::Float(spec, Vec::new()),
         )
     }
@@ -101,15 +113,14 @@ impl CashFlowBuilder {
     ///
     /// # Errors
     ///
-    /// This method may be called before principal dates are set. Schedule
-    /// generation, day-count, calendar, and coupon-split errors are returned by
-    /// [`build`](Self::build).
+    /// Invalid local terms are rejected immediately. Grid generation and projection
+    /// are checked against the final horizon at build time.
     ///
     /// # Examples
     ///
     /// ```rust
     /// use finstack_quant_cashflows::builder::{
-    ///     CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
+    ///     CashFlowSchedule, CouponType, FixedCouponSpec, ScheduleParams,
     /// };
     /// use finstack_quant_core::currency::Currency;
     /// use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
@@ -120,29 +131,29 @@ impl CashFlowBuilder {
     /// let issue = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
     /// let maturity = Date::from_calendar_date(2026, Month::January, 15).expect("valid date");
     /// let schedule = CashFlowSchedule::builder()
-    ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+    ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue, issue, maturity).expect("valid principal")
+    ///     .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal).expect("valid principal exchange")
+    ///     .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None).expect("valid amortization")
     ///     .fixed_cf(FixedCouponSpec {
     ///         coupon_type: CouponType::Cash,
     ///         rate: dec!(0.05),
-    ///         schedule: ScheduleParams {
+    ///         schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
     ///             frequency: Tenor::semi_annual(),
     ///             day_count: DayCount::Thirty360,
     ///             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-    ///             calendar_id: "weekends_only".into(),
+    ///             calendar_id: Some("weekends_only".into()),
     ///             stub: StubKind::ShortFront,
-    ///             end_of_month: false,
+    ///             grid: finstack_quant_core::dates::GridMode::Natural,
     ///             payment_lag_days: 0,
     ///             adjust_accrual_dates: false,
-    ///             roll_rule: RollRule::None,
-    ///         },
-    ///     })
+    ///         }).expect("valid schedule conventions"),
+    ///     }).expect("valid fixed cf")
     ///     .build(None, None)
     ///     .expect("fixed schedule builds");
     ///
     /// assert!(!schedule.get_flows().is_empty());
     /// ```
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn fixed_cf(&mut self, spec: FixedCouponSpec) -> &mut Self {
+    pub fn fixed_cf(&mut self, spec: FixedCouponSpec) -> Result<&mut Self> {
         self.push_coupon_program(
             ProgramWindow::full_horizon(),
             CouponSpec::Fixed(spec, Vec::new()),
@@ -167,16 +178,15 @@ impl CashFlowBuilder {
     ///
     /// # Errors
     ///
-    /// This method may be called before principal dates are set. Floating spec
-    /// validation, missing fixings or projection sources, and calendar errors
-    /// are reported by the terminal build or project step.
+    /// Invalid local terms are rejected immediately. Grid generation and projection
+    /// are checked against the final horizon at build time.
     ///
     /// # Examples
     ///
     /// ```rust
     /// use finstack_quant_cashflows::builder::{
     ///     CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingRateSpec,
-    ///     OvernightIndexConstraintApplication, RollRule, ScheduleParams,
+    ///     OvernightIndexConstraintApplication, ScheduleParams,
     /// };
     /// use finstack_quant_core::currency::Currency;
     /// use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
@@ -190,12 +200,14 @@ impl CashFlowBuilder {
     /// let mut builder = CashFlowSchedule::builder();
     ///
     /// let _ = builder
-    ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+    ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue, issue, maturity).expect("valid principal")
+    ///     .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal).expect("valid principal exchange")
+    ///     .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None).expect("valid amortization")
     ///     .floating_cf(FloatingCouponSpec {
     ///         coupon_type: CouponType::Cash,
     ///         rate_spec: FloatingRateSpec {
     ///             index_id: "USD-SOFR-3M".into(),
-    ///             forward_curve_id: CurveId::new("USD-SOFR-3M"),
+    ///             forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
     ///             spread_bp: dec!(200),
     ///             gearing: dec!(1),
     ///             gearing_includes_spread: true,
@@ -203,30 +215,26 @@ impl CashFlowBuilder {
     ///             all_in_floor_bp: None,
     ///             all_in_cap_bp: None,
     ///             index_cap_bp: None,
-    ///             overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-    ///             reset_frequency: Tenor::quarterly(),
-    ///             index_tenor: None,
+    ///             overnight_index_constraints: None,
     ///             reset_lag_days: 2,
     ///             fixing_calendar_id: None,
-    ///             compounding: None,
+    ///             compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
     ///             overnight_basis: None,
     ///             index_day_count: None,
     ///         },
-    ///         schedule: ScheduleParams {
+    ///         schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
     ///             frequency: Tenor::quarterly(),
     ///             day_count: DayCount::Act360,
     ///             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-    ///             calendar_id: "weekends_only".into(),
+    ///             calendar_id: Some("weekends_only".into()),
     ///             stub: StubKind::ShortFront,
-    ///             end_of_month: false,
+    ///             grid: finstack_quant_core::dates::GridMode::Natural,
     ///             payment_lag_days: 0,
     ///             adjust_accrual_dates: false,
-    ///             roll_rule: RollRule::None,
-    ///         },
-    ///     });
+    ///         }).expect("valid schedule conventions"),
+    ///     }).expect("valid floating cf");
     /// ```
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn floating_cf(&mut self, spec: FloatingCouponSpec) -> &mut Self {
+    pub fn floating_cf(&mut self, spec: FloatingCouponSpec) -> Result<&mut Self> {
         self.push_coupon_program(
             ProgramWindow::full_horizon(),
             CouponSpec::Float(spec, Vec::new()),
@@ -249,9 +257,7 @@ impl CashFlowBuilder {
     ///
     /// # Errors
     ///
-    /// This method does not return errors directly. Missing principal dates,
-    /// invalid fee schedules, calendar lookup failures, and currency mismatches
-    /// are returned by [`build`](Self::build).
+    /// Invalid fee terms and calendar identifiers fail immediately.
     ///
     /// # Examples
     ///
@@ -268,7 +274,9 @@ impl CashFlowBuilder {
     /// let mut builder = CashFlowSchedule::builder();
     ///
     /// let _ = builder
-    ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+    ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue, issue, maturity).expect("valid principal")
+    ///     .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal).expect("valid principal exchange")
+    ///     .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None).expect("valid amortization")
     ///     .fee(FeeSpec::PeriodicBp {
     ///         base: FeeBase::Drawn,
     ///         bp: dec!(25),
@@ -277,18 +285,19 @@ impl CashFlowBuilder {
     ///         business_day_convention: BusinessDayConvention::ModifiedFollowing,
     ///         calendar_id: "weekends_only".into(),
     ///         stub: StubKind::None,
-    ///         accrual_basis: Default::default(),
-    ///     });
+    ///         accrual_basis: finstack_quant_cashflows::builder::FeeAccrualBasis::Opening,
+    ///     }).expect("valid fee");
     /// ```
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn fee(&mut self, spec: FeeSpec) -> &mut Self {
+    pub fn fee(&mut self, spec: FeeSpec) -> Result<&mut Self> {
+        spec.validate()?;
+        reserve(&mut self.fees, 1)?;
         self.fees.push(spec);
-        self
+        Ok(self)
     }
 
     /// Adds a payment split over a single date window.
     ///
-    /// The lower-level primitive behind [`payment_split_program`](Self::payment_split_program).
+    /// The lower-level primitive behind [`payment_splits_until`](Self::payment_splits_until).
     /// Pushes a single payment-program piece covering `[start, end)` and uses
     /// `split` as the coupon settlement type within that window. Subsequent
     /// calls add additional pieces. Windows may be disjoint or nested: where
@@ -300,7 +309,7 @@ impl CashFlowBuilder {
     /// moves the coupon dates around it; see
     /// [window boundaries](CashFlowBuilder#window-boundaries).
     ///
-    /// Prefer [`payment_split_program`](Self::payment_split_program) for
+    /// Prefer [`payment_splits_until`](Self::payment_splits_until) for
     /// PIK-toggle scheduling, which sequences windows from a single
     /// boundary-step list. Use this method only when you need to wire up
     /// non-contiguous or hand-crafted payment windows.
@@ -314,9 +323,17 @@ impl CashFlowBuilder {
     /// # Returns
     ///
     /// Mutable builder reference for fluent chaining.
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn add_payment_window(&mut self, start: Date, end: Date, split: CouponType) -> &mut Self {
-        self.push_payment_program(ProgramWindow::explicit(start, end), split)
+    pub fn add_payment_window(
+        &mut self,
+        start: Date,
+        end: Date,
+        split: CouponType,
+    ) -> Result<&mut Self> {
+        split.validate()?;
+        let window = ProgramWindow::explicit(start, end)?;
+        reserve(&mut self.payment_program, 1)?;
+        self.payment_program.push((window, split));
+        Ok(self)
     }
 
     /// Convenience: payment split program with boundary dates (PIK toggle windows).
@@ -336,7 +353,7 @@ impl CashFlowBuilder {
     /// use finstack_quant_core::dates::{Date, Tenor, DayCount, BusinessDayConvention, StubKind};
     /// use finstack_quant_core::money::Money;
     /// use finstack_quant_cashflows::builder::{
-    ///     CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
+    ///     CashFlowSchedule, CouponType, FixedCouponSpec, ScheduleParams,
     /// };
     /// use rust_decimal_macros::dec;
     /// use time::Month;
@@ -348,33 +365,31 @@ impl CashFlowBuilder {
     /// // PIK toggle: 100% PIK for first 2 years, 50/50 split for next 2 years, then all cash
     /// let payment_steps = [
     ///     (Date::from_calendar_date(2027, Month::January, 1)?, CouponType::Pik),
-    ///     (Date::from_calendar_date(2029, Month::January, 1)?, CouponType::Split {
-    ///         cash_fraction: dec!(0.5),
-    ///         pik_fraction: dec!(0.5)
-    ///     }),
+    ///     (Date::from_calendar_date(2029, Month::January, 1)?, CouponType::split(dec!(0.5)).expect("cash share")),
     ///     (maturity, CouponType::Cash),
     /// ];
     ///
     /// let fixed_spec = FixedCouponSpec {
     ///     coupon_type: CouponType::Cash,  // Will be overridden by payment program
     ///     rate: dec!(0.10),  // 10% PIK toggle
-    ///     schedule: ScheduleParams {
+    ///     schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
     ///         frequency: Tenor::semi_annual(),
     ///         day_count: DayCount::Thirty360,
     ///         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-    ///         calendar_id: "weekends_only".into(),
+    ///         calendar_id: Some("weekends_only".into()),
     ///         stub: StubKind::ShortFront,
-    ///         end_of_month: false,
+    ///         grid: finstack_quant_core::dates::GridMode::Natural,
     ///         payment_lag_days: 0,
     ///         adjust_accrual_dates: false,
-    ///         roll_rule: RollRule::None,
-    ///     },
+    ///     }).expect("valid schedule conventions"),
     /// };
     ///
     /// let schedule = CashFlowSchedule::builder()
-    ///     .principal(Money::from((25_000_000_i64, Currency::USD)), issue, maturity)
-    ///     .fixed_cf(fixed_spec)
-    ///     .payment_split_program(&payment_steps)
+    ///     .principal(Money::from((25_000_000_i64, Currency::USD)), issue, issue, maturity)?
+    ///     .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)?
+    ///     .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)?
+    ///     .fixed_cf(fixed_spec)?
+    ///     .payment_splits_until(&payment_steps)?
     ///     .build(None, None)?;
     ///
     /// // Check that PIK flows increase outstanding balance
@@ -393,19 +408,20 @@ impl CashFlowBuilder {
     /// - Step dates cut the coupon horizon, so an off-cycle date moves the
     ///   coupon dates around it; see
     ///   [window boundaries](CashFlowBuilder#window-boundaries)
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn payment_split_program(&mut self, steps: &[(Date, CouponType)]) -> &mut Self {
-        if !self.valid_step_dates("payment_split_program", steps.iter().map(|step| step.0)) {
-            return self;
+    pub fn payment_splits_until(&mut self, steps: &[(Date, CouponType)]) -> Result<&mut Self> {
+        valid_step_dates("payment_splits_until", steps.iter().map(|step| step.0))?;
+        for &(_, split) in steps {
+            split.validate()?;
         }
-        // Each split ends at its date. The base coupon supplies the trailing split.
+        reserve(&mut self.payment_program, steps.len())?;
         let mut start = WindowBound::Issue;
         for &(date, split) in steps {
             let end = WindowBound::Date(date);
-            self.push_payment_program(ProgramWindow { start, end }, split);
+            self.payment_program
+                .push((ProgramWindow { start, end }, split));
             start = end;
         }
-        self
+        Ok(self)
     }
 
     /// Adds a step-up coupon specification.
@@ -425,15 +441,14 @@ impl CashFlowBuilder {
     ///
     /// # Errors
     ///
-    /// This method may be called before principal dates are set. Date
-    /// generation, calendar lookup, coupon split validation, and day-count
-    /// failures are returned by [`build`](Self::build).
+    /// Invalid local terms are rejected immediately. Grid generation and projection
+    /// are checked against the final horizon at build time.
     ///
     /// # Examples
     ///
     /// ```rust
     /// use finstack_quant_cashflows::builder::{
-    ///     CashFlowSchedule, CouponType, RollRule, ScheduleParams, StepUpCouponSpec,
+    ///     CashFlowSchedule, CouponType, ScheduleParams, StepUpCouponSpec,
     /// };
     /// use finstack_quant_core::currency::Currency;
     /// use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
@@ -447,26 +462,30 @@ impl CashFlowBuilder {
     /// let mut builder = CashFlowSchedule::builder();
     ///
     /// let _ = builder
-    ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+    ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue, issue, maturity).expect("valid principal")
+    ///     .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal).expect("valid principal exchange")
+    ///     .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None).expect("valid amortization")
     ///     .step_up_cf(StepUpCouponSpec {
     ///         coupon_type: CouponType::Cash,
     ///         initial_rate: dec!(0.04),
     ///         step_schedule: vec![(step, dec!(0.05))],
-    ///         schedule: ScheduleParams {
+    ///         schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
     ///             frequency: Tenor::semi_annual(),
     ///             day_count: DayCount::Thirty360,
     ///             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-    ///             calendar_id: "weekends_only".into(),
+    ///             calendar_id: Some("weekends_only".into()),
     ///             stub: StubKind::ShortFront,
-    ///             end_of_month: false,
+    ///             grid: finstack_quant_core::dates::GridMode::Natural,
     ///             payment_lag_days: 0,
     ///             adjust_accrual_dates: false,
-    ///             roll_rule: RollRule::None,
-    ///         },
-    ///     });
+    ///         }).expect("valid schedule conventions"),
+    ///     }).expect("valid step up cf");
     /// ```
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn step_up_cf(&mut self, spec: StepUpCouponSpec) -> &mut Self {
+    pub fn step_up_cf(&mut self, spec: StepUpCouponSpec) -> Result<&mut Self> {
+        valid_step_dates(
+            "StepUp coupon schedule",
+            spec.step_schedule.iter().map(|step| step.0),
+        )?;
         let base = FixedCouponSpec {
             coupon_type: spec.coupon_type,
             rate: spec.initial_rate,
@@ -495,16 +514,14 @@ impl CashFlowBuilder {
     ///
     /// # Errors
     ///
-    /// Records a validation error, returned by `build`, when step dates are not
+    /// Returns a validation error when step dates are not
     /// strictly increasing.
     pub fn floating_step_cf(
         &mut self,
         base_spec: FloatingCouponSpec,
         spread_steps: Vec<(Date, Decimal)>,
-    ) -> &mut Self {
-        if !self.valid_step_dates("floating_step_cf", spread_steps.iter().map(|step| step.0)) {
-            return self;
-        }
+    ) -> Result<&mut Self> {
+        valid_step_dates("floating_step_cf", spread_steps.iter().map(|step| step.0))?;
         self.push_coupon_program(
             ProgramWindow::full_horizon(),
             CouponSpec::Float(base_spec, spread_steps),
@@ -516,7 +533,7 @@ impl CashFlowBuilder {
     /// Each settlement applies to every coupon leg from the first period starting
     /// on or after its date, and replaces the leg's own `coupon_type` and any
     /// payment window. Use
-    /// [`payment_split_program`](Self::payment_split_program) when a date must
+    /// [`payment_splits_until`](Self::payment_splits_until) when a date must
     /// itself start a coupon.
     ///
     /// # Arguments
@@ -526,13 +543,15 @@ impl CashFlowBuilder {
     ///
     /// # Errors
     ///
-    /// Records a validation error, returned by `build`, when step dates are not
+    /// Returns a validation error when step dates are not
     /// strictly increasing.
-    pub fn coupon_type_steps(&mut self, steps: Vec<(Date, CouponType)>) -> &mut Self {
-        if self.valid_step_dates("coupon_type_steps", steps.iter().map(|step| step.0)) {
-            self.coupon_type_steps = steps;
+    pub fn coupon_type_steps(&mut self, steps: Vec<(Date, CouponType)>) -> Result<&mut Self> {
+        valid_step_dates("coupon_type_steps", steps.iter().map(|step| step.0))?;
+        for &(_, split) in &steps {
+            split.validate()?;
         }
-        self
+        self.coupon_type_steps = steps;
+        Ok(self)
     }
 
     /// Floating coupons whose margin changes on dated, effective-from steps.
@@ -558,7 +577,7 @@ impl CashFlowBuilder {
     ///
     /// # Errors
     ///
-    /// Records a validation error, returned by `build`, when step dates are
+    /// Returns a validation error when step dates are
     /// not strictly increasing. Dates outside `[issue, maturity]` fail at
     /// `build` as out-of-horizon coupon windows.
     ///
@@ -567,7 +586,7 @@ impl CashFlowBuilder {
     /// ```
     /// use finstack_quant_cashflows::builder::{
     ///     CashFlowSchedule, CouponType, FloatingCouponSpec, FloatingLegCompounding,
-    ///     FloatingRateSpec, RollRule, ScheduleParams,
+    ///     FloatingRateSpec, ScheduleParams,
     /// };
     /// use finstack_quant_core::currency::Currency;
     /// use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
@@ -583,7 +602,7 @@ impl CashFlowBuilder {
     ///     coupon_type: CouponType::Cash,
     ///     rate_spec: FloatingRateSpec {
     ///         index_id: "USD-SOFR".into(),
-    ///         forward_curve_id: CurveId::new("USD-SOFR"),
+    ///         forward_curve_id: Some(CurveId::new("USD-SOFR")),
     ///         spread_bp: dec!(100),
     ///         gearing: dec!(1),
     ///         gearing_includes_spread: true,
@@ -591,60 +610,67 @@ impl CashFlowBuilder {
     ///         all_in_cap_bp: None,
     ///         all_in_floor_bp: None,
     ///         index_cap_bp: None,
-    ///         overnight_index_constraints: Default::default(),
-    ///         reset_frequency: Tenor::quarterly(),
-    ///         index_tenor: None,
+    ///         overnight_index_constraints: Some(finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily),
     ///         reset_lag_days: 0,
     ///         fixing_calendar_id: None,
-    ///         compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+    ///         compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
     ///         overnight_basis: None,
     ///         index_day_count: None,
     ///     },
-    ///     schedule: ScheduleParams {
+    ///     schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
     ///         frequency: Tenor::quarterly(),
     ///         day_count: DayCount::Act360,
     ///         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-    ///         calendar_id: "weekends_only".into(),
+    ///         calendar_id: Some("weekends_only".into()),
     ///         stub: StubKind::ShortFront,
-    ///         end_of_month: false,
+    ///         grid: finstack_quant_core::dates::GridMode::Natural,
     ///         payment_lag_days: 0,
     ///         adjust_accrual_dates: false,
-    ///         roll_rule: RollRule::None,
-    ///     },
+    ///     }).expect("valid schedule conventions"),
     /// };
     /// let mut builder = CashFlowSchedule::builder();
     /// // SOFR + 100 bp in year one, SOFR + 250 bp from 2026-01-15.
     /// let _ = builder
-    ///     .principal(Money::new(1_000_000.0, Currency::USD).expect("valid money"), issue, maturity)
-    ///     .float_margin_steps(&[(step, dec!(250))], base);
+    ///     .principal(Money::new(1_000_000.0, Currency::USD).expect("valid money"), issue, issue, maturity).expect("valid principal")
+    ///     .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal).expect("valid principal exchange")
+    ///     .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None).expect("valid amortization")
+    ///     .float_margin_steps(&[(step, dec!(250))], base).expect("valid float margin steps");
     /// ```
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
     pub fn float_margin_steps(
         &mut self,
         steps: &[(Date, Decimal)],
         mut base_spec: FloatingCouponSpec,
-    ) -> &mut Self {
-        if !self.valid_step_dates("float_margin_steps", steps.iter().map(|step| step.0)) {
-            return self;
-        }
-        // Each new spread starts at its date. Move the last spec into the final window.
+    ) -> Result<&mut Self> {
+        valid_step_dates("float_margin_steps", steps.iter().map(|step| step.0))?;
+        let count = steps
+            .len()
+            .checked_add(1)
+            .ok_or_else(|| Error::Validation("too many margin steps".into()))?;
+        let mut additions = Vec::new();
+        reserve(&mut additions, count)?;
         let mut start = WindowBound::Issue;
         for &(date, spread_bp) in steps {
             let end = WindowBound::Date(date);
-            self.push_coupon_program(
+            additions.push((
                 ProgramWindow { start, end },
                 CouponSpec::Float(base_spec.clone(), Vec::new()),
-            );
+            ));
             start = end;
             base_spec.rate_spec.spread_bp = spread_bp;
         }
-        self.push_coupon_program(
+        additions.push((
             ProgramWindow {
                 start,
                 end: WindowBound::Maturity,
             },
             CouponSpec::Float(base_spec, Vec::new()),
-        )
+        ));
+        for (_, coupon) in &additions {
+            coupon.validate()?;
+        }
+        reserve(&mut self.coupon_program, count)?;
+        self.coupon_program.extend(additions);
+        Ok(self)
     }
 
     /// Convenience: fixed-to-float switch at `switch` date.
@@ -675,7 +701,7 @@ impl CashFlowBuilder {
     /// use finstack_quant_cashflows::builder::{
     ///     CashFlowSchedule, CouponType, FixedCouponSpec, FloatingCouponSpec,
     ///     FloatingLegCompounding, FloatingRateSpec, OvernightIndexConstraintApplication,
-    ///     RollRule, ScheduleParams,
+    ///     ScheduleParams,
     /// };
     /// use rust_decimal_macros::dec;
     /// use time::Month;
@@ -689,24 +715,23 @@ impl CashFlowBuilder {
     /// let fixed = FixedCouponSpec {
     ///     coupon_type: CouponType::Cash,
     ///     rate: dec!(0.05),
-    ///     schedule: ScheduleParams {
+    ///     schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
     ///         frequency: Tenor::semi_annual(),
     ///         day_count: DayCount::Thirty360,
     ///         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-    ///         calendar_id: "weekends_only".into(),
+    ///         calendar_id: Some("weekends_only".into()),
     ///         stub: StubKind::ShortFront,
-    ///         end_of_month: false,
+    ///         grid: finstack_quant_core::dates::GridMode::Natural,
     ///         payment_lag_days: 0,
     ///         adjust_accrual_dates: false,
-    ///         roll_rule: RollRule::None,
-    ///     },
+    ///     }).expect("valid schedule conventions"),
     /// };
     ///
     /// let floating = FloatingCouponSpec {
     ///     coupon_type: CouponType::Cash,
     ///     rate_spec: FloatingRateSpec {
     ///         index_id: "USD-SOFR".into(),
-    ///         forward_curve_id: CurveId::new("USD-SOFR"),
+    ///         forward_curve_id: Some(CurveId::new("USD-SOFR")),
     ///         spread_bp: dec!(250),
     ///         gearing: dec!(1),
     ///         gearing_includes_spread: true,
@@ -714,26 +739,23 @@ impl CashFlowBuilder {
     ///         all_in_cap_bp: None,
     ///         all_in_floor_bp: None,
     ///         index_cap_bp: None,
-    ///         overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-    ///         reset_frequency: Tenor::quarterly(),
-    ///         index_tenor: None,
+    ///         overnight_index_constraints: Some(OvernightIndexConstraintApplication::Daily),
     ///         reset_lag_days: 0,
     ///         fixing_calendar_id: None,
-    ///         compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+    ///         compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
     ///         overnight_basis: None,
     ///         index_day_count: None,
     ///     },
-    ///     schedule: ScheduleParams {
+    ///     schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
     ///         frequency: Tenor::quarterly(),
     ///         day_count: DayCount::Act360,
     ///         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-    ///         calendar_id: "weekends_only".into(),
+    ///         calendar_id: Some("weekends_only".into()),
     ///         stub: StubKind::ShortFront,
-    ///         end_of_month: false,
+    ///         grid: finstack_quant_core::dates::GridMode::Natural,
     ///         payment_lag_days: 0,
     ///         adjust_accrual_dates: false,
-    ///         roll_rule: RollRule::None,
-    ///     },
+    ///     }).expect("valid schedule conventions"),
     /// };
     ///
     /// // Projecting the floating leg needs a forward curve for the index.
@@ -748,82 +770,107 @@ impl CashFlowBuilder {
     /// )?;
     ///
     /// let schedule = CashFlowSchedule::builder()
-    ///     .principal(Money::from((10_000_000_i64, Currency::USD)), issue, maturity)
-    ///     .fixed_to_float(switch, fixed, floating)
+    ///     .principal(Money::from((10_000_000_i64, Currency::USD)), issue, issue, maturity)?
+    ///     .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)?
+    ///     .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)?
+    ///     .fixed_to_float(switch, fixed, floating)?
     ///     .build(Some(&market), Some(issue))?;
     ///
     /// assert!(!schedule.get_flows().is_empty());
     /// # Ok(())
     /// # }
     /// ```
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
     pub fn fixed_to_float(
         &mut self,
         switch: Date,
         fixed: FixedCouponSpec,
         floating: FloatingCouponSpec,
-    ) -> &mut Self {
-        let _ = self.push_coupon_program(
-            ProgramWindow {
-                start: WindowBound::Issue,
-                end: WindowBound::Date(switch),
-            },
-            CouponSpec::Fixed(fixed, Vec::new()),
-        );
-        let _ = self.push_coupon_program(
-            ProgramWindow {
-                start: WindowBound::Date(switch),
-                end: WindowBound::Maturity,
-            },
-            CouponSpec::Float(floating, Vec::new()),
-        );
-        self
+    ) -> Result<&mut Self> {
+        let fixed = CouponSpec::Fixed(fixed, Vec::new());
+        let floating = CouponSpec::Float(floating, Vec::new());
+        fixed.validate()?;
+        floating.validate()?;
+        reserve(&mut self.coupon_program, 2)?;
+        let cut = WindowBound::Date(switch);
+        self.coupon_program.extend([
+            (
+                ProgramWindow {
+                    start: WindowBound::Issue,
+                    end: cut,
+                },
+                fixed,
+            ),
+            (
+                ProgramWindow {
+                    start: cut,
+                    end: WindowBound::Maturity,
+                },
+                floating,
+            ),
+        ]);
+        Ok(self)
     }
 
     /// Sets principal details and instrument horizon.
     ///
     /// Full-horizon coupons and amortization may be configured before or after
     /// this method. Their horizon is resolved when the schedule is built.
-    /// Calling this method does not clear a previously recorded builder error.
+    /// A rejected replacement leaves the original principal and horizon intact.
     ///
     /// # Arguments
     ///
     /// * `initial` - Initial outstanding principal and currency.
+    /// * `opening_date` - Economic opening balance date, on or before issue.
     /// * `issue_date` - Start date for the instrument.
     /// * `maturity` - Final maturity date.
     ///
     /// # Returns
     ///
     /// Mutable builder reference for fluent chaining.
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn principal(&mut self, initial: Money, issue_date: Date, maturity: Date) -> &mut Self {
+    pub fn principal(
+        &mut self,
+        initial: Money,
+        opening_date: Date,
+        issue_date: Date,
+        maturity: Date,
+    ) -> Result<&mut Self> {
+        if initial.amount_decimal() < Decimal::ZERO {
+            return Err(Error::Validation(
+                "initial principal must be nonnegative".into(),
+            ));
+        }
+        if opening_date > issue_date || issue_date >= maturity {
+            return Err(Error::Validation(format!(
+                "opening date {opening_date} must be on or before issue date {issue_date}, which must be strictly before maturity date {maturity}"
+            )));
+        }
         self.initial_principal = Some(initial);
+        self.opening_date = Some(opening_date);
         self.issue = Some(issue_date);
         self.maturity = Some(maturity);
-        self
+        Ok(self)
     }
 
     /// Ends the instrument before its maturity and redeems what is outstanding.
     ///
-    /// Coupon dates, rates, fees and instalments up to the end are those of the
+    /// Coupon dates, rates and instalments up to the end are those of the
     /// full term. The period that contains the end stops there. A date on or
     /// after the maturity has no effect.
     ///
     /// # Arguments
     ///
     /// * `end` - Last day of the instrument, after the issue date. Principal
-    ///   events may not fall after it. Fixed fees keep their own dates.
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn early_end(&mut self, end: Date) -> &mut Self {
+    ///   events may not fall after it. Fees keep their own contractual dates.
+    pub fn early_end(&mut self, end: Date) -> Result<&mut Self> {
         self.early_end = Some(end);
-        self
+        Ok(self)
     }
 
     /// Selects whether issue funding and maturity redemption notionals are emitted.
     ///
     /// Outstanding still starts at the `principal` initial amount for coupon
     /// math. Scheduled amortization and explicit principal events still emit.
-    /// The default is [`PrincipalExchange::InitialAndFinal`].
+    /// Every build requires an explicit selection.
     ///
     /// # Arguments
     ///
@@ -839,7 +886,7 @@ impl CashFlowBuilder {
     ///
     /// ```rust
     /// use finstack_quant_cashflows::builder::{
-    ///     CashFlowSchedule, CouponType, FixedCouponSpec, PrincipalExchange, RollRule,
+    ///     CashFlowSchedule, CouponType, FixedCouponSpec, PrincipalExchange,
     ///     ScheduleParams,
     /// };
     /// use finstack_quant_core::currency::Currency;
@@ -852,23 +899,23 @@ impl CashFlowBuilder {
     /// let issue = Date::from_calendar_date(2025, Month::January, 15)?;
     /// let maturity = Date::from_calendar_date(2026, Month::January, 15)?;
     /// let schedule = CashFlowSchedule::builder()
-    ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
-    ///     .principal_exchange(PrincipalExchange::None)
+    ///     .principal(Money::from((1_000_000_i64, Currency::USD)), issue, issue, maturity)?
+    ///     .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)?
+    ///     .principal_exchange(PrincipalExchange::None)?
     ///     .fixed_cf(FixedCouponSpec {
     ///         coupon_type: CouponType::Cash,
     ///         rate: dec!(0.05),
-    ///         schedule: ScheduleParams {
+    ///         schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
     ///             frequency: Tenor::semi_annual(),
     ///             day_count: DayCount::Thirty360,
     ///             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-    ///             calendar_id: "weekends_only".into(),
+    ///             calendar_id: Some("weekends_only".into()),
     ///             stub: StubKind::ShortFront,
-    ///             end_of_month: false,
+    ///             grid: finstack_quant_core::dates::GridMode::Natural,
     ///             payment_lag_days: 0,
     ///             adjust_accrual_dates: false,
-    ///             roll_rule: RollRule::None,
-    ///         },
-    ///     })
+    ///         }).expect("valid schedule conventions"),
+    ///     })?
     ///     .build(None, None)?;
     /// assert!(schedule.get_flows().iter().all(|cf| {
     ///     cf.get_kind() != finstack_quant_core::cashflow::CFKind::Notional
@@ -876,10 +923,9 @@ impl CashFlowBuilder {
     /// # Ok(())
     /// # }
     /// ```
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn principal_exchange(&mut self, exchange: PrincipalExchange) -> &mut Self {
-        self.principal_exchange = exchange;
-        self
+    pub fn principal_exchange(&mut self, exchange: PrincipalExchange) -> Result<&mut Self> {
+        self.principal_exchange = Some(exchange);
+        Ok(self)
     }
 
     /// Configures amortization for the instrument notional.
@@ -889,10 +935,10 @@ impl CashFlowBuilder {
     /// # Arguments
     ///
     /// * `spec` - Contractual repayment rule, with monetary targets in the principal currency.
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn amortization(&mut self, spec: AmortizationSpec) -> &mut Self {
-        self.amortization = spec;
-        self
+    pub fn amortization(&mut self, spec: AmortizationSpec) -> Result<&mut Self> {
+        spec.validate()?;
+        self.amortization = Some(spec);
+        Ok(self)
     }
 
     /// Configures how unscheduled prepayments (`CFKind::PrePayment`) reduce
@@ -903,10 +949,12 @@ impl CashFlowBuilder {
     /// # Arguments
     ///
     /// * `order` - Application order (`InverseOrder`, `ProRata`, or `ForwardOrder`).
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn prepayment_application_order(&mut self, order: PrepaymentApplicationOrder) -> &mut Self {
+    pub fn prepayment_application_order(
+        &mut self,
+        order: PrepaymentApplicationOrder,
+    ) -> Result<&mut Self> {
         self.prepayment_application_order = order;
-        self
+        Ok(self)
     }
 
     /// Add a draw, repayment, or other principal movement.
@@ -914,25 +962,17 @@ impl CashFlowBuilder {
     /// # Arguments
     ///
     /// * `spec` - Economic and settlement dates, signed change in outstanding
-    ///   principal, and principal kind. Signed settlement cash defaults to
-    ///   `-delta` for draws and repayments and zero for noncash events.
-    ///   Repayments can be capped at outstanding. Prepayments may override
-    ///   the order used to reduce future installments.
+    ///   principal, principal kind and explicit settlement cash. A reducing
+    ///   prepayment may specify the order used to reduce future installments.
     ///
     /// # Errors
     ///
-    /// The builder defers invalid kinds, amounts, directions, dates and
-    /// currency mismatches until [`Self::build`].
-    #[must_use = "builder methods should be chained or terminated with .build(...)"]
-    pub fn add_principal_event(&mut self, spec: PrincipalEventSpec) -> &mut Self {
-        if self.pending_error.is_some() {
-            return self;
-        }
-        if let Err(error) = spec.validate() {
-            self.record_error(error);
-            return self;
-        }
+    /// Rejects invalid terms now. Currency and date checks involving the
+    /// final principal and horizon run when the builder compiles the plan.
+    pub fn add_principal_event(&mut self, spec: PrincipalEventSpec) -> Result<&mut Self> {
+        spec.validate()?;
+        reserve(&mut self.principal_events, 1)?;
         self.principal_events.push(spec);
-        self
+        Ok(self)
     }
 }

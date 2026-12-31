@@ -119,12 +119,12 @@ pub(crate) fn resolve_optioned_coupon(
             fixings,
             fixing_id: cap_floor.contractual_index(),
             as_of: cutoff,
-            accrual_start: period.accrual_start,
-            accrual_end: period.accrual_end,
+            accrual_start: period.get_accrual_start(),
+            accrual_end: period.get_accrual_end(),
             end_is_termination_date: None,
             day_count: cap_floor.day_count,
             coupon_frequency: Some(cap_floor.frequency),
-            coupon_period: (period.accrual_start, period.accrual_end),
+            coupon_period: (period.get_accrual_start(), period.get_accrual_end()),
             compounding: &overnight.compounding,
             fixing_calendar: calendar,
             compounded_spread,
@@ -141,7 +141,7 @@ pub(crate) fn resolve_optioned_coupon(
                 OvernightSpreadCompounding::Include => 0.0,
             },
             fixing_date: projection.fixing_date,
-            payment_date: period.payment_date,
+            payment_date: period.get_payment_date(),
             accrual_year_fraction: projection.accrual_year_fraction,
             parallel_forward_sensitivity: projection.parallel_forward_sensitivity,
             parallel_forward_second_sensitivity: projection.parallel_forward_second_sensitivity,
@@ -150,15 +150,17 @@ pub(crate) fn resolve_optioned_coupon(
         });
     }
 
-    let fixing_date = period.reset_date.unwrap_or(period.accrual_start);
+    let fixing_date = period
+        .get_reset_date()
+        .unwrap_or(period.get_accrual_start());
     let index_forward = term_index_rate(cap_floor, period, market, as_of)?;
 
     Ok(OptionedCouponProjection {
         forward: index_forward + spread,
         additive_spread: spread,
         fixing_date,
-        payment_date: period.payment_date,
-        accrual_year_fraction: period.accrual_year_fraction,
+        payment_date: period.get_payment_date(),
+        accrual_year_fraction: period.get_accrual_year_fraction(),
         parallel_forward_sensitivity: 1.0,
         parallel_forward_second_sensitivity: 0.0,
         is_compounded_overnight: false,
@@ -174,7 +176,9 @@ pub(in crate::cap_floor) fn term_index_rate(
     as_of: Date,
 ) -> finstack_quant_core::Result<f64> {
     let index_id = cap_floor.contractual_index();
-    let fixing_date = period.reset_date.unwrap_or(period.accrual_start);
+    let fixing_date = period
+        .get_reset_date()
+        .unwrap_or(period.get_accrual_start());
     let cutoff = market.get_information_date(as_of);
     let fixing = finstack_quant_cashflows::builder::observed_index_fixing(
         fixing_date,
@@ -261,7 +265,7 @@ pub(crate) fn unpaid_caplets<'a>(
     let periods = cap_floor.pricing_periods()?;
     Ok(periods
         .into_iter()
-        .filter(move |period| period.payment_date > as_of)
+        .filter(move |period| period.get_payment_date() > as_of)
         .map(move |period| {
             let inputs = resolve_optioned_caplet_inputs(cap_floor, &period, market, as_of)?;
             let spread = inputs.coupon.additive_spread;
@@ -294,13 +298,17 @@ mod tests {
     use time::macros::date;
 
     fn compounded_sofr_caplet() -> CapFloor {
+        compounded_sofr_caplet_ending(date!(2025 - 04 - 02))
+    }
+
+    fn compounded_sofr_caplet_ending(maturity: Date) -> CapFloor {
         let mut caplet = CapFloor::new(crate::cap_floor::CapFloorParams {
             id: "SOFR-CAPLET".into(),
             rate_option_type: RateOptionType::Caplet,
             notional: Money::from((1_000_000_i64, Currency::USD)),
             strike: 0.04,
             start_date: date!(2025 - 01 - 02),
-            maturity: date!(2025 - 04 - 02),
+            maturity,
             frequency: None,
             day_count: DayCount::Act360,
             discount_curve_id: "USD-OIS".into(),
@@ -456,7 +464,7 @@ mod tests {
             .df_between_dates(as_of, projection.payment_date)
             .expect("delayed df");
         let undelayed_df = discount
-            .df_between_dates(as_of, period.accrual_end)
+            .df_between_dates(as_of, period.get_accrual_end())
             .expect("undelayed df");
         assert!(
             (delayed_df - undelayed_df).abs() > 1.0e-8,
@@ -529,7 +537,7 @@ mod tests {
         caplet.maturity = date!(2024 - 04 - 16);
         let fixing_date = date!(2024 - 03 - 28);
         let period = caplet.pricing_periods().expect("term period")[0];
-        assert_eq!(period.reset_date, Some(fixing_date));
+        assert_eq!(period.get_reset_date(), Some(fixing_date));
         assert_eq!(caplet.final_fixing_date().expect("expiry"), fixing_date);
         let series = ScalarTimeSeries::new(
             "FIXING:USD-SOFR-3M",
@@ -611,8 +619,7 @@ mod tests {
     fn overnight_accrual_end_adjusts_before_payment_delay() {
         let as_of = date!(2024 - 12 - 02);
         let market = market(as_of);
-        let mut caplet = compounded_sofr_caplet();
-        caplet.maturity = date!(2025 - 07 - 04);
+        let mut caplet = compounded_sofr_caplet_ending(date!(2025 - 07 - 04));
         caplet
             .overnight_coupon
             .as_mut()
@@ -623,9 +630,9 @@ mod tests {
         let resolved = resolve_optioned_caplet_inputs(&caplet, &period, &market, as_of)
             .expect("resolved inputs");
 
-        assert_eq!(period.accrual_end, date!(2025 - 07 - 07));
+        assert_eq!(period.get_accrual_end(), date!(2025 - 07 - 07));
         // January 2 to July 7 spans 186 ACT/360 days.
-        assert_eq!(period.accrual_year_fraction, 0.516_666_666_666_666_7);
+        assert_eq!(period.get_accrual_year_fraction(), 0.516_666_666_666_666_7);
         assert_eq!(
             resolved
                 .coupon

@@ -5,7 +5,7 @@
 
 use super::fixtures::*;
 use finstack_quant_cashflows::builder::ScheduleParams;
-use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec, RollRule};
+use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -104,8 +104,12 @@ fn convertible_frp_matches_european_closed_form() {
     ] {
         for (recovery, expected) in [0.0, 0.4, 1.0].into_iter().zip(prices) {
             let mut bond = credit_bond(recovery);
-            bond.cashflow_spec =
-                finstack_quant_valuations_fixed_income::bond::CashflowSpec::default();
+            bond.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::fixed(
+                0.0,
+                finstack_quant_core::dates::Tenor::semi_annual(),
+                finstack_quant_core::dates::DayCount::Thirty360,
+            )
+            .expect("valid zero coupon");
             bond.conversion.policy = ConversionPolicy::Window {
                 start: bond.maturity,
                 end: bond.maturity,
@@ -143,17 +147,17 @@ fn deep_otm_convertible(steps: usize) -> ConvertibleBond {
         finstack_quant_valuations_fixed_income::bond::CashflowSpec::Fixed(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: rust_decimal::Decimal::new(5, 2),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::Following,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::ShortFront,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: true,
-                roll_rule: RollRule::None,
-            },
+            })
+            .expect("valid schedule conventions"),
         });
     with_tree_steps(&bond, steps)
 }
@@ -222,7 +226,12 @@ fn convertible_jump_to_default_is_recovery_of_face_less_value() {
     use finstack_quant_valuations_fixed_income::ConversionPolicy;
 
     let mut bond = credit_bond(0.4);
-    bond.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::default();
+    bond.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::fixed(
+        0.0,
+        finstack_quant_core::dates::Tenor::semi_annual(),
+        finstack_quant_core::dates::DayCount::Thirty360,
+    )
+    .expect("valid zero coupon");
     bond.conversion.policy = ConversionPolicy::Window {
         start: bond.maturity,
         end: bond.maturity,

@@ -835,9 +835,12 @@
           "type": "number"
         },
         "wal": {
-          "description": "Weighted-average life in years.",
+          "description": "ACT/365F years to payment weighted by retired par, absent without qualifying repayments.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "writedown": {
           "description": "Total principal writedown, in units of [`ScenarioTable::currency`].",
@@ -850,7 +853,6 @@
         "cdr",
         "severity",
         "price",
-        "wal",
         "writedown"
       ],
       "type": "object"

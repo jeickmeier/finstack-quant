@@ -616,8 +616,8 @@ fn fixing_publication_moves_the_surprise_to_rates_at_the_closing_cutoff() {
             .get_meta()
             .projected_fixings
             .iter()
-            .find(|quote| quote.date == reset)
-            .and_then(|quote| quote.value)
+            .find(|quote| quote.date() == reset)
+            .map(|quote| quote.value())
             .unwrap();
         let preloaded = with_observation(0.075);
         let published = preloaded

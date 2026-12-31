@@ -89,8 +89,7 @@ impl RevolvingCreditFees {
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] when any fee input
-    /// is not finite (previously non-finite inputs silently produced a zero
-    /// fee in release builds, masking data-quality errors).
+    /// is not finite or a positive tier quote cannot be represented in Decimal.
     pub fn flat(
         commitment_fee_bp: f64,
         usage_fee_bp: f64,
@@ -107,21 +106,21 @@ impl RevolvingCreditFees {
                 )));
             }
         }
-        let make_tier = |bp: f64| -> Vec<FeeTier> {
+        let make_tier = |bp: f64| -> finstack_quant_core::Result<Vec<FeeTier>> {
             if bp > 0.0 {
-                vec![FeeTier {
+                Ok(vec![FeeTier {
                     threshold: Decimal::ZERO,
-                    bp: finstack_quant_core::decimal::f64_to_decimal(bp).unwrap_or(Decimal::ZERO),
-                }]
+                    bp: finstack_quant_core::decimal::f64_to_decimal(bp)?,
+                }])
             } else {
-                Vec::new()
+                Ok(Vec::new())
             }
         };
 
         Ok(Self {
             upfront_fee: None,
-            commitment_fee_tiers: make_tier(commitment_fee_bp),
-            usage_fee_tiers: make_tier(usage_fee_bp),
+            commitment_fee_tiers: make_tier(commitment_fee_bp)?,
+            usage_fee_tiers: make_tier(usage_fee_bp)?,
             facility_fee_bp,
             steps: Vec::new(),
         })
@@ -286,9 +285,28 @@ fn tier_bp(tiers: &[FeeTier], utilization: f64, label: &str) -> finstack_quant_c
             "RevolvingCredit {label} fee: utilization must be finite, got {utilization}"
         ))
     })?;
-    evaluate_fee_tiers(tiers, util)?.to_f64().ok_or_else(|| {
+    // The facility charges no base fee before its first tier.
+    let Some(bp) = evaluate_fee_tiers(tiers, util)? else {
+        return Ok(0.0);
+    };
+    bp.to_f64().ok_or_else(|| {
         finstack_quant_core::Error::Validation(format!(
             "RevolvingCredit {label} fee tier rate is not representable as f64"
         ))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flat_quotes_preserve_conversion_errors_and_missing_tiers_are_free() {
+        assert!(RevolvingCreditFees::flat(1e100, 0.0, 0.0).is_err());
+        assert!(RevolvingCreditFees::flat(0.0, 1e-40, 0.0).is_err());
+        let fees = RevolvingCreditFees::flat(0.0, 25.125, 0.0).unwrap();
+        assert_eq!(fees.commitment_fee_bp(0.5).unwrap(), 0.0);
+        assert_eq!(fees.usage_fee_bp(0.5).unwrap(), 25.125);
+        assert!(fees.commitment_fee_bp(1.01).is_err());
+    }
 }

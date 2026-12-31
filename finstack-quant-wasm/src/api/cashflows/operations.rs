@@ -38,14 +38,14 @@ pub fn monthly_to_annual(
 /// Convert an ABS speed to the single-month mortality for a seasoning month.
 ///
 /// Mirrors Rust `abs_to_smm`: the ABS convention (auto-loan and consumer
-/// ABS) prepays a constant share of the *original* balance each month, so
-/// `SMM_t = speed / (1 − speed · (t − 1))`. Month 0 is treated as month 1;
-/// once the original balance is exhausted the result is capped at 1.0.
+/// ABS) prepays a constant share of the original loan count each month, so
+/// `SMM_t = speed / (1 − speed · (t − 1))`. From the first month that
+/// depletes the benchmark loan count, SMM remains at one.
 ///
-/// @param speed - Monthly prepayment as a decimal fraction of the original balance (`0.015` = 1.5% ABS), in `[0, 1]`.
-/// @param month - Seasoning month counted from origination (non-negative integer).
+/// @param speed - Monthly prepayment as a decimal fraction of the original loan count (`0.015` = 1.5% ABS), in `[0, 1]`.
+/// @param month - Applied loan month from origination (positive 32-bit unsigned integer).
 /// @returns Single-month mortality as a decimal in `[0, 1]`.
-/// @throws If `speed` is non-finite or outside `[0, 1]` (kind `validation`), or `month` is not a non-negative integer (kind `invalid_type`).
+/// @throws If the month is zero or speed is non-finite or outside `[0, 1]` (kind `validation`), or `month` is not a non-negative integer (kind `invalid_type`).
 #[wasm_bindgen(js_name = absToSmm)]
 pub fn abs_to_smm(
     #[wasm_bindgen(unchecked_param_type = "number")] speed: JsValue,

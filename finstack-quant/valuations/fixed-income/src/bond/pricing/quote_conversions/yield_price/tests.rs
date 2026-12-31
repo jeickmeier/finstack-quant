@@ -6,7 +6,7 @@ use crate::bond::pricing::ytm_solver::{YtmPricingSpec, solve_bond_ytm};
 use crate::bond::{
     Bond, CallPut, CallPutSchedule, MakeWholeSpec, ProtectionWindow, ReturnFloorSpec,
 };
-use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DayCount;
@@ -31,11 +31,15 @@ fn icma_ytm_is_invariant_to_weekend_payment_roll() {
     )
     .unwrap();
     if let crate::bond::CashflowSpec::Fixed(spec) = &mut rolled.cashflow_spec {
-        spec.schedule.day_count = DayCount::ActActIsma;
+        spec.schedule
+            .update(|input| input.day_count = DayCount::ActActIsma)
+            .expect("valid schedule update");
     }
     let mut unadjusted = rolled.clone();
     if let crate::bond::CashflowSpec::Fixed(spec) = &mut unadjusted.cashflow_spec {
-        spec.schedule.business_day_convention = BusinessDayConvention::Unadjusted;
+        spec.schedule
+            .update(|input| input.business_day_convention = BusinessDayConvention::Unadjusted)
+            .expect("valid schedule update");
     }
     let market = MarketContext::new();
     let rolled_flows = rolled.pricing_dated_cashflows(&market, as_of).unwrap();
@@ -83,7 +87,10 @@ fn street_slots_preserve_payment_order_and_duplicate_cash_at_one_maturity() {
         bond.cashflow_spec =
             CashflowSpec::fixed(0.05, Tenor::monthly(), DayCount::Thirty360).unwrap();
         if let CashflowSpec::Fixed(fixed) = &mut bond.cashflow_spec {
-            fixed.schedule.business_day_convention = BusinessDayConvention::Unadjusted;
+            fixed
+                .schedule
+                .update(|input| input.business_day_convention = BusinessDayConvention::Unadjusted)
+                .expect("valid schedule update");
         }
         let mut flows: Vec<_> = (0..=months)
             .map(|slot| (issue.add_months(slot).unwrap(), cash))
@@ -386,7 +393,12 @@ fn make_whole_redemption_uses_reference_value_above_fixed_floor() {
     let schedule = bond
         .full_cashflow_schedule(&market, as_of)
         .expect("cashflow schedule");
-    let basis = RedemptionBasis::new(&schedule, &bond.accrual_config()).expect("redemption basis");
+    let basis = RedemptionBasis::new(
+        &schedule,
+        bond.notional.currency(),
+        &bond.first_ex_dates(&schedule).expect("entitlement"),
+    )
+    .expect("redemption basis");
     let candidate = enumerate_exit_paths(&bond, &flows, as_of)
         .into_iter()
         .find(|candidate| candidate.date == exercise_date)
@@ -724,22 +736,27 @@ fn terminal_exercise_replaces_contractual_redemption() {
                     .expect("valid cashflow")
             },
         ],
-        Notional::par(100.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act365F,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: issue,
+            balance: finstack_quant_core::money::Money::new(100.0, Currency::USD)
+                .expect("valid notional fixture"),
+            through_date: maturity,
+        }),
         CashFlowMeta {
             issue_date: Some(issue),
             maturity: Some(maturity),
-            ..CashFlowMeta::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("valid schedule fixture");
 
-    let (principal, replaced) = RedemptionBasis::new(
-        &schedule,
-        &finstack_quant_cashflows::accrual::AccrualConfig::default(),
-    )
-    .expect("redemption basis")
-    .exercise_principal_and_replaced_redemption(maturity, maturity);
+    let (principal, replaced) =
+        RedemptionBasis::new(&schedule, finstack_quant_core::currency::Currency::USD, &[])
+            .expect("redemption basis")
+            .exercise_principal_and_replaced_redemption(maturity, maturity)
+            .expect("covered maturity");
     assert_eq!(principal, 100.0);
     assert_eq!(replaced, 100.0);
 }

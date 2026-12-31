@@ -90,7 +90,9 @@ fn create_test_tranches() -> TrancheStructure {
         10.0,
         TrancheSeniority::Equity,
         Money::new(15_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.15 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(15, 2),
+        },
         maturity_date(),
     )
     .expect("equity tranche");
@@ -101,7 +103,9 @@ fn create_test_tranches() -> TrancheStructure {
         25.0,
         TrancheSeniority::Subordinated,
         Money::new(22_500_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.09 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(9, 2),
+        },
         maturity_date(),
     )
     .expect("subordinated tranche");
@@ -112,7 +116,9 @@ fn create_test_tranches() -> TrancheStructure {
         100.0,
         TrancheSeniority::Senior,
         Money::new(112_500_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.06 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
         maturity_date(),
     )
     .expect("senior tranche");
@@ -400,7 +406,9 @@ fn executor_allocates_floating_interest_on_the_shifted_path() {
         Money::new(100_000_000.0, Currency::USD).expect("valid money fixture"),
         RateSpec::Floating(finstack_quant_cashflows::builder::FloatingRateSpec {
             index_id: "SOFR-3M".into(),
-            forward_curve_id: finstack_quant_core::types::CurveId::new("SOFR-3M".to_string()),
+            forward_curve_id: Some(finstack_quant_core::types::CurveId::new(
+                "SOFR-3M".to_string(),
+            )),
             spread_bp: rust_decimal::Decimal::try_from(200.0).expect("valid"),
             gearing: rust_decimal::Decimal::ONE,
             gearing_includes_spread: true,
@@ -408,12 +416,10 @@ fn executor_allocates_floating_interest_on_the_shifted_path() {
             all_in_cap_bp: None,
             all_in_floor_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: finstack_quant_core::dates::Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         }),

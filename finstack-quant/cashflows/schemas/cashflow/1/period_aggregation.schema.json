@@ -810,10 +810,38 @@
         }
       ]
     },
+    "DateWire": {
+      "description": "A proleptic Gregorian calendar date in canonical YYYY-MM-DD or -YYYY-MM-DD\nform, including year 0000. Years range from -9999 to 9999. Runtime admission\nchecks the exact day of the month and leap years.",
+      "pattern": "^(?:[0-9]{4}|-(?:[1-9][0-9]{3}|0[1-9][0-9]{2}|00[1-9][0-9]|000[1-9]))-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12][0-9]|3[01])$",
+      "type": "string"
+    },
     "DecimalWire": {
       "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
+    },
+    "FiscalConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for fiscal year periods.\n\nAlways holds a start month in `1..=12` and a start day in `1..=31`;\ndeserialization applies the same validation as [`FiscalConfig::new`].",
+      "properties": {
+        "start_day": {
+          "format": "uint8",
+          "maximum": 31,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "start_month": {
+          "format": "uint8",
+          "maximum": 12,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start_month",
+        "start_day"
+      ],
+      "type": "object"
     },
     "Money": {
       "additionalProperties": false,
@@ -833,38 +861,189 @@
         "currency"
       ],
       "type": "object"
+    },
+    "Period": {
+      "additionalProperties": false,
+      "description": "A concrete period with start/end dates and actual/forecast flag.",
+      "properties": {
+        "end": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Exclusive end date."
+        },
+        "id": {
+          "$ref": "#/$defs/PeriodId",
+          "description": "Identifier of this period."
+        },
+        "is_actual": {
+          "description": "True when this period is part of the \"actuals\" subset.",
+          "type": "boolean"
+        },
+        "start": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Inclusive start date."
+        }
+      },
+      "required": [
+        "id",
+        "start",
+        "end",
+        "is_actual"
+      ],
+      "type": "object"
+    },
+    "PeriodCalendar": {
+      "description": "Calendar context that bounds and steps period identifiers.\n\nAn unprefixed identifier belongs to `Gregorian`, an `FY` identifier to\n`Fiscal(config)`. A [`PeriodPlan`] retains its calendar once; operations\nthat resolve or step an identifier take this context explicitly (record\nCORE-CONVENTIONS-014 #4).",
+      "oneOf": [
+        {
+          "const": "gregorian",
+          "description": "Gregorian years with ISO 8601 weeks.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Fiscal years opening on the configured month and day.",
+          "properties": {
+            "fiscal": {
+              "$ref": "#/$defs/FiscalConfig"
+            }
+          },
+          "required": [
+            "fiscal"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PeriodId": {
+      "description": "Identifier for a Gregorian period like `2025Q1` or a fiscal period like\n`FY2025W53`.",
+      "type": "string"
+    },
+    "PeriodPlan": {
+      "additionalProperties": false,
+      "description": "Builder/plan for a contiguous sequence of periods and their actual/forecast split.\n\nPeriods are returned in ascending order and are intended to form a contiguous\nrun of model periods. Each [`Period`] uses the crate-wide `[start, end)`\ninterval convention, so the `end` of one period naturally aligns with the\n`start` of the next.",
+      "properties": {
+        "calendar": {
+          "$ref": "#/$defs/PeriodCalendar",
+          "description": "Calendar context of every period in the plan, retained once."
+        },
+        "periods": {
+          "description": "Chronologically ordered reporting periods, with optional gaps.",
+          "items": {
+            "$ref": "#/$defs/Period"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "calendar",
+        "periods"
+      ],
+      "type": "object"
+    },
+    "PeriodTotal": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money"
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency"
+        },
+        "period": {
+          "$ref": "#/$defs/PeriodId"
+        }
+      },
+      "required": [
+        "period",
+        "currency",
+        "amount"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://finstack_quant.dev/schemas/cashflow/1/period_aggregation.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": {
-    "additionalProperties": {
-      "$ref": "#/$defs/Money"
-    },
-    "type": "object"
-  },
+  "additionalProperties": false,
   "description": "Currency-preserving cashflow totals by reporting period.",
   "examples": [
     {
-      "2025Q1": {
-        "USD": {
-          "amount": "-1000000",
-          "currency": "USD"
-        }
+      "plan": {
+        "calendar": "gregorian",
+        "periods": [
+          {
+            "end": "2025-04-01",
+            "id": "2025Q1",
+            "is_actual": false,
+            "start": "2025-01-01"
+          },
+          {
+            "end": "2025-07-01",
+            "id": "2025Q2",
+            "is_actual": false,
+            "start": "2025-04-01"
+          },
+          {
+            "end": "2025-10-01",
+            "id": "2025Q3",
+            "is_actual": false,
+            "start": "2025-07-01"
+          },
+          {
+            "end": "2026-01-01",
+            "id": "2025Q4",
+            "is_actual": false,
+            "start": "2025-10-01"
+          },
+          {
+            "end": "2026-04-01",
+            "id": "2026Q1",
+            "is_actual": false,
+            "start": "2026-01-01"
+          }
+        ]
       },
-      "2025Q3": {
-        "USD": {
-          "amount": "21250",
-          "currency": "USD"
+      "totals": [
+        {
+          "amount": {
+            "amount": "-1000000",
+            "currency": "USD"
+          },
+          "currency": "USD",
+          "period": "2025Q1"
+        },
+        {
+          "amount": {
+            "amount": "21250",
+            "currency": "USD"
+          },
+          "currency": "USD",
+          "period": "2025Q3"
+        },
+        {
+          "amount": {
+            "amount": "1021250",
+            "currency": "USD"
+          },
+          "currency": "USD",
+          "period": "2026Q1"
         }
-      },
-      "2026Q1": {
-        "USD": {
-          "amount": "1021250",
-          "currency": "USD"
-        }
-      }
+      ]
     }
+  ],
+  "properties": {
+    "plan": {
+      "$ref": "#/$defs/PeriodPlan"
+    },
+    "totals": {
+      "items": {
+        "$ref": "#/$defs/PeriodTotal"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "plan",
+    "totals"
   ],
   "title": "PeriodAggregation",
   "type": "object"

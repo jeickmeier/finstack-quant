@@ -95,7 +95,7 @@ def test_portfolio_sensitivity_refuses_partial_or_incompatible_buckets(value: po
 
 
 def test_cashflows_use_native_ladder_without_currency_pooling(book: portfolio.Portfolio) -> None:
-    flows = portfolio.aggregate_full_cashflows(book, _snapshot(_DAY, 0.04))
+    flows = portfolio.aggregate_full_cashflows(book, _snapshot(_DAY, 0.04), _DAY, True)
     dates, amounts = zip(*flows.net_in_currency_by_date("USD"), strict=True)
     ax = flows.plot("USD", ax=Figure().subplots())
     np.testing.assert_array_equal(ax.lines[-1].get_xdata(), np.asarray(dates, dtype="datetime64[D]"))

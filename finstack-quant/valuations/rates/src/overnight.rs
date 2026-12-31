@@ -214,6 +214,7 @@ pub(crate) fn project_arithmetic_overnight_rate(
         let derivative = weight * stochastic_exposure;
         parallel_forward_sensitivity += derivative;
         observation_exposures.push(OvernightObservationExposure {
+            projected: stochastic_exposure != 0.0,
             observation_start: observation_date,
             observation_end: step_end,
             projected_rate: rate,

@@ -216,12 +216,11 @@ impl TrsReturnModel for FiIndexReturnModel<'_> {
         // Year fraction computed using the schedule's day count convention
         // (same convention used for the financing leg accrual).
         let ctx = finstack_quant_core::dates::DayCountContext::default();
-        let dt = self
-            .trs
-            .schedule
-            .params
-            .day_count
-            .year_fraction(period_start, period_end, ctx)?;
+        let dt = self.trs.schedule.params.get_day_count().year_fraction(
+            period_start,
+            period_end,
+            ctx,
+        )?;
 
         // Multiplicative income return: e^{y * dt} - 1
         // This avoids the ~1bp/quarter linearization error of `y * dt`.

@@ -180,7 +180,7 @@ impl TrsReturnModel for EquityReturnModel<'_> {
         let completed = self.is_completed(period_end, t_end)?;
         let has_locked_start =
             completed || t_start < 0.0 || self.observed_period_start_level(period_start).is_some();
-        let dt = self.trs.schedule.params.day_count.year_fraction(
+        let dt = self.trs.schedule.params.get_day_count().year_fraction(
             period_start,
             period_end,
             finstack_quant_core::dates::DayCountContext::default(),

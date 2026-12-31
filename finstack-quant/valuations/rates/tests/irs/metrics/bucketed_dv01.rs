@@ -218,8 +218,8 @@ fn adjacent_projection_parallel_and_bucketed_coupon_controls() {
         serde_json::from_value(controls["swap"]["instrument"]["spec"].clone()).unwrap();
     let as_of = date!(2024 - 10 - 04);
     let markets = controls["markets"].as_object().unwrap();
-    let metrics = controls["base_metrics"].as_object().unwrap();
-    assert_eq!(markets.len(), 10);
+    let metrics = controls["flat_metrics"].as_object().unwrap();
+    assert_eq!(markets.len(), 13);
     assert_eq!(metrics.len(), 24);
     let market_for = |row: &serde_json::Value| {
         let discount = DiscountCurve::builder("USD-DISC")
@@ -250,6 +250,40 @@ fn adjacent_projection_parallel_and_bucketed_coupon_controls() {
     };
     for (id, row) in markets {
         let market = market_for(row);
+        if let Some(raw) = row["unadmitted_rate"].as_f64() {
+            // CASHFLOWS-006 rejects an unrepresentable contractual quote.
+            // Requesting risk must preserve the same admission decision.
+            let rate = market
+                .get_forward("USD-TERM")
+                .unwrap()
+                .rate_between(0.25, 0.5, 0.25)
+                .unwrap();
+            assert!((rate - raw).abs() < 2e-31, "{id}: {rate}");
+            let error = swap.cashflow_schedule(&market, as_of).unwrap_err();
+            assert!(
+                matches!(
+                    error,
+                    finstack_quant_core::Error::Input(
+                        finstack_quant_core::InputError::ConversionOverflow
+                    )
+                ),
+                "{id}: {error}"
+            );
+            for requested in [
+                vec![],
+                vec![MetricId::PvFloat],
+                vec![MetricId::PvFloat, MetricId::Dv01, MetricId::BucketedDv01],
+            ] {
+                let err = swap
+                    .price_with_metrics(&market, as_of, &requested, PricingOptions::default())
+                    .unwrap_err();
+                assert!(
+                    err.to_string().contains("Decimal conversion overflow"),
+                    "{id}: {err}"
+                );
+            }
+            continue;
+        }
         let schedule = swap.cashflow_schedule(&market, as_of).unwrap();
         let mut floating = schedule
             .get_flows()
@@ -263,14 +297,40 @@ fn adjacent_projection_parallel_and_bucketed_coupon_controls() {
                 < row["tolerance"].as_f64().unwrap(),
             "{id}: {flow:?}"
         );
-        let result = swap
+        let plain = swap
             .price_with_metrics(
                 &market,
                 as_of,
-                &[MetricId::PvFloat, MetricId::Dv01, MetricId::BucketedDv01],
+                &[MetricId::PvFloat],
                 PricingOptions::default(),
             )
             .unwrap();
+        assert!(
+            (plain.get_measures()["pv_float"] - row["pv_float"].as_f64().unwrap()).abs()
+                < row["tolerance"].as_f64().unwrap(),
+            "{id}"
+        );
+        assert!(
+            (plain.value.amount() - row["price"].as_f64().unwrap()).abs() < 2e-10,
+            "{id}"
+        );
+        let risk = swap.price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::PvFloat, MetricId::Dv01, MetricId::BucketedDv01],
+            PricingOptions::default(),
+        );
+        // Reversing a rounded factor shock leaves a residual outside the
+        // admitted Decimal domain. The unshocked price is still checked above.
+        if row["residual_rate"].is_number() {
+            let error = risk.unwrap_err();
+            assert!(
+                error.to_string().contains("Decimal conversion overflow"),
+                "{id}: {error}"
+            );
+            continue;
+        }
+        let result = risk.unwrap();
         let coupon = result.get_measures()["pv_float"];
         assert!(
             (coupon - row["pv_float"].as_f64().unwrap()).abs() < row["tolerance"].as_f64().unwrap(),
@@ -280,7 +340,7 @@ fn adjacent_projection_parallel_and_bucketed_coupon_controls() {
             (result.value.amount() - row["price"].as_f64().unwrap()).abs() < 2e-10,
             "{id}"
         );
-        if id == "base" {
+        if id == "flat" {
             for (key, expected) in metrics {
                 let value = result.get_measures()[key.as_str()];
                 let target = expected.as_f64().unwrap();
@@ -299,6 +359,7 @@ fn adjacent_projection_parallel_and_bucketed_coupon_controls() {
     // Independently exercise Core's continuous bump operations through
     // the ordinary floating-leg price. The analytic DV01 is checked above.
     let base = market_for(&markets["base"]);
+    let flat = market_for(&markets["flat"]);
     let disc = |spec| MarketDataTarget::DiscountCurve("USD-DISC".into()).into_bump(spec);
     let fwd = |spec| MarketDataTarget::ForwardCurve("USD-TERM".into()).into_bump(spec);
     for (direction, bp) in [("up", 1.0), ("down", -1.0)] {
@@ -312,21 +373,45 @@ fn adjacent_projection_parallel_and_bucketed_coupon_controls() {
             ("discount_6m", vec![disc(six)]),
         ] {
             let id = format!("{scope}_{direction}");
-            let market = base.bump(bumps).unwrap();
-            let result = swap
-                .price_with_metrics(
-                    &market,
-                    as_of,
-                    &[MetricId::PvFloat],
-                    PricingOptions::default(),
-                )
-                .unwrap();
-            let coupon = result.get_measures()["pv_float"];
-            let target = markets[&id]["continuous_float"].as_f64().unwrap();
-            // Each shocked factor rounds before division, costing up to
-            // a few binary64 units at a notional of USD 10 million.
-            let limit = if scope == "discount_6m" { 2e-23 } else { 6e-9 };
-            assert!((coupon - target).abs() < limit, "{id}: {coupon}");
+            for (source, reference, rejected) in [
+                (
+                    &base,
+                    &markets[&id]["continuous_float"],
+                    markets[&id]["unadmitted_rate"].is_number(),
+                ),
+                (&flat, &controls["flat_shock_pv_float"][&id], false),
+            ] {
+                let market = source.bump(bumps.clone()).unwrap();
+                if rejected {
+                    let error = swap
+                        .price_with_metrics(
+                            &market,
+                            as_of,
+                            &[MetricId::PvFloat],
+                            PricingOptions::default(),
+                        )
+                        .unwrap_err();
+                    assert!(
+                        error.to_string().contains("Decimal conversion overflow"),
+                        "{id}: {error}"
+                    );
+                    continue;
+                }
+                let result = swap
+                    .price_with_metrics(
+                        &market,
+                        as_of,
+                        &[MetricId::PvFloat],
+                        PricingOptions::default(),
+                    )
+                    .unwrap();
+                let coupon = result.get_measures()["pv_float"];
+                let target = reference.as_f64().unwrap();
+                // Each shocked factor rounds before division, costing up to
+                // a few binary64 units at a notional of USD 10 million.
+                let limit = if scope == "discount_6m" { 2e-23 } else { 6e-9 };
+                assert!((coupon - target).abs() < limit, "{id}: {coupon}");
+            }
         }
     }
 }

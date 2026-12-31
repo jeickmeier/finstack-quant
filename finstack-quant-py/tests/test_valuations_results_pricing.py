@@ -68,8 +68,8 @@ def _bond() -> Bond:
 
 
 def _swap() -> InterestRateSwap:
-    # Spot-starting 5y pay-fixed USD swap; the forward leg starts at as_of so
-    # no historical fixing is required.
+    # Spot-starting 5y pay-fixed USD swap. The term leg keeps unadjusted
+    # accrual dates and observes the benchmark on its publication calendar.
     start = datetime.date(2024, 1, 17)
     end = datetime.date(2029, 1, 17)
     fixed = FixedLegSpec(

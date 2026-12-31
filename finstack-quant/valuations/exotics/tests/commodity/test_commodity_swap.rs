@@ -17,7 +17,7 @@ use time::Month;
 /// flows share each period's payment date).
 fn payment_dates(swap: &CommoditySwap, market: &MarketContext, as_of: Date) -> Vec<Date> {
     let mut dates: Vec<Date> = swap
-        .dated_cashflows(market, as_of)
+        .get_settlements(market, as_of, as_of, true)
         .expect("dated cashflows")
         .into_iter()
         .map(|(date, _)| date)
@@ -230,7 +230,9 @@ fn test_commodity_swap_cashflow_npv_consistency() {
 
     // Weekday averages from the stated linear NG curve, including the last
     // observation on June 30. Offline Hagan-West discounting gives the USD PV.
-    let cashflows = swap.dated_cashflows(&market, as_of).expect("cashflows");
+    let cashflows = swap
+        .get_settlements(&market, as_of, as_of, true)
+        .expect("cashflows");
     let expected = [
         (time::macros::date!(2025 - 02 - 01), 35_084.097_677_188_8),
         (time::macros::date!(2025 - 03 - 01), 35_249.315_068_493_15),

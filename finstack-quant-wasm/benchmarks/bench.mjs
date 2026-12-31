@@ -568,7 +568,14 @@ async function main() {
           'portfolio',
           'aggregateFullCashflows (2 deposits)',
           200,
-          () => w.aggregateFullCashflows(portfolioBook, portfolioMarket, false),
+          () =>
+            w.aggregateFullCashflows(
+              portfolioBook,
+              portfolioMarket,
+              PORTFOLIO_SPEC.as_of,
+              true,
+              false
+            ),
           assertPortfolioCashflows
         );
       } finally {

@@ -844,7 +844,7 @@ fn test_basis_swap_cashflow_provider_emits_signed_leg_flows() {
         .expect("should succeed");
 
     let flows = swap
-        .dated_cashflows(&context, base_date)
+        .get_settlements(&context, base_date, base_date, true)
         .expect("basis swap contractual schedule should build");
 
     assert!(!flows.is_empty(), "basis swap should emit coupon cashflows");
@@ -1033,7 +1033,7 @@ fn overnight_rfr_honors_distinct_fixing_calendar() {
             .get_meta()
             .projected_fixings
             .iter()
-            .any(|fixing| fixing.date == date(2025, 2, 17)),
+            .any(|fixing| fixing.date() == date(2025, 2, 17)),
         "the fixing calendar must supply the observation dates"
     );
 }

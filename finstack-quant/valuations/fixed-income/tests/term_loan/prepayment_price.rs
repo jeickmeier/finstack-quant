@@ -23,7 +23,9 @@ fn loan(calls: &[(Date, f64, LoanCallType)]) -> TermLoan {
         Money::from((10_000_000_i64, finstack_quant_core::currency::Currency::USD));
     loan.issue_date = ISSUE;
     loan.maturity = date!(2028 - 01 - 01);
-    loan.rate = RateSpec::Fixed { rate: 0.08 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(8, 2),
+    };
     loan.frequency = Tenor::annual();
     loan.day_count = DayCount::Thirty360;
     loan.business_day_convention = BusinessDayConvention::Unadjusted;

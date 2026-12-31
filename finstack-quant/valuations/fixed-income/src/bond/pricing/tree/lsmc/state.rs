@@ -4,9 +4,11 @@ use super::engine::*;
 use super::policy::*;
 use crate::bond::{Bond, CallPut, ReturnFloorKind};
 use crate::rates_credit::continuous_frp_weight;
-use finstack_quant_cashflows::builder::{CompiledFloatingCoupon, FloatingCouponReplayState};
+use finstack_quant_cashflows::builder::{
+    CompiledFloatingCoupon, FloatingCouponReplayState, TermObservation,
+};
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{Error, Result, money::Money};
 use finstack_quant_models::trees::tree_framework::LatticeSpread;
 use finstack_quant_models::trees::two_factor_rates_credit::{
     BandTable, RatesCreditPathCheckpoint, RatesCreditPathState, RatesCreditTree,
@@ -23,7 +25,7 @@ pub(super) struct CashEvent {
 
 #[derive(Clone, Copy)]
 pub(super) struct BalanceEvent {
-    pub(super) delta: f64,
+    pub(super) delta: Money,
 }
 
 #[derive(Clone)]
@@ -106,8 +108,8 @@ pub(super) struct FloatingCoupon {
     pub(super) capitalizes: bool,
     pub(super) compiled: CompiledFloatingCoupon,
     pub(super) rate_model: FloatingRateModel,
-    pub(super) initial_notional: Option<f64>,
-    pub(super) initial_term_rate: Option<f64>,
+    pub(super) initial_notional: Option<Money>,
+    pub(super) initial_term_rate: Option<TermObservation>,
 }
 
 #[derive(Clone)]
@@ -189,6 +191,7 @@ impl ObservedRateSource {
 #[derive(Clone)]
 pub(super) struct OvernightCoupon {
     pub(super) sources: BTreeMap<Date, ObservedRateSource>,
+    pub(super) projected: std::collections::BTreeSet<Date>,
     pub(super) max_history_steps: usize,
 }
 
@@ -250,7 +253,7 @@ pub(super) struct ReplayTemplate {
     pub(super) static_redemption_pik: f64,
     pub(super) exercise: Vec<Vec<ExerciseDate>>,
     pub(super) decision_steps: Vec<usize>,
-    pub(super) initial_outstanding: f64,
+    pub(super) initial_outstanding: Money,
     pub(super) redemption_step: Option<usize>,
     pub(super) call_friction_cents: f64,
     pub(super) recovery_rate: f64,
@@ -262,23 +265,6 @@ pub(super) struct ReplayTemplate {
     pub(super) max_rate_history_steps: usize,
 }
 
-#[derive(Default)]
-pub(super) struct FloatingBuild {
-    pub(super) nominal_dates: Vec<Date>,
-    pub(super) day_count_context: Option<DayCountContext<'static>>,
-    pub(super) reset: Option<Date>,
-    pub(super) start: Option<Date>,
-    pub(super) end: Option<Date>,
-    pub(super) payment: Option<Date>,
-    pub(super) day_count: Option<finstack_quant_core::dates::DayCount>,
-    pub(super) accrual: f64,
-    pub(super) base_index_rate: Option<f64>,
-    /// The group holds the coupon's unsettled cash row.
-    pub(super) has_cash: bool,
-    /// The group holds the coupon's uncapitalized PIK row.
-    pub(super) has_pik: bool,
-}
-
 #[derive(Clone)]
 pub(super) struct LiveFloatingCheckpoint {
     pub(super) coupon_id: usize,
@@ -287,7 +273,7 @@ pub(super) struct LiveFloatingCheckpoint {
 
 #[derive(Clone)]
 pub(super) struct ProductCheckpoint {
-    pub(super) outstanding: f64,
+    pub(super) outstanding: Money,
     pub(super) cumulative_distribution_cash: f64,
     pub(super) cumulative_distribution_target_pv: f64,
     pub(super) live_floating: SmallVec<[LiveFloatingCheckpoint; 1]>,
@@ -308,7 +294,7 @@ pub(super) struct BlockPathRecord {
 #[derive(Clone)]
 pub(super) struct ReplayCursor {
     pub(super) floating_cash: Option<Vec<f64>>,
-    pub(super) outstanding: f64,
+    pub(super) outstanding: Money,
     pub(super) cumulative_distribution_cash: f64,
     pub(super) cumulative_distribution_target_pv: f64,
     pub(super) floating: Vec<FloatingCouponReplayState>,

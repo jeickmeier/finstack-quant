@@ -78,7 +78,9 @@ fn revolving_credit_json(with_credit: bool) -> String {
     use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 
     let mut facility = RevolvingCredit::example().expect("facility");
-    facility.rate = RateSpec::Fixed { rate: 0.05 };
+    facility.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(5, 2),
+    };
     if with_credit {
         facility.credit_curve_id = Some("USD-HZ".into());
         facility.recovery_rate = 0.4;
@@ -703,11 +705,18 @@ fn return_floor_bond_instrument_json(return_floor: serde_json::Value) -> String 
         "maturity": "2029-01-01",
         "cashflow_spec": {
             "fixed": {
+                "coupon_type": "cash",
                 "rate": "0.10",
-                "frequency": { "count": 12, "unit": "months" },
-                "day_count": "30_360",
-                "business_day_convention": "following",
-                "calendar_id": "weekends_only"
+                "schedule": {
+                    "frequency": { "count": 12, "unit": "months" },
+                    "day_count": "30_360",
+                    "business_day_convention": "following",
+                    "calendar_id": "weekends_only",
+                    "stub": "none",
+                    "grid": "natural",
+                    "payment_lag_days": 0,
+                    "adjust_accrual_dates": false
+                }
             }
         },
         "quote_compounding": {"periodic": 1},

@@ -3,8 +3,9 @@
 use super::BondFuture;
 use crate::bond::Bond;
 use crate::bond::pricing::quote_conversions::settlement_dirty_from_quote_overrides;
-use crate::bond::pricing::settlement::{QuoteDateContext, model_dirty_at_quote_date};
-use finstack_quant_cashflows::accrual::accrued_interest_amount;
+use crate::bond::pricing::settlement::{
+    QuoteDateContext, model_dirty_at_quote_date, settlement_accrual,
+};
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
@@ -269,8 +270,13 @@ impl HeldBond {
         let schedule = bond.full_cashflow_schedule(market, as_of)?;
         let quote = QuoteDateContext::from_schedule(bond, &schedule, as_of)?;
         let settlement = quote.quote_date;
-        let accrued_at_delivery =
-            accrued_interest_amount(&schedule, delivery, &bond.accrual_config())?.amount();
+        let accrued_at_delivery = settlement_accrual(
+            &schedule,
+            delivery,
+            bond.notional.currency(),
+            &bond.first_ex_dates(&schedule)?,
+        )?
+        .amount();
         let cached_bond = bond
             .custom_cashflows
             .is_none()
@@ -303,7 +309,7 @@ impl HeldBond {
         };
         Ok(Self {
             settlement,
-            clean: (dirty - quote.accrued_at_quote_date) * per_100,
+            clean: (dirty - quote.accrued_at_quote_date()?) * per_100,
             dirty: dirty * per_100,
             accrued_at_delivery: accrued_at_delivery * per_100,
             receipts: flows

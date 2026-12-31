@@ -92,7 +92,7 @@ def _tranches() -> TrancheStructure:
         .detach_pct(100.0)
         .seniority("senior")
         .balance(Money(72_000_000.0, USD))
-        .coupon({"fixed": {"rate": 0.05}})
+        .coupon({"fixed": {"rate": "0.05"}})
         .maturity(dt.date(2031, 1, 15))
         .build()
     )
@@ -104,13 +104,15 @@ CASES: dict[str, Any] = {
         index_id="USD-SOFR-3M",
         forward_curve_id="USD-SOFR-3M",
         spread_bp=Decimal("200"),
-        reset_frequency=Tenor.parse("3M"),
+        gearing="1",
+        gearing_includes_spread=True,
+        reset_lag_days=2,
+        compounding="simple",
     ),
     "FloatingRateSpec.full": lambda: FloatingRateSpec(
         index_id="USD-SOFR",
         forward_curve_id="USD-SOFR",
         spread_bp="12.5",
-        reset_frequency=Tenor.parse("1M"),
         gearing=Decimal("1.5"),
         gearing_includes_spread=False,
         index_floor_bp="0",
@@ -118,13 +120,15 @@ CASES: dict[str, Any] = {
         all_in_cap_bp="900",
         index_cap_bp="800",
         overnight_index_constraints=OvernightIndexConstraintApplication.PERIOD,
-        index_tenor=Tenor.parse("3M"),
         reset_lag_days=0,
         fixing_calendar_id="weekends_only",
         compounding=FloatingLegCompounding.compounded_in_arrears(2),
         overnight_basis=DayCount.ACT_360,
     ),
     "ScheduleParams.min": lambda: ScheduleParams(
+        stub="short_front",
+        grid="natural",
+        adjust_accrual_dates=False,
         frequency=Tenor.parse("3M"),
         day_count=DayCount.ACT_360,
         calendar_id="weekends_only",
@@ -136,10 +140,9 @@ CASES: dict[str, Any] = {
         calendar_id="usny",
         business_day_convention="following",
         stub=StubKind.SHORT_BACK,
-        end_of_month=True,
+        grid="quarterly_imm",
         payment_lag_days=2,
         adjust_accrual_dates=True,
-        roll_rule="imm",
     ),
     "FeeSpec.periodic_bp.min": lambda: FeeSpec.periodic_bp(
         base=FeeBase.DRAWN,
@@ -148,6 +151,8 @@ CASES: dict[str, Any] = {
         day_count=DayCount.ACT_360,
         calendar_id="weekends_only",
         business_day_convention="modified_following",
+        stub="short_front",
+        accrual_basis="opening",
     ),
     "FeeSpec.periodic_bp.full": lambda: FeeSpec.periodic_bp(
         base=FeeBase.undrawn(commitment=Money(10_000_000.0, USD)),
@@ -157,7 +162,7 @@ CASES: dict[str, Any] = {
         calendar_id="usny",
         business_day_convention="following",
         stub=StubKind.LONG_FRONT,
-        accrual_basis=FeeAccrualBasis.TIME_WEIGHTED_AVERAGE,
+        accrual_basis=FeeAccrualBasis.INTEGRATED,
     ),
     "SaCcrTrade.linear": lambda: SaCcrTrade(
         trade_id="IRS-1",
@@ -582,6 +587,9 @@ def test_positional_fields_are_rejected(build: Any) -> None:
     "build",
     [
         lambda: ScheduleParams(
+            stub="short_front",
+            grid="natural",
+            adjust_accrual_dates=False,
             frequency=Tenor.parse("3M"),
             day_count=DayCount.ACT_360,
             calendar_id="x",

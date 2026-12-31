@@ -4,7 +4,7 @@
 //! Every test asserts the economically correct behaviour the audit expected.
 //! Fixture conventions: flat 5% continuously
 //! compounded USD-OIS curve, `with_calendar_id("nyse")`, fees `None`,
-//! `constant_cpr(0)`, `constant_cdr(0)`, `RecoveryModelSpec::with_lag(0.40, 0).unwrap()`
+//! `constant_cpr(0)`, `constant_cdr(0)`, `RecoveryModelSpec::constant(0.40, 0).unwrap()`
 //! unless a test says otherwise.
 
 use finstack_quant_cashflows::builder::RateSpec;
@@ -60,7 +60,9 @@ fn tranche(
         detachment,
         seniority,
         usd(balance),
-        RateSpec::Fixed { rate: coupon },
+        RateSpec::Fixed {
+            rate: finstack_quant_core::decimal::f64_to_decimal(coupon).expect("exact fixture rate"),
+        },
         maturity,
     )
     .expect("tranche")
@@ -71,7 +73,7 @@ fn quiet(mut deal: StructuredCredit, cpr: f64) -> StructuredCredit {
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
     deal.with_calendar_id("nyse")
 }
 
@@ -758,7 +760,7 @@ fn card_accumulation_uses_a_fixed_investor_allocation() {
         .expect("valid structured-credit dates"),
         0.0,
     );
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.0, 0).expect("valid model");
     deal.credit_model.card = Some(CardPortfolioSpec::new(0.15, 0.18, 0.0));
     deal.waterfall_rules = Some(WaterfallRules {
         controlled_accumulation: Some(ControlledAccumulationSpec {
@@ -841,6 +843,7 @@ fn cumulative_loss_curve_is_based_on_the_original_pool_balance() {
         .expect("valid structured-credit dates"),
         0.0,
     );
+    deal.pool.original_balance = Some(usd(20_000_000.0));
     // Month-end cumulative net loss quotes in percent of original par.
     let curve = vec![
         0.08333333333333333,

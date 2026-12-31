@@ -69,7 +69,7 @@ fn distributions_accumulate_coupons_and_outstanding_is_constant_for_bullet() {
 
 #[test]
 fn seasoned_pik_and_amortization_follow_canonical_balance_path() {
-    use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+    use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
     use finstack_quant_core::cashflow::CashFlowParams;
 
     let issue = date!(2024 - 01 - 01);
@@ -122,18 +122,25 @@ fn seasoned_pik_and_amortization_follow_canonical_balance_path() {
                     .expect("valid cashflow")
             },
         ],
-        Notional::par(1_000.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act365F,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: issue,
+            balance: finstack_quant_core::money::Money::new(1_000.0, Currency::USD)
+                .expect("valid notional fixture"),
+            through_date: maturity,
+        }),
         CashFlowMeta {
             issue_date: Some(issue),
             maturity: Some(maturity),
-            ..CashFlowMeta::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("valid schedule fixture");
     let bond = Bond::from_cashflows(
         "SEASONED-PIK-AMORT",
         schedule,
+        finstack_quant_core::dates::DayCount::Act365F,
         finstack_quant_core::math::Compounding::SEMI_ANNUAL,
         "USD-OIS",
         None,
@@ -280,10 +287,11 @@ fn floor_is_exercisable_between_coupon_dates() {
         .unwrap();
     let accrued = finstack_quant_cashflows::accrual::AccrualIndex::build(
         &full_schedule,
-        &bond.accrual_config(),
+        bond.notional.currency(),
+        &bond.first_ex_dates(&full_schedule).expect("entitlement"),
     )
     .unwrap()
-    .accrued_at(between_coupon_date)
+    .get_accrued(between_coupon_date)
     .unwrap()
     .amount();
     // 65 days accrued on the 10% US 30/360 coupon.
@@ -317,10 +325,11 @@ fn between_coupon_xirr_floor_adds_accrued_exactly_once() {
         .unwrap();
     let accrued = finstack_quant_cashflows::accrual::AccrualIndex::build(
         &full_schedule,
-        &bond.accrual_config(),
+        bond.notional.currency(),
+        &bond.first_ex_dates(&full_schedule).expect("entitlement"),
     )
     .unwrap()
-    .accrued_at(exercise_date)
+    .get_accrued(exercise_date)
     .unwrap()
     .amount();
     // 76 days through March 31, US 30/360 accrued and ACT/365F XIRR.

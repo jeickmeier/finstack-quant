@@ -154,7 +154,7 @@ fn test_all_operation_types_serialize() {
         OperationSpec::StructuredCreditAssumptions {
             prepayment_spec: Some(PrepaymentModelSpec::constant_cpr(0.1).unwrap()),
             default_spec: Some(DefaultModelSpec::constant_cdr(0.05).unwrap()),
-            recovery_spec: Some(RecoveryModelSpec::with_lag(0.4, 6).unwrap()),
+            recovery_spec: Some(RecoveryModelSpec::constant(0.4, 6).unwrap()),
         },
         OperationSpec::HierarchyCurveParallelBp {
             curve_kind: CurveKind::Discount,

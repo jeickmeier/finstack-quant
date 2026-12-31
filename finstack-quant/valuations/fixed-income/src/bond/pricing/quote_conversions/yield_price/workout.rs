@@ -20,7 +20,7 @@ use finstack_quant_core::money::Money;
 /// and shared by every workout candidate.
 pub(crate) struct RedemptionBasis<'a> {
     schedule: &'a CashFlowSchedule,
-    outstanding_by_date: Vec<(Date, Money)>,
+
     accrual_index: AccrualIndex,
 }
 
@@ -30,16 +30,18 @@ impl<'a> RedemptionBasis<'a> {
     /// # Arguments
     ///
     /// * `schedule` - The bond's full cashflow schedule.
-    /// * `accrual_config` - First ex-dividend settlement rule
+    /// * `currency` - Expected native currency of the cash coupons.
+    /// * `first_ex_dates` - Inclusive settlement cutoffs in cash coupon order, or empty for cum.
     ///   applied to the original cash coupon at exercise dates.
     pub(crate) fn new(
         schedule: &'a CashFlowSchedule,
-        accrual_config: &finstack_quant_cashflows::accrual::AccrualConfig,
+        currency: finstack_quant_core::currency::Currency,
+        first_ex_dates: &[Option<Date>],
     ) -> finstack_quant_core::Result<Self> {
         Ok(Self {
             schedule,
-            outstanding_by_date: schedule.outstanding_by_date()?,
-            accrual_index: AccrualIndex::build(schedule, accrual_config)?,
+
+            accrual_index: AccrualIndex::build(schedule, currency, first_ex_dates)?,
         })
     }
 
@@ -55,13 +57,8 @@ impl<'a> RedemptionBasis<'a> {
         &self,
         exercise_date: Date,
         maturity: Date,
-    ) -> (f64, f64) {
-        let after_events = crate::balance_path::balance_on(
-            &self.outstanding_by_date,
-            exercise_date,
-            self.schedule.get_notional().initial,
-        )
-        .amount();
+    ) -> finstack_quant_core::Result<(f64, f64)> {
+        let after_events = self.schedule.outstanding_at_dates(&[exercise_date])?[0].amount();
         let (principal_redeemed, replaced_redemption) = if exercise_date == maturity {
             self.schedule
                 .get_flows()
@@ -85,16 +82,17 @@ impl<'a> RedemptionBasis<'a> {
         } else {
             (0.0, 0.0)
         };
-        (
+        Ok((
             (after_events + principal_redeemed).max(0.0),
             replaced_redemption,
-        )
+        ))
     }
 
     /// Principal the contractual final redemption repays, and its price as
     /// percent of the balance outstanding immediately before it.
-    fn maturity_redemption(&self, maturity: Date) -> ExitRedemption {
-        let (outstanding, _) = self.exercise_principal_and_replaced_redemption(maturity, maturity);
+    fn maturity_redemption(&self, maturity: Date) -> finstack_quant_core::Result<ExitRedemption> {
+        let (outstanding, _) =
+            self.exercise_principal_and_replaced_redemption(maturity, maturity)?;
         let clean_amount: f64 = self
             .schedule
             .get_flows()
@@ -106,14 +104,14 @@ impl<'a> RedemptionBasis<'a> {
             })
             .map(|flow| flow.get_amount().amount())
             .sum();
-        ExitRedemption {
+        Ok(ExitRedemption {
             clean_amount,
             price_pct: if outstanding > 0.0 {
                 clean_amount / outstanding * 100.0
             } else {
                 100.0
             },
-        }
+        })
     }
 }
 
@@ -139,8 +137,8 @@ fn exercise_redemption(
     candidate: &ExitCandidate,
 ) -> finstack_quant_core::Result<(ExitRedemption, f64)> {
     let (outstanding, replaced_redemption) =
-        basis.exercise_principal_and_replaced_redemption(candidate.date, bond.maturity);
-    let accrued = basis.accrual_index.accrued_at(candidate.date)?.amount();
+        basis.exercise_principal_and_replaced_redemption(candidate.date, bond.maturity)?;
+    let accrued = basis.accrual_index.get_accrued(candidate.date)?.amount();
     let floor_price = outstanding * candidate.price_pct_of_par / 100.0;
     let clean_redemption = if let Some(spec) = &candidate.make_whole {
         let reference_curve = curves.get_discount(&spec.reference_curve_id)?;
@@ -324,7 +322,11 @@ pub(crate) fn workout_cashflow_paths(
         make_whole: None,
     });
 
-    let basis = RedemptionBasis::new(schedule, &bond.accrual_config())?;
+    let basis = RedemptionBasis::new(
+        schedule,
+        bond.notional.currency(),
+        &bond.first_ex_dates(schedule)?,
+    )?;
     let mut paths = Vec::with_capacity(candidates.len());
     for candidate in candidates {
         let mut path: Vec<(Date, Money)> = path_flows
@@ -337,7 +339,7 @@ pub(crate) fn workout_cashflow_paths(
             .collect();
         let (redemption, exit_cash) = if candidate.kind == WorkoutExitKind::Maturity {
             // The contractual redemption is already in the truncated flows.
-            (basis.maturity_redemption(bond.maturity), 0.0)
+            (basis.maturity_redemption(bond.maturity)?, 0.0)
         } else if candidate.price_pct_of_par > 0.0 {
             exercise_redemption(bond, curves, path_flows, &basis, &candidate)?
         } else {

@@ -1,8 +1,8 @@
 # CASHFLOWS-010 — Mortality conversions and prepayment assumptions
 
 - Decision status: **Accepted — complete checked mortality and prepayment-assumption package, 2026-11-09**.
-- Implementation status: **Observed; reconciliation pending**, scoped to shared mortality conversions, prepayment assumptions and actual consumer/host handoffs.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded high-precision/exact examples and read-only primary-source/consumer reviews are reported below; they do not qualify a complete asset cashflow model.
+- Implementation status: **Implemented** for shared mortality, immutable prepayment assumptions, host APIs and model consumers.
+- Validation status: Independent boundary examples are encoded in Rust, Python and WASM tests. This record does not certify a complete asset model or report a test run.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice, scope and units
@@ -11,15 +11,13 @@ Annual conditional rates convert to monthly rates by survival equivalence. Prepa
 
 ## Accepted decision: checked monthly mortality, explicit model clocks and benchmark boundaries
 
-Accepted on **2026-11-09** after complete whole-record review. Runtime/caller/host
-reconciliation and independent complete-path qualification remain pending. These are binary64
+Accepted on **2026-11-09** after complete whole-record review. These are binary64
 model assumptions and scalar probabilities under accepted core numeric/model
 boundaries, not Money calculations or an asset ledger. Keep one canonical
 PrepaymentModelSpec and the existing checked scalar conversion/ABS interfaces.
 The primary [SIFMA-hosted chapter SF](https://www.sifma.org/wp-content/uploads/2017/08/chsf.pdf),
 sections B.2 and B.4, supplies benchmark definitions; the explicit API domain,
 tail, error and terminal-extension choices below remain library decisions.
-No runtime changes are authorized here.
 
 1. **Keep units and the twelve-step conversion meaning explicit.** Annual
    CPR/CDR and monthly SMM/MDR are conditional probabilities represented as
@@ -229,38 +227,38 @@ importing production functions, checked:
 These are bounded mathematical/semantic checks, not executed production
 state/host tests, calibration or complete contractual cashflow comparisons.
 
-## Observed algorithm inventory
+## Implementation and evidence
 
-| Kernel/model | Implemented formula and boundaries |
-|---|---|
-| Annual to monthly | `m=1-(1-a)^(1/12)`, implemented as `-expm1(ln(1-a)/12)`; exact zero returns positive zero. Require finite `a∈[0,1]`. Used for both CPR/SMM and CDR/MDR. |
-| Monthly to annual | `a=1-(1-m)^12`, implemented as `-expm1(12×ln1p(-m))`; exact zero returns positive zero. Require finite `m∈[0,1]`. |
-| Clamped conversion | Clamp annual input to `[0,1]`, then checked conversion; negative/positive infinity become zero/one, NaN remains NaN. This is an explicit permissive helper, not the default checked API. |
-| Constant CPR | Convert the supplied CPR each month. |
-| PSA | `CPR(m)=speed×0.06×min(m/30,1)`; month zero gives zero. Validate nonnegative finite multiplier and error if derived CPR exceeds one. Raw `psa_cpr` itself does not validate multiplier. |
-| CMBS lockout | SMM zero while `seasoning_months <= lockout_months`; convert post-lockout CPR afterward. The first active month is `lockout+1`. |
-| ABS | With `k=max(month,1)-1`, remaining original fraction `q=1-speed×k`; return one when `q <= speed×(1+1e-9)`, otherwise `clamp(speed/q,0,1)`. Speed zero returns zero. Month zero aliases month one. |
-| Vector | Read annual CPR from the selected monthly entry, then convert. Month zero and one both select entry zero; beyond the vector hold the final entry. Empty vector errors. |
+- [Credit rates](../../../../finstack-quant/cashflows/src/builder/credit_rates.rs) use checked log-survival conversion with explicit endpoints. A fused residual selects the exact side of the PSA cap and ABS depletion threshold for the supplied binary64 speed and integer month. Unit tests cover signed zero, positive underflow, near-one probabilities, a fixed monthly PSA ramp and the two boundary examples above.
+- [Prepayment assumptions](../../../../finstack-quant/cashflows/src/builder/specs/prepayment.rs) validate the entire curve at construction and restoration. Risk transformations inspect borrowed parameters and reconstruct checked models. The [vector lookup](../../../../finstack-quant/cashflows/src/builder/specs/vectors.rs) holds the final annual rate without a monthly rescan. Tests cover one-based queries, lockout endpoints, future invalid rates and rejection of retired wire fields.
+- [PAC/support](../../../../finstack-quant/valuations/structured-credit/src/cmo/pac_support.rs) uses the PSA model at opening loan age plus projection month with checked addition. [MBS](../../../../finstack-quant/valuations/fixed-income/src/mbs_passthrough/types.rs) selects the accrual end month and [structured credit](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/pool_flow_source.rs) aggregates monthly survival over the asset or pool period. [Factor-correlated prepayment](../../../../finstack-quant/models/src/credit/pool/prepayment/factor_correlated.rs) propagates model and conversion errors. These callers own their clocks, shocks and balance application.
+- [Python](../../../../finstack-quant-py/src/bindings/cashflows/builder/specs/prepayment.rs) and [WASM](../../../../finstack-quant-wasm/src/api/cashflows/specs.rs) expose `lockout`, annual CPR vectors and one-based `month`. [Python tests](../../../../finstack-quant-py/tests/test_cashflows_typed.py) and [WASM tests](../../../../finstack-quant-wasm/tests/facade/cashflows_parity.test.mjs) include the fixed PSA near-cap and ABS maximum-month cases and failure paths.
 
-The source comment identifies precision retention for small mortality rates as the rationale for `expm1`/`ln1p`. The annual-to-monthly implementation still forms `1-a` before `ln`; extremely tiny nonzero `a` can round away. No audited lower accuracy bound or new runtime experiment establishes the safe range.
+### Benchmark rates on the wire
 
-## Observed validation and selection
+The [host fixture](../../../../finstack-quant-wasm/tests/facade/parity/cashflows_parity.json)
+checks serialization at 150% PSA and 150% SDA. For these three low rates,
+§8 and [CASHFLOWS-011](11-default-and-recovery-assumptions.md) §7 apply the
+speed to the rational benchmark before division. Rounding the unscaled
+benchmark first had moved each annual input up one binary64 step.
 
-Callers explicitly choose an enum variant; there is no default prepayment model. Constructors only package inputs. `validate` checks constant/post-lockout CPR and every vector entry, then evaluates months one and thirty to cover the speed-curve range. `smm` validates the selected branch/value but does not always validate unused future entries; for example a lockout call can return zero without checking its invalid future CPR. Whole-spec validation is therefore a separate obligation.
+An independent calculation used Python Decimal at 180 digits with exact
+binary64 inputs restored after each rounding. With `R` denoting nearest
+binary64, ties to even, and `q` the scaled annual fraction, the wire column
+uses `a = R(q)` and `R(1 − exp(R(R(ln(1 − a)) / 12)))`. The last column
+rounds the survival identity `1 − (1 − q)^(1/12)` only once.
 
-The per-month vector helper rejects nonfinite/negative selected values and clamps index selection to its last entry. Model validation additionally constrains annual probability vectors to `[0,1]`.
+| Benchmark | Month | Annual fraction | Monthly decimal on wire | Monthly decimal rounded once |
+| --- | ---: | ---: | ---: | ---: |
+| PSA | 12 | 9/250 | 0.0030506692540423035 | 0.003050669254042304 |
+| SDA | 1 | 3/10000 | 0.000025003438158998322 | 0.000025003438158998326 |
+| SDA | 31 | 9/1000 | 0.0007531116566323611 | 0.0007531116566323611 |
 
-## Alternatives and evidence
+These values document host agreement for the stated inputs. The
+[financial references](../../../../goldens/data/cashflows/cashflows_independent.json)
+and their tolerances are unchanged. Near the cap the kernel retains the
+surviving fraction as required by §8.
 
-Supported alternatives are constant, PSA, lockout, ABS and explicit annual-CPR vectors. Direct SMM vectors, refinancing incentives, burnout, stochastic prepayment and irregular-period mortality conversion are not provided by these kernels. No automatic fitting/calibration is present.
+## Sources
 
-- [credit_rates.rs](../../../../finstack-quant/cashflows/src/builder/credit_rates.rs), [prepayment.rs](../../../../finstack-quant/cashflows/src/builder/specs/prepayment.rs), [vector lookup](../../../../finstack-quant/cashflows/src/builder/specs/mod.rs).
-- Inspected [credit_models.rs](../../../../finstack-quant/cashflows/tests/cashflows/builder/credit_models.rs) PSA/SDA examples compare expected annual rates or call the same conversion helper; this combines direct curve-formula assertions and production-kernel/roundtrip evidence. Located ABS depletion formula in [audit_regressions.rs](../../../../finstack-quant/cashflows/tests/cashflows/audit_regressions.rs) and checked/clamped boundary tests in credit_rates.
 - [SIFMA-hosted chapter SF](https://www.sifma.org/wp-content/uploads/2017/08/chsf.pdf), Bond Market Association formula pages dated02/01/99: sectionB.2(a)–(c), printedSF5–7, covers survival conversion, PSA's cap and AGE/MONTH distinction; sectionB.4, printedSF13–14, covers ABS and its interpretation limits. The PDF also contains later page updates; this is not a whole-edition date assertion. The accepted positive-month domain and post-depletion extension are separately stated library choices. The existing [reference entry](../../../REFERENCES.md#sifma-mbs-standard-formulas) now identifies this verified source; no2010-edition equivalence is inferred. [Fabozzi](../../../REFERENCES.md#fabozzi-fixed-income-handbook) remains a general pointer, not independently checked page-level support.
-- [Credit pool models](../../../../finstack-quant/models/src/credit/pool) and [PAC/support](../../../../finstack-quant/valuations/structured-credit/src/cmo/pac_support.rs) use the permissive helper; factor-correlated prepayment currently substitutes0 for selected model/conversion failures. [MBS types](../../../../finstack-quant/valuations/fixed-income/src/mbs_passthrough/types.rs) and structured-credit flows have owner-specific seasoning clocks. These are static consumer findings, not executed pricing reproductions.
-- [Python prepayment binding](../../../../finstack-quant-py/src/bindings/cashflows/builder/specs/prepayment.rs) already validates factories/restored inputs. [WASM specs](../../../../finstack-quant-wasm/src/api/cashflows/specs.rs) parse and evaluate the raw model, exposing the branch-validation discrepancy. The [parity ledger](../../../../finstack-quant-py/parity_contract.toml) records exposed scalar conversion/ABS twins and Rust-only psa_cpr/clamped helpers. No production tests executed.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).

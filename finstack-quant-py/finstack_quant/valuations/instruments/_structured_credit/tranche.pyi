@@ -29,7 +29,7 @@ class Tranche(_FactoryOnly):
     ...     .detach_pct(100.0)
     ...     .seniority("senior")
     ...     .balance(Money(100.0, Currency("USD")))
-    ...     .coupon({"fixed": {"rate": 0.05}})
+    ...     .coupon({"fixed": {"rate": "0.05"}})
     ...     .maturity(datetime.date(2029, 1, 1))
     ...     .build()
     ... )
@@ -95,7 +95,7 @@ class Tranche(_FactoryOnly):
         ...     .detach_pct(100.0)
         ...     .seniority("senior")
         ...     .balance(Money(100.0, Currency("USD")))
-        ...     .coupon({"fixed": {"rate": 0.05}})
+        ...     .coupon({"fixed": {"rate": "0.05"}})
         ...     .maturity(datetime.date(2029, 1, 1))
         ...     .build()
         ... )
@@ -596,7 +596,7 @@ class TrancheBuilder(_FactoryOnly):
         Parameters
         ----------
         value : RateSpec
-            Externally tagged rate terms. Use ``{"fixed": {"rate": 0.05}}``
+            Externally tagged rate terms. Use ``{"fixed": {"rate": "0.05"}}``
             for a fixed coupon of 5% annualized, or ``{"floating": {...}}``
             for a floating index with its spread and reset conventions.
 

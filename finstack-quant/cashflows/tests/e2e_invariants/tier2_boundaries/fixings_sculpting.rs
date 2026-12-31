@@ -1,11 +1,9 @@
 //! Tier 2 boundary, corner-case, error, and proptest invariant tests for Areas 7 & 8:
-//! 8. Fixings (`materialize_fixings`, `project_fixings`)
+//! 8. Fixings (`materialize_fixings`, `roll_fixings`)
 //! 7. Debt Sculpting (`sculpt_debt`, `SculptingRequest`, `SculptedDebtResult`)
 
-use finstack_quant_cashflows::builder::{
-    AmortizationSpec, CashFlowMeta, CashFlowSchedule, Notional, RateSpec, merge_cashflow_schedules,
-};
-use finstack_quant_cashflows::fixings::{ProjectedFixing, materialize_fixings, project_fixings};
+use finstack_quant_cashflows::builder::{AmortizationSpec, RateSpec};
+use finstack_quant_cashflows::fixings::{ProjectedFixing, materialize_fixings, roll_fixings};
 use finstack_quant_cashflows::sculpting::{
     CfadsAlignment, SculptingBindingConstraint, SculptingConstraints, SculptingRequest,
     TargetDscrSpec, sculpt_debt,
@@ -14,6 +12,9 @@ use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::{
+    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::TableColumnData;
 use finstack_quant_core::types::CurveId;
@@ -23,9 +24,9 @@ use rust_decimal_macros::dec;
 use time::Month;
 
 use super::super::support::{
-    annual_30360, assert_currency_mismatch, assert_input_not_found,
-    assert_sculpt_table_matches_periods, assert_serde_err_contains, assert_validation_err_contains,
-    d, flat_forward_market, money_dec, quarterly_act360, usd, usd_dec,
+    annual_30360, assert_currency_mismatch, assert_sculpt_table_matches_periods,
+    assert_serde_err_contains, assert_validation_err_contains, d, flat_forward_market, money_dec,
+    quarterly_act360, usd, usd_dec,
 };
 
 // ---------------------------------------------------------------------------
@@ -33,318 +34,79 @@ use super::super::support::{
 // ---------------------------------------------------------------------------
 
 #[test]
-fn tier2_signed_zero_total_cmp_normalization_and_conflict_semantics() {
-    let dt = d(2025, Month::January, 7);
-    let mk_sched = |val: Option<f64>| {
-        CashFlowSchedule::from_flows(
+fn tier2_signed_zero_projections_collapse_to_canonical_positive_zero() {
+    let date = d(2025, Month::January, 7);
+    let market = MarketContext::new().insert_series(
+        ScalarTimeSeries::new(
+            "FIXING:RFR",
             vec![],
-            Notional::par(1.0, Currency::USD).expect("par"),
-            DayCount::Act360,
-            CashFlowMeta {
-                projected_fixings: vec![ProjectedFixing {
-                    series_id: "FIXING:USD-SOFR".into(),
-                    date: dt,
-                    value: val,
-                }],
-                ..Default::default()
-            },
+            None,
+            SeriesInterpolation::Step,
+            SeriesExtrapolation::Error,
         )
-        .expect("sched")
-    };
-
-    // 1. merge_cashflow_schedules exercises normalize_projected_fixings:
-    // Some(-0.0) and Some(+0.0) MUST BOTH survive with -0.0 ordered BEFORE +0.0!
-    let merged_diff = merge_cashflow_schedules(
-        [mk_sched(Some(0.0)), mk_sched(Some(-0.0))],
-        Notional::par(1.0, Currency::USD).expect("par"),
-        DayCount::Act360,
-    )
-    .expect("merge -0/+0");
-    let fixings = &merged_diff.get_meta().projected_fixings;
-    assert_eq!(
-        fixings.len(),
-        2,
-        "-0.0 and +0.0 must stay distinct under total_cmp"
+        .unwrap(),
     );
-    assert_eq!(
-        fixings[0].value.expect("v0").to_bits(),
-        (-0.0_f64).to_bits()
-    );
-    assert_eq!(fixings[1].value.expect("v1").to_bits(), (0.0_f64).to_bits());
-
-    // Merging two identical Some(-0.0) collapses to one Some(-0.0).
-    let merged_same = merge_cashflow_schedules(
-        [mk_sched(Some(-0.0)), mk_sched(Some(-0.0))],
-        Notional::par(1.0, Currency::USD).expect("par"),
-        DayCount::Act360,
-    )
-    .expect("merge -0/-0");
-    assert_eq!(merged_same.get_meta().projected_fixings.len(), 1);
-    assert_eq!(
-        merged_same.get_meta().projected_fixings[0]
-            .value
-            .expect("v")
-            .to_bits(),
-        (-0.0_f64).to_bits()
-    );
-
-    // 2. materialize_fixings AND project_fixings reject [Some(-0.0), Some(+0.0)]!
-    let market = MarketContext::new();
-    let old_date = d(2025, Month::January, 6);
-    let new_date = d(2025, Month::January, 10);
-    assert_validation_err_contains(
-        materialize_fixings(
-            &market,
-            &merged_diff.get_meta().projected_fixings,
-            old_date,
-            new_date,
-        ),
-        "conflicting pre-roll projections",
-    );
-    assert_validation_err_contains(
-        project_fixings(
-            &market,
-            &merged_diff.get_meta().projected_fixings,
-            old_date,
-            new_date,
-        ),
-        "conflicting pre-roll projections",
-    );
-
-    // Identical [Some(-0.0), Some(-0.0)] and [None, Some(-0.0)] succeed cleanly!
-    let ok_mat = materialize_fixings(
-        &market,
-        &merged_same.get_meta().projected_fixings,
-        old_date,
-        new_date,
-    )
-    .expect("identical -0.0 succeeds");
-    assert_eq!(
-        ok_mat
-            .get_series("FIXING:USD-SOFR")
-            .expect("series")
-            .get_value_exact(dt)
-            .expect("val"),
-        0.0
-    );
-    let ok_none_pair = project_fixings(
-        &market,
-        &[
-            ProjectedFixing {
-                series_id: "FIXING:USD-SOFR".into(),
-                date: dt,
-                value: None,
-            },
-            ProjectedFixing {
-                series_id: "FIXING:USD-SOFR".into(),
-                date: dt,
-                value: Some(-0.0),
-            },
-        ],
-        old_date,
-        new_date,
-    )
-    .expect("[None, Some(-0.0)] succeeds");
-    assert!(ok_none_pair.get_series("FIXING:USD-SOFR").is_ok());
+    let rows = [
+        ProjectedFixing::new("RFR", date, -0.0, date, "OIS").unwrap(),
+        ProjectedFixing::new("RFR", date, 0.0, date, "OIS").unwrap(),
+    ];
+    let result = materialize_fixings(&market, &[("RFR".into(), date)], &rows).unwrap();
+    let series = result.get_series("FIXING:RFR").unwrap();
+    assert_eq!(series.model_fixings().len(), 1);
+    assert_eq!(series.get_value_exact(date).unwrap().to_bits(), 0);
+    assert_eq!(rows[0].value().to_bits(), 0);
 }
 
 #[test]
-fn tier2_malformed_series_ids_backward_window_and_equal_date_shortcut() {
-    let market = MarketContext::new();
-    let old_date = d(2025, Month::January, 10);
-    let earlier = d(2025, Month::January, 9);
-    let new_date = d(2025, Month::January, 15);
-    let far_future = d(2026, Month::June, 1);
-
-    let sched_none = CashFlowSchedule::from_flows(
-        vec![],
-        Notional::par(1.0, Currency::USD).expect("par"),
-        DayCount::Act360,
-        CashFlowMeta {
-            projected_fixings: vec![ProjectedFixing {
-                series_id: "FIXING:USD-SOFR".into(),
-                date: d(2025, Month::January, 13),
-                value: None,
-            }],
-            ..Default::default()
-        },
-    )
-    .expect("sched");
-
-    // 1. Backward window fails on all 3 entry points.
-    assert_validation_err_contains(
-        materialize_fixings(
-            &market,
-            &sched_none.get_meta().projected_fixings,
-            old_date,
-            earlier,
-        ),
-        "forward date window",
-    );
-    assert_validation_err_contains(
-        project_fixings(
-            &market,
-            &sched_none.get_meta().projected_fixings,
-            old_date,
-            earlier,
-        ),
-        "forward date window",
-    );
-    assert_validation_err_contains(
-        project_fixings(
-            &market,
-            &sched_none.get_meta().projected_fixings,
-            old_date,
-            earlier,
-        ),
-        "forward date window",
-    );
-
-    // 2. Equal-date shortcut returns cloned MarketContext untouched even with value: None.
-    let eq = materialize_fixings(
-        &market,
-        &sched_none.get_meta().projected_fixings,
-        old_date,
-        old_date,
-    )
-    .expect("eq date");
-    assert_input_not_found(eq.get_series("FIXING:USD-SOFR"), "FIXING:USD-SOFR");
-
-    // 3. Malformed series_id rejected EVEN when date lies completely outside (old_date, new_date]!
-    for bad_id in [
-        "USD-SOFR",
-        "FIXING:",
-        "FIXING:   ",
-        "FIXING: USD-SOFR",
-        "FIXING:USD-SOFR ",
-        "FIXING:FIXING:USD-SOFR",
-    ] {
-        let obs = [ProjectedFixing {
-            series_id: bad_id.into(),
-            date: far_future,
-            value: Some(0.05),
-        }];
-        assert_validation_err_contains(
-            project_fixings(&market, &obs, old_date, new_date),
-            "series",
-        );
+fn tier2_malformed_indices_backward_rolls_and_stale_dates_fail() {
+    let old = d(2025, Month::January, 6);
+    let new = d(2025, Month::January, 7);
+    for id in ["", " ", "USD-SOFR ", " FIX", "FIXING:", "FIXING:USD-SOFR"] {
+        assert!(ProjectedFixing::new(id, old, 0.03, old, "OIS").is_err());
+        assert!(materialize_fixings(&MarketContext::new(), &[(id.to_owned(), old)], &[]).is_err());
     }
+    let rows = [ProjectedFixing::new("USD-SOFR", new, 0.05, new, "OIS").unwrap()];
+    assert!(roll_fixings(&MarketContext::new(), &rows, old, old).is_err());
+    assert!(roll_fixings(&MarketContext::new(), &[], new, old).is_err());
+    assert!(materialize_fixings(&MarketContext::new(), &[], &[]).is_ok());
 }
 
 #[test]
 fn tier2_conflicting_duplicate_and_nonfinite_atomic_market_preservation() {
-    let market = MarketContext::new();
-    let old_date = d(2025, Month::April, 14);
-    let new_date = d(2025, Month::April, 23);
-    let valid_a = ProjectedFixing {
-        series_id: "FIXING:USD-SOFR".into(),
-        date: d(2025, Month::April, 15),
-        value: Some(0.043),
-    };
-
-    let failing_batches: Vec<(Vec<ProjectedFixing>, &str)> = vec![
-        // (a) 1e-13 conflict
-        (
-            vec![
-                valid_a.clone(),
-                ProjectedFixing {
-                    series_id: "FIXING:EUR-ESTR".into(),
-                    date: d(2025, Month::April, 15),
-                    value: Some(0.03),
-                },
-                ProjectedFixing {
-                    series_id: "FIXING:EUR-ESTR".into(),
-                    date: d(2025, Month::April, 15),
-                    value: Some(0.03 + 1e-13),
-                },
-            ],
-            "conflicting",
-        ),
-        // (b) NaN
-        (
-            vec![
-                valid_a.clone(),
-                ProjectedFixing {
-                    series_id: "FIXING:EUR-ESTR".into(),
-                    date: d(2025, Month::April, 15),
-                    value: Some(f64::NAN),
-                },
-            ],
-            "finite",
-        ),
-        // (c) NEG_INFINITY
-        (
-            vec![
-                valid_a.clone(),
-                ProjectedFixing {
-                    series_id: "FIXING:EUR-ESTR".into(),
-                    date: d(2025, Month::April, 15),
-                    value: Some(f64::NEG_INFINITY),
-                },
-            ],
-            "finite",
-        ),
-        // (d) Missing None
-        (
-            vec![
-                valid_a.clone(),
-                ProjectedFixing {
-                    series_id: "FIXING:EUR-ESTR".into(),
-                    date: d(2025, Month::April, 15),
-                    value: None,
-                },
-            ],
-            "missing",
-        ),
-        // (e) Term non-publication day (Good Friday 2025-04-18 for USD-SOFR-3M)
-        (
-            vec![
-                valid_a,
-                ProjectedFixing {
-                    series_id: "FIXING:USD-SOFR-3M".into(),
-                    date: d(2025, Month::April, 18),
-                    value: Some(0.045),
-                },
-            ],
-            "publication",
-        ),
-    ];
-
-    for (batch, needle) in failing_batches {
-        assert_validation_err_contains(
-            project_fixings(&market, &batch, old_date, new_date),
-            needle,
-        );
-        // Original market remains completely untouched (series A never leaked).
-        assert_input_not_found(market.get_series("FIXING:USD-SOFR"), "FIXING:USD-SOFR");
-        assert_input_not_found(market.get_series("FIXING:EUR-ESTR"), "FIXING:EUR-ESTR");
-    }
+    let date = d(2025, Month::January, 6);
+    let market = MarketContext::new().insert_series(
+        ScalarTimeSeries::new(
+            "FIXING:A",
+            vec![],
+            None,
+            SeriesInterpolation::Linear,
+            SeriesExtrapolation::Flat,
+        )
+        .unwrap(),
+    );
+    let a = ProjectedFixing::new("A", date, 0.04, date, "A-OIS").unwrap();
+    let b = ProjectedFixing::new("B", date, -0.06, date, "B-OIS").unwrap();
+    let required = [("A".to_owned(), date), ("B".to_owned(), date)];
+    assert!(materialize_fixings(&market, &required, &[a.clone(), b]).is_err());
+    let other = ProjectedFixing::new("A", date, 0.04, date, "ALTERNATE").unwrap();
+    assert!(materialize_fixings(&market, &required[..1], &[a, other]).is_err());
+    assert!(market.get_series("FIXING:A").unwrap().is_empty());
+    assert!(market.get_series("FIXING:B").is_err());
 }
 
 #[test]
 fn tier2_projected_fixing_serde_rejects_nonfinite_and_unknown_fields() {
     let dt = d(2025, Month::January, 6);
-    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let pf = ProjectedFixing {
-            series_id: "FIXING:USD-SOFR".into(),
-            date: dt,
-            value: Some(bad),
-        };
-        assert_serde_err_contains(serde_json::to_string(&pf), "finite");
+    for rate in [f64::NAN, f64::NEG_INFINITY, f64::INFINITY] {
+        assert!(ProjectedFixing::new("RFR", dt, rate, dt, "OIS").is_err());
     }
-
-    for ok_val in [None, Some(0.05)] {
-        let pf = ProjectedFixing {
-            series_id: "FIXING:USD-SOFR".into(),
-            date: dt,
-            value: ok_val,
-        };
-        let wire = serde_json::to_string(&pf).expect("serialize");
-        let back: ProjectedFixing = serde_json::from_str(&wire).expect("deserialize");
-        assert_eq!(back, pf);
+    for rate in [0.0, -0.01] {
+        assert!(ProjectedFixing::new("FX-EUR-USD", dt, rate, dt, "FX").is_err());
+        let pf = ProjectedFixing::new("RFR", dt, rate, dt, "OIS").unwrap();
+        let wire = serde_json::to_string(&pf).unwrap();
+        assert_eq!(serde_json::from_str::<ProjectedFixing>(&wire).unwrap(), pf);
     }
-
-    let unknown = r#"{"series_id":"FIXING:USD-SOFR","date":"2025-01-06","value":0.05,"extra":1}"#;
+    let unknown = r#"{"index_id":"USD-SOFR","date":"2025-01-06","value":0.05,"as_of":"2025-01-02","source":"OIS","extra":1}"#;
     assert_serde_err_contains(
         serde_json::from_str::<ProjectedFixing>(unknown),
         "unknown field",
@@ -378,17 +140,9 @@ proptest! {
             let sid = series_ids[i % series_ids.len()];
             let dt = dates[i / series_ids.len()];
             expected[i % series_ids.len()].push((dt,canonical_rate));
-            base.push(ProjectedFixing {
-                series_id: sid.into(),
-                date: dt,
-                value: Some(canonical_rate),
-            });
-            // Inject consistent duplicate + None to verify dedup invariance.
-            base.push(ProjectedFixing {
-                series_id: sid.into(),
-                date: dt,
-                value: None,
-            });
+            let row = ProjectedFixing::new(sid.strip_prefix("FIXING:").unwrap(),dt,canonical_rate,old_date,"OIS").unwrap();
+            base.push(row.clone());
+            base.push(row);
         }
 
         let mut permuted = base.clone();
@@ -396,35 +150,16 @@ proptest! {
         permuted.rotate_left(r);
         permuted.reverse();
 
-        let mk_sched = |fixings: Vec<ProjectedFixing>| {
-            CashFlowSchedule::from_flows(
-                vec![],
-                Notional::par(1.0, Currency::USD).expect("par"),
-                DayCount::Act360,
-                CashFlowMeta {
-                    projected_fixings: fixings,
-                    ..Default::default()
-                },
-            )
-            .expect("sched")
-        };
-
-        let single = mk_sched(base);
-        let chunks: Vec<CashFlowSchedule> = (0..split_count)
-            .map(|k| {
-                let part: Vec<_> = permuted
-                    .iter()
-                    .enumerate()
-                    .filter(|(idx, _)| idx % split_count == k)
-                    .map(|(_, v)| v.clone())
-                    .collect();
-                mk_sched(part)
-            })
-            .collect();
-
-        let market = MarketContext::new();
-        let rolled_single = materialize_fixings(&market, &single.get_meta().projected_fixings, old_date, new_date).expect("single");
-        let rolled_multi = materialize_fixings(&market, chunks.iter().flat_map(|s| &s.get_meta().projected_fixings), old_date, new_date).expect("multi");
+        let mut market = MarketContext::new();
+        for id in series_ids {
+            market.insert_series_mut(ScalarTimeSeries::new(id,vec![],None,SeriesInterpolation::Step,SeriesExtrapolation::Error).unwrap());
+        }
+        let rolled_single = roll_fixings(&market,&base,old_date,new_date).unwrap();
+        let mut rolled_multi = market.clone();
+        for chunk in permuted.chunks(split_count) {
+            let keys=chunk.iter().map(|row| (row.index_id().to_owned(),row.date())).collect::<Vec<_>>();
+            rolled_multi=materialize_fixings(&rolled_multi,&keys,chunk).unwrap();
+        }
 
         for (sid, observations) in series_ids.into_iter().zip(expected) {
             let single_series=rolled_single.get_series(sid).expect("required single series");
@@ -452,7 +187,9 @@ fn base_sculpt_req() -> SculptingRequest {
         ],
         cfads_alignment: CfadsAlignment::Exact,
         target_dscr: TargetDscrSpec::Constant { dscr: 1.30 },
-        rate: RateSpec::Fixed { rate: 0.07 },
+        rate: RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(7, 2),
+        },
         schedule: annual_30360(),
         periodic_fee_bp: Decimal::ZERO,
         constraints: SculptingConstraints::default(),
@@ -650,7 +387,9 @@ fn tier2_sculpt_uplift_with_balloon_dip_grace_and_tighter_cap() {
         ],
         cfads_alignment: CfadsAlignment::Exact,
         target_dscr: TargetDscrSpec::Constant { dscr: 1.25 },
-        rate: RateSpec::Fixed { rate: 0.06 },
+        rate: RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
         schedule: annual_30360(),
         periodic_fee_bp: dec!(25),
         constraints: SculptingConstraints {
@@ -892,7 +631,9 @@ fn tier2_sculpt_final_coupon_can_restore_the_balloon_via_pik() {
         (d(2026, Month::January, 1), usd(120.0)),
         (req.maturity, usd(5.0)),
     ];
-    req.rate = RateSpec::Fixed { rate: 0.10 };
+    req.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(10, 2),
+    };
     req.target_dscr = TargetDscrSpec::Constant { dscr: 1.0 };
     req.constraints.non_negative_principal = false;
     req.constraints.target_balloon = Some(usd(105.0));
@@ -988,9 +729,8 @@ fn tier2_sculpt_floating_full_deferral_closes_on_the_balloon() {
                 "index_id": "USD-SOFR-3M",
                 "forward_curve_id": "USD-SOFR-3M",
                 "spread_bp": spread_bp.to_string(),
-                "reset_frequency": {"count": 3, "unit": "months"},
-                "reset_lag_days": 2,
-            }}))
+                "gearing": "1", "gearing_includes_spread": true, "compounding": "simple",
+                "reset_lag_days": 2}}))
             .expect("floating rate");
             let result = sculpt_debt(&req, Some(&market)).expect("fully deferred loan");
             assert_eq!(result.periods.len(), 20);
@@ -1017,7 +757,9 @@ fn tier2_sculpt_fractional_pik_after_large_repayment_has_no_phantom_cash() {
     req.issue_date = d(2025, Month::January, 15);
     req.maturity = d(2026, Month::January, 15);
     req.schedule = quarterly_act360();
-    req.schedule.payment_lag_days = 2;
+    req.schedule
+        .update(|input| input.payment_lag_days = 2)
+        .expect("valid schedule update");
     req.constraints.non_negative_principal = false;
     req.cfads = vec![
         (d(2025, Month::April, 15), usd(40_000.0)),
@@ -1189,7 +931,10 @@ fn tier2_sculpt_fractional_pik_after_large_repayment_has_no_phantom_cash() {
     for start in (0..4).rev() {
         req.cfads[start].1 = usd(0.0);
         for (rate, target, interest) in deferred {
-            req.rate = RateSpec::Fixed { rate };
+            req.rate = RateSpec::Fixed {
+                rate: finstack_quant_core::decimal::f64_to_decimal(rate)
+                    .expect("exact fixture rate"),
+            };
             req.constraints.target_balloon = Some(usd(target));
             let loan = sculpt_debt(&req, None).expect("fully deferred final coupons");
             assert_eq!(loan.periods.len(), 4);
@@ -1217,13 +962,21 @@ fn tier2_sculpt_tied_icma_stub_posts_pik_before_the_earlier_repayment_settles() 
     req.issue_date = d(2025, Month::January, 4);
     req.maturity = d(2025, Month::April, 5);
     req.schedule = quarterly_act360();
-    req.schedule.day_count = DayCount::ActActIsma;
-    req.schedule.stub = StubKind::ShortBack;
-    req.schedule.business_day_convention = BusinessDayConvention::Preceding;
-    req.schedule.payment_lag_days = 2;
+    req.schedule
+        .update(|input| input.day_count = DayCount::ActActIsma)
+        .expect("valid schedule update");
+    req.schedule.set_stub(StubKind::ShortBack);
+    req.schedule
+        .update(|input| input.business_day_convention = BusinessDayConvention::Preceding)
+        .expect("valid schedule update");
+    req.schedule
+        .update(|input| input.payment_lag_days = 2)
+        .expect("valid schedule update");
     req.cfads = vec![(friday, usd(150.0)), (req.maturity, usd(0.01))];
     req.target_dscr = TargetDscrSpec::Constant { dscr: 1.0 };
-    req.rate = RateSpec::Fixed { rate: 0.06 };
+    req.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(6, 2),
+    };
     req.periodic_fee_bp = dec!(25);
     req.constraints.non_negative_principal = false;
     req.constraints.target_balloon = Some(usd(100.0));
@@ -1365,7 +1118,7 @@ proptest! {
             cfads: c,
             cfads_alignment: CfadsAlignment::Exact,
             target_dscr: TargetDscrSpec::Constant { dscr: target_dscr },
-            rate: RateSpec::Fixed { rate },
+            rate: RateSpec::Fixed { rate: finstack_quant_core::decimal::f64_to_decimal(rate).expect("exact fixture rate") },
             schedule: schedule.clone(),
             periodic_fee_bp: Decimal::from(fee_bp),
             constraints: SculptingConstraints::default(),

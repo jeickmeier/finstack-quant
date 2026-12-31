@@ -264,11 +264,16 @@ fn test_par_spread_increases_with_hazard() {
 
 /// Premium payment dates from the CDS's live cashflow schedule.
 fn premium_payment_dates(cds: &CreditDefaultSwap) -> Vec<Date> {
-    cds.dated_cashflows(&MarketContext::new(), cds.premium_leg.start)
-        .expect("premium schedule")
-        .into_iter()
-        .map(|(date, _)| date)
-        .collect()
+    cds.get_settlements(
+        &MarketContext::new(),
+        cds.premium_leg.start,
+        cds.premium_leg.start,
+        true,
+    )
+    .expect("premium schedule")
+    .into_iter()
+    .map(|(date, _)| date)
+    .collect()
 }
 
 #[test]

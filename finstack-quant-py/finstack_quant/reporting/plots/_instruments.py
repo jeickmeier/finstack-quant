@@ -286,7 +286,7 @@ class SculptedDebtResultPlots(_ObjectPlots):
     ...     "currency": "USD",
     ...     "cfads": [["2025-07-15", cash], ["2026-01-15", cash]],
     ...     "target_dscr": {"type": "constant", "dscr": 1.3},
-    ...     "rate": {"fixed": {"rate": 0.06}},
+    ...     "rate": {"fixed": {"rate": "0.06"}},
     ...     "schedule": {
     ...         "frequency": {"count": 6, "unit": "months"},
     ...         "day_count": "30_360",

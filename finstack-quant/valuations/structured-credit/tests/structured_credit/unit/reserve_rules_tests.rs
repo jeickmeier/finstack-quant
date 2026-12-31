@@ -65,7 +65,9 @@ fn abs(
             "A",
             TrancheSeniority::Senior,
             usd(senior),
-            RateSpec::Fixed { rate: 0.04 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(4, 2),
+            },
             maturity(),
         )
         .expect("A"),
@@ -73,7 +75,9 @@ fn abs(
             "E",
             TrancheSeniority::Equity,
             usd(equity),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity(),
         )
         .expect("E"),
@@ -96,7 +100,7 @@ fn abs(
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.0, 0).expect("valid model");
     deal.waterfall_rules = Some(WaterfallRules {
         reserve: Some(spec),
         ..Default::default()

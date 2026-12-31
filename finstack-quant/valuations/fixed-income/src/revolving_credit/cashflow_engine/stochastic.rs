@@ -67,10 +67,10 @@ impl<'a> CashflowEngine<'a> {
         // on the adjusted payment date. Payment adjustment changes
         // settlement, never the accrual interval.
         for period in self.payment_periods.iter() {
-            let period_start = period.accrual_start;
-            let period_end = period.accrual_end;
+            let period_start = period.get_accrual_start();
+            let period_end = period.get_accrual_end();
             let accrual_context = self.period_day_count_context(period_start, period_end);
-            let payment_date = period.payment_date;
+            let payment_date = period.get_payment_date();
             let idx_start = observation_index(period_start)?;
             let idx_end = observation_index(period_end)?;
 
@@ -141,7 +141,7 @@ impl<'a> CashflowEngine<'a> {
                 let coupon_rate = match &self.facility.rate {
                     RateSpec::Fixed { rate } => super::super::schedule_projection::fixed_rate_at(
                         self.facility,
-                        *rate,
+                        rate.as_f64(),
                         sub_start,
                     ),
                     RateSpec::Floating(spec) => {
@@ -235,7 +235,8 @@ impl<'a> CashflowEngine<'a> {
                             };
                             finstack_quant_cashflows::builder::calculate_floating_rate(
                                 base_rate, &params,
-                            )
+                            )?
+                            .as_f64()
                         }
                     }
                 };
@@ -294,17 +295,18 @@ impl<'a> CashflowEngine<'a> {
 
         self.push_terminal_repayment(&mut flows, drawn)?;
 
-        finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            self.facility.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(if self.facility.issue_date <= self.as_of {
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: self.as_of,
+                balance: if self.facility.issue_date <= self.as_of {
                     self.facility.drawn
                 } else {
                     Money::zero(ccy)
-                }),
-                meta: self.schedule_meta(),
-            },
+                },
+                through_date: self.facility.maturity.max(self.as_of),
+            }),
+            self.schedule_meta(),
         )
     }
 

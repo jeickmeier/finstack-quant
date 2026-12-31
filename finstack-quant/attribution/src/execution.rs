@@ -295,14 +295,12 @@ impl AttributionOptions {
 mod tests {
     use super::*;
     use crate::AttributionMethod;
+    use finstack_quant_cashflows::CashflowScheduleSource;
     use finstack_quant_cashflows::builder::{
         CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
     };
-    use finstack_quant_cashflows::{
-        CashflowScheduleSource, ScheduleBuildOpts, schedule_from_classified_flows,
-    };
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{Date, DayCount};
+    use finstack_quant_core::dates::Date;
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::Attributes;
     use finstack_quant_valuations::instruments::MarketDependencies;
@@ -354,16 +352,10 @@ mod tests {
             _market: &MarketContext,
             _as_of: Date,
         ) -> finstack_quant_core::Result<CashFlowSchedule> {
-            schedule_from_classified_flows(
+            finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
                 Vec::new(),
-                DayCount::Act365F,
-                ScheduleBuildOpts {
-                    notional_hint: self.notional().expect("valid notional"),
-                    meta: CashFlowMeta {
-                        representation: CashflowRepresentation::NoResidual,
-                        ..Default::default()
-                    },
-                },
+                None,
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
             )
         }
     }

@@ -149,7 +149,7 @@ fn prepare_hw_swaption_input(
                 "swaption quote {expiry} to {maturity} produced an empty floating-leg schedule"
             ))
         })?
-        .accrual_end;
+        .get_accrual_end();
     let model_curve =
         finstack_quant_models::rates::clock::ModelDiscountCurve::new(disc_curve, base_date)?;
     let time_from_base = |date| finstack_quant_models::rates::clock::model_time(base_date, date);
@@ -165,24 +165,26 @@ fn prepare_hw_swaption_input(
 
     let payment_times: Vec<f64> = periods
         .iter()
-        .map(|period| time_from_base(period.payment_date))
+        .map(|period| time_from_base(period.get_payment_date()))
         .collect();
     let accruals: Vec<f64> = periods
         .iter()
-        .map(|period| period.accrual_year_fraction)
+        .map(|period| period.get_accrual_year_fraction())
         .collect();
     let floating_periods: Vec<SwaptionFloatingPeriod> = floating_periods
         .iter()
         .map(|period| SwaptionFloatingPeriod {
             fixing_time: time_from_base(if floating_is_compounded {
-                period.accrual_start
+                period.get_accrual_start()
             } else {
-                period.reset_date.unwrap_or(period.accrual_start)
+                period
+                    .get_reset_date()
+                    .unwrap_or(period.get_accrual_start())
             }),
-            start_time: time_from_base(period.accrual_start),
-            end_time: time_from_base(period.accrual_end),
-            payment_time: time_from_base(period.payment_date),
-            accrual: period.accrual_year_fraction,
+            start_time: time_from_base(period.get_accrual_start()),
+            end_time: time_from_base(period.get_accrual_end()),
+            payment_time: time_from_base(period.get_payment_date()),
+            accrual: period.get_accrual_year_fraction(),
         })
         .collect();
 
@@ -248,13 +250,14 @@ fn prepare_hw_cap_schedule(
         frequency: convention.default_payment_frequency,
         stub: StubKind::ShortBack,
         business_day_convention: convention.market_business_day_convention,
-        calendar_id: &convention.market_calendar_id,
-        end_of_month: false,
+        calendar_id: Some(&convention.market_calendar_id),
+        grid: finstack_quant_core::dates::GridMode::Natural,
         day_count: convention.day_count,
         payment_lag_days: convention.default_payment_lag_days,
+        end_is_termination_date: Some(true),
+        fixing_calendar_id: None,
         reset_lag_days: None,
         adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
     })?;
     let calendar =
         finstack_quant_core::dates::calendar_by_id_strict(&convention.market_calendar_id)?;
@@ -264,7 +267,7 @@ fn prepare_hw_cap_schedule(
         .map(|period| {
             let fixing = finstack_quant_cashflows::builder::term_reset_date(
                 params.index_id.as_str(),
-                period.accrual_start,
+                period.get_accrual_start(),
                 convention.default_reset_lag_days,
                 Some(convention.market_business_day_convention),
                 Some(&convention.market_calendar_id),
@@ -276,21 +279,21 @@ fn prepare_hw_cap_schedule(
                     None,
                     fixing,
                     (
-                        period.accrual_start,
-                        period.accrual_end,
-                        period.accrual_year_fraction,
+                        period.get_accrual_start(),
+                        period.get_accrual_end(),
+                        period.get_accrual_year_fraction(),
                     ),
                     calendar,
                 )?;
             Ok(CapletSchedule {
                 fixing_time: to_time(fixing),
-                start_time: to_time(period.accrual_start),
-                end_time: to_time(period.accrual_end),
-                payment_time: to_time(period.payment_date),
+                start_time: to_time(period.get_accrual_start()),
+                end_time: to_time(period.get_accrual_end()),
+                payment_time: to_time(period.get_payment_date()),
                 index_start_time: to_time(index_start),
                 index_end_time: to_time(index_end),
                 index_accrual,
-                accrual: period.accrual_year_fraction,
+                accrual: period.get_accrual_year_fraction(),
             })
         })
         .collect::<Result<_>>()?;

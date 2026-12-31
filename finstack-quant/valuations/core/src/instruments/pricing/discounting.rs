@@ -71,7 +71,7 @@ where
 {
     use finstack_quant_core::cashflow::npv;
 
-    let flows = S::dated_cashflows(instrument, market, as_of)?;
+    let flows = S::get_settlements(instrument, market, as_of, as_of, include_today)?;
     if flows.is_empty() {
         let notional = instrument
             .notional()?
@@ -110,7 +110,7 @@ where
 {
     use finstack_quant_core::cashflow::npv_amounts;
 
-    let flows = S::dated_cashflows(instrument, market, as_of)?;
+    let flows = S::get_settlements(instrument, market, as_of, as_of, include_today)?;
     if flows.is_empty() {
         instrument
             .notional()?
@@ -165,8 +165,10 @@ mod tests {
                     (flow_date, Money::from((100_i64, Currency::USD))),
                 ],
                 CFKind::Fixed,
-                DayCount::Act365F,
-                finstack_quant_cashflows::ScheduleBuildOpts::default(),
+                None,
+                finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                ),
             )
         }
     }
@@ -183,10 +185,12 @@ mod tests {
             _market: &MarketContext,
             _as_of: Date,
         ) -> finstack_quant_core::Result<CashFlowSchedule> {
-            finstack_quant_cashflows::schedule_from_classified_flows(
+            finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
                 Vec::new(),
-                DayCount::Act365F,
-                finstack_quant_cashflows::ScheduleBuildOpts::default(),
+                None,
+                finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                ),
             )
         }
     }

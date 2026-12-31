@@ -6,7 +6,7 @@ terms — notional, amortization, coupon legs, fees — into a
 `CashFlowSchedule` of dated, currency-tagged `Money` flows. Pricing lives in
 `finstack-quant-valuations`; this crate stops at the schedule. PSA/SDA
 prepayment and default curves, and recovery specs, are calculators for
-structured-credit valuations; `CashFlowBuilder.build()` does not consume them.
+structured-credit valuations. These run separately from `CashFlowBuilder::build`.
 
 ## Position in the stack
 
@@ -21,32 +21,35 @@ umbrella crate as `finstack_quant::cashflows`.
 | Module | Contents |
 |--------|----------|
 | [`builder`](src/builder/mod.rs) | `CashFlowSchedule`, `CashFlowBuilder`, and every spec type (`ScheduleParams`, coupon/fee/amortization/credit specs) |
-| [`accrual`](src/accrual/mod.rs) | `accrued_interest_amount`, `AccrualIndex`, `AccrualConfig`, `ExCouponRule` |
+| [`accrual`](src/accrual/mod.rs) | `accrued_interest`, `AccrualIndex` |
 | [`sculpting`](src/sculpting/mod.rs) | `sculpt_debt`, replayable amortization terms and period coverage |
-| [`aggregation`](src/aggregation.rs) | Period bucketing, currency-checked totals, credit-adjusted PV, calendar-year ladders, the Act/365F WAL kernel |
-| [`fixings`](src/fixings.rs) | `ProjectedFixing` raw index observations retained for realized-forward scenario rolls |
+| [`aggregation`](src/aggregation/mod.rs) | Period bucketing, currency-checked totals, calendar-year ladders, the Act/365F WAL kernel |
+| [`fixings`](src/fixings.rs) | `ProjectedFixing` raw rate and FX observations retained for realized-forward scenario rolls |
 | [`schema`](src/schema.rs) | The JSON Schema registry (`ARTIFACTS`) of published cashflow schemas |
 
 The flow types themselves (`CashFlow`, `CFKind`, `CashFlowAccrual`) live in
 `finstack_quant_core::cashflow`.
 
-Crate-root exports also include `CashflowScheduleSource`, `CashflowProvider`,
-`ScheduleBuildOpts`, the `schedule_from_*` adapters, and the serde build-spec
-surface (`CashflowScheduleBuildSpec`). Dated amounts use
-`(Date, Money)` tuples, collected as `Vec<(Date, Money)>` for schedules.
+At the crate root, `CashflowScheduleSource` and `CashflowProvider` describe
+schedule and cash providers. `schedule_from_dated_flows` adapts settlement
+amounts supplied as `(Date, Money)` pairs. Use `CashFlowSchedule::from_flows`
+with an explicit `Opening` to retain principal coverage, economic changes
+and settlement dates. Use `CashflowScheduleBuildSpec` for JSON instructions.
 
 ## Building a schedule
 
-`CashFlowSchedule::builder()` returns a `CashFlowBuilder` whose setters take
-`&mut self`; `build(curves)` compiles and projects the plan. Passing
-`Some(&MarketContext)` supplies the curves floating legs need.
+`CashFlowSchedule::builder()` returns a `CashFlowBuilder` whose setters return `Result<&mut Self>`.
+A rejected instruction leaves the previous configuration intact. `build(market, as_of)`
+checks the final horizon and projects the plan. An active floating leg requires
+an explicit observation date and the relevant market inputs.
 
 ```rust
 use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, CouponType, FixedCouponSpec, RollRule, ScheduleParams,
+    AmortizationSpec, CashFlowSchedule, CouponType, FixedCouponSpec, PrincipalExchange,
+    ScheduleParams, ScheduleParamsInput,
 };
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, GridMode, StubKind, Tenor};
 use finstack_quant_core::money::Money;
 use rust_decimal_macros::dec;
 use time::Month;
@@ -56,22 +59,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let maturity = Date::from_calendar_date(2026, Month::January, 15)?;
 
     let schedule = CashFlowSchedule::builder()
-        .principal(Money::new(1_000_000.0, Currency::USD)?, issue, maturity)
+        .principal(Money::new(1_000_000.0, Currency::USD)?, issue, issue, maturity)?
+        .principal_exchange(PrincipalExchange::InitialAndFinal)?
+        .amortization(AmortizationSpec::None)?
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.05),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(ScheduleParamsInput {
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::ShortFront,
-                end_of_month: false,
+                grid: GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        })
+            })?,
+        })?
         .build(None, None)?;
 
     assert!(!schedule.get_flows().is_empty());
@@ -79,77 +83,91 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-Builder surface, grouped:
+The main builder methods are grouped below.
 
 | Group | Methods |
 |-------|---------|
-| Principal | `principal`, `principal_exchange`, `amortization`, `add_principal_event(spec)` |
+| Principal | `principal`, `principal_exchange`, `amortization`, `add_principal_event(spec)`, `add_prepayment_sweep` |
 | Coupons | `fixed_cf`, `floating_cf`, `step_up_cf`, `fixed_to_float`, `add_fixed_window`, `add_floating_window`, `float_margin_steps` |
 | Fees | `fee` |
-| Payment split | `add_payment_window`, `payment_split_program` |
+| Payment split | `add_payment_window`, `payment_splits_until` |
 | Build and projection | `build(market, as_of)`, `compile_plan()` |
 
-Setters record deferred configuration errors rather than panicking; `build`
-returns the first one. `principal()` still defaults to issue funding plus
-maturity redemption (`PrincipalExchange::InitialAndFinal`). Vanilla IRS and
-basis swaps opt out with `PrincipalExchange::None` so coupon math keeps the
-notional outstanding without exchanging it.
+Each builder requires an explicit opening balance date, principal exchange and
+amortization rule. `payment_splits_until` applies each split to the interval ending
+at its exclusive boundary. The coupon’s own split applies after the last boundary.
+Every payment or coupon window cuts the schedule, even when the values match.
 
 ### Principal events
 
 Use `PrincipalEventSpec` for draws and repayments. Its economic date changes
 the interest base, while its payment date determines when cash settles.
-This example requests a repayment of 20,000 USD, capped at the balance
-outstanding on July 1. The payment settles on July 3.
+Here a repayment on July 1 settles at a premium on July 3.
 
 ```rust
-use finstack_quant_cashflows::builder::{CashFlowSchedule, PrincipalEventSpec};
+use finstack_quant_cashflows::builder::{
+    AmortizationSpec, CashFlowSchedule, PrincipalEventSpec, PrincipalExchange,
+};
 use finstack_quant_core::{cashflow::CFKind, currency::Currency, money::Money};
 use time::macros::date;
 
 let usd = |amount: i64| Money::from((amount, Currency::USD));
-let mut repayment = PrincipalEventSpec::new(
-    date!(2026-07-01), date!(2026-07-03), usd(-20_000), CFKind::PrePayment,
-);
-repayment.cap_to_outstanding = true;
+let issue = date!(2026-01-01);
+let repayment = PrincipalEventSpec::new(
+    date!(2026-07-01), date!(2026-07-03), usd(-15_000), usd(15_300), CFKind::PrePayment,
+)?;
 let schedule = CashFlowSchedule::builder()
-    .principal(usd(15_000), date!(2026-01-01), date!(2027-01-01))
-    .add_principal_event(repayment)
+    .principal(usd(15_000), issue, issue, date!(2027-01-01))?
+    .principal_exchange(PrincipalExchange::InitialAndFinal)?
+    .amortization(AmortizationSpec::None)?
+    .add_principal_event(repayment)?
     .build(None, None)?;
 assert_eq!(schedule.outstanding_at_dates(&[date!(2026-07-01)])?, [usd(0)]);
-assert!(schedule.dated_flows()?.contains(&(date!(2026-07-03), usd(15_000))));
+assert!(schedule.get_settlements(issue, true)?.contains(&(date!(2026-07-03), usd(15_300))));
 # Ok::<(), finstack_quant_core::Error>(())
 ```
 
 Python's `add_principal_event(spec)` and WASM's `addPrincipalEvent(spec)`
-take the same object as an entry in the schedule's `principal_events` array.
-The required fields are `date`, `payment_date`, `delta` and `kind`.
-Use `settlement_cash` for signed settlement overrides. A receipt is positive
-and an outflow negative, so a discounted draw of 100 paying out 98 has
-`delta = 100` and `settlement_cash = -98`. Omitted cash defaults to `-delta`
-for cash settlements and zero for PIK and write-downs. Uncapped changes
-on each economic date precede repayments with `cap_to_outstanding`, which
-use the remaining balance in input order. Use `application_order` to direct
-how a prepayment reduces later installments.
+accept the same object as each entry in the schedule's `principal_events`
+array. Provide `date`, `payment_date`, `delta`, `cash` and `kind`. Cash is positive
+for receipts and negative for outflows. A discounted draw of 100 paying out
+98 has `delta = 100` and `cash = -98`. PIK and write-downs require zero cash
+and matching dates. Use `application_order` to specify how a reducing
+prepayment affects later installments.
+
+Opening stock is measured immediately before events on `opening_date`.
+It must cover issue and every accrual start. On each economic date the
+builder calculates ending coupons, posts PIK, combines explicit deltas
+exactly, applies scheduled principal, computes fees and redeems any remaining
+principal when automatic exchanges are active. A negative closing balance in
+any phase fails the build. Contractual loan sweeps use `add_prepayment_sweep`
+in Rust to size the amount available after explicit events and before
+scheduled installments.
+
+`PrincipalExchange::InitialAndFinal` pays the opening amount at issue with
+zero principal change. Redemption settles on the final coupon's payment
+date and changes principal on its accrual end. A couponless schedule uses
+raw maturity for both. `PrincipalExchange::None` omits both exchanges and
+permits a residual balance.
 
 ### Schedule conventions
 
-`ScheduleParams` owns frequency, day count, calendar id, business-day
-convention, stub kind, end-of-month rolling, payment lag, accrual-date
-adjustment, and the roll rule (standard or CDS IMM grids).
+Construct `ScheduleParams` from a `ScheduleParamsInput`. Choose
+`GridMode::Natural`, `EndOfMonth` or `QuarterlyImm` and specify the tenor,
+day count, stub, business-day convention, accrual adjustment and payment
+lag in business days. Provide a registered calendar for adjusted dates,
+positive lags and Bus/252.
 
-Accrual boundaries are left unadjusted by default (bond/ICMA convention). Set
-`adjust_accrual_dates = true` for a swap leg, so both accrual boundaries roll
-with the business-day convention (ISDA 2006 §4.10). Only payment dates roll in
-the bond case. Every coupon- or payment-window boundary (a fixed-to-float
-switch, margin step or PIK toggle) cuts the horizon, and each piece gets its
-own schedule: with the default front stub, coupon dates before an off-cycle
-boundary roll back from it rather than from issue. Snap such dates onto the
-accrual grid when the coupon dates must not move. The actual accrual end and
-start of adjoining windows must coincide after each window's adjustments.
-For US Treasury schedules, specify semiannual ACT/ACT ICMA and set
-`end_of_month` from the offering terms. Month-end notes roll to the last
-calendar day, while mid-month issues retain their stated day.
+With `adjust_accrual_dates = false`, accrual uses contractual dates and
+the payment date follows the settlement convention. Set the flag to
+`true` to adjust both accrual boundaries. Adjoining windows must share
+the same actual accrual boundary. Each program window generates its own
+grid, so an off-cycle cut can shift earlier coupons with a front stub.
+
+`outstanding_at_dates` accepts sorted dates within the schedule's inclusive
+coverage. It returns closing economic balances, including each requested
+date's effects. `get_settlements(cutoff, include_cutoff)` selects cash by
+payment date. Use `get_flows` to retain full event metadata and noncash rows.
 
 ## Debt sculpting
 
@@ -177,34 +195,37 @@ unit. This keeps cash service at zero for a fully deferred coupon.
 
 ## Accrual
 
-`accrued_interest_amount(&schedule, as_of, &AccrualConfig)` returns `Money` for
-one date in the schedule's coupon currency (defaulting to
-`schedule.notional.initial.currency()` when no selected coupon flows exist).
-For many dates on the same schedule, build an `AccrualIndex` once and call
-`accrued_at` repeatedly. The index stores the original cash coupon and its
-contractual day-count period, including the coupon frequency for ICMA.
-Both paths sum each coupon's signed cash components exactly in the original
-currency before applying the elapsed fraction. An unrepresentable net amount
-returns an error. The optional configuration controls ex-coupon entitlement.
+`accrued_interest(&schedule, as_of, currency, &first_ex_dates)` returns a
+cash-coupon quotation as `Money`. Every cash coupon must be in the stated
+currency. An empty set returns zero in that currency. For multiple settlement
+dates, use `AccrualIndex::build(&schedule, currency, &first_ex_dates)` and
+call `get_accrued(as_of)` on the frozen schedule.
 
-`ExCouponRule::ex_date` gives the first ex-dividend settlement date. From that
-date until payment the buyer forfeits the coupon, so quoted accrued interest
-deducts the whole cash coupon. A gilt's record date is its last cum-dividend
-settlement date. Loan exercise claims use the loan's own observation and balance
-history, including any earned PIK.
+Supply one optional first-ex date per cash coupon in payment order. An empty
+list keeps every coupon cum. The entitlement owner resolves the actual dates,
+including record-date and settlement-calendar conventions. The quote deducts
+the whole coupon from its first ex date through the day before payment. The
+adjustment resets on payment, including when payment follows accrual end.
+A coupon paid before accrual end requires a product-specific quotation.
+
+The original coupon controls the full cash amount and day-count clock, including
+nominal ICMA intervals and the full ACT/365L denominator. Composite payments
+require their original calculations. The index sums signed rational contributions
+and restores `Money` once. PIK, principal and fees stay outside the quotation.
+Loan exercise and accounting owners use their own observation and balance history
+to determine interest actually earned.
 
 ## Aggregation
 
-All bucketing uses half-open intervals `[period.start, period.end)` — a flow
-dated exactly on `period.end` belongs to the next period. Periods must be
-sorted and non-overlapping; the public entry points validate this and return
-`Error::Validation` otherwise.
+A `PeriodPlan` defines ordered half-open intervals `[start, end)`. A flow on
+the end date belongs to the next interval if the plan covers that date.
+Flows outside the reporting periods are omitted.
 
 | Function | Returns |
 |----------|---------|
-| `aggregate_by_period(flows, periods)` | `IndexMap<PeriodId, IndexMap<Currency, Money>>`; unsorted input is sorted first |
-| `cash_total(flows, currency)` | Single `Money`; every flow must already be in `currency`, otherwise `Error::CurrencyMismatch` |
-| `calendar_year_ladder(flows)` | `Vec<CalendarYearCash>`: principal and other cash by payment year and currency |
+| `aggregate_by_period(flows, periods)` | `PeriodAggregation` retaining the reporting plan and totals by currency |
+| `cash_total(flows, currency)` | One `Money` in the supplied currency. Mixed currencies raise `Error::CurrencyMismatch` |
+| `calendar_year_ladder(flows)` | `CalendarYearLadder` of principal and other cash by payment year and currency. Requires cash rows |
 | `repayment_life(principal, as_of, currency, include_as_of)` | ACT/365F average time to product-qualified, nonnegative principal repayments, or `None` for no eligible weight |
 
 The period aggregator sums currency-tagged `Money` amounts. To report PV by
@@ -214,28 +235,27 @@ discount curves, entitlement convention and funded exposure.
 
 ## Conventions
 
-- Amounts are `Money` with an explicit currency. Nothing in this crate performs
-  FX; checked aggregation rejects mixed currencies rather than converting. See
-  [`INVARIANTS.md`](../../INVARIANTS.md).
-- Coupon rates are `rust_decimal::Decimal` decimals: `dec!(0.05)` is 5%. Fields
-  named with a `_bp` suffix are basis points.
-- `CFKind` is `#[non_exhaustive]`; downstream `match` needs a catch-all arm.
-- `CFKind::is_cash_settlement` is the guard for "is this dated cash": `Pik` is a
-  capitalization event and `DefaultedNotional` is a write-down, so both return
-  `false` and are excluded from `CashFlowSchedule::dated_flows`.
-- Prepayment/default rate conversions (`annual_to_monthly`, `monthly_to_annual`) live in the private `builder::credit_rates`
-  module and are re-exported from `builder`. They validate their inputs and
-  return `Result`.
-- Errors are `finstack_quant_core::Error`; this crate defines no error type of
-  its own.
+- Amounts are `Money` with an explicit currency. No FX conversion is performed.
+  See [the workspace invariants](../../INVARIANTS.md).
+- Coupon rates use `rust_decimal::Decimal` in decimal units. For example,
+  `dec!(0.05)` is 5%. Fields ending in `_bp` use basis points.
+- `CFKind` is `#[non_exhaustive]`. Downstream matches need a catch-all arm.
+  `CFKind::is_cash_settlement` excludes PIK and defaulted notional.
+- `builder::annual_to_monthly` and `builder::monthly_to_annual` validate
+  rate inputs and return a `Result`.
+- Errors use `finstack_quant_core::Error`.
 
 ## JSON and schemas
 
-`CashflowScheduleBuildSpec` is the serde-first construction path used by the
-bindings: `notional`, `issue_date`, `maturity`, plus optional `coupon_program`,
-`payment_program`, `fees`, `principal_events`, and `principal_exchange`. It is
-`#[serde(deny_unknown_fields)]`, and dates are ISO `YYYY-MM-DD` strings
-(`time::Date` serde; schema type `finstack_quant_core::wire::DateWire`).
+`CashflowScheduleBuildSpec` requires `notional`, `issue_date`, `maturity` and
+`principal_exchange`. Supply the opening date, initial balance and amortization
+inside `notional`. Coupon and payment programs, fees and principal events
+are optional. Dates use ISO `YYYY-MM-DD`. Unknown fields are rejected.
+
+Use JSON strings for exact amounts and Decimal quotes. A USD 1 million
+principal uses `"amount": "1000000"` and a 5% fixed coupon uses
+`"rate": "0.05"`. This preserves the supplied digits when a host parses
+JSON numbers as binary floating point. See [exact quotes across hosts](../../docs/decisions/financial/cashflows/06-floating-rate-projection.md#exact-quotes-across-hosts).
 
 ```rust
 use finstack_quant_cashflows::CashflowScheduleBuildSpec;
@@ -243,8 +263,10 @@ use finstack_quant_cashflows::CashflowScheduleBuildSpec;
 let spec_json = r#"{
   "notional": {
     "initial": { "amount": "1000000", "currency": "USD" },
+    "opening_date": "2024-08-31",
     "amort": "none"
   },
+  "principal_exchange": "initial_and_final",
   "issue_date": "2024-08-31",
   "maturity": "2025-08-31",
   "coupon_program": []
@@ -252,41 +274,27 @@ let spec_json = r#"{
 
 let spec: CashflowScheduleBuildSpec = serde_json::from_str(spec_json).unwrap();
 let schedule = spec.build(None, None).unwrap();
-let flows = schedule.dated_flows().unwrap();
-assert!(!flows.is_empty());
+let flows = schedule.get_settlements(spec.get_input().issue_date, true).unwrap();
+assert_eq!(flows.len(), 2);
 ```
 
-For an in-memory or deserialized schedule, call `CashFlowSchedule::validate`.
+[`schema::ARTIFACTS`](src/schema.rs) defines the published schemas and
+examples indexed by [the schema registry](schemas/index.json). Regenerate
+with `mise run gen-write` and verify with `mise run gen-check`. Rust
+constructors check economic constraints beyond structural schema validation.
 
-Fourteen schemas, one per entry of `schema::ARTIFACTS`, are checked in under
-[`schemas/cashflow/1/`](schemas/cashflow/1): the inputs `accrual_config`,
-`cashflow_schedule_build_spec` and `schedule_build_opts`; the outputs
-`cashflow_schedule` and `period_aggregation`; and the components
-`amortization_spec`, `coupon_specs`, `default_model_spec`, `fee_specs`,
-`floating_coupon_spec`, `prepayment_model_spec`, `recovery_model_spec`,
-`schedule_params` and `step_up_coupon_spec`. They are indexed by
-[`schemas/index.json`](schemas/index.json). Regenerate with
-`mise run gen-write`; verify with `mise run gen-check`.
-Validation renders the same registry, and the Rust serde types remain
-authoritative for semantic validation.
-
-See [`docs/SERDE_STABILITY.md`](../../docs/SERDE_STABILITY.md) for the wire
-stability rules.
+See [the wire stability rules](../../docs/SERDE_STABILITY.md).
 
 ## Bindings
 
-- **Python** — typed submodules under `finstack_quant.cashflows`:
-  `builder`, `accrual`, `aggregation`, `fixings`, `schema`, plus
-  `build_cashflow_schedule` on the package root; the rate conversions live on
-  `builder`. The `CashFlow`, `CFKind` and `CashFlowAccrual` row types are
-  `finstack_quant.core.cashflow`.
-- **WASM** — the `cashflows` namespace in
-  [`exports/cashflows.js`](../../finstack-quant-wasm/exports/cashflows.js):
-  `CashFlowSchedule`, `CashFlowBuilder` and `AccrualIndex` handles; spec,
-  aggregation, fixing and rate-conversion functions over plain wire objects;
-  and the JSON bridge (`buildCashflowScheduleJson`,
-  `validateCashflowScheduleJson`, `datedFlowsJson`). The `CFKind` and
-  `CashFlow` helpers (`cfKindFromName`, `cashFlowValidate`, …) are in `core`.
+Python exposes `finstack_quant.cashflows.build_cashflow_schedule`,
+`sculpt_debt` and the typed `builder`, `accrual`, `aggregation`, `fixings` and
+`schema` submodules. The row types live in `finstack_quant.core.cashflow`.
+
+The [WASM cashflows namespace](../../finstack-quant-wasm/exports/cashflows.js)
+exposes `CashFlowSchedule`, `CashFlowBuilder` and `AccrualIndex` handles.
+Pass a wire object or JSON string to `buildCashflowSchedule`. Release
+handles with `free()`.
 
 The authoritative contract, including the deliberately Rust-only surface, is
 [`parity_contract.toml`](../../finstack-quant-py/parity_contract.toml)

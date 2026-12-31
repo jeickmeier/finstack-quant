@@ -261,8 +261,10 @@ impl StructuredCredit {
         tree_config.default_spec = default;
         tree_config.recovery_spec = match &self.credit_model.stochastic_recovery_spec {
             Some(spec) => spec.clone(),
-            None => RecoverySpec::constant(self.validated_credit_model()?.recovery_spec.rate)
-                .map_err(|err| finstack_quant_core::Error::Validation(err.to_string()))?,
+            None => {
+                RecoverySpec::constant(self.validated_credit_model()?.recovery_spec.get_rate(1)?)
+                    .map_err(|err| finstack_quant_core::Error::Validation(err.to_string()))?
+            }
         };
         // Explicit deal correlation overrides the copula spec's scalar.
         // The engine consumes only this scalar override; per-pair
@@ -339,21 +341,20 @@ impl StructuredCredit {
         // The stochastic engines size defaults from a per-month rate on the
         // surviving balance; curves stated against the original balance and
         // severities by month of default are deterministic-only.
-        if matches!(
-            model.default_spec,
-            finstack_quant_cashflows::builder::DefaultModelSpec::CumulativeLoss { .. }
-                | finstack_quant_cashflows::builder::DefaultModelSpec::Timing { .. }
-        ) {
+        if model.default_spec.is_target() {
             return Err(finstack_quant_core::Error::Validation(
                 "stochastic pricing supports constant, SDA and vector default curves; \
                  cumulative-loss and timing curves are deterministic-only"
                     .to_string(),
             ));
         }
-        if model.recovery_spec.severity_vector.is_some() {
+        if matches!(
+            model.recovery_spec.curve(),
+            finstack_quant_cashflows::builder::RecoveryCurve::Vector { .. }
+        ) {
             return Err(finstack_quant_core::Error::Validation(
                 "stochastic pricing uses a flat recovery rate; \
-                 recovery_spec.severity_vector is deterministic-only"
+                 recovery_spec.severity_by_month is deterministic-only"
                     .to_string(),
             ));
         }
@@ -483,7 +484,12 @@ mod production_structured_assumptions {
         deal.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.23).expect("valid model");
         deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12).expect("valid model");
-        deal.credit_model.recovery_spec.rate = 0.71;
+        deal.credit_model.recovery_spec =
+            finstack_quant_cashflows::builder::RecoveryModelSpec::constant(
+                0.71,
+                deal.credit_model.recovery_spec.get_lag_months(),
+            )
+            .expect("valid recovery");
         let config = deal
             .build_scenario_tree_config(deal.closing_date)
             .expect("config");
@@ -495,7 +501,7 @@ mod production_structured_assumptions {
         };
         // Offline Decimal twelfth roots of 77% and 88% annual survival.
         assert!((prepay.smm(12).expect("SMM") - 0.021_544_916_879_633_274).abs() < 1e-14);
-        assert!((default.mdr(12).expect("MDR") - 0.010_596_241_035_319_002).abs() < 1e-14);
+        assert!((default.mdr(12, None).expect("MDR") - 0.010_596_241_035_319_002).abs() < 1e-14);
         assert!(
             matches!(config.recovery_spec, RecoverySpec::Constant { rate } if (rate - 0.71).abs() < 1e-14)
         );

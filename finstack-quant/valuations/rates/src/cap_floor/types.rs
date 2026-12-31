@@ -1,9 +1,7 @@
 //! Interest rate option instrument types and Black model greeks.
 
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
-use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DayCount, DayCountContext, StubKind, Tenor,
-};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::IndexId;
@@ -389,9 +387,9 @@ pub struct CapFloorParams {
     /// Final payment date.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
-    /// Payment frequency generating the period schedule. `None` infers a
-    /// single period spanning `[start_date, maturity]` (the caplet/floorlet
-    /// convention).
+    /// Payment frequency generating the period schedule. `None` requests one
+    /// period with the exact calendar-day span from start to maturity. Supply
+    /// the contractual tenor for accrual conventions requiring a nominal frequency.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frequency: Option<Tenor>,
     /// Accrual day count of each period.
@@ -514,8 +512,8 @@ impl CapFloor {
     ///
     /// # Errors
     ///
-    /// Returns an error if `strike` is not representable as `Decimal`
-    /// (NaN or infinite).
+    /// Returns an error for an unrepresentable strike, invalid dates or
+    /// inconsistent instrument terms.
     pub fn new(params: CapFloorParams) -> finstack_quant_core::Result<Self> {
         let CapFloorParams {
             id,
@@ -531,6 +529,17 @@ impl CapFloor {
             index_id,
             vol_surface_id,
         } = params;
+        let frequency = match frequency {
+            Some(frequency) => frequency,
+            None => {
+                let days = u32::try_from((maturity - start_date).whole_days()).map_err(|_| {
+                    finstack_quant_core::Error::Validation(
+                        "CapFloor start_date must precede maturity".into(),
+                    )
+                })?;
+                Tenor::new(days, finstack_quant_core::dates::TenorUnit::Days)?
+            }
+        };
         let inst = Self {
             id,
             rate_option_type,
@@ -539,8 +548,7 @@ impl CapFloor {
             spread_bp: Decimal::ZERO,
             start_date,
             maturity,
-            frequency: frequency
-                .unwrap_or_else(|| infer_single_period_frequency(start_date, maturity)),
+            frequency,
             day_count,
             stub: StubKind::ShortFront,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
@@ -599,24 +607,26 @@ impl CapFloor {
             .overnight_coupon
             .as_ref()
             .map(|terms| terms.payment_lag_days);
-        let reset_lag = self.resolved_reset_lag_days();
         let params = finstack_quant_cashflows::builder::BuildPeriodsParams {
             start: self.start_date,
             end: self.maturity,
             frequency: self.frequency,
             stub: self.stub,
             business_day_convention: self.business_day_convention,
-            calendar_id: self.resolved_schedule_calendar_id()?,
-            end_of_month: false,
+            calendar_id: Some(self.resolved_schedule_calendar_id()?),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             day_count: self.day_count,
             payment_lag_days: if overnight_payment_delay.is_some() {
                 0
             } else {
                 self.resolved_payment_lag_days()
             },
-            reset_lag_days: overnight_payment_delay.and(reset_lag),
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
+            end_is_termination_date: Some(true),
+            // Overnight coupons have multiple observations. Term resets use the
+            // product-specific fixing rule below, independent of accrual rolls.
+            fixing_calendar_id: None,
+            reset_lag_days: None,
+            adjust_accrual_dates: overnight_payment_delay.is_some(),
         };
 
         let mut periods = if matches!(
@@ -630,58 +640,32 @@ impl CapFloor {
             finstack_quant_cashflows::builder::build_periods(params)?
         };
         if let Some(terms) = &self.overnight_coupon {
-            let fixing_calendar_id = terms
-                .fixing_calendar_id
-                .as_deref()
-                .or(self.calendar_id.as_deref());
-            let fixing_calendar =
-                finstack_quant_valuations_core::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
-                    fixing_calendar_id,
-                    self.notional.currency(),
-                    &format!("CapFloor '{}'", self.id),
-                )?;
             let payment_calendar_id = terms
                 .payment_calendar_id
                 .as_deref()
                 .or(self.calendar_id.as_deref())
                 .or(terms.fixing_calendar_id.as_deref());
-            let accrual_calendar =
-                finstack_quant_core::dates::calendar_by_id_strict(params.calendar_id)?;
             for period in &mut periods {
-                (period.accrual_start, period.accrual_end) =
-                    finstack_quant_valuations_core::instruments::pricing::overnight::adjust_overnight_accrual_boundaries(
-                        period.accrual_start,
-                        period.accrual_end,
-                        self.business_day_convention,
-                        accrual_calendar,
-                    )?;
-                period.accrual_year_fraction = self.day_count.year_fraction(
-                    period.accrual_start,
-                    period.accrual_end,
-                    DayCountContext {
-                        calendar: Some(fixing_calendar),
-                        frequency: Some(self.frequency),
-                        bus_basis: None,
-                        coupon_period: (self.day_count == DayCount::Act365L)
-                            .then_some((period.accrual_start, period.accrual_end)),
-                        ..DayCountContext::default()
-                    },
-                )?;
-                period.payment_date = crate::swap_legs::add_payment_delay(
-                    period.accrual_end,
+                let payment = crate::swap_legs::add_payment_delay(
+                    period.get_accrual_end(),
                     terms.payment_lag_days,
                     payment_calendar_id,
                 )?;
+                *period = period.with_events(payment, None)?;
             }
         } else {
+            // Term options use the resolved contract calendar for both resets
+            // and payments. A registered benchmark also requires publication.
+            let reset_lag = self.resolved_reset_lag_days().unwrap_or(0);
             for period in &mut periods {
-                period.reset_date = Some(finstack_quant_cashflows::builder::term_reset_date(
+                let reset = finstack_quant_cashflows::builder::term_reset_date(
                     self.contractual_index(),
-                    period.accrual_start,
-                    reset_lag.unwrap_or(0),
+                    period.get_accrual_start(),
+                    reset_lag,
                     Some(self.business_day_convention),
-                    Some(params.calendar_id),
-                )?);
+                    params.calendar_id,
+                )?;
+                *period = period.with_events(period.get_payment_date(), Some(reset))?;
             }
         }
         Ok(periods)
@@ -694,7 +678,9 @@ impl CapFloor {
             ))
         })?;
         let Some(terms) = &self.overnight_coupon else {
-            return Ok(period.reset_date.unwrap_or(period.accrual_start));
+            return Ok(period
+                .get_reset_date()
+                .unwrap_or(period.get_accrual_start()));
         };
         let fixing_calendar_id = terms
             .fixing_calendar_id
@@ -707,8 +693,8 @@ impl CapFloor {
                 &format!("CapFloor '{}'", self.id),
             )?;
         crate::overnight::final_overnight_fixing_date(
-            period.accrual_start,
-            period.accrual_end,
+            period.get_accrual_start(),
+            period.get_accrual_end(),
             &terms.compounding,
             fixing_calendar,
         )
@@ -741,19 +727,6 @@ impl CapFloor {
 
     pub(crate) fn resolved_vol_shift(&self) -> f64 {
         self.vol_shift
-    }
-}
-
-fn infer_single_period_frequency(start_date: Date, maturity: Date) -> Tenor {
-    let day_span = (maturity - start_date).whole_days().abs();
-    if day_span <= 45 {
-        Tenor::monthly()
-    } else if day_span <= 135 {
-        Tenor::quarterly()
-    } else if day_span <= 225 {
-        Tenor::semi_annual()
-    } else {
-        Tenor::annual()
     }
 }
 
@@ -942,10 +915,11 @@ impl finstack_quant_valuations_core::instruments::Instrument for CapFloor {
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
+        _horizon: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
         let mut observations = Vec::new();
         for period in self.pricing_periods()? {
-            if period.payment_date > as_of {
+            if period.get_payment_date() > as_of {
                 observations.extend(crate::cap_floor::pricing::settlement::projected_fixings(
                     self, &period, market, as_of,
                 )?);
@@ -985,10 +959,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CapFloor {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    CapFloor,
-    finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for CapFloor {}
 
 #[cfg(test)]
 #[path = "tests/types.rs"]

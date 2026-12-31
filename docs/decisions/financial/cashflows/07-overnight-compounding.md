@@ -1,13 +1,13 @@
 # CASHFLOWS-007 — Overnight observation grids, compounding and balance allocation
 
 - Decision status: **Accepted — complete overnight observation/growth/allocation package, 2026-11-09; the observation-shift rule in clause 5 superseded by the owner decision of 2026-12-22 ([amendment](#amendment-2026-12-22-isda-observation-shift))**.
-- Implementation status: **Observed; reconciliation pending**, scoped to the cashflows overnight engine and builder emission.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded calendar/exact/numerical examples and read-only formula/state/host/consumer/reference reviews are reported below; they do not qualify production execution or contractual loan/swap equivalence.
+- Implementation status: **Implemented in cashflows**. The builder, fixing table and compiled replay use the same dated blocks, rate controls and native growth.
+- Validation status: **Production examples exercised**. The two shifted paydowns passed on the Rust cashflow builder. The evidence below distinguishes the scoped examples from wider host, numerical and product qualification.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice and scope
 
-The observed engine compiles business-day observations once and replays overnight fixings with calendar-day carry weights. It serves the cashflow builder and reusable bond replay. The source identifies a separate valuations engine for swap-style products, with different endpoint and projection-interval behavior. The [shared valuations record](../valuations-framework/overnight-projection.md) documents that difference. The accepted replacements below select this engine's explicit contract without asserting economic interchangeability; observed algorithms remain separate.
+The cashflow builder and reusable bond replay compile contractual periods into overnight observations. The [swap-style valuations engine](../valuations-framework/overnight-projection.md) has its own endpoint, payoff and sensitivity rules. The same benchmark observations can support different products.
 
 ## Amendment 2026-12-22: ISDA observation shift
 
@@ -42,14 +42,16 @@ parent). Lookback, cutoff, simple averaging and every other clause stand.
 | Friday January 10 to Saturday, Sunday or Monday, shift 2 | One day in each case, the fixing of Wednesday January 8 |
 | Saturday February 15 to May 15, 2025, shift 5, SOFR calendar | 87-day window from February 10 |
 
-Two points are left as they were:
+### Paydowns inside shifted coupons, confirmed 2026-12-30
 
-- **Clause 11's rule for a paydown inside a coupon.** ISDA has no rule for it.
-  Kappa stays fixed over the full parent, so a short segment
-  can earn visibly more or less than its rate when its window and its accrual
-  days differ. See the [follow-ups](../FOLLOW_UPS.md#cashflows).
-- **The shift-1 bullet in the reference examples** (weekend prefixes of 1/3, 2/3
-  and 1) illustrates the superseded rule.
+Retain clause 11’s whole-coupon rule. Compute kappa once from the complete parent, including when a paydown falls on an accrual date whose shifted window has a different length. This is the selected cashflows allocation convention. ISDA does not prescribe this treatment of a mid-coupon balance change.
+
+The production builder tests use flat 4.30% SOFR, a two-business-day shift, ACT/360, USD 1 million opening principal and a USD 100,000 paydown. Both parents have 91 accrual and observation days. The first contribution is per unit of principal. Annualized figures explain the result and are never assigned as synthetic row rates.
+
+| Original parent | Paydown | First window days / accrual days | First contribution | Annualized | Whole cash coupon (USD) |
+| --- | --- | --- | --- | --- | --- |
+| May 2 to August 1, 2024 | May 7 | 3 / 5 | 0.0003583761359633702 | 2.580308% | 9,870.534403149876 |
+| January 21 to April 22, 2025 | January 24 | 6 / 3 | 0.0007167950762608882 | 8.601541% | 9,906.363328987484 |
 
 Sources: [ISDA Supplement 70 to the 2006 Definitions](https://www.newyorkfed.org/medialibrary/Microsites/fmlg/files/2020/isda-ibor-fallbacks-supplement.pdf)
 annualizes on the days of the observation period and applies the result to the
@@ -61,15 +63,12 @@ Definitions) was not available for this review.
 
 ## Accepted decision: resolved overnight blocks, cumulative growth and parent allocation
 
-Accepted on **2026-11-09** after complete whole-record review of the package proposed on 2026-11-08. Runtime/caller/host/state reconciliation and independent qualification remain pending.
+Accepted on **2026-11-09** after complete whole-record review of the package proposed on 2026-11-08.
 Inherit accepted [market02's actual index factor queries](../core-market/forward-projection.md#accepted-decision-explicit-index-projection-factors-and-contractual-rates),
 [market12's exact observed identity](../core-market/scalar-series-and-fixings.md#accepted-decision-validated-values-literal-sampling-and-qualified-exact-fixings),
 [006's qualified observation selection and exact rate controls](06-floating-rate-projection.md#accepted-decision-resolved-term-observations-exact-rate-controls-and-strict-failures),
 [005's parent context/amount/allocation authority](05-coupon-cash-and-pik.md#accepted-decision-parent-coupon-accrual-exact-splits-and-capitalization)
-and001–004's actual periods, covered stock and phase/date rules. The fractional
-partial-shift geometry, fixed full-parent bridge and compound-RATE allocation
-below are explicit builder operators. They are not universal compounded-loan,
-unpaid-interest-balance, swap or reporting conventions. No runtime changes here.
+and 001–004’s contractual periods, covered stock and event dates. The amended whole-block shift and full-parent allocation govern this builder. The [006 calendar amendment](06-floating-rate-projection.md#amendment-2026-12-22-default-fixing-calendar) determines the fixing calendar.
 
 1. **Require explicit overnight inputs and a positive parent interval.** Keep
    the existing SimpleAverage, CompoundedInArrears with lookback, ObservationShift
@@ -121,20 +120,7 @@ unpaid-interest-balance, swap or reporting conventions. No runtime changes here.
    observation-weight shift. SimpleAverage uses the unshifted block weights;
    this package does not add a combined average/lookback variant.
 
-5. **Use paired full blocks for observation shift and its partial extension**
-   (superseded by the [2026-12-22 amendment](#amendment-2026-12-22-isda-observation-shift)).
-   Pair every original [b,c) with [shift(b,-kBD),shift(c,-kBD)). A prefix's overlap
-   x actual calendar days in that ORIGINAL full block receives shifted weight
-   x*(shifted block days)/(original block days). Keep this weight as an exact
-   integer-derived rational; no rounded integer days or fabricated fractional
-   fixing date. Shifted real block start selects the actual quote, whose full
-   index interval remains unchanged. The full business-endpoint case agrees
-   with shifting both endpoints; proportional partial/nonbusiness-endpoint
-   weighting is this project's explicit extension. Zero shift reduces to normal
-   carry. Do not subtract business days independently from every calendar
-   checkpoint, which can collapse a weekend's distinct dates. Every positive
-   actual overlap has positive weight if its required full blocks are valid;
-   remove the old collapsed-shift prefix/parent artifacts, without date repair.
+5. **Shift both endpoints and earn whole blocks.** Apply the [2026-12-22 amendment](#amendment-2026-12-22-isda-observation-shift) to the parent and each prefix. A closed start with a positive shift may leave an empty prefix, whose growth is zero and whose annualized rate is absent.
 
 6. **Keep cutoff as repeated quotes over separate factor blocks.** Count k
    from the final compiled parent block slices, including a retained leading
@@ -309,7 +295,7 @@ unpaid-interest-balance, swap or reporting conventions. No runtime changes here.
     and scenario knowledge;008/012/013 retain state/lifecycle/entitlement/reporting.
 
 18. **Qualify the whole selected operator independently.** Cover ordinary and
-    leading carry, holidays, full/fractional shift blocks, lookback/cutoff limits,
+    leading carry, holidays, whole shifted blocks and empty prefixes, lookback/cutoff limits,
     actual value-period projection and publication phases, repeated quote/cache
     identities and every valid checkpoint ordering. Compare raw/used simple and
     compounded growth, near-zero/factor/cancellation failures, stage admissions,
@@ -320,90 +306,54 @@ unpaid-interest-balance, swap or reporting conventions. No runtime changes here.
     examples below support accepted definitions, not production conformance,
     all-input numerical accuracy or universal loan/swap equivalence.
 
-## Observed observation algorithm and variants — not the accepted target
+## Implementation
 
-1. Require ordered accrual bounds and an overnight method; `Simple` is the term-rate path and is rejected here. Zero-length periods can compile, but positive periods must yield a positive observation interval.
-2. SimpleAverage and CompoundedInArrears use accrual endpoints as weight endpoints. In-arrears lookback moves each observation backward by the specified number of business days while retaining original weights.
-3. ObservationShift moves both ends of the period back `shift_days` business days, observes the window between them with whole calendar-day weights, and annualizes on the window's days, as the 2026-12-22 amendment selects. A complete coupon whose window is empty is an error. An empty prefix has zero weight and zero growth.
-4. Compile business-day observations. Each fixing receives a simple-interest weight covering that business day and following nonbusiness days. A nonbusiness-day start uses the preceding business-day fixing (plus any lookback) for the leading slice. It is retained even when the whole coupon is a weekend stub.
-5. RateCutoff leaves weights unchanged and replaces the last `cutoff_days` observation-slice dates with the preceding slice's observation date. The count is of compiled slices, not calendar days. Cutoff zero is unchanged; cutoff at least the number of slices is rejected because no preceding fixing remains.
+The compiler walks accrual and fixing calendars together and limits each parent to 100,000 blocks. A zero-length parent fails. The accumulator keeps a completed prefix and at most one active carry. Each distinct quote is frozen, including a repeated cutoff quote. Simple averaging uses compensated summation. Compounded growth uses the shared checked product-increment and log-growth kernel. Unresolved loss of a nonzero update fails explicitly.
 
-Lookback/shift counts must fit the business-day arithmetic's signed integer range. JSON Schema marks these controls with a maximum of 31, but the runtime compiler does not enforce 31; it enforces representability/calendar viability. The valuations engine has a different short-coupon cutoff domain: a representable cutoff can freeze the whole coupon to a preceding pre-accrual fixing, while cashflows requires at least one uncut compiled observation. The shared enum does not imply identical accepted cutoff windows.
-
-## Observed rate aggregation and numerical rules
-
-With raw fixing `ri`, weight `di` actual days and basis `D`, compounded growth is `G=∏(1+ri di/D)` and annualized index is `(G-1)D/Σdi`. SimpleAverage uses `Σri di/Σdi`. Builder index basis must be ACT/360 or ACT/365F. A registered index supplies its own, and an unregistered one requires `overnight_basis`; the coupon day count is never used. The public accumulator accepts any finite positive numeric basis. Published fixings stay in index convention. Projected observations use one-calendar-day curve rate `rate_period(t,t+1day) × curve_yf/(1/D)`; a weekend carry does not project a multi-day fixing.
-
-Raw and constrained accumulators are maintained separately. Daily index constraints floor/cap each observation before compounding; Period constraints bound the final annualized raw rate. Spread, gearing and all-in constraints are applied after index aggregation. Require finite raw observations and positive finite simple-interest factors for compounded methods; reject nonfinite aggregated rates. Negative rates are allowed within the positive-factor domain.
-
-## Observed partial replay and changing principal
-
-An accumulator belongs to the exact compiled schedule instance. Advancement is monotone and bounded by contractual end, and clones state before work so errors do not partially mutate it. If a checkpoint splits a weekend carry, the next advance removes the prior partial factor and replaces it with a longer factor using the **same cached fixing**. It does not compound the pieces separately or refetch a changed fixing. A zero-weight prefix returns rate zero.
-
-Builder emission preserves one cumulative clock across balance segments. Let `αj` be contractual accrual from coupon start through segment end and `Rj` its replayed annualized rate. Segment index increment is `(Rj αj − Rj−1 αj−1)/segment_yf`; a zero-year-fraction segment keeps its index growth, which settles as cash on its own balance. This weights the compound increment by the segment's actual outstanding balance.
-
-For period-level index or all-in constraints, replay prefixes without those period bounds. At full coupon end compute the constrained all-in rate minus its unbounded affine counterpart, divide that adjustment by gearing, and add the resulting index adjustment to every segment. Settlement then uses affine spread/gearing with bounds cleared. Thus the final period-bound adjustment is distributed uniformly over contractual accrual time, while raw compounded increments retain their timing. Daily index bounds remain inside the cumulative products. This is a substantive allocation choice for changing principal, not merely a cap/floor implementation detail.
-
-## Alternatives and ownership limits
-
-Supported alternatives are weighted simple average, lookback, observation shift, cutoff and daily/period index constraints. Restarting compounding at each balance change, capping every prefix or dropping weekend-start accrual are not this engine's behavior.
-
-The accepted package replaces one-calendar-day projection, calendar-checkpoint business-
-day subtraction, variable-prefix reannualization and divide-out/re-add replay.
-It selects one proportional paired-block shift extension and one fixed-bridge
-compound-rate allocation without adding alternate geometry/interest-balance
-modes. Contractual weighted-cash caps, accrued-interest settlements and partial
-exercise payoffs remain with their actual product/reporting owners. Numerical
-model and monetary admission limits are explicit supported-domain limits, not
-permission to silently replace values or certify every finite input.
+The fixing table reports both the actual benchmark maturity and the interest weight. A published fixing, a stored model fixing and a new curve projection have distinct provenance. The builder retains the observations for the original coupon and reuses them across changing balances. Exact rational differences of admitted growth and accrual prefixes feed one parent settlement under 005. The immutable schedule, callbacks and checkpoints remain Rust-only. Python and WASM expose the validated spec and its fixing table.
 
 ## Independent reference examples
 
-Read-only source/calendar/state/host/consumer reviews and bounded independent
-calendar/Fraction/Decimal/numerical examples on2026-11-08 checked these accepted
-targets without production helpers:
+Calendar, rational and decimal calculations on 2026-11-08 established these
+reference values independently of production code.
 
-- P(Fri)=1,P(Sat)=0.9999,P(Mon)=0.9994 and D360 imply actual Friday→Monday
-  index rate360/4997, whereas Friday→Saturday gives360/9999. The actual quote
-  can then carry over the selected full/partial weight; no clipped query defines it.
-- Friday rate0.36,D360 has Saturday/Sunday/Monday prefix factors1.001/1.002/1.003.
-  Checkpoints replace the active factor; multiplying pieces gives1.003003001.
-  Two locked1-day factors with per-day increment0.1 give1.21, not merged1.2.
-- With shift1 and weekend-only calendar, original Fri10January→Mon13January2025
-  pairs with Thu9→Fri10. Saturday/Sunday/Monday prefixes carry1/3,2/3,1 shifted
-  day. A Sat11→Sun12 parent has1/3 shifted day using that SAME real Thu9 quote,
-  not an empty shifted window or an interpolated publication.
-- Two native increments0.1/0.2 give growth prefixes0.1/0.32. With A_E=tau_E=1,
-  B100→200, g1 and no controls/restoration difference, contributions0.1/0.22
-  produce54; a compound-balance recurrence produces52. Reference cap0 adds
-  -0.16 to each equal-weight slice, producing -0.06/+0.06 and weighted cash6.
-- Using admitted endpoint authorities, exact kappa/q algebra telescopes to
-  R*A_E for constant B, including differing source/coupon clocks, Daily versus
-  Period bounds and final-rate admission adjustments. Known A_E0 remains0.
-- Stable native model replay retains tiny1e-28/360 growth that naive1+x loses,
-  while007's later Decimal growth admission may truthfully reject it. Severe
-  opposite-sign log cancellation and lost nonzero increments must not become
-  manufactured zero. Empty prefixes have growth0 and unavailable rate views.
+- With `P(Fri) = 1`, `P(Sat) = 0.9999` and `P(Mon) = 0.9994` on ACT/360,
+  the Friday-to-Monday rate is `360/4997`. A Friday-to-Saturday deposit
+  would quote `360/9999`. A partial coupon uses the full deposit quote.
+- A Friday rate of 0.36 on ACT/360 gives Saturday, Sunday and Monday prefix
+  factors of 1.001, 1.002 and 1.003. Multiplying the pieces would give
+  1.003003001. Two locked one-day factors with increments of 0.1 remain
+  distinct and produce 1.21.
+- With a shift of one business day, Friday January 10 to Monday January 13,
+  2025 uses Thursday January 9’s one-day weight. Saturday, Sunday and Monday
+  prefixes all carry the full day. Saturday to Sunday alone has an empty
+  shifted window.
+- Two increments of 0.1 and 0.2 give growth prefixes of 0.1 and 0.32. With
+  `A_E = tau_E = 1`, principal increasing from 100 to 200, unit gearing
+  and no controls or restoration differences, the contributions of 0.1 and
+  0.22 produce 54. A compound-balance recurrence would produce 52. Capping
+  the reference at zero subtracts 0.16 from each equal-weight slice. The
+  resulting contributions of −0.06 and +0.06 produce cash of 6.
+- For constant principal, the exact contributions telescope to `R * A_E`
+  per unit even with different clocks, daily or period bounds and final
+  rate admission adjustments. A known zero accrual fraction gives zero.
+- Model replay retains growth of `1e-28/360` even though direct addition to
+  one loses that increment. Admission to decimal monetary calculation may
+  fail. Unresolved cancellation or loss of a nonzero update must surface
+  as an error. Empty prefixes have zero growth and no annualized rate.
 
-These are small calendar/policy and exact/model reference checks, not executions
-of production schedules or a global numerical certificate. The
-[ARRC syndicated-loan technical appendices](https://www.newyorkfed.org/medialibrary/Microsites/arrc/files/2020/ARRC-Syndicated-Loan-Conventions-Technical-Appendices.pdf),
-Appendices2–3, distinguish observation-weight conventions and compound-rate versus
+The [ARRC syndicated-loan technical appendices](https://www.newyorkfed.org/medialibrary/Microsites/arrc/files/2020/ARRC-Syndicated-Loan-Conventions-Technical-Appendices.pdf),
+Appendices 2–3, distinguish observation-weight conventions and compound-rate versus
 compound-balance treatment of changing principal. The
 [New York Fed reference-rate methodology](https://www.newyorkfed.org/markets/reference-rates/additional-information-about-reference-rates)
 and [Bank of England SONIA methodology](https://www.bankofengland.co.uk/markets/sonia-benchmark/sonia-key-features-and-policies)
 describe business-day overnight value periods and calendar-day carry. They do
-not prescribe this project's fractional partial-shift extension, fixed clock
+not prescribe this project's fixed clock
 bridge, reference-bound allocation, numerical profile or all product payoffs.
 
 ## Evidence
 
-- [overnight.rs](../../../../finstack-quant/cashflows/src/builder/overnight.rs), [projection helpers](../../../../finstack-quant/cashflows/src/builder/rate_helpers.rs), [segment-rate allocation](../../../../finstack-quant/cashflows/src/builder/emission/coupons.rs), [compounding controls](../../../../finstack-quant/cashflows/src/builder/specs/coupon.rs).
-- Inspected independent arithmetic examples in [overnight_replay.rs](../../../../finstack-quant/cashflows/tests/cashflows/builder/overnight_replay.rs): explicit weekend product weights and leading carry with one fixing invocation. Located partial-shift, cutoff, daily/period bounds and error-atomicity tests there. Inspected `overnight_period_bounds_use_final_rate_and_uniform_accrual_adjustment` and daily-bound formulas in [compiler_regressions.rs](../../../../finstack-quant/cashflows/tests/cashflows/builder/compiler_regressions.rs); these validate the chosen allocation, not an external market standard.
-- Reference pointers: [ARRC SOFR guide](../../../REFERENCES.md#arrc-sofr-users-guide), [BoE SONIA](../../../REFERENCES.md#boe-sonia-key-features). Clause-level reconciliation, external published-rate fixtures and cross-engine parity across holiday starts were not established by this audit.
-- Production tests/builds/generators were not run. The complete package is accepted; resolved quote intervals, paired-block geometry, stable replay, exact shared handoffs and actual product/host/state reconciliation remain implementation and independent qualification work.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).
+- [Overnight implementation and production paydown cases](../../../../finstack-quant/cashflows/src/builder/overnight.rs) and [parent emission](../../../../finstack-quant/cashflows/src/builder/emission/coupons.rs). The two paydowns use offline 60-digit decimal references for the first contribution and the final parent cash.
+- [Replay tests](../../../../finstack-quant/cashflows/tests/cashflows/builder/overnight_replay.rs) cover leading carry, shifts, cached cutoff quotes, missing prefix annualization, tiny native growth, monetary admission and rollback. [Boundary tests](../../../../finstack-quant/cashflows/tests/e2e_invariants/tier2_boundaries/overnight_conventions.rs) cover daily and period controls across a balance change.
+- [Cross-engine holiday fixture](../../../../finstack-quant/valuations/core/src/instruments/pricing/overnight/tests.rs) gives each production engine the same independent SOFR references on both sides of Good Friday, including lookback, shift and cutoff. Coverage is limited to matching contractual inputs.
+- [Python](../../../../finstack-quant-py/tests/test_cashflows_typed.py) and [WASM](../../../../finstack-quant-wasm/tests/facade/host_behaviour_parity.test.mjs) check the same raw quotes, calendar weights and cumulative growth. These examples do not establish universal numerical accuracy, external publication-history completeness or interchangeability of product payoffs.

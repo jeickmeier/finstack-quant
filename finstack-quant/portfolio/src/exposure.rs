@@ -504,15 +504,11 @@ fn roll_market(
         observations.extend(
             position
                 .instrument
-                .projected_fixing_observations(market, old_date)?,
+                .projected_fixing_observations(market, old_date, date)?,
         );
     }
-    *market = finstack_quant_cashflows::fixings::materialize_fixings(
-        market,
-        &observations,
-        old_date,
-        date,
-    )?;
+    *market =
+        finstack_quant_cashflows::fixings::roll_fixings(market, &observations, old_date, date)?;
     let period = format!("{}D", (date - old_date).whole_days());
     shocks.insert(
         0,
@@ -1386,7 +1382,10 @@ mod tests {
         let mut trs = zero_spread_trs(90.0);
         trs.schedule.start = date!(2024 - 11 - 15);
         trs.schedule.end = date!(2025 - 11 - 15);
-        trs.schedule.params.calendar_id = "nyse".into();
+        trs.schedule
+            .params
+            .update(|input| input.calendar_id = Some("nyse".into()))
+            .expect("valid schedule update");
         let values = deterministic_trs_exposure(
             &trs,
             vec![

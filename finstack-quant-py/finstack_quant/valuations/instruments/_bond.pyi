@@ -10,7 +10,7 @@ from finstack_quant.cashflows.builder import FixedCouponSpec, FloatingCouponSpec
 import datetime
 from typing import Any, Literal
 import pandas as pd
-from finstack_quant.core.dates import StubKind
+from finstack_quant.core.dates import DayCount, StubKind
 from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Rate
@@ -64,6 +64,7 @@ class Bond(_FactoryOnly):
     def from_cashflows(
         id: str,
         schedule: _CashFlowSchedule,
+        quote_day_count: DayCount | str,
         quote_compounding: Compounding | str,
         discount_curve_id: str,
         quoted_clean_price_pct: float | None = None,
@@ -76,6 +77,9 @@ class Bond(_FactoryOnly):
             Stable bond identifier used for pricing and metric keys.
         schedule : CashFlowSchedule
             Validated principal and coupon schedule, copied into the bond.
+        quote_day_count : DayCount | str
+            Day-count convention for yield quotes, such as ``DayCount.ACT_365F``
+            or ``"30_360"``. Each coupon retains its original accrual convention.
         quote_compounding : Compounding | str
             Compounding of spread quotes as a :class:`Compounding` instance or
             label (``"continuous"``, ``"simple"``, ``"semi_annual"``,
@@ -95,18 +99,27 @@ class Bond(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the schedule is invalid or the quote convention or bond terms are invalid.
+            If the schedule lacks tracked principal or valid dates, a quote
+            convention is unknown, or the supplied bond terms are invalid.
+        TypeError
+            If the day count or compounding is neither a typed convention nor a string.
 
         Examples
         --------
+        >>> import finstack_quant.cashflows.builder as cfb
         >>> from datetime import date
         >>> from finstack_quant.cashflows.builder import CashFlowSchedule
         >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.valuations.instruments import Bond
         >>> schedule = (
-        ...     CashFlowSchedule.builder().principal(Money(100, "USD"), date(2025, 1, 1), date(2026, 1, 1)).build()
+        ...     CashFlowSchedule
+        ...     .builder()
+        ...     .principal(Money(100, "USD"), date(2025, 1, 1), date(2025, 1, 1), date(2026, 1, 1))
+        ...     .principal_exchange(cfb.PrincipalExchange.INITIAL_AND_FINAL)
+        ...     .amortization(cfb.AmortizationSpec.NONE)
+        ...     .build()
         ... )
-        >>> Bond.from_cashflows("custom", schedule, "semi_annual", "USD-OIS").id
+        >>> Bond.from_cashflows("custom", schedule, "act_365f", "semi_annual", "USD-OIS").id
         'custom'
         """
         ...
@@ -222,7 +235,7 @@ class Bond(_FactoryOnly):
         >>> bund = Bond.with_convention(
         ...     "BUND", Money(1_000_000.0, "EUR"), 0.025, "2024-01-15", "2034-01-15", "german_bund", "EUR-OIS"
         ... ).with_stub("long_back")
-        >>> bund.to_dict()["cashflow_spec"]["fixed"]["stub"]
+        >>> bund.to_dict()["cashflow_spec"]["fixed"]["schedule"]["stub"]
         'long_back'
         """
         ...

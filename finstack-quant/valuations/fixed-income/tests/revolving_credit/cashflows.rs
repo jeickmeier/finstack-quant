@@ -1,10 +1,8 @@
 //! Revolving credit cashflow generation tests.
 
+use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_cashflows::builder::CashFlowMeta;
 use finstack_quant_cashflows::builder::RateSpec;
-use finstack_quant_cashflows::{
-    CashflowProvider, ScheduleBuildOpts, schedule_from_classified_flows,
-};
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, Tenor};
@@ -26,7 +24,9 @@ fn test_interest_on_drawn_amounts() {
         .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2026 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -65,7 +65,9 @@ fn test_commitment_fee_on_undrawn() {
         .drawn(Money::new(2_000_000.0, Currency::USD).expect("valid money fixture")) // 80% undrawn
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2026 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -104,7 +106,9 @@ fn test_utilization_fee_at_threshold() {
         .drawn(Money::new(8_000_000.0, Currency::USD).expect("valid money fixture")) // 80% utilization
         .issue_date(date!(2025 - 01 - 01))
         .maturity(date!(2026 - 01 - 01))
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act360)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
@@ -169,15 +173,18 @@ fn same_date_flows_use_the_canonical_cashflow_order() {
         flow(CFKind::Amortization, 20.0),
     ];
 
-    let schedule = schedule_from_classified_flows(
+    let schedule = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
         flows,
-        DayCount::Act360,
-        ScheduleBuildOpts {
-            notional_hint: Some(Money::new(100.0, Currency::USD).expect("valid money fixture")),
-            meta: CashFlowMeta {
-                issue_date: Some(date!(2025 - 01 - 01)),
-                ..CashFlowMeta::default()
-            },
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: payment_date,
+            balance: Money::from((100_i64, Currency::USD)),
+            through_date: payment_date,
+        }),
+        CashFlowMeta {
+            issue_date: Some(date!(2025 - 01 - 01)),
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("valid schedule fixture");

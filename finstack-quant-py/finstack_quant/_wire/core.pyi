@@ -7,7 +7,6 @@ Names listed in ``__all__`` are Rust type names.
 from __future__ import annotations
 
 from finstack_quant.core.config import FinstackConfig as _host_FinstackConfig
-from finstack_quant.core.dates import GridMode as _host_GridMode
 from finstack_quant.core.dates import Schedule as _host_Schedule
 from finstack_quant.core.market_data import VolCubeExpirySlice as _host_VolCubeExpirySlice
 from finstack_quant.core.math.stats import OlsResult as _host_OlsResult
@@ -40,6 +39,7 @@ from finstack_quant._wire._common import (
     FxConversionPolicy as FxConversionPolicy,
     FxDeltaVolSurface as FxDeltaVolSurface,
     FxMatrixState as FxMatrixState,
+    GridMode as GridMode,
     HazardCalibrationInput as HazardCalibrationInput,
     HazardCalibrationOrigin as HazardCalibrationOrigin,
     HazardCalibrationRecipe as HazardCalibrationRecipe,
@@ -68,6 +68,7 @@ from finstack_quant._wire._common import (
     PiecewiseConstantCurve as PiecewiseConstantCurve,
     PiecewiseLinearAdjustment as PiecewiseLinearAdjustment,
     PriceCurveKind as PriceCurveKind,
+    ProjectedFixing as ProjectedFixing,
     RateCalibrationCurveRole as RateCalibrationCurveRole,
     RateCalibrationExecution as RateCalibrationExecution,
     RateCalibrationMethod as RateCalibrationMethod,
@@ -108,7 +109,7 @@ from finstack_quant._wire._common import (
     VolatilityClock as VolatilityClock,
 )
 
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 ConfigExtensions: TypeAlias = dict[str, Any]
 """
@@ -133,28 +134,6 @@ class CurrencyScalePolicy(TypedDict):
     """
     Explicit currency overrides, each within Decimal's supported 0..=28 scale.
     """
-
-GridMode: TypeAlias = _host_GridMode | Literal["natural", "end_of_month", "quarterly_imm"]
-"""
-Regular-grid selection for schedule generation (record
-CORE-CONVENTIONS-008 #2, #5, #6).
-
-Exactly one grid is chosen; there is no default. Every regular roll is
-computed from the original anchor (`start` for no-stub and back-stub
-policies, `end` for front-stub policies) and then snapped to the grid:
-
-- **`Natural`**: the date the tenor arithmetic produces (month-end
-  clamping only for month/year tenors).
-- **`EndOfMonth`**: the last calendar day of each target month. Requires a
-  month/year frequency and a calendar month-end regular anchor.
-- **`QuarterlyImm`**: the third Wednesday of Mar/Jun/Sep/Dec. Requires a
-  whole number of quarters and an IMM-date regular anchor; the anchor's
-  month sets the phase of 6M, 9M, 1Y and longer frequencies.
-
-Only the declared stub side of a schedule may be off the grid; with
-[`StubKind::None`] both endpoints must be on it. These are unadjusted grid
-dates, not exchange expiries or settlement dates.
-"""
 
 class OlsResultDict(TypedDict):
     """
@@ -339,6 +318,7 @@ __all__ = [
     "PiecewiseConstantCurve",
     "PiecewiseLinearAdjustment",
     "PriceCurveKind",
+    "ProjectedFixing",
     "RateCalibrationCurveRole",
     "RateCalibrationExecution",
     "RateCalibrationMethod",

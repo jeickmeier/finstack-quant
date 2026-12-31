@@ -197,7 +197,7 @@ fn scenario_table_units_list_every_cell_field_in_struct_order() {
         cdr: 0.0,
         severity: 0.0,
         price: 0.0,
-        wal: 0.0,
+        wal: Some(0.0),
         writedown: 0.0,
     };
     let value = serde_json::to_value(&cell).expect("serialize");

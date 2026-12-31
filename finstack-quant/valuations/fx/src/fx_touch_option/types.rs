@@ -482,10 +482,7 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxTou
     }
 }
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    FxTouchOption,
-    finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for FxTouchOption {}
 
 #[cfg(test)]
 mod tests {

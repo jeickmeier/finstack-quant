@@ -1,20 +1,18 @@
 //! Tier 1 happy-path tests for Areas 4, 5, and 9:
-//! 4. Accrual Engine (`accrued_interest_amount`, `AccrualIndex`, `ExCouponRule`)
+//! 4. Accrual Engine (`accrued_interest`, `AccrualIndex`)
 //! 5. Builder, Periods, Day Counts (`ActActIsma`, `Bus252`), Amortization (`LevelPayment`), and Fees
 //! 9. Credit-Rate Specs (`PrepaymentModelSpec`, `DefaultModelSpec`, `RecoveryModelSpec`, `credit_rates`)
 
-use finstack_quant_cashflows::accrual::{
-    AccrualConfig, AccrualIndex, ExCouponRule, accrued_interest_amount,
-};
+use finstack_quant_cashflows::accrual::{AccrualIndex, accrued_interest};
 use finstack_quant_cashflows::builder::{
-    AmortizationSpec, BuildPeriodsParams, CashFlowMeta, CashFlowSchedule, CouponType,
-    DefaultModelSpec, FeeAccrualBasis, FeeBase, FeeSpec, FeeTier, FixedCouponSpec,
-    FloatingCouponSpec, FloatingRateParams, FloatingRateSpec, LevelPaymentResetPolicy, Notional,
-    PSA_RAMP_MONTHS, PSA_TERMINAL_CPR, PrepaymentApplicationOrder, PrepaymentModelSpec,
-    PrincipalEventSpec, PrincipalExchange, RecoveryModelSpec, RollRule, SDA_PEAK_CDR,
-    ScheduleParams, StepUpCouponSpec, abs_to_smm, annual_to_monthly, build_periods,
-    build_single_period, calculate_floating_rate, contractual_accrual, evaluate_fee_tiers,
-    icma_coupon_period, icma_grid_from_dates, icma_year_fraction, monthly_to_annual, psa_cpr,
+    AmortizationSpec, BuildPeriodsParams, CashFlowSchedule, CouponType, DefaultModelSpec,
+    FeeAccrualBasis, FeeBase, FeeSpec, FeeTier, FixedCouponSpec, FloatingCouponSpec,
+    FloatingRateSpec, LevelPaymentResetPolicy, PSA_RAMP_MONTHS, PSA_TERMINAL_CPR,
+    PrepaymentApplicationOrder, PrepaymentModelSpec, PrincipalEventSpec, PrincipalExchange,
+    RateControls, RecoveryModelSpec, SDA_PEAK_CDR, ScheduleParams, StepUpCouponSpec, abs_to_smm,
+    annual_to_monthly, build_periods, build_single_period, calculate_floating_rate,
+    contractual_accrual, evaluate_fee_tiers, icma_coupon_period, icma_grid_from_dates,
+    icma_year_fraction, monthly_to_annual,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -46,24 +44,30 @@ fn tier1_accrual_linear_fixed_and_floating_direct_vs_indexed() {
 
     let mut fixed_builder = CashFlowSchedule::builder();
     let _ = fixed_builder
-        .principal(usd_i(1_000_000), issue, mat)
+        .principal(usd_i(1_000_000), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.06),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        });
+            })
+            .expect("valid schedule conventions"),
+        })
+        .expect("valid fixed cf");
     let fixed_sched = fixed_builder.build(None, None).expect("fixed schedule");
-    let cfg = AccrualConfig::default();
+    let cfg = [];
 
     // Before issue -> 0; at start -> 0; mid-period (Apr 1 = 90/180 of 30_000) -> 15_000;
     // on payment date (Jul 1) -> 0; post-maturity -> 0.
@@ -96,11 +100,16 @@ fn tier1_accrual_linear_fixed_and_floating_direct_vs_indexed() {
     let market = flat_forward_market("USD-SOFR-3M", float_issue, 0.04, DayCount::Act360);
     let mut float_builder = CashFlowSchedule::builder();
     let _ = float_builder
-        .principal(usd_i(1_000_000), float_issue, float_mat)
+        .principal(usd_i(1_000_000), float_issue, float_issue, float_mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .floating_cf(FloatingCouponSpec {
             rate_spec: FloatingRateSpec {
                 index_id: "USD-SOFR-3M".into(),
-                forward_curve_id: CurveId::new("USD-SOFR-3M"),
+                forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
                 spread_bp: dec!(100),
                 gearing: Decimal::ONE,
                 gearing_includes_spread: true,
@@ -108,18 +117,17 @@ fn tier1_accrual_linear_fixed_and_floating_direct_vs_indexed() {
                 all_in_floor_bp: None,
                 all_in_cap_bp: None,
                 index_cap_bp: None,
-                overnight_index_constraints: Default::default(),
-                reset_frequency: Tenor::quarterly(),
-                index_tenor: Some(Tenor::quarterly()),
+                overnight_index_constraints: None,
                 reset_lag_days: 0,
                 fixing_calendar_id: None,
-                compounding: None,
+                compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
                 overnight_basis: None,
                 index_day_count: None,
             },
             coupon_type: CouponType::Cash,
             schedule: quarterly_act360(),
-        });
+        })
+        .expect("valid floating cf");
     let float_sched = float_builder
         .build(Some(&market), Some(float_issue))
         .expect("float schedule");
@@ -141,48 +149,31 @@ fn tier1_accrual_ex_coupon_calendar_and_business_day_windows() {
     let mat = d(2026, Month::January, 1);
     let mut b = CashFlowSchedule::builder();
     let _ = b
-        .principal(usd_i(100_000), issue, mat)
+        .principal(usd_i(100_000), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.06),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Act365F,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "gblo".into(),
+                calendar_id: Some("gblo".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        });
+            })
+            .expect("valid schedule conventions"),
+        })
+        .expect("valid fixed cf");
     let sched = b.build(None, None).expect("gilt-like schedule");
-    let pay1 = d(2025, Month::July, 1);
-
-    // Calendar-day ex-coupon window (7 calendar days before Jul 1 -> Jun 24).
-    let cal_rule = ExCouponRule {
-        days_before_coupon: 7,
-        calendar_id: None,
-    };
-    let cal_ex = cal_rule.ex_date(pay1).expect("cal ex_date");
-    assert_eq!(cal_ex, d(2025, Month::June, 24));
-    assert!(
-        !cal_rule
-            .is_ex_coupon(pay1, d(2025, Month::June, 23))
-            .expect("pre")
-    );
-    assert!(cal_rule.is_ex_coupon(pay1, cal_ex).expect("on ex"));
-    assert!(
-        cal_rule
-            .is_ex_coupon(pay1, d(2025, Month::June, 30))
-            .expect("day before pay")
-    );
-    assert!(!cal_rule.is_ex_coupon(pay1, pay1).expect("on pay"));
-
-    let cal_cfg = AccrualConfig {
-        ex_coupon: Some(cal_rule),
-    };
+    let cal_ex = d(2025, Month::June, 24);
+    let cal_cfg = [Some(cal_ex), None];
     let cum = assert_accrual_bit_exact(&sched, &cal_cfg, d(2025, Month::June, 23));
     let ex = assert_accrual_bit_exact(&sched, &cal_cfg, cal_ex);
     assert!(cum.amount() > 0.0, "cum-coupon accrual must be positive");
@@ -192,18 +183,8 @@ fn tier1_accrual_ex_coupon_calendar_and_business_day_windows() {
     );
 
     // Business-day ex-coupon window (6 UK business days on "gblo").
-    let biz_rule = ExCouponRule {
-        days_before_coupon: 6,
-        calendar_id: Some("gblo".into()),
-    };
-    let biz_ex = biz_rule.ex_date(pay1).expect("gblo ex_date");
-    assert!(
-        biz_ex < cal_ex,
-        "6 business days spans weekend vs 7 calendar days"
-    );
-    let biz_cfg = AccrualConfig {
-        ex_coupon: Some(biz_rule),
-    };
+    let biz_ex = d(2025, Month::June, 23);
+    let biz_cfg = [Some(biz_ex), None];
     let pre_biz = assert_accrual_bit_exact(&sched, &biz_cfg, biz_ex - time::Duration::days(1));
     let on_biz = assert_accrual_bit_exact(&sched, &biz_cfg, biz_ex);
     assert!(pre_biz.amount() > 0.0);
@@ -216,27 +197,30 @@ fn tier1_accrual_payment_lag_and_overlapping_periods() {
     let mat = d(2026, Month::January, 1);
     let mut b = CashFlowSchedule::builder();
     let _ = b
-        .principal(usd_i(100_000), issue, mat)
+        .principal(usd_i(100_000), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
-            coupon_type: CouponType::Split {
-                cash_fraction: dec!(0.6),
-                pik_fraction: dec!(0.4),
-            },
+            coupon_type: CouponType::split(dec!(0.6)).expect("cash share"),
             rate: dec!(0.10),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Act365F,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 5,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        });
+            })
+            .expect("valid schedule conventions"),
+        })
+        .expect("valid fixed cf");
     let sched = b.build(None, None).expect("lagged split schedule");
-    let cfg = AccrualConfig::default();
+    let cfg = [];
 
     // First coupon ends 2025-07-01, pays 5 business days later (~2025-07-08).
     // On 2025-07-03, BOTH coupon 1 (fully earned pending payment) AND coupon 2 (2 days accrued)
@@ -268,35 +252,45 @@ fn tier1_accrual_act_act_isma_long_stubs_and_act365l() {
     let mat = d(2026, Month::March, 31);
     let mut b_isma = CashFlowSchedule::builder();
     let _ = b_isma
-        .principal(usd_i(100_000), issue, mat)
+        .principal(usd_i(100_000), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.05),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::ActActIsma,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::LongFront,
-                end_of_month: true,
+                grid: finstack_quant_core::dates::GridMode::EndOfMonth,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        });
+            })
+            .expect("valid schedule conventions"),
+        })
+        .expect("valid fixed cf");
     let isma_sched = b_isma.build(None, None).expect("ISMA long front schedule");
-    let cfg = AccrualConfig::default();
-    let idx = AccrualIndex::build(&isma_sched, &cfg).expect("ISMA AccrualIndex");
+    let cfg = [];
+    let idx = AccrualIndex::build(
+        &isma_sched,
+        finstack_quant_core::currency::Currency::USD,
+        &cfg,
+    )
+    .expect("ISMA AccrualIndex");
     assert_eq!(idx.get_currency(), Currency::USD);
     // Confirm the LongFront EOM stub carries genuine multi-period `nominal_dates`,
     // and guard `if end == inputs.start { return Ok(0.0); }` by querying at `as_of == issue`!
-    let first_isma_accrual = isma_sched
-        .coupons()
-        .next()
-        .expect("first ISMA coupon")
-        .get_accrual()
-        .as_ref()
-        .expect("ISMA accrual");
+    let first_isma_accrual = &isma_sched
+        .get_meta()
+        .coupon_calculations
+        .first()
+        .expect("original ICMA parent")
+        .accrual;
     assert!(
         !first_isma_accrual.get_nominal_dates().is_empty(),
         "LongFront EOM stub must carry non-empty nominal_dates (multi_period)"
@@ -330,23 +324,30 @@ fn tier1_accrual_act_act_isma_long_stubs_and_act365l() {
         .principal(
             usd_i(100_000),
             d(2023, Month::October, 1),
+            d(2023, Month::October, 1),
             d(2024, Month::October, 1),
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.04),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::annual(),
                 day_count: DayCount::Act365L,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        });
+            })
+            .expect("valid schedule conventions"),
+        })
+        .expect("valid fixed cf");
     let leap_sched = b_365l.build(None, None).expect("Act365L leap schedule");
     let leap_val = assert_accrual_bit_exact(&leap_sched, &cfg, d(2024, Month::April, 1));
     assert!(leap_val.amount() > 0.0);
@@ -361,64 +362,71 @@ fn tier1_accrual_segmented_balance_changes_and_empty_schedule() {
     // Mid-period draw produces 2 fixed coupon segments sharing one parent accrual period.
     let mut b = CashFlowSchedule::builder();
     let _ = b
-        .principal(usd_i(100_000), issue, mat)
-        .add_principal_event(PrincipalEventSpec::new(
-            mid_draw,
-            mid_draw,
-            usd_i(100_000),
-            CFKind::Notional,
-        ))
+        .principal(usd_i(100_000), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
+        .add_principal_event(
+            PrincipalEventSpec::new(
+                mid_draw,
+                mid_draw,
+                usd_i(100_000),
+                usd_i(-100_000),
+                CFKind::Notional,
+            )
+            .expect("valid principal event"),
+        )
+        .expect("add principal event")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.06),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Act365F,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        });
+            })
+            .expect("valid schedule conventions"),
+        })
+        .expect("valid fixed cf");
     let seg_sched = b.build(None, None).expect("segmented schedule");
-    assert_eq!(
-        seg_sched.coupons().count(),
-        2,
-        "two balance segments expected"
-    );
-
-    let cfg = AccrualConfig {
-        ex_coupon: Some(ExCouponRule {
-            days_before_coupon: 7,
-            calendar_id: None,
-        }),
-    };
+    assert_eq!(seg_sched.coupons().count(), 1, "one composite parent");
+    let cfg = [Some(d(2025, Month::June, 24))];
     let cum = assert_accrual_bit_exact(&seg_sched, &cfg, d(2025, Month::May, 1));
     let ex = assert_accrual_bit_exact(&seg_sched, &cfg, d(2025, Month::June, 26));
     assert!(cum.amount() > 0.0);
     assert!(ex.amount() < 0.0);
 
-    // Empty schedule returns 0.0 in notional currency across extreme date bounds.
+    // Empty schedule returns 0.0 in the requested currency across extreme date bounds.
     let empty_sched = CashFlowSchedule::from_flows(
         vec![],
-        Notional::par(500.0, Currency::EUR).expect("EUR notional"),
-        DayCount::Act365F,
-        CashFlowMeta::default(),
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: issue,
+            balance: finstack_quant_core::money::Money::new(500.0, Currency::EUR)
+                .expect("EUR notional"),
+            through_date: mat,
+        }),
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+        ),
     )
     .expect("empty schedule");
-    let empty_cfg = AccrualConfig::default();
-    let idx = AccrualIndex::build(&empty_sched, &empty_cfg).expect("empty index");
+    let empty_cfg = [];
+    let idx = AccrualIndex::build(&empty_sched, Currency::EUR, &empty_cfg).expect("empty index");
     assert_eq!(idx.get_currency(), Currency::EUR);
     for q in [
         d(2020, Month::January, 1),
         d(2025, Month::June, 15),
         d(2099, Month::December, 31),
     ] {
-        let got = accrued_interest_amount(&empty_sched, q, &empty_cfg).expect("direct");
-        let got_idx = idx.accrued_at(q).expect("indexed");
+        let got = accrued_interest(&empty_sched, q, Currency::EUR, &empty_cfg).expect("direct");
+        let got_idx = idx.get_accrued(q).expect("indexed");
         assert_eq!(got, Money::zero(Currency::EUR));
         assert_eq!(got.amount().to_bits(), got_idx.amount().to_bits());
     }
@@ -432,42 +440,58 @@ fn tier1_accrual_segmented_balance_changes_and_empty_schedule() {
 fn tier1_builder_fixed_cash_pik_split_exact_conservation() {
     let issue = d(2025, Month::January, 1);
     let mat = d(2026, Month::January, 1);
-    let sched_params = ScheduleParams {
-        frequency: Tenor::semi_annual(),
-        day_count: DayCount::Thirty360,
-        business_day_convention: BusinessDayConvention::Unadjusted,
-        calendar_id: "usny".into(),
-        stub: StubKind::None,
-        end_of_month: false,
-        payment_lag_days: 2,
-        adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    };
+    let sched_params =
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+            frequency: Tenor::semi_annual(),
+            day_count: DayCount::Thirty360,
+            business_day_convention: BusinessDayConvention::Unadjusted,
+            calendar_id: Some("usny".into()),
+            stub: StubKind::None,
+            grid: finstack_quant_core::dates::GridMode::Natural,
+            payment_lag_days: 2,
+            adjust_accrual_dates: false,
+        })
+        .expect("valid schedule conventions");
 
     let build_one = |coupon_type| {
         let mut b = CashFlowSchedule::builder();
         let _ = b
-            .principal(usd_i(1_000_000), issue, mat)
+            .principal(usd_i(1_000_000), issue, issue, mat)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
             .fixed_cf(FixedCouponSpec {
                 coupon_type,
                 rate: dec!(0.08),
                 schedule: sched_params.clone(),
-            });
+            })
+            .expect("valid fixed cf");
         b.build(None, None).expect("build coupon_type schedule")
     };
 
     let cash_sched = build_one(CouponType::Cash);
     let pik_sched = build_one(CouponType::Pik);
-    let split_sched = build_one(CouponType::Split {
-        cash_fraction: dec!(0.4),
-        pik_fraction: dec!(0.6),
-    });
+    let split_sched = build_one(CouponType::split(dec!(0.4)).expect("cash share"));
 
     // Metadata populated by builder.
     assert_eq!(cash_sched.get_meta().issue_date, Some(issue));
     assert_eq!(cash_sched.get_meta().maturity, Some(mat));
     assert_eq!(cash_sched.get_meta().calendar_ids, vec!["usny"]);
-    assert_eq!(cash_sched.get_day_count(), DayCount::Thirty360);
+    assert_eq!(
+        cash_sched
+            .coupons()
+            .next()
+            .unwrap()
+            .get_accrual()
+            .as_ref()
+            .unwrap()
+            .get_day_count(),
+        DayCount::Thirty360
+    );
 
     // Period 1 exact Decimal conservation: 1_000_000 * 0.08 * 0.5 = 40_000.
     // Split: cash = 16_000, pik = 24_000; cash + pik == 40_000 exact!
@@ -502,17 +526,17 @@ fn tier1_builder_fixed_cash_pik_split_exact_conservation() {
 #[test]
 fn tier1_builder_periods_and_day_counts_act_act_isma_and_bus252() {
     // ActActIsma regular EOM + adjusted accrual + single-period equivalence.
-    let isma_params = ScheduleParams {
+    let isma_params = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::semi_annual(),
         day_count: DayCount::ActActIsma,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "target2".into(),
+        calendar_id: Some("target2".into()),
         stub: StubKind::ShortFront,
-        end_of_month: true,
+        grid: finstack_quant_core::dates::GridMode::EndOfMonth,
         payment_lag_days: 0,
         adjust_accrual_dates: true,
-        roll_rule: RollRule::None,
-    };
+    })
+    .expect("valid schedule conventions");
     let start = d(2025, Month::January, 31);
     let end = d(2026, Month::March, 31);
     let periods = build_periods(BuildPeriodsParams::from_schedule(
@@ -520,10 +544,12 @@ fn tier1_builder_periods_and_day_counts_act_act_isma_and_bus252() {
         start,
         end,
         None,
+        None,
+        Some(true),
     ))
     .expect("ISMA periods");
     assert_eq!(periods.len(), 3);
-    assert!(periods.iter().all(|p| p.accrual_year_fraction > 0.0));
+    assert!(periods.iter().all(|p| p.get_accrual_year_fraction() > 0.0));
 
     // build_single_period matches 1-period build_periods.
     let s1 = d(2025, Month::March, 31);
@@ -533,6 +559,8 @@ fn tier1_builder_periods_and_day_counts_act_act_isma_and_bus252() {
         s1,
         e1,
         None,
+        None,
+        Some(true),
     ))
     .expect("single period");
     let multi = build_periods(BuildPeriodsParams::from_schedule(
@@ -540,20 +568,28 @@ fn tier1_builder_periods_and_day_counts_act_act_isma_and_bus252() {
         s1,
         e1,
         None,
+        None,
+        Some(true),
     ))
     .expect("multi 1 period");
     assert_eq!(multi.len(), 1);
-    assert_eq!(single.accrual_start, multi[0].accrual_start);
-    assert_eq!(single.accrual_end, multi[0].accrual_end);
+    assert_eq!(single.get_accrual_start(), multi[0].get_accrual_start());
+    assert_eq!(single.get_accrual_end(), multi[0].get_accrual_end());
     assert_eq!(
-        single.accrual_year_fraction.to_bits(),
-        multi[0].accrual_year_fraction.to_bits()
+        single.get_accrual_year_fraction().to_bits(),
+        multi[0].get_accrual_year_fraction().to_bits()
     );
 
     // ICMA helpers: icma_coupon_period, icma_grid_from_dates, icma_year_fraction.
-    let ref_period =
-        icma_coupon_period(s1, e1, Tenor::semi_annual(), StubKind::None, true, Some(e1))
-            .expect("icma_coupon_period");
+    let ref_period = icma_coupon_period(
+        s1,
+        e1,
+        Tenor::semi_annual(),
+        StubKind::None,
+        finstack_quant_core::dates::GridMode::EndOfMonth,
+        e1,
+    )
+    .expect("icma_coupon_period");
     assert_eq!(ref_period, (s1, e1));
     let pay_dates = [e1, d(2026, Month::March, 31)];
     let grid = icma_grid_from_dates(
@@ -574,22 +610,24 @@ fn tier1_builder_periods_and_day_counts_act_act_isma_and_bus252() {
     assert!((yf_isma - 0.5).abs() < 1e-12);
 
     // Bus252 with target2 and contractual_accrual split additivity.
-    let bus_sched = ScheduleParams {
+    let bus_sched = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Bus252,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "target2".into(),
+        calendar_id: Some("target2".into()),
         stub: StubKind::None,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: true,
-        roll_rule: RollRule::None,
-    };
+    })
+    .expect("valid schedule conventions");
     let bus_periods = build_periods(BuildPeriodsParams::from_schedule(
         &bus_sched,
         d(2025, Month::January, 2),
         d(2026, Month::January, 2),
         None,
+        None,
+        Some(true),
     ))
     .expect("Bus252 periods");
     assert_eq!(bus_periods.len(), 4);
@@ -605,54 +643,68 @@ fn tier1_builder_periods_and_day_counts_act_act_isma_and_bus252() {
     let mid = d(2025, Month::February, 14);
     let left = contractual_accrual(
         DayCount::Bus252,
-        (p0.accrual_start, p0.accrual_end),
-        p0.accrual_start,
+        (p0.get_accrual_start(), p0.get_accrual_end()),
+        p0.get_accrual_start(),
         mid,
         ctx,
     )
     .expect("left");
     let right = contractual_accrual(
         DayCount::Bus252,
-        (p0.accrual_start, p0.accrual_end),
+        (p0.get_accrual_start(), p0.get_accrual_end()),
         mid,
-        p0.accrual_end,
+        p0.get_accrual_end(),
         ctx,
     )
     .expect("right");
     let full = contractual_accrual(
         DayCount::Bus252,
-        (p0.accrual_start, p0.accrual_end),
-        p0.accrual_start,
-        p0.accrual_end,
+        (p0.get_accrual_start(), p0.get_accrual_end()),
+        p0.get_accrual_start(),
+        p0.get_accrual_end(),
         ctx,
     )
     .expect("full");
     assert!((left + right - full).abs() < 1e-14);
 
-    // RollRule::Imm quarterly schedule (3rd Wednesday of Mar/Jun/Sep/Dec).
-    let imm_params = ScheduleParams {
+    // finstack_quant_core::dates::GridMode::QuarterlyImm quarterly schedule (3rd Wednesday of Mar/Jun/Sep/Dec).
+    let imm_params = ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "usny".into(),
+        calendar_id: Some("usny".into()),
         stub: StubKind::ShortFront,
-        end_of_month: false,
+        grid: finstack_quant_core::dates::GridMode::QuarterlyImm,
         payment_lag_days: 0,
         adjust_accrual_dates: true,
-        roll_rule: RollRule::Imm,
-    };
+    })
+    .expect("valid schedule conventions");
     let imm_periods = build_periods(BuildPeriodsParams::from_schedule(
         &imm_params,
         d(2025, Month::February, 1),
         d(2025, Month::December, 17),
         None,
+        None,
+        Some(true),
     ))
     .expect("IMM periods");
     assert_eq!(imm_periods.len(), 4);
-    assert_eq!(imm_periods[0].unadjusted_end, d(2025, Month::March, 19));
-    assert_eq!(imm_periods[1].unadjusted_end, d(2025, Month::June, 18));
-    assert_eq!(imm_periods[2].unadjusted_end, d(2025, Month::September, 17));
-    assert_eq!(imm_periods[3].unadjusted_end, d(2025, Month::December, 17));
+    assert_eq!(
+        imm_periods[0].get_unadjusted_end(),
+        d(2025, Month::March, 19)
+    );
+    assert_eq!(
+        imm_periods[1].get_unadjusted_end(),
+        d(2025, Month::June, 18)
+    );
+    assert_eq!(
+        imm_periods[2].get_unadjusted_end(),
+        d(2025, Month::September, 17)
+    );
+    assert_eq!(
+        imm_periods[3].get_unadjusted_end(),
+        d(2025, Month::December, 17)
+    );
 }
 
 #[test]
@@ -721,9 +773,16 @@ fn tier1_builder_amortization_all_variants_conservation() {
     for (idx, amort) in specs.into_iter().enumerate() {
         let mut b = CashFlowSchedule::builder();
         let _ = b
-            .principal(initial, issue, mat)
+            .principal(initial, issue, issue, mat)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
             .amortization(amort)
-            .fixed_cf(fixed_spec.clone());
+            .expect("valid amortization")
+            .fixed_cf(fixed_spec.clone())
+            .expect("valid fixed cf");
         let sched = b.build(None, None).expect("build amort schedule");
         sched.validate().expect("valid amort schedule");
 
@@ -919,24 +978,34 @@ fn tier1_builder_amortization_all_variants_conservation() {
     ] {
         let mut b = CashFlowSchedule::builder();
         let _ = b
-            .principal(initial, issue, mat)
+            .principal(initial, issue, issue, mat)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
             .prepayment_application_order(order)
+            .expect("valid prepayment application order")
             .amortization(AmortizationSpec::WeightedSchedule {
                 start: None,
                 end: None,
                 weights: vec![1.0, 2.0, 3.0, 4.0],
                 final_notional: Some(usd_i(0)),
             })
-            .add_principal_event(PrincipalEventSpec {
-                date: d(2026, Month::July, 1),
-                payment_date: d(2026, Month::July, 1),
-                delta: usd_i(-200_000),
-                settlement_cash: None,
-                kind: CFKind::PrePayment,
-                cap_to_outstanding: false,
-                application_order: None,
-            })
-            .fixed_cf(fixed_spec.clone());
+            .expect("valid amortization")
+            .add_principal_event(
+                PrincipalEventSpec::new(
+                    d(2026, Month::July, 1),
+                    d(2026, Month::July, 1),
+                    usd_i(-200_000),
+                    usd_i(200_000),
+                    CFKind::PrePayment,
+                )
+                .expect("valid principal event"),
+            )
+            .expect("add principal event")
+            .fixed_cf(fixed_spec.clone())
+            .expect("valid fixed cf");
         let sched = b.build(None, None).expect("weighted with prepayment");
         let repaid: Decimal = aggregate_usd(
             sched
@@ -1005,7 +1074,7 @@ fn tier1_builder_floating_margin_steps_step_up_and_windows() {
     let base_float = FloatingCouponSpec {
         rate_spec: FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-3M"),
+            forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
             spread_bp: dec!(100),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -1013,45 +1082,43 @@ fn tier1_builder_floating_margin_steps_step_up_and_windows() {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: Some(Tenor::quarterly()),
+            overnight_index_constraints: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         },
         coupon_type: CouponType::Cash,
-        schedule: ScheduleParams {
+        schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::semi_annual(),
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::Unadjusted,
-            calendar_id: "weekends_only".into(),
+            calendar_id: Some("weekends_only".into()),
             stub: StubKind::None,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        },
+        })
+        .expect("valid schedule conventions"),
     };
 
-    // Build with float_margin_steps + quarterly resets + payment_split_program + PrincipalExchange::None + a dated build.
+    // Build with float_margin_steps + quarterly resets + payment_splits_until + PrincipalExchange::None + a dated build.
     let mut b = CashFlowSchedule::builder();
     let _ = b
-        .principal(usd_i(100_000), issue, mat)
+        .principal(usd_i(100_000), issue, issue, mat)
+        .expect("valid principal")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .principal_exchange(PrincipalExchange::None)
+        .expect("valid principal exchange")
         .float_margin_steps(&[(y1, dec!(250))], base_float.clone())
-        .payment_split_program(&[
+        .expect("valid float margin steps")
+        .payment_splits_until(&[
             (y1, CouponType::Cash),
-            (
-                mat,
-                CouponType::Split {
-                    cash_fraction: dec!(0.5),
-                    pik_fraction: dec!(0.5),
-                },
-            ),
-        ]);
+            (mat, CouponType::split(dec!(0.5)).expect("cash share")),
+        ])
+        .expect("valid payment split program");
     let sched = b
         .build(Some(&market), Some(d(2025, Month::February, 1)))
         .expect("build");
@@ -1072,7 +1139,12 @@ fn tier1_builder_floating_margin_steps_step_up_and_windows() {
     // StepUpCouponSpec with MULTIPLE steps falling between two consecutive periods (guards O(N+S) while-loop!):
     let mut b_step = CashFlowSchedule::builder();
     let _ = b_step
-        .principal(usd_i(100_000), issue, mat)
+        .principal(usd_i(100_000), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .step_up_cf(StepUpCouponSpec {
             coupon_type: CouponType::Cash,
             initial_rate: dec!(0.04),
@@ -1082,7 +1154,8 @@ fn tier1_builder_floating_margin_steps_step_up_and_windows() {
                 (y1, dec!(0.075)),
             ],
             schedule: annual_30360(),
-        });
+        })
+        .expect("valid step up cf");
     let step_sched = b_step.build(None, None).expect("multi-step step_up");
     let step_rates: Vec<f64> = step_sched
         .coupons()
@@ -1103,21 +1176,22 @@ fn tier1_builder_floating_margin_steps_step_up_and_windows() {
     let y4_n = d(2029, Month::January, 1);
     let mut b_nested = CashFlowSchedule::builder();
     let _ = b_nested
-        .principal(usd_i(100_000), y0, y4_n)
+        .principal(usd_i(100_000), y0, y0, y4_n)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.10),
             schedule: annual_30360(),
         })
-        .add_payment_window(
-            y0,
-            y3_n,
-            CouponType::Split {
-                cash_fraction: dec!(0.5),
-                pik_fraction: dec!(0.5),
-            },
-        )
-        .add_payment_window(y1_n, y2_n, CouponType::Pik);
+        .expect("valid fixed cf")
+        .add_payment_window(y0, y3_n, CouponType::split(dec!(0.5)).expect("cash share"))
+        .expect("valid add payment window")
+        .add_payment_window(y1_n, y2_n, CouponType::Pik)
+        .expect("valid add payment window");
     let nested_sched = b_nested.build(None, None).expect("nested payment windows");
     let has_kind_on = |dt, kind| {
         nested_sched
@@ -1141,22 +1215,24 @@ fn tier1_builder_floating_margin_steps_step_up_and_windows() {
     //   (guards `while` vs `if` stack pop at shared end y3_n so outer Split does NOT leak into Y4!).
     let mut b_tie_nested = CashFlowSchedule::builder();
     let _ = b_tie_nested
-        .principal(usd_i(100_000), y0, y4_n)
+        .principal(usd_i(100_000), y0, y0, y4_n)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.10),
             schedule: annual_30360(),
         })
+        .expect("valid fixed cf")
         .add_payment_window(y0, y1_n, CouponType::Pik)
-        .add_payment_window(
-            y0,
-            y3_n,
-            CouponType::Split {
-                cash_fraction: dec!(0.5),
-                pik_fraction: dec!(0.5),
-            },
-        )
-        .add_payment_window(y2_n, y3_n, CouponType::Pik);
+        .expect("valid add payment window")
+        .add_payment_window(y0, y3_n, CouponType::split(dec!(0.5)).expect("cash share"))
+        .expect("valid add payment window")
+        .add_payment_window(y2_n, y3_n, CouponType::Pik)
+        .expect("valid add payment window");
     let tie_sched = b_tie_nested
         .build(None, None)
         .expect("same-start inner-first & same-end nested payment windows");
@@ -1189,7 +1265,12 @@ fn tier1_builder_floating_margin_steps_step_up_and_windows() {
 
     let mut b_win = CashFlowSchedule::builder();
     let _ = b_win
-        .principal(usd_i(100_000), issue, mat)
+        .principal(usd_i(100_000), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .add_fixed_window(
             issue,
             y1,
@@ -1199,19 +1280,18 @@ fn tier1_builder_floating_margin_steps_step_up_and_windows() {
                 schedule: annual_30360(),
             },
         )
+        .expect("valid add fixed window")
         .add_floating_window(
             y1,
             mat,
             FloatingCouponSpec {
                 schedule: annual_30360(),
-                rate_spec: FloatingRateSpec {
-                    reset_frequency: Tenor::annual(),
-                    ..base_float.rate_spec
-                },
                 ..base_float
             },
         )
-        .add_payment_window(issue, y1, CouponType::Pik);
+        .expect("valid add floating window")
+        .add_payment_window(issue, y1, CouponType::Pik)
+        .expect("valid add payment window");
     let win_sched = b_win
         .build(Some(&market), Some(issue))
         .expect("windowed schedule");
@@ -1229,27 +1309,41 @@ fn tier1_builder_floating_margin_steps_step_up_and_windows() {
     );
 
     // Verify calculate_floating_rate gearing modes and index vs all-in bounds.
-    let params_inc = FloatingRateParams {
-        spread_bp: 100.0,
-        gearing: 2.0,
+    let params_inc = RateControls {
+        spread_bp: rust_decimal::Decimal::new(1000, 1),
+        gearing: rust_decimal::Decimal::new(20, 1),
         gearing_includes_spread: true,
-        index_floor_bp: Some(200.0),
-        index_cap_bp: Some(500.0),
-        all_in_floor_bp: Some(500.0),
-        all_in_cap_bp: Some(1100.0),
+        index_floor_bp: Some(rust_decimal::Decimal::new(2000, 1)),
+        index_cap_bp: Some(rust_decimal::Decimal::new(5000, 1)),
+        all_in_floor_bp: Some(rust_decimal::Decimal::new(5000, 1)),
+        all_in_cap_bp: Some(rust_decimal::Decimal::new(11000, 1)),
     };
     // Index 0.01 floored to 0.02 -> (0.02 + 0.01) * 2 = 0.06 (inside [0.05, 0.11]).
-    assert!((calculate_floating_rate(0.01, &params_inc) - 0.06).abs() < 1e-12);
-    let params_exc = FloatingRateParams {
+    assert!(
+        (calculate_floating_rate(0.01, &params_inc)
+            .expect("contractual rate")
+            .as_f64()
+            - 0.06)
+            .abs()
+            < 1e-12
+    );
+    let params_exc = RateControls {
         gearing_includes_spread: false,
         ..params_inc
     };
     // Index 0.01 floored to 0.02 -> (0.02 * 2) + 0.01 = 0.05.
-    assert!((calculate_floating_rate(0.01, &params_exc) - 0.05).abs() < 1e-12);
+    assert!(
+        (calculate_floating_rate(0.01, &params_exc)
+            .expect("contractual rate")
+            .as_f64()
+            - 0.05)
+            .abs()
+            < 1e-12
+    );
 }
 
 #[test]
-fn tier1_builder_fees_fixed_periodic_twa_undrawn_and_tiers() {
+fn tier1_builder_fees_fixed_periodic_integrated_undrawn_and_tiers() {
     let issue = d(2025, Month::January, 1);
     let mid = d(2025, Month::July, 1);
     let mat = d(2026, Month::January, 1);
@@ -1259,21 +1353,35 @@ fn tier1_builder_fees_fixed_periodic_twa_undrawn_and_tiers() {
     let build_fee_sched = |basis: FeeAccrualBasis, base: FeeBase| {
         let mut b = CashFlowSchedule::builder();
         let _ = b
-            .principal(usd_i(400_000), issue, mat)
-            .add_principal_event(PrincipalEventSpec::new(
-                mid,
-                mid,
-                usd_i(400_000),
-                CFKind::Notional,
-            ))
+            .principal(usd_i(400_000), issue, issue, mat)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .add_principal_event(
+                PrincipalEventSpec::new(
+                    mid,
+                    mid,
+                    usd_i(400_000),
+                    usd_i(-400_000),
+                    CFKind::Notional,
+                )
+                .expect("valid principal event"),
+            )
+            .expect("add principal event")
             .fee(FeeSpec::Fixed {
                 date: pre_issue,
                 amount: usd_i(1_500),
             })
+            .expect("valid fee")
             .fee(FeeSpec::Fixed {
                 date: issue,
                 amount: usd_i(-250), // negative rebate permitted
             })
+            .expect("valid fee")
             .fee(FeeSpec::PeriodicBp {
                 base,
                 bp: dec!(100), // 1.00%
@@ -1283,59 +1391,40 @@ fn tier1_builder_fees_fixed_periodic_twa_undrawn_and_tiers() {
                 calendar_id: "weekends_only".into(),
                 stub: StubKind::None,
                 accrual_basis: basis,
-            });
+            })
+            .expect("valid fee");
         b.build(None, None).expect("fee schedule")
     };
 
-    // Drawn: PointInTime uses 400k for full year (4_000); TWA uses 400k*0.5 + 800k*0.5 = 6_000!
-    let pit_drawn = build_fee_sched(FeeAccrualBasis::PointInTime, FeeBase::Drawn);
-    let twa_drawn = build_fee_sched(FeeAccrualBasis::TimeWeightedAverage, FeeBase::Drawn);
-    let pit_mat_fee: Decimal = aggregate_usd(
-        pit_drawn
+    // At 100 bp on two equal half-years, drawn balances are USD 400k
+    // and 800k. Remaining commitments are USD 600k and 200k, respectively.
+    for (basis, base, expected) in [
+        (FeeAccrualBasis::Opening, FeeBase::Drawn, usd_i(4_000)),
+        (FeeAccrualBasis::Integrated, FeeBase::Drawn, usd_i(6_000)),
+        (
+            FeeAccrualBasis::Integrated,
+            FeeBase::Undrawn {
+                commitment: usd_i(1_000_000),
+            },
+            usd_i(4_000),
+        ),
+    ] {
+        let schedule = build_fee_sched(basis, base);
+        let fees: Vec<_> = schedule
             .get_flows()
             .iter()
-            .filter(|f| f.get_kind() == CFKind::Fee && f.get_date() == mat)
-            .map(|f| (f.get_date(), f.get_amount())),
-    );
-    let twa_mat_fee: Decimal = aggregate_usd(
-        twa_drawn
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Fee && f.get_date() == mat)
-            .map(|f| (f.get_date(), f.get_amount())),
-    );
-    assert_eq!(pit_mat_fee, dec!(4000));
-    assert_eq!(twa_mat_fee, dec!(6000));
-
-    // Undrawn (commitment 1M): TWA undrawn is 600k*0.5 + 200k*0.5 = 4_000!
-    let twa_undrawn = build_fee_sched(
-        FeeAccrualBasis::TimeWeightedAverage,
-        FeeBase::Undrawn {
-            commitment: usd_i(1_000_000),
-        },
-    );
-    let undrawn_fee: Decimal = aggregate_usd(
-        twa_undrawn
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Fee && f.get_date() == mat)
-            .map(|f| (f.get_date(), f.get_amount())),
-    );
-    assert_eq!(undrawn_fee, dec!(4000));
-
-    // Pre-issue fixed fee and negative rebate both emitted verbatim.
-    assert!(
-        twa_drawn
-            .get_flows()
-            .iter()
-            .any(|f| f.get_date() == pre_issue && f.get_amount() == usd_i(1_500))
-    );
-    assert!(
-        twa_drawn
-            .get_flows()
-            .iter()
-            .any(|f| f.get_date() == issue && f.get_amount() == usd_i(-250))
-    );
+            .filter(|f| f.get_kind() == CFKind::Fee)
+            .map(|f| (f.get_date(), f.get_amount()))
+            .collect();
+        assert_eq!(
+            fees,
+            [
+                (pre_issue, usd_i(1_500)),
+                (issue, usd_i(-250)),
+                (mat, expected),
+            ]
+        );
+    }
 
     // evaluate_fee_tiers across empty, below-lowest, exact threshold, and above-highest.
     let tiers = vec![
@@ -1352,22 +1441,19 @@ fn tier1_builder_fees_fixed_periodic_twa_undrawn_and_tiers() {
             bp: dec!(50),
         },
     ];
-    assert_eq!(evaluate_fee_tiers(&[], dec!(0.50)).expect("empty"), dec!(0));
-    assert_eq!(
-        evaluate_fee_tiers(&tiers, dec!(0.24)).expect("below"),
-        dec!(0)
-    );
+    assert_eq!(evaluate_fee_tiers(&[], dec!(0.50)).expect("empty"), None);
+    assert_eq!(evaluate_fee_tiers(&tiers, dec!(0.24)).expect("below"), None);
     assert_eq!(
         evaluate_fee_tiers(&tiers, dec!(0.25)).expect("exact 1"),
-        dec!(15)
+        Some(dec!(15))
     );
     assert_eq!(
         evaluate_fee_tiers(&tiers, dec!(0.60)).expect("mid"),
-        dec!(30)
+        Some(dec!(30))
     );
     assert_eq!(
         evaluate_fee_tiers(&tiers, dec!(1.00)).expect("top"),
-        dec!(50)
+        Some(dec!(50))
     );
 }
 
@@ -1390,11 +1476,41 @@ fn tier1_credit_rate_conversions_and_constants() {
         );
     }
     // Published PSA CPR checks: 100% PSA at month 15 = 3%, month 30 = 6%, month 60 = 6%.
-    assert!((psa_cpr(1.0, 15).expect("psa 15") - 0.03).abs() < 1e-15);
-    assert!((psa_cpr(1.0, 30).expect("psa 30") - 0.06).abs() < 1e-15);
-    assert!((psa_cpr(1.0, 60).expect("psa 60") - 0.06).abs() < 1e-15);
+    assert!(
+        (PrepaymentModelSpec::psa(1.0)
+            .expect("valid speed")
+            .smm(15)
+            .expect("psa 15")
+            - 0.002535048613836719)
+            .abs()
+            < 1e-15
+    );
+    assert!(
+        (PrepaymentModelSpec::psa(1.0)
+            .expect("valid speed")
+            .smm(30)
+            .expect("psa 30")
+            - 0.005143012831822946)
+            .abs()
+            < 1e-15
+    );
+    assert!(
+        (PrepaymentModelSpec::psa(1.0)
+            .expect("valid speed")
+            .smm(60)
+            .expect("psa 60")
+            - 0.005143012831822946)
+            .abs()
+            < 1e-15
+    );
     // High speed caps at 1.0.
-    assert_eq!(psa_cpr(20.0, 30).expect("psa cap"), 1.0);
+    assert_eq!(
+        PrepaymentModelSpec::psa(20.0)
+            .expect("valid speed")
+            .smm(30)
+            .expect("psa cap"),
+        1.0
+    );
 
     // Fabozzi ABS formula: speed / (1 - speed * (m - 1)).
     let smm_1 = abs_to_smm(0.015, 1).expect("abs m1");
@@ -1421,7 +1537,7 @@ fn tier1_prepayment_all_five_variants() {
         psa.smm(60).expect("psa m60").to_bits()
     );
 
-    let cmbs = PrepaymentModelSpec::cmbs_with_lockout(24, 0.12).expect("valid model");
+    let cmbs = PrepaymentModelSpec::lockout(24, 0.12).expect("valid model");
     cmbs.validate().expect("cmbs validate");
     assert_eq!(cmbs.smm(1).expect("lockout 1"), 0.0);
     assert_eq!(cmbs.smm(24).expect("lockout 24"), 0.0);
@@ -1446,24 +1562,21 @@ fn tier1_prepayment_all_five_variants() {
 fn tier1_default_rate_based_constant_sda_vector() {
     let c = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
     c.validate().expect("constant cdr");
-    assert_eq!(c.cumulative_default_fraction(12).expect("cdf"), None);
-    assert_eq!(
-        c.mdr(12).expect("mdr").to_bits(),
-        c.mdr_with_survival(12, 0.5).expect("mdr_s").to_bits()
-    );
+    assert_eq!(c.get_target(12).expect("cdf"), None);
+    assert!(c.mdr(12, Some(0.5)).is_err());
 
     // 100% SDA across all 4 piecewise regimes:
     // 1..=30 ramp, 31..=60 plateau (0.6%), 61..=120 decline, >120 terminal (0.03%).
-    let sda = DefaultModelSpec::sda(1.0).expect("valid model");
+    let sda = DefaultModelSpec::sda_age(1.0).expect("valid model");
     sda.validate().expect("sda 100");
-    assert_eq!(sda.cumulative_default_fraction(30).expect("cdf"), None);
-    let m15 = sda.mdr(15).expect("m15");
-    let m30 = sda.mdr(30).expect("m30");
-    let m45 = sda.mdr(45).expect("m45");
-    let m60 = sda.mdr(60).expect("m60");
-    let m90 = sda.mdr(90).expect("m90");
-    let m120 = sda.mdr(120).expect("m120");
-    let m240 = sda.mdr(240).expect("m240");
+    assert_eq!(sda.get_target(30).expect("cdf"), None);
+    let m15 = sda.mdr(15, None).expect("m15");
+    let m30 = sda.mdr(30, None).expect("m30");
+    let m45 = sda.mdr(45, None).expect("m45");
+    let m60 = sda.mdr(60, None).expect("m60");
+    let m90 = sda.mdr(90, None).expect("m90");
+    let m120 = sda.mdr(120, None).expect("m120");
+    let m240 = sda.mdr(240, None).expect("m240");
     assert!(m15 < m30);
     assert_eq!(m30.to_bits(), m45.to_bits());
     assert_eq!(m45.to_bits(), m60.to_bits());
@@ -1475,8 +1588,8 @@ fn tier1_default_rate_based_constant_sda_vector() {
     let vec_cdr = DefaultModelSpec::vector(vec![0.01, 0.03]).expect("valid model");
     vec_cdr.validate().expect("vec cdr");
     assert_eq!(
-        vec_cdr.mdr(2).expect("m2").to_bits(),
-        vec_cdr.mdr(60).expect("hold last").to_bits()
+        vec_cdr.mdr(2, None).expect("m2").to_bits(),
+        vec_cdr.mdr(60, None).expect("hold last").to_bits()
     );
 }
 
@@ -1485,124 +1598,83 @@ fn tier1_default_target_based_cumulative_loss_and_timing() {
     // Timing model: 2-year 10% cumulative defaults, 40% Year 1 / 60% Year 2.
     let timing = DefaultModelSpec::timing(0.10, vec![40.0, 60.0]).expect("valid model");
     timing.validate().expect("timing validate");
-    assert_eq!(
-        timing.cumulative_default_fraction(0).expect("m0"),
-        Some(0.0)
-    );
-    assert!(
-        (timing
-            .cumulative_default_fraction(12)
-            .expect("m12")
-            .expect("some")
-            - 0.04)
-            .abs()
-            < 1e-14
-    );
-    assert!(
-        (timing
-            .cumulative_default_fraction(24)
-            .expect("m24")
-            .expect("some")
-            - 0.10)
-            .abs()
-            < 1e-14
-    );
-    assert_eq!(timing.mdr(25).expect("post-horizon"), 0.0);
+    assert_eq!(timing.get_target(0).expect("m0"), Some(0.0));
+    assert!((timing.get_target(12).expect("m12").expect("some") - 0.04).abs() < 1e-14);
+    assert!((timing.get_target(24).expect("m24").expect("some") - 0.10).abs() < 1e-14);
+    assert_eq!(timing.mdr(25, Some(0.9)).expect("post-horizon"), 0.0);
 
     // Monthly default rates for the two-year 40/60 allocation. Offline
     // rational ledger including the shrinking denominator for surviving loans.
-    for (m, expected) in [
-        (1, 0.0033333333333333335),
-        (2, 0.003344481605351171),
-        (3, 0.0033557046979865775),
-        (4, 0.0033670033670033673),
-        (5, 0.0033783783783783786),
-        (6, 0.0033898305084745766),
-        (7, 0.0034013605442176874),
-        (8, 0.0034129692832764505),
-        (9, 0.0034246575342465756),
-        (10, 0.0034364261168384883),
-        (11, 0.003448275862068966),
-        (12, 0.0034602076124567475),
-        (13, 0.005208333333333334),
-        (14, 0.005235602094240838),
-        (15, 0.005263157894736842),
-        (16, 0.005291005291005292),
-        (17, 0.0053191489361702135),
-        (18, 0.005347593582887701),
-        (19, 0.005376344086021506),
-        (20, 0.005405405405405406),
-        (21, 0.005434782608695653),
-        (22, 0.00546448087431694),
-        (23, 0.005494505494505495),
-        (24, 0.005524861878453039),
+    for (m, capacity, expected) in [
+        (1, 1.0, 0.0033333333333333335),
+        (2, 0.9966666666666667, 0.003344481605351171),
+        (3, 0.9933333333333333, 0.0033557046979865775),
+        (4, 0.99, 0.0033670033670033673),
+        (5, 0.9866666666666667, 0.0033783783783783786),
+        (6, 0.9833333333333333, 0.0033898305084745766),
+        (7, 0.98, 0.0034013605442176874),
+        (8, 0.9766666666666667, 0.0034129692832764505),
+        (9, 0.9733333333333334, 0.0034246575342465756),
+        (10, 0.97, 0.0034364261168384883),
+        (11, 0.9666666666666667, 0.003448275862068966),
+        (12, 0.9633333333333334, 0.0034602076124567475),
+        (13, 0.96, 0.005208333333333334),
+        (14, 0.955, 0.005235602094240838),
+        (15, 0.95, 0.005263157894736842),
+        (16, 0.945, 0.005291005291005292),
+        (17, 0.94, 0.0053191489361702135),
+        (18, 0.935, 0.005347593582887701),
+        (19, 0.93, 0.005376344086021506),
+        (20, 0.925, 0.005405405405405406),
+        (21, 0.92, 0.005434782608695653),
+        (22, 0.915, 0.00546448087431694),
+        (23, 0.91, 0.005494505494505495),
+        (24, 0.905, 0.005524861878453039),
     ] {
-        assert!((timing.mdr(m).expect("monthly default") - expected).abs() < 1e-12);
+        assert!((timing.mdr(m, Some(capacity)).expect("monthly default") - expected).abs() < 1e-12);
     }
 
     // CumulativeLoss model (percentage units, severity = 0.5 -> 2x default fraction).
     let cum_loss =
         DefaultModelSpec::cumulative_loss(vec![0.5, 1.5, 3.0], 0.5).expect("valid model");
     cum_loss.validate().expect("cum_loss validate");
-    assert_eq!(
-        cum_loss.cumulative_default_fraction(0).expect("m0"),
-        Some(0.0)
-    );
+    assert_eq!(cum_loss.get_target(0).expect("m0"), Some(0.0));
     // Month 1: 0.5% loss / 0.5 severity = 1.0% defaults = 0.01.
-    assert!(
-        (cum_loss
-            .cumulative_default_fraction(1)
-            .expect("m1")
-            .expect("some")
-            - 0.01)
-            .abs()
-            < 1e-14
-    );
-    assert!(
-        (cum_loss
-            .cumulative_default_fraction(3)
-            .expect("m3")
-            .expect("some")
-            - 0.06)
-            .abs()
-            < 1e-14
-    );
+    assert!((cum_loss.get_target(1).expect("m1").expect("some") - 0.01).abs() < 1e-14);
+    assert!((cum_loss.get_target(3).expect("m3").expect("some") - 0.06).abs() < 1e-14);
     // Hold-last tail -> zero marginal default after month 3.
-    assert_eq!(cum_loss.mdr(4).expect("tail"), 0.0);
+    assert_eq!(cum_loss.mdr(4, Some(0.94)).expect("tail"), 0.0);
 
     // Par-build surviving fraction > 1.0 is supported cleanly.
-    let mdr_par_build = cum_loss.mdr_with_survival(2, 1.25).expect("par build");
+    let mdr_par_build = cum_loss.mdr(2, Some(1.25)).expect("par build");
     // Month 2 delta = (0.03 - 0.01) = 0.02; 0.02 / 1.25 = 0.016.
     assert!((mdr_par_build - 0.016).abs() < 1e-14);
 }
 
 #[test]
 fn tier1_recovery_flat_and_severity_vector_hold_last() {
-    let flat = RecoveryModelSpec::with_lag(0.45, 12).expect("valid model");
+    let flat = RecoveryModelSpec::constant(0.45, 12).expect("valid model");
     flat.validate().expect("flat validate");
-    assert_eq!(flat.recovery_lag, 12);
-    assert_eq!(flat.recovery_rate(1).expect("r1"), 0.45);
-    assert_eq!(flat.recovery_rate(120).expect("r120"), 0.45);
+    assert_eq!(flat.get_lag_months(), 12);
+    assert_eq!(flat.get_rate(1).expect("r1"), 0.45);
+    assert_eq!(flat.get_rate(120).expect("r120"), 0.45);
 
-    let vec_rec = RecoveryModelSpec::with_lag(0.40, 6)
-        .expect("valid model")
-        .with_severity_vector(vec![0.30, 0.55, 0.70])
-        .expect("valid model");
+    let vec_rec = RecoveryModelSpec::vector(vec![0.30, 0.55, 0.70], 6).expect("valid model");
     vec_rec.validate().expect("vec_rec validate");
-    assert!((vec_rec.recovery_rate(1).expect("m1") - 0.70).abs() < 1e-15);
-    assert!((vec_rec.recovery_rate(2).expect("m2") - 0.45).abs() < 1e-15);
-    assert!((vec_rec.recovery_rate(3).expect("m3") - 0.30).abs() < 1e-15);
+    assert!((vec_rec.get_rate(1).expect("m1") - 0.70).abs() < 1e-15);
+    assert!((vec_rec.get_rate(2).expect("m2") - 0.45).abs() < 1e-15);
+    assert!((vec_rec.get_rate(3).expect("m3") - 0.30).abs() < 1e-15);
     // Hold-last past end of vector.
     assert_eq!(
-        vec_rec.recovery_rate(3).expect("m3").to_bits(),
-        vec_rec.recovery_rate(360).expect("m360").to_bits()
+        vec_rec.get_rate(3).expect("m3").to_bits(),
+        vec_rec.get_rate(360).expect("m360").to_bits()
     );
 
     let wire = serde_json::to_string(&vec_rec).expect("serialize recovery");
     let parsed: RecoveryModelSpec = serde_json::from_str(&wire).expect("deserialize recovery");
-    assert_eq!(parsed.recovery_lag, 6);
+    assert_eq!(parsed.get_lag_months(), 6);
     assert_eq!(
-        parsed.recovery_rate(2).expect("parsed m2").to_bits(),
-        vec_rec.recovery_rate(2).expect("orig m2").to_bits()
+        parsed.get_rate(2).expect("parsed m2").to_bits(),
+        vec_rec.get_rate(2).expect("orig m2").to_bits()
     );
 }

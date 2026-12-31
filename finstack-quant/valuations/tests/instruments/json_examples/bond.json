@@ -5,18 +5,21 @@
       "call_put": null,
       "cashflow_spec": {
         "fixed": {
-          "business_day_convention": "following",
-          "calendar_id": "usny",
           "coupon_type": "cash",
-          "day_count": "act_act_isma",
-          "end_of_month": false,
-          "frequency": {
-            "count": 6,
-            "unit": "months"
-          },
-          "payment_lag_days": 0,
           "rate": "0.0425",
-          "stub": "short_front"
+          "schedule": {
+            "adjust_accrual_dates": false,
+            "business_day_convention": "following",
+            "calendar_id": "usny",
+            "day_count": "act_act_isma",
+            "frequency": {
+              "count": 6,
+              "unit": "months"
+            },
+            "grid": "natural",
+            "payment_lag_days": 0,
+            "stub": "short_front"
+          }
         }
       },
       "credit_curve_id": null,

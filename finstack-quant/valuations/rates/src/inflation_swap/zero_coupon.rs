@@ -316,24 +316,25 @@ impl InflationSwap {
                 frequency: Tenor::annual(),
                 stub: StubKind::ShortFront,
                 business_day_convention: BusinessDayConvention::Unadjusted,
-                calendar_id: finstack_quant_core::dates::WEEKENDS_ONLY_ID,
-                end_of_month: false,
+                calendar_id: Some(finstack_quant_core::dates::WEEKENDS_ONLY_ID),
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 day_count: DayCount::OneOne,
                 payment_lag_days: 0,
+                end_is_termination_date: Some(true),
+                fixing_calendar_id: None,
                 reset_lag_days: None,
                 adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
             },
         )?;
         let Some(first) = periods.first() else {
             return Ok(0.0);
         };
-        let reference_start = first.accrual_end.add_months(-12)?;
-        let first_fraction = if first.accrual_start <= reference_start {
+        let reference_start = first.get_accrual_end().add_months(-12)?;
+        let first_fraction = if first.get_accrual_start() <= reference_start {
             1.0
         } else {
-            (first.accrual_end - first.accrual_start).whole_days() as f64
-                / (first.accrual_end - reference_start).whole_days() as f64
+            (first.get_accrual_end() - first.get_accrual_start()).whole_days() as f64
+                / (first.get_accrual_end() - reference_start).whole_days() as f64
         };
         Ok((periods.len() - 1) as f64 + first_fraction)
     }
@@ -610,17 +611,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationSwap {
             )?,
         )?)
         .build()?;
-        finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             vec![fixed_flow, inflation_flow],
-            self.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(self.notional),
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                    ..Default::default()
-                },
-            },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+            ),
         )
     }
 }

@@ -86,7 +86,7 @@ for (const endDate of ['2024-04-02', '2025-01-02']) {
       spec.default_spec = { cdr: 0, curve: 'constant' };
       Object.assign(spec.tranches.tranches[0], {
         seniority: 'equity',
-        coupon: { fixed: { rate: 0 } },
+        coupon: { fixed: { rate: '0' } },
         maturity: endDate,
       });
       spec.pool.reinvestment_period = {
@@ -110,10 +110,10 @@ test('zero-rate bond DV01 crosses into negative rates', () => {
   const { spec } = f.instrument.instrument;
   spec.issue_date = f.market.curves[0].base = '2025-01-02';
   spec.maturity = '2026-01-02';
-  Object.assign(spec.cashflow_spec.fixed, {
-    rate: '0',
+  spec.cashflow_spec.fixed.rate = '0';
+  Object.assign(spec.cashflow_spec.fixed.schedule, {
     day_count: 'act_365f',
-    end_of_month: false,
+    grid: 'natural',
   });
   const { measures } = price({ ...f, as_of: spec.issue_date }, 'discounting', ['dv01']);
   near(measures.dv01, REFERENCE.bond.dv01, 1e-9);

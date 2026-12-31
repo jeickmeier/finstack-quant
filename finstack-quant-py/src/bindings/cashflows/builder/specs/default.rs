@@ -1,6 +1,6 @@
 //! Spec-type bindings for `finstack_quant_cashflows::builder`.
 
-use crate::bindings::dataframe_utils::{integer, real, reals};
+use crate::bindings::dataframe_utils::{integer, optional_real, real, reals};
 use crate::bindings::macros::{plot_accessor, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use finstack_quant_cashflows::builder::DefaultModelSpec;
@@ -49,18 +49,18 @@ impl PyDefaultModelSpec {
         Self::checked(DefaultModelSpec::constant_cdr(cdr))
     }
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.sda")]
+    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.sda_age")]
     #[staticmethod]
     #[pyo3(text_signature = "(speed_multiplier)")]
-    fn sda(#[pyo3(from_py_with = real)] speed_multiplier: f64) -> PyResult<Self> {
-        Self::checked(DefaultModelSpec::sda(speed_multiplier))
+    fn sda_age(#[pyo3(from_py_with = real)] speed_multiplier: f64) -> PyResult<Self> {
+        Self::checked(DefaultModelSpec::sda_age(speed_multiplier))
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.vector")]
     #[staticmethod]
-    #[pyo3(text_signature = "(monthly_cdr)")]
-    fn vector(#[pyo3(from_py_with = reals)] monthly_cdr: Vec<f64>) -> PyResult<Self> {
-        Self::checked(DefaultModelSpec::vector(monthly_cdr))
+    #[pyo3(text_signature = "(annual_cdr)")]
+    fn vector(#[pyo3(from_py_with = reals)] annual_cdr: Vec<f64>) -> PyResult<Self> {
+        Self::checked(DefaultModelSpec::vector(annual_cdr))
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.cumulative_loss")]
@@ -96,32 +96,21 @@ impl PyDefaultModelSpec {
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.mdr")]
-    #[pyo3(text_signature = "($self, seasoning_months)")]
-    fn mdr(&self, #[pyo3(from_py_with = integer)] seasoning_months: u32) -> PyResult<f64> {
-        self.inner.mdr(seasoning_months).map_err(core_to_py)
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.mdr_with_survival")]
-    #[pyo3(text_signature = "($self, seasoning_months, surviving_balance_fraction)")]
-    fn mdr_with_survival(
+    #[pyo3(signature = (month, available_fraction), text_signature = "($self, month, available_fraction)")]
+    fn mdr(
         &self,
-        #[pyo3(from_py_with = integer)] seasoning_months: u32,
-        #[pyo3(from_py_with = real)] surviving_balance_fraction: f64,
+        #[pyo3(from_py_with = integer)] month: u32,
+        #[pyo3(from_py_with = optional_real)] available_fraction: Option<f64>,
     ) -> PyResult<f64> {
         self.inner
-            .mdr_with_survival(seasoning_months, surviving_balance_fraction)
+            .mdr(month, available_fraction)
             .map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.cumulative_default_fraction")]
-    #[pyo3(text_signature = "($self, seasoning_months)")]
-    fn cumulative_default_fraction(
-        &self,
-        #[pyo3(from_py_with = integer)] seasoning_months: u32,
-    ) -> PyResult<Option<f64>> {
-        self.inner
-            .cumulative_default_fraction(seasoning_months)
-            .map_err(core_to_py)
+    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.default", "DefaultModelSpec.get_target")]
+    #[pyo3(text_signature = "($self, month)")]
+    fn get_target(&self, #[pyo3(from_py_with = integer)] month: u32) -> PyResult<Option<f64>> {
+        self.inner.get_target(month).map_err(core_to_py)
     }
 }
 

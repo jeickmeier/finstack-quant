@@ -296,7 +296,19 @@ fn test_very_short_maturity() {
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
-    let pv = caplet.value(&market, as_of).unwrap();
+    // A one-week interval cannot be a regular quarterly period. Require
+    // the actual short stub explicitly under CASHFLOWS-001 §14.
+    assert!(matches!(
+        caplet.value(&market, as_of),
+        Err(finstack_quant_core::Error::Input(
+            finstack_quant_core::InputError::NonIntegerScheduleTenor
+        ))
+    ));
+    let short_caplet = CapFloor {
+        stub: StubKind::ShortBack,
+        ..caplet
+    };
+    let pv = short_caplet.value(&market, as_of).unwrap();
 
     // Should price without error, value should be small due to short period
     assert!(pv.amount() >= 0.0);

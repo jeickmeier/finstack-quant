@@ -29,7 +29,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::elementary;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
-use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
@@ -38,10 +37,9 @@ use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext, expect_inst,
 };
 use finstack_quant_valuations_core::results::ValuationResult;
-use rust_decimal::prelude::ToPrimitive;
 use std::sync::{Arc, OnceLock};
 
-use finstack_quant_cashflows::builder::FloatingLegCompounding;
+use finstack_quant_cashflows::builder::{FloatingLegCompounding, RateControls};
 
 /// Unsigned leg values retained by the discounting model for this request.
 #[derive(Debug, Clone, Copy, Default)]
@@ -70,6 +68,7 @@ impl MetricSeed for LegValues {
 struct CompiledTermFloatPeriod {
     disc_idx: usize,
     yf: f64,
+    controls: RateControls,
     fixed_amount: Option<f64>,
     index_start: Date,
     index_end: Date,
@@ -86,8 +85,7 @@ type ConditionedFloatLock = Arc<OnceLock<Result<Vec<f64>>>>;
 #[derive(Clone)]
 pub(crate) struct IrsRateView {
     side: PayReceive,
-    notional_amount: f64,
-    spread_decimal: f64,
+    notional: Money,
     discount_curve_id: CurveId,
     forward_curve_id: CurveId,
     projection_source_id: CurveId,
@@ -139,23 +137,6 @@ impl MetricSeed for IrsMetricSeed {
     }
 }
 
-/// Quantize model amounts only outside `[1e-20, 1e28)` so typical amounts avoid
-/// a `Decimal` round-trip while subnormal/extreme magnitudes are normalized.
-#[inline]
-fn normalize_model_amount(raw: f64) -> Result<f64> {
-    if raw == 0.0 || (raw.is_finite() && raw.abs() >= 1.0e-20 && raw.abs() < 1.0e28) {
-        Ok(raw)
-    } else {
-        finstack_quant_core::decimal::f64_to_decimal_model_value(raw)?
-            .to_f64()
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(format!(
-                    "normalized model amount {raw} could not be converted back to f64"
-                ))
-            })
-    }
-}
-
 #[inline]
 fn validated_df0(disc: &dyn Discounting, as_of: Date) -> Result<f64> {
     let df_0 = disc.df(0.0)?;
@@ -187,48 +168,6 @@ fn validated_rel_df(
         )));
     }
     Ok(rel)
-}
-
-#[derive(Clone, Copy)]
-struct ForwardIntervalDfs {
-    p1: f64,
-    p2: f64,
-    t1: f64,
-    t2: f64,
-    alpha: f64,
-}
-
-#[inline]
-fn simple_fwd_from_dfs(
-    fwd: &finstack_quant_core::market_data::term_structures::ForwardCurve,
-    iv: ForwardIntervalDfs,
-    want_ell: bool,
-) -> Result<(f64, Option<f64>)> {
-    if !want_ell && iv.p1.to_bits() == iv.p2.to_bits() {
-        return Ok((0.0, None));
-    }
-    if iv.t2 > iv.t1 && iv.p1 >= 1.0e-290 && iv.p2 >= 1.0e-290 {
-        let q = iv.p1 / iv.p2;
-        if iv.p1.to_bits() == iv.p2.to_bits() {
-            return Ok((0.0, Some(0.0)));
-        }
-        if (0.5..=2.0).contains(&q) {
-            let r = ((iv.p1 - iv.p2) / iv.p2) / iv.alpha;
-            let ell = if want_ell {
-                let v = elementary::log1p((iv.p1 - iv.p2) / iv.p2);
-                (v.is_finite() && v.abs() < 10.0).then_some(v)
-            } else {
-                None
-            };
-            return Ok((r, ell));
-        }
-        if want_ell {
-            let r = fwd.rate_between(iv.t1, iv.t2, iv.alpha)?;
-            let v = elementary::log(q);
-            return Ok((r, (v.is_finite() && v.abs() < 10.0).then_some(v)));
-        }
-    }
-    Ok((fwd.rate_between(iv.t1, iv.t2, iv.alpha)?, None))
 }
 
 const SCRATCH_STACK_CAP: usize = 256;
@@ -272,7 +211,6 @@ impl IrsRateView {
             || discount_curve_id == forward_curve_id
             || discount_curve_id == projection_source_id;
         let float_spec = swap.resolved_float_leg()?;
-        let spread_decimal = float_spec.spread_bp.as_f64() * ONE_BASIS_POINT;
         let scenario_price_shock_decimal =
             swap.scenario_pricing_overrides.scenario_price_shock_decimal;
 
@@ -285,8 +223,7 @@ impl IrsRateView {
                 LegValues::default(),
                 Self {
                     side: swap.side,
-                    notional_amount: swap.notional.amount(),
-                    spread_decimal,
+                    notional: swap.notional,
                     discount_curve_id,
                     forward_curve_id,
                     projection_source_id,
@@ -364,14 +301,15 @@ impl IrsRateView {
         let mut fixed_acc = NeumaierAccumulator::new();
         let mut annuity_acc = NeumaierAccumulator::new();
         for period in &fixed_periods {
-            let date = period.payment_date;
+            let date = period.get_payment_date();
             if date > as_of {
-                let amount = swap.notional.amount() * fixed_rate * period.accrual_year_fraction;
+                let amount =
+                    swap.notional.amount() * fixed_rate * period.get_accrual_year_fraction();
                 let (disc_idx, df) = intern_date_with_df(date)?;
                 fixed_flows.push((disc_idx, amount));
                 fixed_acc.add(amount * df)?;
                 if need_annuity {
-                    annuity_acc.add(period.accrual_year_fraction * df)?;
+                    annuity_acc.add(period.get_accrual_year_fraction() * df)?;
                 }
             }
         }
@@ -393,25 +331,6 @@ impl IrsRateView {
         if !float_matured {
             let is_simple = matches!(float_spec.compounding, FloatingLegCompounding::Simple);
             let mut float_acc = NeumaierAccumulator::new();
-            let fixings = if is_simple {
-                crate::swap_legs::optional_fixing_series(market, float_spec.index_id.as_str())?
-            } else {
-                None
-            };
-            let published_today = if is_simple {
-                market.get_fixing_published(float_spec.index_id.as_str(), as_of)
-            } else {
-                false
-            };
-            let fixing_cal_opt = if is_simple {
-                let cal_id = float_spec
-                    .fixing_calendar_id
-                    .as_deref()
-                    .unwrap_or_else(|| float_spec.calendar_or_weekends());
-                finstack_quant_core::dates::calendar_by_id_strict(cal_id).ok()
-            } else {
-                None
-            };
             let fwd_opt = if is_simple {
                 market.get_forward(forward_curve_id.as_str()).ok()
             } else {
@@ -439,241 +358,80 @@ impl IrsRateView {
                     .then_some(fwd)
             });
 
-            let mut used_direct_float = false;
-            if is_simple
-                && fixings.is_none()
-                && !published_today
-                && float_spec.reset_lag_days == 0
-                && float_spec.fixing_calendar_id.is_none()
-                && float_spec.calendar_id.is_some()
-                && float_spec.business_day_convention
-                    != finstack_quant_core::dates::BusinessDayConvention::Unadjusted
-                && let (Some(fixing_cal), Some(fwd), Some((fwd_base, fwd_dc))) =
-                    (fixing_cal_opt, fwd_concrete, fwd_fast_clock)
-            {
-                market.validate_projection_index(
-                    &float_spec.forward_curve_id,
-                    &float_spec.index_id,
-                )?;
-                let float_periods =
-                    finstack_quant_cashflows::builder::build_periods(float_spec.schedule_params(
-                        float_spec.calendar_or_weekends(),
-                        Some(0),
-                        swap.adjust_float_accrual_dates,
-                    ))?;
-                if float_periods
-                    .iter()
-                    .all(|p| p.payment_date <= as_of || p.accrual_start >= as_of)
-                {
-                    #[cfg(test)]
+            // Price and risk must use the same admitted contractual quotes,
+            // even when every fixing is projected from a contiguous curve.
+            let float_sched = crate::irs::cashflow::float_leg_schedule_with_curves_as_of(
+                swap, market, as_of, false,
+            )?;
+            let raw_flows = float_sched.get_flows();
+            base_float_flows.reserve(raw_flows.len());
+            base_float_dfs.reserve(raw_flows.len());
+            let mut compiled_periods = if is_simple {
+                Some(Vec::with_capacity(raw_flows.len()))
+            } else {
+                None
+            };
+            let fwd_supports_ell = fwd_concrete.is_some();
+            for flow in raw_flows {
+                if flow.get_kind() != CFKind::Floating || flow.get_date() <= as_of {
+                    continue;
+                }
+                let amount = flow.get_amount().amount();
+                let (disc_idx, df) = intern_date_with_df(flow.get_date())?;
+                base_float_flows.push((disc_idx, amount));
+                base_float_dfs.push(df);
+                float_acc.add(amount * df)?;
+            }
+            if let Some(periods) = &mut compiled_periods {
+                for coupon in &float_sched.get_meta().coupon_calculations {
+                    if coupon.payment_date <= as_of {
+                        continue;
+                    }
+                    let observed = coupon.term.as_ref().ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "simple swap coupon requires its admitted term observation".into(),
+                        )
+                    })?;
+                    let yf = coupon.accrual.year_fraction()?;
+                    let (disc_idx, _) = intern_date_with_df(coupon.payment_date)?;
+                    let index_t = if let Some((base, day_count)) = fwd_fast_clock
+                        && observed.start >= base
                     {
-                        use crate::irs::cashflow::FLOAT_BUILDS;
-                        FLOAT_BUILDS.set(FLOAT_BUILDS.get() + 1);
-                    }
-                    base_float_flows.reserve(float_periods.len());
-                    base_float_dfs.reserve(float_periods.len());
-                    let mut compiled = Vec::with_capacity(float_periods.len());
-                    let mut prev_fwd_end: Option<(f64, f64)> = None;
-                    let ctx = DayCountContext::default();
-                    let mut direct_ok = true;
-
-                    for period in &float_periods {
-                        let payment_date = period.payment_date;
-                        if payment_date <= as_of {
-                            continue;
-                        }
-                        let yf = period.accrual_year_fraction;
-                        let (disc_idx, df) = intern_date_with_df(payment_date)?;
-                        if yf == 0.0 {
-                            base_float_flows.push((disc_idx, 0.0));
-                            base_float_dfs.push(df);
-                            compiled.push(CompiledTermFloatPeriod {
-                                disc_idx,
-                                yf,
-                                fixed_amount: Some(0.0),
-                                index_start: payment_date,
-                                index_end: payment_date,
-                                index_alpha: 0.0,
-                                index_t: None,
-                                base_ell: None,
-                            });
-                            continue;
-                        }
-                        let Some(reset_date) = period.reset_date else {
-                            direct_ok = false;
-                            break;
-                        };
-                        let (index_start, index_end, index_alpha) =
-                            finstack_quant_cashflows::builder::term_index_interval(
-                                float_spec.index_id.as_str(),
-                                None,
-                                None,
-                                reset_date,
-                                (period.accrual_start, period.accrual_end, yf),
-                                fixing_cal,
-                            )?;
-                        if index_start < fwd_base {
-                            direct_ok = false;
-                            break;
-                        }
-                        let t1 = fwd_dc.year_fraction(fwd_base, index_start, ctx)?;
-                        let t2 = fwd_dc.year_fraction(fwd_base, index_end, ctx)?;
-                        let p1 = match prev_fwd_end {
-                            Some((pt, pp)) if pt.to_bits() == t1.to_bits() => pp,
-                            _ => fwd.df(t1)?,
-                        };
-                        let p2 = fwd.df(t2)?;
-                        prev_fwd_end = Some((t2, p2));
-                        let (rate, base_ell) = simple_fwd_from_dfs(
-                            fwd,
-                            ForwardIntervalDfs {
-                                p1,
-                                p2,
-                                t1,
-                                t2,
-                                alpha: index_alpha,
-                            },
-                            true,
-                        )?;
-                        let amount = normalize_model_amount(
-                            swap.notional.amount() * (rate + spread_decimal) * yf,
-                        )?;
-                        base_float_flows.push((disc_idx, amount));
-                        base_float_dfs.push(df);
-                        float_acc.add(amount * df)?;
-                        compiled.push(CompiledTermFloatPeriod {
-                            disc_idx,
-                            yf,
-                            fixed_amount: None,
-                            index_start,
-                            index_end,
-                            index_alpha,
-                            index_t: (t2 > t1).then_some((t1, t2)),
-                            base_ell,
-                        });
-                    }
-                    if direct_ok {
-                        base_float_pv = float_acc.get_total()?;
-                        term_periods = Some(Arc::new(compiled));
-                        used_direct_float = true;
+                        let ctx = DayCountContext::default();
+                        let t1 = day_count.year_fraction(base, observed.start, ctx)?;
+                        let t2 = day_count.year_fraction(base, observed.end, ctx)?;
+                        (t2 > t1).then_some((t1, t2))
                     } else {
-                        base_float_flows.clear();
-                        base_float_dfs.clear();
-                        float_acc = NeumaierAccumulator::new();
-                    }
+                        None
+                    };
+                    let base_ell = if index_t.is_some() && fwd_supports_ell {
+                        let ell = elementary::log1p(observed.raw_rate * observed.alpha);
+                        (ell.is_finite() && ell.abs() < 10.0).then_some(ell)
+                    } else {
+                        None
+                    };
+                    periods.push(CompiledTermFloatPeriod {
+                        disc_idx,
+                        yf,
+                        controls: RateControls::try_from(coupon.floating.as_ref().ok_or_else(
+                            || {
+                                finstack_quant_core::Error::Validation(
+                                    "missing swap coupon controls".into(),
+                                )
+                            },
+                        )?)?,
+                        fixed_amount: (observed.published || yf == 0.0)
+                            .then_some(coupon.cash.amount()),
+                        index_start: observed.start,
+                        index_end: observed.end,
+                        index_alpha: observed.alpha,
+                        index_t,
+                        base_ell,
+                    });
                 }
             }
-
-            if !used_direct_float {
-                let float_sched = crate::irs::cashflow::float_leg_schedule_with_curves_as_of(
-                    swap, market, as_of, false,
-                )?;
-                let raw_flows = float_sched.get_flows();
-                base_float_flows.reserve(raw_flows.len());
-                base_float_dfs.reserve(raw_flows.len());
-                let mut compiled_periods = if is_simple {
-                    Some(Vec::with_capacity(raw_flows.len()))
-                } else {
-                    None
-                };
-                let fwd_supports_ell = fwd_concrete.is_some();
-
-                for flow in raw_flows {
-                    if flow.get_kind() != CFKind::Floating {
-                        continue;
-                    }
-                    let payment_date = flow.get_date();
-                    if payment_date <= as_of {
-                        continue;
-                    }
-                    let amount = flow.get_amount().amount();
-                    let (disc_idx, df) = intern_date_with_df(payment_date)?;
-                    base_float_flows.push((disc_idx, amount));
-                    base_float_dfs.push(df);
-                    float_acc.add(amount * df)?;
-
-                    if let Some(periods) = &mut compiled_periods {
-                        if let (Some(reset_date), Some(accrual), Some(cal), Some(_fwd)) = (
-                            flow.get_reset_date(),
-                            flow.get_accrual().as_ref(),
-                            fixing_cal_opt,
-                            fwd_opt.as_ref(),
-                        ) {
-                            let is_fixed =
-                                finstack_quant_cashflows::builder::observed_index_fixing(
-                                    reset_date,
-                                    fixings,
-                                    float_spec.index_id.as_str(),
-                                    as_of,
-                                    published_today,
-                                )?
-                                .is_some();
-                            let yf = flow.get_accrual_factor();
-                            if is_fixed || yf == 0.0 {
-                                periods.push(CompiledTermFloatPeriod {
-                                    disc_idx,
-                                    yf,
-                                    fixed_amount: Some(amount),
-                                    index_start: payment_date,
-                                    index_end: payment_date,
-                                    index_alpha: 0.0,
-                                    index_t: None,
-                                    base_ell: None,
-                                });
-                            } else {
-                                let (index_start, index_end, index_alpha) =
-                                    finstack_quant_cashflows::builder::term_index_interval(
-                                        float_spec.index_id.as_str(),
-                                        None,
-                                        None,
-                                        reset_date,
-                                        (accrual.get_start(), accrual.get_end(), yf),
-                                        cal,
-                                    )?;
-                                let index_t = if let Some((fwd_base, fwd_dc)) = fwd_fast_clock
-                                    && index_start >= fwd_base
-                                {
-                                    let ctx = DayCountContext::default();
-                                    let t1 = fwd_dc.year_fraction(fwd_base, index_start, ctx)?;
-                                    let t2 = fwd_dc.year_fraction(fwd_base, index_end, ctx)?;
-                                    (t2 > t1).then_some((t1, t2))
-                                } else {
-                                    None
-                                };
-                                let base_ell = if index_t.is_some()
-                                    && fwd_supports_ell
-                                    && let Some(all_in_rate) = flow.get_rate()
-                                {
-                                    let r_base = all_in_rate - spread_decimal;
-                                    let arg = r_base * index_alpha;
-                                    if arg > -1.0 && arg.is_finite() {
-                                        let ell = elementary::log1p(arg);
-                                        (ell.is_finite() && ell.abs() < 10.0).then_some(ell)
-                                    } else {
-                                        None
-                                    }
-                                } else {
-                                    None
-                                };
-                                periods.push(CompiledTermFloatPeriod {
-                                    disc_idx,
-                                    yf,
-                                    fixed_amount: None,
-                                    index_start,
-                                    index_end,
-                                    index_alpha,
-                                    index_t,
-                                    base_ell,
-                                });
-                            }
-                        } else {
-                            compiled_periods = None;
-                        }
-                    }
-                }
-                base_float_pv = float_acc.get_total()?;
-                term_periods = compiled_periods.map(Arc::new);
-            }
+            base_float_pv = float_acc.get_total()?;
+            term_periods = compiled_periods.map(Arc::new);
         } else if matches!(float_spec.compounding, FloatingLegCompounding::Simple) {
             term_periods = Some(Arc::new(Vec::new()));
         }
@@ -690,8 +448,7 @@ impl IrsRateView {
             legs,
             Self {
                 side: swap.side,
-                notional_amount: swap.notional.amount(),
-                spread_decimal,
+                notional: swap.notional,
                 discount_curve_id,
                 forward_curve_id,
                 projection_source_id,
@@ -746,40 +503,11 @@ impl IrsRateView {
         acc.get_total()
     }
 
-    #[inline]
-    fn eval_period_rate_cached(
-        &self,
-        fwd: &finstack_quant_core::market_data::term_structures::ForwardCurve,
-        period: &CompiledTermFloatPeriod,
-        prev_end: &mut Option<(f64, f64)>,
-    ) -> Result<f64> {
-        if let (Some((t1, t2)), Some((fwd_base, fwd_dc))) = (period.index_t, self.fwd_clock)
-            && fwd.base_date() == fwd_base
-            && fwd.source_base_date() == fwd_base
-            && fwd.day_count() == fwd_dc
-            && fwd.day_count_context().calendar.is_none()
-        {
-            let p1 = match *prev_end {
-                Some((pt, pp)) if pt.to_bits() == t1.to_bits() => pp,
-                _ => fwd.df(t1)?,
-            };
-            let p2 = fwd.df(t2)?;
-            *prev_end = Some((t2, p2));
-            return simple_fwd_from_dfs(
-                fwd,
-                ForwardIntervalDfs {
-                    p1,
-                    p2,
-                    t1,
-                    t2,
-                    alpha: period.index_alpha,
-                },
-                false,
-            )
-            .map(|(rate, _)| rate);
-        }
-        *prev_end = None;
-        fwd.rate_between_dates(period.index_start, period.index_end, period.index_alpha)
+    fn projected_cash(&self, period: &CompiledTermFloatPeriod, rate: f64) -> Result<f64> {
+        Ok(period
+            .controls
+            .term_interest(self.notional, rate, period.index_alpha, period.yf)?
+            .amount())
     }
 
     fn eval_term_float_amounts(
@@ -788,14 +516,16 @@ impl IrsRateView {
         periods: &[CompiledTermFloatPeriod],
     ) -> Result<Vec<f64>> {
         let mut amounts = Vec::with_capacity(periods.len());
-        let mut prev_end = None;
         for period in periods {
             if let Some(amt) = period.fixed_amount {
                 amounts.push(amt);
             } else {
-                let r = self.eval_period_rate_cached(fwd, period, &mut prev_end)?;
-                let raw = self.notional_amount * (r + self.spread_decimal) * period.yf;
-                amounts.push(normalize_model_amount(raw)?);
+                let r = fwd.rate_between_dates(
+                    period.index_start,
+                    period.index_end,
+                    period.index_alpha,
+                )?;
+                amounts.push(self.projected_cash(period, r)?);
             }
         }
         Ok(amounts)
@@ -812,15 +542,16 @@ impl IrsRateView {
         }
         let fwd = market.get_forward(self.forward_curve_id.as_str())?;
         let mut float_acc = NeumaierAccumulator::new();
-        let mut prev_end = None;
         for (i, period) in periods.iter().enumerate() {
             let amount = if let Some(amt) = period.fixed_amount {
                 amt
             } else {
-                let r = self.eval_period_rate_cached(fwd.as_ref(), period, &mut prev_end)?;
-                normalize_model_amount(
-                    self.notional_amount * (r + self.spread_decimal) * period.yf,
-                )?
+                let r = fwd.rate_between_dates(
+                    period.index_start,
+                    period.index_end,
+                    period.index_alpha,
+                )?;
+                self.projected_cash(period, r)?
             };
             float_acc.add(amount * df_for(i, period))?;
         }
@@ -1102,12 +833,8 @@ pub(crate) fn try_analytical_rate_dv01(
                 let r_up = elementary::expm1(ell_base + d_ell) / period.index_alpha;
                 let r_dn = elementary::expm1(ell_base - d_ell) / period.index_alpha;
                 (
-                    normalize_model_amount(
-                        view.notional_amount * (r_up + view.spread_decimal) * period.yf,
-                    )?,
-                    normalize_model_amount(
-                        view.notional_amount * (r_dn + view.spread_decimal) * period.yf,
-                    )?,
+                    view.projected_cash(period, r_up)?,
+                    view.projected_cash(period, r_dn)?,
                 )
             } else {
                 return Ok(None);
@@ -1221,12 +948,8 @@ pub(crate) fn try_analytical_rate_dv01(
             let d_ell = delta_r * (w2 * t2 - w1 * t1);
             let r_up = elementary::expm1(ell_base + d_ell) / period.index_alpha;
             let r_dn = elementary::expm1(ell_base - d_ell) / period.index_alpha;
-            let amt_up = normalize_model_amount(
-                view.notional_amount * (r_up + view.spread_decimal) * period.yf,
-            )?;
-            let amt_dn = normalize_model_amount(
-                view.notional_amount * (r_dn + view.spread_decimal) * period.yf,
-            )?;
+            let amt_up = view.projected_cash(period, r_up)?;
+            let amt_dn = view.projected_cash(period, r_dn)?;
             acc.add((amt_up - amt_dn) * fwd_scale * view.unique_disc_dfs[period.disc_idx])?;
         }
         let dv01 = acc.get_total()? / (2.0 * bump_bp);

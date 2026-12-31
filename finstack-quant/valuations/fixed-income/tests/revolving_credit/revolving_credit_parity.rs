@@ -160,7 +160,9 @@ mod tests {
                 .day_count(DayCount::Act360)
                 .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
                 .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-                .rate(RateSpec::Fixed { rate: 0.0 })
+                .rate(RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                })
                 .fees(RevolvingCreditFees::default())
                 .business_day_convention(BusinessDayConvention::Preceding)
                 .calendar_id("usny".into())
@@ -203,7 +205,7 @@ mod tests {
                 );
                 assert_eq!(
                     schedule
-                        .dated_flows()
+                        .get_settlements(finstack_quant_core::dates::Date::MIN, true)
                         .unwrap()
                         .iter()
                         .any(|(_, value)| *value == drawn),
@@ -261,7 +263,9 @@ mod tests {
             .drawn(Money::from((drawn, Currency::USD)))
             .issue_date(date(2025, 1, 1))
             .maturity(date(2026, 1, 1))
-            .rate(RateSpec::Fixed { rate: 0.05 })
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            })
             .day_count(DayCount::Act360)
             .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
             .frequency(Tenor::quarterly())
@@ -305,7 +309,7 @@ mod tests {
         ] {
             let rate = RateSpec::Floating(finstack_quant_cashflows::builder::FloatingRateSpec {
                 index_id: "USD-SOFR-3M".into(),
-                forward_curve_id: "USD-SOFR-3M".into(),
+                forward_curve_id: Some("USD-SOFR-3M".into()),
                 spread_bp: rust_decimal::Decimal::try_from(200.0).expect("valid"),
                 gearing: rust_decimal::Decimal::try_from(1.0).expect("valid"),
                 gearing_includes_spread: true,
@@ -313,12 +317,10 @@ mod tests {
                 all_in_floor_bp: None,
                 all_in_cap_bp: None,
                 index_cap_bp: None,
-                overnight_index_constraints: Default::default(),
-                reset_frequency: Tenor::quarterly(),
-                index_tenor: None,
+                overnight_index_constraints: None,
                 reset_lag_days: 2,
                 fixing_calendar_id: None,
-                compounding: None,
+                compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
                 overnight_basis: None,
                 index_day_count: None,
             });

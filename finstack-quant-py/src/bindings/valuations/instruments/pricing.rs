@@ -555,11 +555,10 @@ impl PyInstrumentCashflowEnvelope {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.native_pv_by_period")]
     fn native_pv_by_period(
         &self,
-        periods: Vec<PyRef<'_, crate::bindings::core::dates::periods::PyPeriod>>,
+        periods: PyRef<'_, crate::bindings::core::dates::periods::PyPeriodPlan>,
     ) -> PyResult<crate::bindings::cashflows::aggregation::PyPeriodAggregation> {
-        let periods: Vec<_> = periods.iter().map(|p| p.inner.clone()).collect();
         self.inner
-            .native_pv_by_period(&periods)
+            .native_pv_by_period(&periods.inner)
             .map(crate::bindings::cashflows::aggregation::PyPeriodAggregation::from_inner)
             .map_err(core_to_py)
     }
@@ -633,6 +632,7 @@ crate::bindings::macros::serde_getters!(
         module = "finstack_quant.valuations.instruments._pricing"
     ) | s
         | {
+            opening = &s.inner.opening;
             flows = &s.inner.flows;
             recovery = &s.inner.recovery;
         }

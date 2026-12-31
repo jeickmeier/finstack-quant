@@ -45,7 +45,7 @@ class TrancheCashflows(_FactoryOnly):
     ...     .detach_pct(100.0)
     ...     .seniority("senior")
     ...     .balance(Money(80_000_000.0, Currency("USD")))
-    ...     .coupon({"fixed": {"rate": 0.05}})
+    ...     .coupon({"fixed": {"rate": "0.05"}})
     ...     .maturity(maturity)
     ...     .build()
     ... )

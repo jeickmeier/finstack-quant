@@ -67,7 +67,7 @@ fn market() -> MarketContext {
 fn spec(application: OvernightIndexConstraintApplication) -> FloatingRateSpec {
     FloatingRateSpec {
         index_id: "USD-SOFR-OIS".into(),
-        forward_curve_id: "USD-SOFR-OIS".into(),
+        forward_curve_id: Some("USD-SOFR-OIS".into()),
         spread_bp: Decimal::from(200),
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -75,12 +75,10 @@ fn spec(application: OvernightIndexConstraintApplication) -> FloatingRateSpec {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: application,
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: None,
+        overnight_index_constraints: Some(application),
         reset_lag_days: 0,
         fixing_calendar_id: Some("usny".into()),
-        compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
         overnight_basis: Some(DayCount::Act360),
         index_day_count: None,
     }
@@ -181,18 +179,10 @@ fn term_loan_and_revolver_match_independent_floored_sofr_coupons() {
 fn revolver_rejects_unsupported_floating_spec_fields() {
     use finstack_quant_valuations_core::instruments::Instrument;
 
-    let with_spec = |spec: FloatingRateSpec| {
-        let mut facility = revolver(OvernightIndexConstraintApplication::Daily);
-        facility.rate = RateSpec::Floating(spec);
-        facility
-    };
-    let mut tenor = spec(OvernightIndexConstraintApplication::Daily);
-    tenor.index_tenor = Some(Tenor::quarterly());
-    let err = with_spec(tenor)
-        .validate_invariants()
-        .expect_err("index_tenor");
-    assert!(err.to_string().contains("index_tenor"), "{err}");
-
+    let mut wire =
+        serde_json::to_value(spec(OvernightIndexConstraintApplication::Daily)).expect("spec");
+    wire["index_tenor"] = serde_json::json!({"count":3,"unit":"months"});
+    assert!(serde_json::from_value::<FloatingRateSpec>(wire).is_err());
     // The supported spec validates.
     revolver(OvernightIndexConstraintApplication::Period)
         .validate_invariants()

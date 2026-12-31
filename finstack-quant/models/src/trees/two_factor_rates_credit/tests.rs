@@ -3,7 +3,20 @@ use super::tree::held_node_terms;
 use finstack_quant_core::{Error, Result};
 
 use super::*;
-use finstack_quant_cashflows::builder::FloatingRateParams;
+use finstack_quant_cashflows::builder::RateControls;
+
+fn unbounded_rate_controls() -> RateControls {
+    RateControls {
+        spread_bp: rust_decimal::Decimal::ZERO,
+        gearing: rust_decimal::Decimal::ONE,
+        gearing_includes_spread: false,
+        index_floor_bp: None,
+        index_cap_bp: None,
+        all_in_floor_bp: None,
+        all_in_cap_bp: None,
+    }
+}
+
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 
@@ -1203,7 +1216,7 @@ fn pure_forward_increment_folds_to_zero_without_correlation() {
         base_index_rate: slice_fwd,
         base_discount_forward: slice_fwd,
         timing_scale: 1.0,
-        params: FloatingRateParams::default(),
+        params: unbounded_rate_controls(),
     };
     let valuator = TerminalClaim(0.);
 
@@ -1273,7 +1286,7 @@ fn interior_node_coupon_uses_survival_until_payment_under_positive_hazard() {
         base_index_rate: 0.0,
         base_discount_forward: 0.0,
         timing_scale: 1.0,
-        params: FloatingRateParams::default(),
+        params: unbounded_rate_controls(),
     };
 
     let oas_bp = 125.0;
@@ -1339,12 +1352,12 @@ fn node_coupon_descriptor_validation_rejects_bad_geometry() {
         base_index_rate: 0.03,
         base_discount_forward: 0.03,
         timing_scale: 1.0,
-        params: FloatingRateParams::default(),
+        params: unbounded_rate_controls(),
     };
 
     let collapsed = NodeCoupon {
         payment_step: 4,
-        ..base.clone()
+        ..base
     };
     let err = tree
         .price_with_node_coupons(
@@ -1360,7 +1373,7 @@ fn node_coupon_descriptor_validation_rejects_bad_geometry() {
 
     let beyond = NodeCoupon {
         payment_step: steps + 1,
-        ..base.clone()
+        ..base
     };
     assert!(
         tree.price_with_node_coupons(
@@ -1452,7 +1465,7 @@ fn assert_survival_folds(tree: &RatesCreditTree, first_survival: f64, reference:
             base_index_rate: 0.,
             base_discount_forward: 0.,
             timing_scale: 1.,
-            params: FloatingRateParams::default(),
+            params: unbounded_rate_controls(),
         };
         let price = tree
             .price_with_node_coupons(LatticeSpread::continuous(0.), &TerminalClaim(0.), &[coupon])
@@ -1698,9 +1711,9 @@ fn negative_departing_rate_prices_a_floorlet_and_terminal_has_no_departing_inter
         base_index_rate: 0.,
         base_discount_forward: 0.,
         timing_scale: 1.,
-        params: FloatingRateParams {
-            index_cap_bp: Some(0.),
-            ..Default::default()
+        params: RateControls {
+            index_cap_bp: Some(rust_decimal::Decimal::ZERO),
+            ..unbounded_rate_controls()
         },
     };
     let state = tree.state_at(1, 0, 0).unwrap();
@@ -1802,7 +1815,7 @@ fn rates_credit_rollback_matches_forward_state_prices() {
         base_index_rate: slice_fwd,
         base_discount_forward: slice_fwd,
         timing_scale: 1.0,
-        params: FloatingRateParams::default(),
+        params: unbounded_rate_controls(),
     };
     let mut tree = RatesCreditTree::new(RatesCreditConfig {
         steps,

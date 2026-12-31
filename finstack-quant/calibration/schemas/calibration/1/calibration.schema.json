@@ -2899,7 +2899,7 @@
       "oneOf": [
         {
           "const": "simple",
-          "description": "Simple term-rate projection: one fixing or forward over the period.\n\n`Coupon = Notional × (Forward_Rate + Spread) × DCF`. This is the\ndefault; a registered overnight RFR index rejects it.",
+          "description": "Simple term-rate projection: one fixing or forward over the period.\n\n`Coupon = Notional × (Forward_Rate + Spread) × DCF`. This is the\nsimple form assumes unit gearing. Registered overnight indices reject it.",
           "type": "string"
         },
         {
@@ -2917,7 +2917,7 @@
                 "lookback_days": {
                   "description": "Business days by which observation dates move backward while the\nday-count weights stay on the original accrual dates (\"lookback\nwithout observation shift\", ISDA 2021 / ARRC). `0` is plain\nin-arrears, the cleared-OIS convention.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -2943,7 +2943,7 @@
                 "shift_days": {
                   "description": "Business days to count back from each end of the accrual period.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -2969,7 +2969,7 @@
                 "cutoff_days": {
                   "description": "Business days before period end over which the rate is frozen.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -4567,6 +4567,13 @@
               "const": "fixing_series",
               "type": "string"
             },
+            "model_fixings": {
+              "description": "Hypothetical observations are disjoint from published observations.",
+              "items": {
+                "$ref": "#/$defs/ProjectedFixing"
+              },
+              "type": "array"
+            },
             "observations": {
               "description": "Observations as (date, value) pairs",
               "items": {
@@ -6074,6 +6081,36 @@
           "type": "object"
         }
       ]
+    },
+    "ProjectedFixing": {
+      "additionalProperties": false,
+      "description": "A raw hypothetical observation frozen by a particular projection source.\nPublication data never uses this representation.",
+      "properties": {
+        "as_of": {
+          "$ref": "#/$defs/DateWire"
+        },
+        "date": {
+          "$ref": "#/$defs/DateWire"
+        },
+        "index_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source": {
+          "type": "string"
+        },
+        "value": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "index_id",
+        "date",
+        "value",
+        "as_of",
+        "source"
+      ],
+      "type": "object"
     },
     "QuoteId": {
       "description": "A stable identifier for a market quote (e.g., \"USD-OIS-SWAP-5Y\").\n\nThis ID is used for human readability, logging, and potentially matching against external\ndata sources. Quote IDs should be unique within a calibration set and follow a consistent\nnaming convention (e.g., \"{currency}-{index}-{type}-{pillar}\").\n\n[`QuoteId::new`] is infallible, including for empty strings. Empty or\nwhitespace-only IDs are rejected when this type is deserialized from the\nwire, and again by [`MarketQuote::validate`](super::market_quote::MarketQuote::validate).\n\n# Examples\n\n```rust\nuse finstack_quant_calibration::quotes::QuoteId;\n\nlet id = QuoteId::new(\"USD-SOFR-DEP-1M\");\nassert_eq!(id.as_str(), \"USD-SOFR-DEP-1M\");\n```",

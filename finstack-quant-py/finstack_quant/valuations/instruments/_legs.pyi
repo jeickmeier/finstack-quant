@@ -368,9 +368,10 @@ class FloatLegSpec:
     :class:`InterestRateSwap` and :class:`Swaption` instruments. Immutable:
     every constructor argument is readable back through a property of the
     same name; ``to_json`` / ``from_json`` (and therefore ``pickle``) round-trip
-    the wire form. ``reset_lag_days`` defaults to ``0`` (fixing on the accrual
-    start), so a swap whose first period starts on or after the valuation date
-    prices off the forward curve without historical fixings.
+    the wire form. Term resets start at the accrual start and apply
+    ``reset_lag_days`` (zero by default) before the business-day adjustment.
+    The adjustment acts on the fixing calendar and any registered publication
+    calendar without changing the leg's accrual dates.
 
     Examples
     --------
@@ -433,27 +434,27 @@ class FloatLegSpec:
         frequency : Tenor
             Payment frequency.
         day_count : DayCount | str
-            Day count convention for accrual.
+            Coupon accrual basis. For a custom term index this is also the
+            quote basis over the coupon dates. Registered indices use their
+            own deposit conventions.
         start : datetime.date | str
             Start date of the floating leg (a date or an ISO 8601 string).
         end : datetime.date | str
             End date of the floating leg.
         business_day_convention : str, default "modified_following"
-            Business day convention for payment dates.
+            Adjustment for payments and for term fixings after the reset lag.
         calendar_id : str, optional
             Calendar used for business day adjustments.
         stub : StubKind | str, default "short_front"
             Stub period handling rule.
         reset_lag_days : int, default 0
-            Reset lag in business days before each accrual start. ``0``
-            (the Rust default) fixes on the accrual start date; use ``2``
-            for a T-2 term index. :meth:`InterestRateSwap.from_conventions`
-            applies the registered market default for an index. A fixing
-            date before the valuation date requires a
-            ``ScalarTimeSeries("FIXING:<forward_curve_id>", ...)`` in the
-            market context.
+            Business days before each accrual start, before applying the
+            leg's fixing adjustment. :meth:`InterestRateSwap.from_conventions`
+            uses the registered reset lag. Published fixings require the
+            exact observation in ``ScalarTimeSeries("FIXING:<index_id>", ...)``.
         fixing_calendar_id : str, optional
-            Calendar used for rate fixing (reset lag).
+            Fixing calendar, defaulting to the leg calendar. Registered
+            term indices also require an open publication date.
         compounding : str | dict, default "simple"
             Coupon compounding; ``"simple"`` for term indices.
             Overnight RFR legs pass a struct variant such as
@@ -603,7 +604,7 @@ class FloatLegSpec:
         Returns
         -------
         DayCount
-            The day count.
+            Coupon accrual basis and, for a custom term index, its quote basis.
 
         Notes
         -----
@@ -613,7 +614,7 @@ class FloatLegSpec:
     @property
     def business_day_convention(self) -> str:
         """
-        Business day convention (serde string).
+        Business-day adjustment for payments and term resets after the lag.
 
         Returns
         -------
@@ -734,7 +735,7 @@ class FloatLegSpec:
         Returns
         -------
         int
-            ``0`` fixes on the accrual start.
+            ``0`` uses the accrual start before the term fixing adjustment.
 
         Notes
         -----

@@ -247,19 +247,19 @@ impl CommoditySwap {
         period: &finstack_quant_cashflows::builder::SchedulePeriod,
     ) -> Result<(Date, Date)> {
         let lag = time::Duration::days(i64::from(self.index_lag_days.unwrap_or(0)));
-        let obs_start = period.accrual_start.checked_sub(lag).ok_or_else(|| {
+        let obs_start = period.get_accrual_start().checked_sub(lag).ok_or_else(|| {
             finstack_quant_core::Error::Validation(format!(
                 "CommoditySwap '{}' accrual_start {} underflows index_lag_days {}",
                 self.id,
-                period.accrual_start,
+                period.get_accrual_start(),
                 lag.whole_days()
             ))
         })?;
-        let obs_end = period.accrual_end.checked_sub(lag).ok_or_else(|| {
+        let obs_end = period.get_accrual_end().checked_sub(lag).ok_or_else(|| {
             finstack_quant_core::Error::Validation(format!(
                 "CommoditySwap '{}' accrual_end {} underflows index_lag_days {}",
                 self.id,
-                period.accrual_end,
+                period.get_accrual_end(),
                 lag.whole_days()
             ))
         })?;
@@ -300,7 +300,7 @@ impl CommoditySwap {
                     &is_business_day,
                     obs_start,
                     obs_end,
-                    period.accrual_end == self.maturity,
+                    period.get_accrual_end() == self.maturity,
                 )?;
                 Ok((period, price))
             })
@@ -314,16 +314,16 @@ impl CommoditySwap {
         kind: CFKind,
     ) -> Result<CashFlow> {
         CashFlowParams::new(
-            period.payment_date,
-            (kind == CFKind::Floating).then_some(period.accrual_start),
+            period.get_payment_date(),
+            (kind == CFKind::Floating).then_some(period.get_accrual_start()),
             Money::new(amount, self.underlying.currency)?,
             kind,
-            period.accrual_year_fraction,
+            period.get_accrual_year_fraction(),
             None,
         )
         .with_accrual(CashFlowAccrual::new(
-            period.accrual_start,
-            period.accrual_end,
+            period.get_accrual_start(),
+            period.get_accrual_end(),
             finstack_quant_core::dates::DayCount::Act365F,
             None,
             finstack_quant_core::dates::DayCountContextState::new(
@@ -331,7 +331,7 @@ impl CommoditySwap {
                 None,
                 None,
                 None,
-                Some(period.accrual_end == self.maturity),
+                Some(period.get_accrual_end() == self.maturity),
             )?,
         )?)
         .build()
@@ -381,11 +381,11 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwap {
         let periods = self
             .periods()?
             .into_iter()
-            .filter(|p| p.payment_date >= as_of);
+            .filter(|p| p.get_payment_date() >= as_of);
         let mut fixed_pv = 0.0;
         let mut floating_pv = 0.0;
         for (period, floating_price) in self.projected_period_prices(market, as_of, periods)? {
-            let df = disc.df_between_dates(as_of, period.payment_date)?;
+            let df = disc.df_between_dates(as_of, period.get_payment_date())?;
             fixed_pv += self.quantity * self.fixed_price * df;
             floating_pv += self.quantity * floating_price * df;
         }
@@ -398,7 +398,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwap {
     }
 
     fn last_payment_date(&self, _curves: &MarketContext, _as_of: Date) -> Result<Option<Date>> {
-        Ok(self.periods()?.last().map(|period| period.payment_date))
+        Ok(self
+            .periods()?
+            .last()
+            .map(|period| period.get_payment_date()))
     }
 
     fn expiry(&self) -> Option<Date> {
@@ -431,7 +434,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwap {
         let mut crossed = Vec::new();
         for period in self.periods()? {
             let (obs_start, obs_end) = self.shifted_observation_window(&period)?;
-            let last = if period.accrual_end == self.maturity {
+            let last = if period.get_accrual_end() == self.maturity {
                 obs_end
             } else {
                 obs_end - time::Duration::days(1)
@@ -480,17 +483,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySwap {
                 CFKind::Floating,
             )?);
         }
-        finstack_quant_cashflows::schedule_from_classified_flows(
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            finstack_quant_core::dates::DayCount::Act365F,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: Some(Money::from((0_i64, self.underlying.currency))),
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                    ..Default::default()
-                },
-            },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+            ),
         )
     }
 }

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import datetime
 from typing import Any
 import pandas as pd
@@ -311,13 +313,13 @@ class RevolvingCredit(_FactoryOnly):
         """
         ...
     @property
-    def rate(self) -> float | FloatingRateSpec:
+    def rate(self) -> Decimal | FloatingRateSpec:
         """
         Coupon: the decimal of a fixed rate, or the floating-rate terms.
 
         Returns
         -------
-        float | FloatingRateSpec
+        Decimal | FloatingRateSpec
             The annual decimal rate of a fixed facility (``0.06`` is 6%), or
             the typed index, spread, floor, cap and reset terms of a floating
             one. Either value can be passed back to
@@ -375,6 +377,21 @@ class RevolvingCredit(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
+    def reset_frequency(self) -> Tenor | None:
+        """
+        Contractual term-index reset cadence of this facility.
+
+        Returns
+        -------
+        Tenor | None
+            Independent reset tenor or None for one reset per payment period.
+
+        Notes
+        -----
+        This accessor does not raise. It returns the stored reset cadence.
         """
         ...
     @property
@@ -953,16 +970,16 @@ class RevolvingCreditBuilder(_FactoryOnly):
             If ``value`` is not a date or the builder was already consumed.
         """
         ...
-    def rate(self, value: float | Rate | Bps | FloatingRateSpec | dict[str, Any]) -> RevolvingCreditBuilder:
+    def rate(self, value: Decimal | float | Rate | Bps | FloatingRateSpec | dict[str, Any]) -> RevolvingCreditBuilder:
         """
         Set the facility coupon.
 
         Parameters
         ----------
-        value : float | Rate | Bps | FloatingRateSpec | dict[str, Any]
+        value : Decimal | float | Rate | Bps | FloatingRateSpec | dict[str, Any]
             A bare decimal, ``Rate`` or ``Bps`` builds a fixed rate (``0.06`` = 6%); a
             ``FloatingRateSpec`` a floating rate; a ``dict`` in the ``RateSpec`` serde shape
-            (``{"fixed": {"rate": 0.06}}`` or ``{"floating": {...}}`` with a
+            (``{"fixed": {"rate": "0.06"}}`` or ``{"floating": {...}}`` with a
             ``FloatingRateSpec``) is used verbatim.
 
         Returns
@@ -1069,6 +1086,28 @@ class RevolvingCreditBuilder(_FactoryOnly):
             If the tenor cannot be parsed or the builder was already consumed.
         TypeError
             If ``value`` is neither ``Tenor`` nor ``str``.
+        """
+        ...
+    def reset_frequency(self, value: Tenor | str | None) -> RevolvingCreditBuilder:
+        """
+        Set the facility's term-index reset cadence independently of interest payments.
+
+        Parameters
+        ----------
+        value : Tenor | str | None
+            Reset tenor such as "3M", or None for one reset per payment period.
+
+        Returns
+        -------
+        RevolvingCreditBuilder
+            This builder with the reset schedule updated.
+
+        Raises
+        ------
+        ValueError
+            If the tenor is invalid or the builder was already consumed.
+        TypeError
+            If a supplied tenor is neither a Tenor nor a string.
         """
         ...
     def fees(self, value: RevolvingCreditFees) -> RevolvingCreditBuilder:

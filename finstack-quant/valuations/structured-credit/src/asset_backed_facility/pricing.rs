@@ -18,10 +18,8 @@ use crate::structured_credit::{
     Tranche, TrancheCashflows, TrancheStructure, WaterfallRules,
 };
 use crate::structured_credit::{TrancheDraw, TrancheReadvance};
+use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_cashflows::builder::RateSpec;
-use finstack_quant_cashflows::{
-    CashflowProvider, ScheduleBuildOpts, schedule_from_classified_flows,
-};
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{MetricId, MetricRegistry, ShockBasis};
@@ -133,7 +131,9 @@ impl AssetBackedFacility {
             RESIDUAL_TRANCHE_ID,
             TrancheSeniority::Equity,
             residual,
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             self.maturity,
         )?;
         residual_class.frequency = self.frequency;
@@ -462,16 +462,31 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AssetBackedFacility {
                 });
             }
         }
-        schedule_from_classified_flows(
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation, Opening,
+        };
+        // The facility projection starts from drawn stock. A scheduled
+        // term-out may end the simulation before the final legal maturity.
+        let opening_date = as_of.max(self.closing_date);
+        let through_date = projection
+            .facility
+            .accrual_periods
+            .iter()
+            .fold(opening_date, |end, period| {
+                end.max(period.end).max(period.payment_date)
+            });
+        CashFlowSchedule::from_flows(
             flows,
-            self.day_count,
-            ScheduleBuildOpts {
-                notional_hint: Some(self.drawn),
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                    ..Default::default()
-                },
+            Some(Opening {
+                opening_date,
+                through_date,
+                balance: self.drawn,
+            }),
+            CashFlowMeta {
+                issue_date: Some(self.closing_date),
+                maturity: Some(self.maturity),
+                commitment: Some(self.commitment),
+                ..CashFlowMeta::new(CashflowRepresentation::Projected)
             },
         )
     }
@@ -516,7 +531,9 @@ impl Instrument for AssetBackedFacility {
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
         deps.add_discount_curve(self.discount_curve_id.clone());
         if let RateSpec::Floating(spec) = &self.rate {
-            deps.add_forward_curve(spec.forward_curve_id.clone());
+            if let Some(id) = &spec.forward_curve_id {
+                deps.add_forward_curve(id.clone());
+            }
             deps.add_series_id(fixing_series_id(spec.index_id.as_str()));
         }
         self.collateral
@@ -537,7 +554,7 @@ impl Instrument for AssetBackedFacility {
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
         let disc = market.get_discount(self.discount_curve_id.as_str())?;
-        let flows = self.dated_cashflows(market, as_of)?;
+        let flows = self.get_settlements(market, as_of, as_of, false)?;
         finstack_quant_core::cashflow::npv(disc.as_ref(), as_of, &flows, false)
     }
 

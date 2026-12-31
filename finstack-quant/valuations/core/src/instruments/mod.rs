@@ -29,13 +29,11 @@
 //! - `key()`: Type classification for pricer dispatch
 //! - `value()`: Fast NPV calculation
 //! - `price_with_metrics()`: NPV plus risk metrics (DV01, Greeks, etc.)
-//! - `cashflow_schedule()`: Canonical future-dated waterfall schedule
-//! - `dated_cashflows()`: Derived flattened `(Date, Money)` convenience view
+//! - `cashflow_schedule()`: Complete contractual or projected source schedule
+//! - `get_settlements()`: Dated cash for an explicit payment cutoff
 //!
-//! Cashflow policy is universal across instruments. Deterministic products
-//! emit contractual or projected schedules, while contingent or exhausted
-//! products still return an explicit empty schedule tagged with metadata that
-//! distinguishes `Placeholder` from `NoResidual`.
+//! Unmodeled contingent payoffs return an unsupported error. Owners may
+//! declare `NoResidual` for an explicitly empty represented event scope.
 //!
 //! # Quick Example
 //!

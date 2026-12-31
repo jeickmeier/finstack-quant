@@ -36,9 +36,9 @@ FACE = D(1_000_000)
 MONTHS = (1, 12, 31, 90)
 SOURCE = {
     "rates": "goldens/generators/academic/cashflows_reference.py. Decimal survival roots at months 1, 12, 31, 90. The 150 SDA curve peaks at 90 bp and declines to 4.5 bp. Timing defaults use beginning-of-month survivors. CPR, PSA, CMBS lockout and 1.5% ABS rows use the contractual ramps and balance limits. Recovery uses 40% flat or 70%, 60%, 55% severity for months 1, 2, 3, 12.",
-    "amounts": "USD 1m at 6% on semiannual 30/360 dates. Step coupons use 5%, then 7%. The split program capitalizes 2% twice and pays half of each later 4% coupon in cash. The payment window capitalizes two 3% coupons. Linear amortization targets USD 400k, with USD 100k repaid October 15 and settled October 17. The October event splits the second coupon into USD 850k and 750k quarter-year accruals. Tied coupons are ordered by cash amount.",
+    "amounts": "USD 1m at 6% on semiannual 30/360 dates. Step coupons use 5%, then 7%. The split program capitalizes 2% twice and pays half of each later 4% coupon in cash. The payment window capitalizes two 3% coupons. Linear amortization targets USD 400k, with USD 100k repaid October 15 and settled October 17. The October event splits the second coupon into quarter-year accruals of USD 12,750 on 850k and USD 11,250 on 750k. CASHFLOWS-005 settles USD 24,000 in one payment.",
     "ladder": "Calendar-year principal and coupon cash of the fixed bond.",
-    "prepayments": "Funding is included in the opening notional and carries zero principal delta. The first USD 100k prepayment reduces the USD 250k July installment in forward order. The USD 900k repayment request and its cash settlement are both capped at USD 750k.",
+    "prepayments": "Funding is included in the opening notional and carries zero principal delta. The first USD 100k prepayment reduces the USD 250k July installment in forward order. The final explicit prepayment settles the remaining USD 750k. CASHFLOWS-003 rejects the separate oversized USD 900k repayment request.",
     "tolerance": "USD amount strings are exact. Absolute numerical tolerances cover binary64 conversion of decimal rates or projected interest on USD 1m.",
 }
 
@@ -72,7 +72,9 @@ def amortizing() -> list[Decimal]:
     rows = [-FACE, balance * rate / 2, D(2500), installment]
     balance -= installment
     repaid = D(100_000)
-    rows += [repaid, *sorted([balance * rate / 4, (balance - repaid) * rate / 4]), installment]
+    before_repayment = balance * rate / 4
+    after_repayment = (balance - repaid) * rate / 4
+    rows += [repaid, before_repayment + after_repayment, installment]
     balance -= repaid + installment
     for _ in range(2):
         principal = min(installment, balance - target)
@@ -83,9 +85,9 @@ def amortizing() -> list[Decimal]:
 
 def prepayments() -> list[list[str]]:
     """Two prepayments around one scheduled installment."""
-    first, installment, request = D(100_000), D(250_000), D(900_000)
+    first, installment = D(100_000), D(250_000)
     july = installment - first
-    last = min(request, FACE - first - july)
+    last = FACE - first - july
     rows = [["notional", "2025-01-15", "2025-01-15", "0", text(-FACE)]]
     rows += [
         [kind, date, paid, text(-cash), text(cash)]

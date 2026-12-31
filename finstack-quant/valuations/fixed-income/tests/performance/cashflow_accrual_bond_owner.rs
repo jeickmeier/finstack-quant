@@ -33,18 +33,22 @@ fn actual_windowed_bond_record() -> Value {
         "windowed consumer must issue repeated queries"
     );
     assert!(dates.windows(2).all(|pair| pair[0] < pair[1]));
-    let cfg = bond.accrual_config();
+    let cfg = bond.first_ex_dates(&schedule).expect("entitlement");
     let references = support::references();
     let query_record = support::queries(&schedule, &cfg, &dates, &references.bond_calls);
-    let index = finstack_quant_cashflows::accrual::AccrualIndex::build(&schedule, &cfg)
-        .expect("actual claim index");
+    let index = finstack_quant_cashflows::accrual::AccrualIndex::build(
+        &schedule,
+        bond.notional.currency(),
+        &cfg,
+    )
+    .expect("actual claim index");
     let discount = market
         .get_discount(&bond.discount_curve_id)
         .expect("discount");
     assert_eq!(dates.len(), references.bond_calls.len());
     let claims: Vec<_> = dates.iter().enumerate().map(|(ordinal, &date)| {
         let ai = index
-            .accrued_at(date)
+            .get_accrued(date)
             .expect("selector-date accrued claim")
             .amount();
         let reference = &references.bond_calls[ordinal];

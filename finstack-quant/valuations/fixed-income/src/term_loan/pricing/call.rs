@@ -16,7 +16,7 @@ use finstack_quant_core::money::Money;
 pub(crate) struct ExerciseClaims<'a> {
     schedule: &'a CashFlowSchedule,
     outstanding: Vec<(Date, Money)>,
-    earned: EarnedCoupons,
+    earned: EarnedCoupons<'a>,
 }
 
 impl<'a> ExerciseClaims<'a> {
@@ -91,8 +91,7 @@ pub(crate) fn clean_call_price(
 mod tests {
     use super::*;
     use finstack_quant_cashflows::builder::{
-        AmortizationSpec, CouponType, FloatingLegCompounding, FloatingRateSpec,
-        OvernightIndexConstraintApplication, RateSpec,
+        AmortizationSpec, CouponType, FloatingLegCompounding, FloatingRateSpec, RateSpec,
     };
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
@@ -112,9 +111,9 @@ mod tests {
         loan.business_day_convention = BusinessDayConvention::Unadjusted;
         loan.amortization = AmortizationSpec::None;
         loan.calendar_id = Some("weekends_only".into());
-        let mut spec = FloatingRateSpec {
+        let spec = FloatingRateSpec {
             index_id: "USD-SOFR".into(),
-            forward_curve_id: "USD-SOFR".into(),
+            forward_curve_id: Some("USD-SOFR".into()),
             spread_bp: 0.into(),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -122,16 +121,16 @@ mod tests {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: Some(
+                finstack_quant_cashflows::builder::OvernightIndexConstraintApplication::Daily,
+            ),
             reset_lag_days: 0,
             fixing_calendar_id: Some("sofr".into()),
-            compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
+            compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
             overnight_basis: Some(DayCount::Act360),
             index_day_count: None,
         };
-        spec.reset_frequency = Tenor::monthly();
+
         loan.rate = RateSpec::Floating(spec);
         loan
     }
@@ -234,8 +233,8 @@ mod tests {
 
     #[test]
     fn jpy_coupon_is_quoted_in_yen_and_cannot_compound_usd_loan_principal() {
-        use finstack_quant_cashflows::accrual::{AccrualConfig, accrued_interest_amount};
-        use finstack_quant_cashflows::builder::{CashFlowMeta, Notional};
+        use finstack_quant_cashflows::accrual::accrued_interest;
+        use finstack_quant_cashflows::builder::CashFlowMeta;
         use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams};
         let start = date!(2025 - 03 - 03);
         let end = date!(2025 - 03 - 31);
@@ -256,16 +255,21 @@ mod tests {
         .expect("JPY coupon");
         let schedule = CashFlowSchedule::from_flows(
             vec![coupon],
-            Notional::par(100.0, Currency::USD).expect("USD principal"),
-            DayCount::Act360,
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: start,
+                balance: finstack_quant_core::money::Money::new(100.0, Currency::USD)
+                    .expect("USD principal"),
+                through_date: end,
+            }),
             CashFlowMeta {
                 issue_date: Some(start),
-                ..Default::default()
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )
         .expect("schedule");
-        let quote =
-            accrued_interest_amount(&schedule, cutoff, &AccrualConfig::default()).expect("quote");
+        let quote = accrued_interest(&schedule, cutoff, Currency::JPY, &[]).expect("quote");
         assert_eq!(quote, Money::from((500_000_i64, Currency::JPY)));
         let loan = TermLoan::example().expect("USD loan");
         assert!(matches!(
@@ -278,12 +282,52 @@ mod tests {
     }
 
     #[test]
+    fn call_earns_the_split_coupon_on_each_pre_and_post_sweep_balance() {
+        use crate::loan_terms::{LoanScheduleAdjustments, PrincipalPosting};
+        let mut loan = TermLoan::example().expect("loan");
+        loan.issue_date = date!(2025 - 01 - 01);
+        loan.maturity = date!(2026 - 01 - 01);
+        loan.notional_limit = Money::from((100_i64, Currency::USD));
+        loan.rate = RateSpec::Fixed {
+            rate: Decimal::new(12, 2),
+        };
+        loan.day_count = DayCount::Thirty360;
+        loan.coupon_type = CouponType::split(Decimal::new(75, 2)).expect("cash share");
+        loan.amortization = AmortizationSpec::None;
+        let schedule = loan
+            .cashflow_schedule_with_adjustments(
+                &MarketContext::new(),
+                loan.issue_date,
+                &LoanScheduleAdjustments {
+                    postings: &[PrincipalPosting {
+                        effective_date: date!(2025 - 02 - 01),
+                        delta: Money::from((-40_i64, Currency::USD)),
+                    }],
+                    ..Default::default()
+                },
+            )
+            .expect("schedule after sweep");
+        let claims = ExerciseClaims::new(&loan, &schedule).expect("claims");
+        // January earns USD 1 on 100 and February earns USD 0.60 on 60.
+        // The 75% cash election leaves USD 0.40 in the exercise principal.
+        let (principal, cash) = claims.at(date!(2025 - 03 - 01)).expect("mid-coupon call");
+        assert!((principal - 60.40).abs() < 1e-10);
+        assert!((cash - 1.20).abs() < 1e-10);
+        // Another USD 0.60 earned in March. On April 1 only posted PIK remains.
+        let (principal, cash) = claims.at(date!(2025 - 04 - 01)).expect("payment date");
+        assert!((principal - 60.55).abs() < 1e-10);
+        assert_eq!(cash, 0.0);
+    }
+
+    #[test]
     fn call_claim_includes_pik_once_after_scheduled_amortization() {
         let mut loan = TermLoan::example().expect("loan");
         loan.issue_date = date!(2025 - 01 - 01);
         loan.maturity = date!(2027 - 01 - 01);
         loan.notional_limit = Money::new(100.0, Currency::USD).expect("principal");
-        loan.rate = RateSpec::Fixed { rate: 0.10 };
+        loan.rate = RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(10, 2),
+        };
         loan.frequency = Tenor::annual();
         loan.day_count = DayCount::Thirty360;
         loan.business_day_convention = BusinessDayConvention::Unadjusted;

@@ -151,7 +151,7 @@ impl MetricCalculator for ThetaCalculator {
                     let schedule = deliverable
                         .bond
                         .cashflow_schedule(&context.curves, context.as_of)?;
-                    held = finstack_quant_cashflows::fixings::project_fixings(
+                    held = finstack_quant_cashflows::fixings::roll_valuation_fixings(
                         &held,
                         &schedule.get_meta().projected_fixings,
                         context.as_of,

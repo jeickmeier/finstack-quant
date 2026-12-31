@@ -1,13 +1,13 @@
 # CASHFLOWS-006 — Term projection, fixing selection and rate constraints
 
 - Decision status: **Accepted — complete term-observation and rate-control package, 2026-11-08; clause 5's explicit fixing calendar superseded by the owner decision of 2026-12-22 ([amendment](#amendment-2026-12-22-default-fixing-calendar))**.
-- Implementation status: **Observed; reconciliation pending**, scoped below.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact/numerical/source-selection examples and read-only projection/spec/host/consumer reviews are reported below; they do not qualify production execution, benchmark fit or product pricing models.
+- Implementation status: **Implemented for ordinary single-observation term coupons**. The builder and period-rate API share source selection, contractual index dates, exact controls and provenance.
+- Validation status: **Scoped Rust, Python and WASM production examples passed**. See [evidence](#evidence) for the scope and limits of these checks.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice and domain
 
-The observed implementation uses the forward curve's embedded-tenor quote at reset, with annualization converted to the coupon basis. That source formula is already superseded by accepted CORE-MARKET-02, below. The remaining package selects publication-qualified term observation, explicit supported controls and checked shared rate arithmetic. Projection and discounting remain separate financial roles; the observed implementation is retained separately from the accepted target.
+The term projector obtains one annual decimal index per original coupon from a qualified exact fixing or the projection factor ratio over the contractual index dates. It applies the contractual controls before [coupon allocation](05-coupon-cash-and-pik.md). The projection and discount curves have separate roles.
 
 ## Amendment 2026-12-22: default fixing calendar
 
@@ -29,7 +29,7 @@ no fixing calendar uses its coupon calendar.
 
 ## Accepted decision: resolved term observations, exact rate controls and strict failures
 
-Accepted on **2026-11-08** after complete whole-record review. Runtime/caller/host/schema reconciliation and independent qualification remain pending.
+Accepted on **2026-11-08** after complete whole-record review.
 Inherit accepted [market02's index-specific factor projection](../core-market/forward-projection.md#accepted-decision-explicit-index-projection-factors-and-contractual-rates),
 [market12's exact observation identity and qualification boundary](../core-market/scalar-series-and-fixings.md#accepted-decision-validated-values-literal-sampling-and-qualified-exact-fixings),
 [ADR0045's source/accrual/publication clocks](../conventions/0045-financial-clocks-and-date-boundaries.md),
@@ -40,8 +40,7 @@ Core [012 monetary precision](../core-conventions/012-money-decimal-precision.md
 and [018 rate units](../core-conventions/018-rate-units.md#accepted-decision-rate-and-bps-units-admission-and-precision) retain their scopes.
 The ordinary positive-gearing term profile, projection permission for qualified
 unpublished observations and bounded Decimal-rate stage below are selected
-consumer decisions, not universal benchmark or product conventions. No runtime
-or generated artifact changes here.
+consumer decisions, not universal benchmark or product conventions.
 
 1. **Use accepted factor projection rather than a coupon proxy.** Delegate to
    market02's checked observation query. For actual index effective/maturity
@@ -269,46 +268,35 @@ or generated artifact changes here.
     definitions, not production execution, all-index suitability, calibrated
     market fit or stochastic product-price equivalence.
 
-## Observed formula and ordered selection — not the accepted target
+## Exact quotes across hosts
 
-For curve clock `t(reset)`, curve quote `F(t)`, curve-basis accrual `αc(start,end)` and contractual accrual `αk`, project `I = F(t(reset)) × αc/αk`. Require positive-length accrual and finite positive `αk` and `αc`; reset before curve base is an error rather than short-end extrapolation. Exact historical fixings are already in the index convention and are not re-annualized.
+A 5% fixed coupon is an annual rate of 0.05. In JSON its `rate` field is
+`"0.05"`. The string lets a reader recover the exact decimal even when its
+default JSON number parser uses binary64. For example, the gearing
+`"1.0000000000000000000000000001"` would otherwise become 1 before the
+contractual calculation. Python callers can pass `Decimal("0.05")` to
+`FixedCouponSpec`. A supplied float already has binary64 precision.
 
-Given decimal raw index `I`, spread `s=spread_bp×10^-4` and gearing `g`:
-
-1. `J = min(max(I,index_floor),index_cap)` for present bounds.
-2. Default `gearing_includes_spread=true`: `R0=g(J+s)`. Explicit affine mode: `R0=gJ+s`.
-3. `R=min(max(R0,all_in_floor),all_in_cap)` for present bounds.
-
-All bounds are input in basis points and converted by `10^-4`. Validation requires finite spread/bounds, finite **positive** gearing, floor no greater than cap, and nonnegative reset lag. Negative rates/spreads are allowed. `calculate_floating_rate` and `apply_bp_bounds` themselves are infallible arithmetic helpers and do not call validation; checked callers must establish their domain.
-
-## Observed historical fixings, fallback and alternative entry point
-
-Builder emission resolves `FIXING:{forward_curve_id}` and the curve per leg. `build_as_of` supplies the observation cutoff; ordinary `build` uses curve base date. Observation before cutoff requires an exact-date fixing; observation on cutoff prefers an exact fixing but projects if absent; future supplied observations are ignored. Fixing calendar overrides payment calendar; reset lag counts business days, with zero lag retaining accrual start.
-
-Projection currently resolves a forward curve **before** choosing historical fixings, so even a fully fixed builder coupon requires a curve unless an explicit fallback is used. Default fallback is Error. SpreadOnly substitutes raw index zero; FixedRate substitutes the supplied decimal index. Normal constraints/spread/gearing still apply. A projection failure falls back for the whole coupon, not just the missing segment. If both curve and fixing series exist, a second check requires all historical fixings; a supplied but incomplete series cannot be silently repaired by fallback. Missing entire series/curve can reach the configured fallback. Earlier raw observations appended before a later failure can remain in metadata; unresolved observations retain `value=None` for [CASHFLOWS-016](16-fixing-materialization.md).
-
-`RateSpec::try_rate_for_period`, used for facility/tranche-style term coupons, is a materially different path:
-
-- Fixed rate only requires finiteness; the supplied period inputs are otherwise unused.
-- Floating rejects **any** explicit compounding value, including `Some(Simple)`; unset compounding is required.
-- Fixing calendar defaults to the index's own, as in the builder (since 2026-12-22).
-- Reset **on or before** `as_of` requires an exact fixing; same-day projection is disallowed.
-- Future projection calls the same rate kernel. Configured FloatingRateFallback is not consumed by this method.
-
-## Observed controls and limitations
-
-Floating spec defaults: gearing one, spread-inclusive gearing, reset lag two, daily overnight index bounds, no bounds, no explicit compounding and Error fallback. The SOFR/SONIA presets choose compounded-in-arrears with zero lookback, zero reset lag and ACT/360/ACT/365F index basis respectively. EURIBOR 3M is term, 3M tenor, two-business-day lag and TARGET2 calendar.
-
-`reset_frequency` does not create a separate fixing grid in this builder: term coupons reset once per generated coupon period. `index_tenor` is checked only for a warning when it differs from resolved curve tenor by more than 10%; projection uses the curve's embedded tenor. No interpolation between index tenors or multiple-reset coupon aggregation is implemented here. The separate overnight engine is [CASHFLOWS-007](07-overnight-compounding.md).
+The [decimal conversion rules](../core-conventions/012-money-decimal-precision.md)
+also apply to the raw model index at the boundary in clause 11. A floating
+projection can fail there even when its mathematical coupon would fit in
+Money. The [rate evaluator](../../../../finstack-quant/cashflows/src/builder/rate_helpers.rs)
+applies index bounds, then the chosen gearing law, then all-in bounds.
+The [parent coupon](05-coupon-cash-and-pik.md) uses the resulting annual
+Decimal quote.
 
 ## Alternatives and ownership limits
 
-The accepted package retains two explicit gearing laws but removes generic failure-driven
-substitutes, calendar/method inference and an alternate fixing policy. It inherits
-factor-based index projection rather than the observed reset-point quote/basis
-conversion. One term observation held over an explicitly selected parent remains
-distinct from interpolated-stub, multi-reset, overnight, convexity and legal
-benchmark-replacement contracts. No new selectable source or fallback modes.
+The original audit found different fixing cutoffs and fallback behavior in
+the builder and period-rate entry points. Both now use the same publication
+and source rules. A missing required fixing fails even if a forward curve
+is available. A fully fixed coupon does not require a projection curve.
+
+A single observation over one contractual accrual period differs from a
+payment that groups several independently fixed periods. The loan or
+revolver chooses its reset and payment frequencies. Overnight compounding,
+convexity adjustments and legal benchmark replacement have their own
+contracts.
 
 ## Independent reference examples
 
@@ -358,26 +346,10 @@ profile. No vendor tolerance or benchmark/model conformity claim is made.
 
 ## Evidence
 
-- [rate_helpers.rs](../../../../finstack-quant/cashflows/src/builder/rate_helpers.rs), [rate specs/defaults](../../../../finstack-quant/cashflows/src/builder/specs/coupon.rs), [RateSpec](../../../../finstack-quant/cashflows/src/builder/specs/rate.rs), [emission selection/fallback](../../../../finstack-quant/cashflows/src/builder/emission/coupons.rs), [curve-tenor warning](../../../../finstack-quant/cashflows/src/builder/pipeline.rs).
-- Located formula/regression tests: `term_projection_uses_the_reset_date_fixing_not_the_period_average`, `term_projection_converts_curve_basis_before_coupon_constraints` in rate_helpers; [floating_rate.rs](../../../../finstack-quant/cashflows/tests/cashflows/builder/floating_rate.rs) covers fallback modes, reset-date fixings and same-day projection. Emission unit test `overnight_fixing_policy_uses_valuation_cutoff_not_curve_base` was inspected; it explicitly expects future observations to be ignored and missing same-day fixing to project.
-- [ISDA 2006](../../../REFERENCES.md#isda-2006-definitions) is the repository convention pointer. No independent vendor tolerance study or contractual adoption rationale for every fallback/entry-point difference was located.
-- Actual API/consumer inspection includes [revolver reset-grid use](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/utils.rs), [structured-credit rate calls](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/waterfall.rs), [Python floating specs](../../../../finstack-quant-py/src/bindings/cashflows/builder/specs/coupon.rs) and [WASM spec operations](../../../../finstack-quant-wasm/src/api/cashflows/specs.rs).
-- Production tests/builds/generators were not run. The complete package is accepted; factor-source, exact rate arithmetic, resolution/host/schema/caller reconciliation and independent qualification are implementation work, not established by the independent bounded checks.
-
-## Relationship to the accepted exact fixing boundary
-
-[CORE-MARKET-12's complete accepted package](../core-market/scalar-series-and-fixings.md#accepted-decision-validated-values-literal-sampling-and-qualified-exact-fixings) resolves observed IndexId
-independently of projection CurveId and verifies exact configured series
-association before lookup. Exact retrieval supplies no publication authority;
-qualify the actual information phase and selected source/version before using
-a fixing, without presence-only same-day or swallowed-error projection. Reconcile
-both builder and RateSpec paths and raw fixing metadata together. Accepted02's
-projection contract is unchanged. Record12 was accepted on **2026-11-08**,
-with reconciliation/qualification pending; this record's remaining cutoff/
-fallback/coupon choices were accepted in this record's complete package on
-2026-11-08. The inherited market contracts are not reopened.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).
+- [FloatingRateSpec](../../../../finstack-quant/cashflows/src/builder/specs/coupon.rs) requires an explicit method, lag, spread, positive gearing and spread placement. A registered term benchmark supplies its own deposit tenor. [The reset rule](../../../../finstack-quant/cashflows/src/builder/index_conventions.rs) leaves a zero lag unchanged unless a product explicitly supplies a business-day adjustment. A registered term fixing on a nonpublication day fails. [Structured-credit notes](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/types/tranches.rs) select the registered term-market publication adjustment explicitly and keep the original accrual boundaries.
+- [TermObservation and RateSpec](../../../../finstack-quant/cashflows/src/builder/specs/rate.rs) implement the observation contract used by [coupon emission](../../../../finstack-quant/cashflows/src/builder/emission/coupons.rs). Publication follows the selected market snapshot, registered publication date and same-day release marker. The caller selects the vintage and supplies annual decimal fixing quotes. Stored model samples retain their source. Only a new curve projection contributes a new projected fixing to [materialization](16-fixing-materialization.md).
+- [Rate controls](../../../../finstack-quant/cashflows/src/builder/rate_helpers.rs) check simple gross before and after model admission. Bounds, gearing and spread use exact rational intermediates and one final Decimal restoration before the separate money stage.
+- [Term loans](../../../../finstack-quant/valuations/fixed-income/src/term_loan/cashflows.rs) and [revolvers](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/schedule_projection/schedule.rs) own their independent reset cadence. Distinct earning periods can share a payment date and quotation clock. Each has its own term observation and amount. Loans use the registered benchmark publication roll. Revolvers specify the facility adjustment on the fixing calendar. [IRS and basis legs](../../../../finstack-quant/valuations/rates/src/irs/cashflow.rs) apply the leg adjustment after lag on the joint fixing and publication calendar. Their custom deposit intervals use the explicit leg day count.
+- The [Python typed spec](../../../../finstack-quant-py/src/bindings/cashflows/builder/specs/coupon.rs) and [WASM validation](../../../../finstack-quant-wasm/src/api/cashflows/specs.rs) use the Rust wire contract.
+- Rust tests passed for gross-boundary admission, source replacement and fixing-only requests without a curve, missing observed history, publication cutoff, and projection over the registered index dates. The [builder cases](../../../../finstack-quant/cashflows/tests/cashflows/builder/floating_rate.rs) and rate-module tests exercise the production paths.
+- The [Rust](../../../../finstack-quant/valuations/fixed-income/src/term_loan/pricing/discounting.rs), [Python](../../../../finstack-quant-py/tests/test_valuations_rates_builders.py) and [WASM](../../../../finstack-quant-wasm/tests/facade/valuations_instruments.test.mjs) loan tests passed for a three-month reset schedule settling twice-yearly on the original payment dates. The [typed and wire pricing tests](../../../../finstack-quant-py/tests/test_typed_instruments_roundtrip.py) distinguish a missing published revolver fixing from a missing forward curve. These examples do not certify external benchmark calibration, source-vintage authenticity, stochastic models or all host integrations.

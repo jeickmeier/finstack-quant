@@ -14,10 +14,10 @@
 //! For curve-shaped specs the bump targets the parameter the curve actually
 //! reads: `Psa` ignores `cpr` entirely (the rate is `speed_multiplier × ramp`),
 //! so the multiplier is bumped such that the peak CPR shifts by 1bp (matching
-//! the attribution layer's PSA ≈ 6% terminal-CPR convention). `CmbsLockout`
+//! the attribution layer's PSA ≈ 6% terminal-CPR convention). `Lockout`
 //! and `Constant` read `cpr` directly.
 
-use finstack_quant_cashflows::builder::PrepaymentModelSpec;
+use finstack_quant_cashflows::builder::{PrepaymentCurve, PrepaymentModelSpec};
 use finstack_quant_core::Result;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
@@ -28,42 +28,38 @@ const PREPAYMENT_BUMP_CPR: f64 = 0.0001;
 /// Build up/down bumped specs and the achieved bump width in annual-CPR terms.
 fn bumped_prepayment_specs(
     spec: &PrepaymentModelSpec,
-) -> (PrepaymentModelSpec, PrepaymentModelSpec, f64) {
-    match spec {
-        PrepaymentModelSpec::Psa { speed_multiplier } => {
+) -> Result<(PrepaymentModelSpec, PrepaymentModelSpec, f64)> {
+    Ok(match spec.curve() {
+        PrepaymentCurve::Psa { speed_multiplier } => {
             // The PSA curve derives CPR from `speed_multiplier` alone; bump the
             // multiplier so the peak CPR moves by 1bp: Δmult = bump / 0.06.
             let mult_bump =
                 PREPAYMENT_BUMP_CPR / finstack_quant_cashflows::builder::PSA_TERMINAL_CPR;
             let mult_up = speed_multiplier + mult_bump;
             let mult_down = (speed_multiplier - mult_bump).max(0.0);
-            let up = PrepaymentModelSpec::Psa {
-                speed_multiplier: mult_up,
-            };
-            let down = PrepaymentModelSpec::Psa {
-                speed_multiplier: mult_down,
-            };
+            let up = PrepaymentModelSpec::psa(mult_up)?;
+            let down = PrepaymentModelSpec::psa(mult_down)?;
             let achieved =
                 (mult_up - mult_down) * finstack_quant_cashflows::builder::PSA_TERMINAL_CPR;
             (up, down, achieved)
         }
-        // ABS speed is a monthly share of the original balance: 1bp of annual
+        // ABS speed is a monthly share of the original loan count: 1bp of annual
         // CPR is roughly 1/12bp of ABS; the achieved width is reported in
         // annual terms so the metric keeps its per-bp-CPR unit.
-        PrepaymentModelSpec::Abs { speed } => {
+        PrepaymentCurve::Abs { speed } => {
             let monthly_bump = PREPAYMENT_BUMP_CPR / 12.0;
             let speed_up = (speed + monthly_bump).min(1.0);
             let speed_down = (speed - monthly_bump).max(0.0);
             (
-                PrepaymentModelSpec::Abs { speed: speed_up },
-                PrepaymentModelSpec::Abs { speed: speed_down },
+                PrepaymentModelSpec::abs(speed_up)?,
+                PrepaymentModelSpec::abs(speed_down)?,
                 (speed_up - speed_down) * 12.0,
             )
         }
         // Explicit vectors are bumped additively, entry by entry.
-        PrepaymentModelSpec::Vector { monthly_cpr } => {
+        PrepaymentCurve::Vector { annual_cpr } => {
             let shifted = |delta: f64| -> Vec<f64> {
-                monthly_cpr
+                annual_cpr
                     .iter()
                     .map(|cpr| (cpr + delta).clamp(0.0, 1.0))
                     .collect()
@@ -76,43 +72,33 @@ fn bumped_prepayment_specs(
                 .map(|(u, d)| u - d)
                 .fold(0.0_f64, f64::max);
             (
-                PrepaymentModelSpec::Vector {
-                    monthly_cpr: up_vec,
-                },
-                PrepaymentModelSpec::Vector {
-                    monthly_cpr: down_vec,
-                },
+                PrepaymentModelSpec::vector(up_vec)?,
+                PrepaymentModelSpec::vector(down_vec)?,
                 achieved,
             )
         }
-        PrepaymentModelSpec::Constant { cpr } => {
+        PrepaymentCurve::Constant { cpr } => {
             let up = (cpr + PREPAYMENT_BUMP_CPR).max(0.0);
             let down = (cpr - PREPAYMENT_BUMP_CPR).max(0.0);
             (
-                PrepaymentModelSpec::Constant { cpr: up },
-                PrepaymentModelSpec::Constant { cpr: down },
+                PrepaymentModelSpec::constant_cpr(up)?,
+                PrepaymentModelSpec::constant_cpr(down)?,
                 up - down,
             )
         }
-        PrepaymentModelSpec::CmbsLockout {
+        PrepaymentCurve::Lockout {
             lockout_months,
             post_lockout_cpr,
         } => {
             let up = (post_lockout_cpr + PREPAYMENT_BUMP_CPR).max(0.0);
             let down = (post_lockout_cpr - PREPAYMENT_BUMP_CPR).max(0.0);
             (
-                PrepaymentModelSpec::CmbsLockout {
-                    lockout_months: *lockout_months,
-                    post_lockout_cpr: up,
-                },
-                PrepaymentModelSpec::CmbsLockout {
-                    lockout_months: *lockout_months,
-                    post_lockout_cpr: down,
-                },
+                PrepaymentModelSpec::lockout(*lockout_months, up)?,
+                PrepaymentModelSpec::lockout(*lockout_months, down)?,
                 up - down,
             )
         }
-    }
+    })
 }
 
 /// Prepayment01 calculator for StructuredCredit.
@@ -125,7 +111,7 @@ impl MetricCalculator for Prepayment01Calculator {
         let as_of = context.as_of;
 
         let (prepayment_up, prepayment_down, achieved_bump) =
-            bumped_prepayment_specs(&instrument.credit_model.prepayment_spec);
+            bumped_prepayment_specs(&instrument.credit_model.prepayment_spec)?;
 
         let mut inst_up = instrument.clone();
         inst_up.credit_model.prepayment_spec = prepayment_up;

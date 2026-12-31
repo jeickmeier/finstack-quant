@@ -63,13 +63,14 @@ pub(crate) fn commodity_periods(
         } else {
             BusinessDayConvention::Unadjusted
         },
-        calendar_id: calendar_id.unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID),
-        end_of_month: false,
+        calendar_id: Some(calendar_id.unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)),
+        grid: finstack_quant_core::dates::GridMode::Natural,
         day_count: DayCount::Act365F,
         payment_lag_days: 0,
+        end_is_termination_date: Some(true),
+        fixing_calendar_id: None,
         reset_lag_days: None,
         adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
     })
 }
 

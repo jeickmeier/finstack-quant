@@ -167,8 +167,14 @@ fn aggregate_full_cashflows_bond_ladder_has_usd_flows_and_contractual_summary() 
         .build()
         .expect("test should succeed");
 
-    let full = aggregate_full_cashflows(&portfolio, &build_test_market_at(as_of), &fail_closed())
-        .expect("cashflow aggregation");
+    let full = aggregate_full_cashflows(
+        &portfolio,
+        &build_test_market_at(as_of),
+        portfolio.as_of,
+        true,
+        &fail_closed(),
+    )
+    .expect("cashflow aggregation");
 
     check_bullet(&full, "POS_001");
     assert_eq!(full.by_position.len(), 1);
@@ -180,6 +186,41 @@ fn aggregate_full_cashflows_bond_ladder_has_usd_flows_and_contractual_summary() 
     );
     assert!(full.issues.is_empty(), "expected no extraction issues");
     assert_eq!(full.fx_collapse_policy, CashflowFxPolicy::CipForward);
+
+    // The same information date can select the delayed final redemption
+    // inclusively, or exclude both final payments without dropping the holding.
+    let payment = date!(2027 - 01 - 04);
+    let inclusive = aggregate_full_cashflows(
+        &portfolio,
+        &build_test_market_at(as_of),
+        payment,
+        true,
+        &fail_closed(),
+    )
+    .expect("last coupon and par");
+    assert_eq!(inclusive.events.len(), 2);
+    check_usd_flow(&inclusive, "POS_001", "2027-01-04", CFKind::Fixed, 25_000.);
+    check_usd_flow(
+        &inclusive,
+        "POS_001",
+        "2027-01-04",
+        CFKind::Notional,
+        1_000_000.,
+    );
+    let exclusive = aggregate_full_cashflows(
+        &portfolio,
+        &build_test_market_at(as_of),
+        payment,
+        false,
+        &fail_closed(),
+    )
+    .expect("empty payment window");
+    assert!(exclusive.events.is_empty());
+    assert!(exclusive.by_position["POS_001"].is_empty());
+    let summary = &exclusive.position_summaries["POS_001"];
+    assert_eq!(summary.event_count, 0);
+    assert_eq!(summary.representation, CashflowRepresentation::Contractual);
+    assert!(exclusive.issues.is_empty());
 }
 
 #[test]
@@ -202,15 +243,27 @@ fn aggregate_full_cashflows_surfaces_provider_failures_as_issues() {
         .build()
         .expect("test should succeed");
 
-    let err = aggregate_full_cashflows(&portfolio, &MarketContext::new(), &fail_closed())
-        .expect_err("default aggregation must fail closed on extraction issues");
+    let err = aggregate_full_cashflows(
+        &portfolio,
+        &MarketContext::new(),
+        portfolio.as_of,
+        true,
+        &fail_closed(),
+    )
+    .expect_err("default aggregation must fail closed on extraction issues");
     assert!(
         err.to_string().contains("POS_SWAP"),
         "fail-closed error should name the failed position: {err}"
     );
 
-    let full = aggregate_full_cashflows(&portfolio, &MarketContext::new(), &allow_partial())
-        .expect("allow_partial should succeed with issues");
+    let full = aggregate_full_cashflows(
+        &portfolio,
+        &MarketContext::new(),
+        portfolio.as_of,
+        true,
+        &allow_partial(),
+    )
+    .expect("allow_partial should succeed with issues");
 
     assert!(full.events.is_empty(), "failed cashflows should be skipped");
     assert!(
@@ -227,7 +280,7 @@ fn aggregate_full_cashflows_surfaces_provider_failures_as_issues() {
 }
 
 #[test]
-fn aggregate_full_cashflows_preserves_empty_placeholder_position_summaries() {
+fn aggregate_full_cashflows_reports_unsupported_contingent_payoffs() {
     let as_of = date!(2025 - 01 - 01);
     let swaption = Swaption::example().expect("example");
     let instrument_id = swaption.id.as_str().to_owned();
@@ -240,7 +293,7 @@ fn aggregate_full_cashflows_preserves_empty_placeholder_position_summaries() {
         PositionUnit::Units,
     )
     .expect("test should succeed");
-    let portfolio = Portfolio::builder("PLACEHOLDER")
+    let portfolio = Portfolio::builder("CONTINGENT")
         .base_currency(Currency::USD)
         .as_of(as_of)
         .entity(Entity::new("ENTITY_A"))
@@ -248,20 +301,18 @@ fn aggregate_full_cashflows_preserves_empty_placeholder_position_summaries() {
         .build()
         .expect("test should succeed");
 
-    let full = aggregate_full_cashflows(&portfolio, &build_test_market_at(as_of), &fail_closed())
-        .expect("placeholder aggregation");
-
-    assert!(full.events.is_empty(), "empty placeholder emits no events");
-    assert!(full.by_position["POS_SWAPTION"].is_empty());
-    assert_eq!(
-        full.position_summaries["POS_SWAPTION"].representation,
-        CashflowRepresentation::Placeholder
-    );
-    assert_eq!(full.position_summaries["POS_SWAPTION"].event_count, 0);
-    assert!(
-        full.issues.is_empty(),
-        "placeholder schedules should not raise issues"
-    );
+    let market = build_test_market_at(as_of);
+    let err = aggregate_full_cashflows(&portfolio, &market, portfolio.as_of, true, &fail_closed())
+        .expect_err("a contingent payoff has no complete settlement schedule");
+    assert!(err.to_string().contains("POS_SWAPTION"));
+    let full =
+        aggregate_full_cashflows(&portfolio, &market, portfolio.as_of, true, &allow_partial())
+            .expect("partial report");
+    assert!(full.events.is_empty());
+    assert!(full.by_position.is_empty());
+    assert!(full.position_summaries.is_empty());
+    assert_eq!(full.issues.len(), 1);
+    assert_eq!(full.issues[0].position_id.as_str(), "POS_SWAPTION");
 }
 
 #[test]
@@ -284,8 +335,14 @@ fn aggregate_full_cashflows_includes_deferred_agency_provider() {
         .build()
         .expect("test should succeed");
 
-    let full = aggregate_full_cashflows(&portfolio, &build_test_market_at(as_of), &fail_closed())
-        .expect("agency cashflow aggregation");
+    let full = aggregate_full_cashflows(
+        &portfolio,
+        &build_test_market_at(as_of),
+        portfolio.as_of,
+        true,
+        &fail_closed(),
+    )
+    .expect("agency cashflow aggregation");
 
     // Independent QuantLib US settlement dates for FNMA on the 25th.
     // USD 950,000, WAM 348, level payment at WAC 4.5%, investor coupon
@@ -338,7 +395,7 @@ fn aggregate_full_cashflows_includes_deferred_credit_composite_provider() {
         )
         .expect("insert market curve");
 
-    let full = aggregate_full_cashflows(&portfolio, &market, &fail_closed())
+    let full = aggregate_full_cashflows(&portfolio, &market, portfolio.as_of, true, &fail_closed())
         .expect("cdx cashflow aggregation");
 
     // QuantLib-adjusted quarterly CDX roll dates. ACT/360 60 bp on
@@ -395,8 +452,14 @@ fn aggregate_full_cashflows_preserves_kinds_and_position_detail() {
         .build()
         .expect("test should succeed");
 
-    let full = aggregate_full_cashflows(&portfolio, &build_test_market_at(as_of), &fail_closed())
-        .expect("full cashflow aggregation");
+    let full = aggregate_full_cashflows(
+        &portfolio,
+        &build_test_market_at(as_of),
+        portfolio.as_of,
+        true,
+        &fail_closed(),
+    )
+    .expect("full cashflow aggregation");
 
     check_bullet(&full, "POS_FULL");
     assert!(full.issues.is_empty(), "expected no extraction issues");
@@ -440,15 +503,16 @@ fn aggregate_full_cashflows_records_unsupported_overnight_projection() {
         .build()
         .expect("test should succeed");
 
-    let err = aggregate_full_cashflows(&portfolio, &market, &fail_closed())
+    let err = aggregate_full_cashflows(&portfolio, &market, portfolio.as_of, true, &fail_closed())
         .expect_err("default aggregation must fail closed on unsupported instruments");
     assert!(
         err.to_string().contains("POS_UNSUPPORTED"),
         "fail-closed error should name the failed position: {err}"
     );
 
-    let full = aggregate_full_cashflows(&portfolio, &market, &allow_partial())
-        .expect("allow_partial should produce issues, not fail the aggregation");
+    let full =
+        aggregate_full_cashflows(&portfolio, &market, portfolio.as_of, true, &allow_partial())
+            .expect("allow_partial should produce issues, not fail the aggregation");
 
     assert!(
         full.events.is_empty(),
@@ -743,8 +807,14 @@ fn aggregate_full_cashflows_keeps_scale_value_failures_fatal_when_allow_partial_
         .position(overflow_pos)
         .build()
         .expect("portfolio");
-    let overflow_err = aggregate_full_cashflows(&overflow_portfolio, &market, &allow_partial())
-        .expect_err("scaling overflow must remain fatal even under allow_partial");
+    let overflow_err = aggregate_full_cashflows(
+        &overflow_portfolio,
+        &market,
+        overflow_portfolio.as_of,
+        true,
+        &allow_partial(),
+    )
+    .expect_err("scaling overflow must remain fatal even under allow_partial");
     assert!(
         matches!(
             overflow_err,
@@ -772,8 +842,14 @@ fn aggregate_full_cashflows_keeps_scale_value_failures_fatal_when_allow_partial_
         .position(mismatch_pos)
         .build()
         .expect("portfolio");
-    let mismatch_err = aggregate_full_cashflows(&mismatch_portfolio, &market, &allow_partial())
-        .expect_err("Notional currency mismatch must remain fatal even under allow_partial");
+    let mismatch_err = aggregate_full_cashflows(
+        &mismatch_portfolio,
+        &market,
+        mismatch_portfolio.as_of,
+        true,
+        &allow_partial(),
+    )
+    .expect_err("Notional currency mismatch must remain fatal even under allow_partial");
     assert!(
         matches!(
             mismatch_err,
@@ -832,8 +908,14 @@ fn aggregate_full_cashflows_allow_partial_keeps_schedule_issues_but_aborts_on_ov
         .position(swap_position.clone())
         .build()
         .expect("portfolio");
-    let full = aggregate_full_cashflows(&partial_ok_portfolio, &market, &allow_partial())
-        .expect("schedule failure is recoverable under allow_partial");
+    let full = aggregate_full_cashflows(
+        &partial_ok_portfolio,
+        &market,
+        partial_ok_portfolio.as_of,
+        true,
+        &allow_partial(),
+    )
+    .expect("schedule failure is recoverable under allow_partial");
     assert_eq!(full.events.len(), 6);
     assert_eq!(full.issues.len(), 1);
     assert_eq!(full.issues[0].position_id.as_str(), "POS_SWAP");
@@ -857,8 +939,14 @@ fn aggregate_full_cashflows_allow_partial_keeps_schedule_issues_but_aborts_on_ov
         )
         .build()
         .expect("portfolio");
-    let err = aggregate_full_cashflows(&partial_overflow_portfolio, &market, &allow_partial())
-        .expect_err("scaling overflow alongside a schedule failure must abort fatally");
+    let err = aggregate_full_cashflows(
+        &partial_overflow_portfolio,
+        &market,
+        partial_overflow_portfolio.as_of,
+        true,
+        &allow_partial(),
+    )
+    .expect_err("scaling overflow alongside a schedule failure must abort fatally");
     assert!(
         matches!(
             err,
@@ -1440,8 +1528,9 @@ fn aggregate_full_cashflows_by_date_is_order_invariant_and_handles_offsetting_ov
     let cent_specs_rev = [cent_specs_fwd[2], cent_specs_fwd[1], cent_specs_fwd[0]];
     for specs in [&cent_specs_fwd, &cent_specs_rev] {
         let portfolio = build_portfolio("CENT_CF", specs);
-        let ladder = aggregate_full_cashflows(&portfolio, &market, &fail_closed())
-            .expect("cent-scale cashflow aggregation");
+        let ladder =
+            aggregate_full_cashflows(&portfolio, &market, portfolio.as_of, true, &fail_closed())
+                .expect("cent-scale cashflow aggregation");
         assert_eq!(
             ladder.by_date[&as_of][&Currency::USD][&CFKind::Notional],
             decimal_money("-100000000000000000000000000.01", Currency::USD)
@@ -1461,8 +1550,9 @@ fn aggregate_full_cashflows_by_date_is_order_invariant_and_handles_offsetting_ov
     let offset_alt = [offset_fwd[0], offset_fwd[2], offset_fwd[1]];
     for specs in [&offset_fwd, &offset_alt] {
         let portfolio = build_portfolio("OFFSET_CF", specs);
-        let ladder = aggregate_full_cashflows(&portfolio, &market, &fail_closed())
-            .expect("offsetting cashflow aggregation");
+        let ladder =
+            aggregate_full_cashflows(&portfolio, &market, portfolio.as_of, true, &fail_closed())
+                .expect("offsetting cashflow aggregation");
         assert_eq!(
             ladder.by_date[&as_of][&Currency::USD][&CFKind::Notional],
             decimal_money("-0.01", Currency::USD)
@@ -1482,8 +1572,9 @@ fn aggregate_full_cashflows_by_date_is_order_invariant_and_handles_offsetting_ov
             ("P2", "B2", "50000000000000000000000000000", -1.0),
         ],
     );
-    let transient_ladder = aggregate_full_cashflows(&transient, &market, &fail_closed())
-        .expect("transient cashflow exceedance should cancel");
+    let transient_ladder =
+        aggregate_full_cashflows(&transient, &market, transient.as_of, true, &fail_closed())
+            .expect("transient cashflow exceedance should cancel");
     assert_eq!(
         transient_ladder.by_date[&as_of][&Currency::USD][&CFKind::Notional],
         decimal_money("-50000000000000000000000000000", Currency::USD)
@@ -1501,7 +1592,7 @@ fn aggregate_full_cashflows_by_date_is_order_invariant_and_handles_offsetting_ov
             ("P_CENT", "B_CENT", "0.01", 1.0),
         ],
     );
-    let err = aggregate_full_cashflows(&unhedged, &market, &fail_closed())
+    let err = aggregate_full_cashflows(&unhedged, &market, unhedged.as_of, true, &fail_closed())
         .expect_err("unhedged 1e28 + 0.01 cashflows must overflow");
     assert!(
         matches!(

@@ -42,7 +42,9 @@ fn loan() -> TermLoan {
     loan.notional_limit = usd(10_000_000);
     loan.issue_date = ISSUE;
     loan.maturity = date!(2028 - 01 - 01);
-    loan.rate = RateSpec::Fixed { rate: 0.08 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(8, 2),
+    };
     loan.frequency = Tenor::annual();
     loan.day_count = DayCount::Thirty360;
     loan.yield_basis = YieldBasis::Act365F;
@@ -112,7 +114,9 @@ fn an_upfront_fee_amortizes_at_the_effective_rate_and_by_days_between_coupons() 
 fn a_delayed_draw_loan_adds_each_draws_discount_when_it_is_drawn() {
     let mut loan = loan();
     loan.maturity = date!(2027 - 01 - 01);
-    loan.rate = RateSpec::Fixed { rate: 0.10 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(10, 2),
+    };
     loan.upfront_fee = Some(UpfrontFee::Amount(usd(50_000)));
     let second_draw = date!(2025 - 10 - 01);
     let draw = |date, amount| DrawEvent { date, amount };
@@ -215,7 +219,7 @@ fn a_floating_loan_issued_before_the_valuation_date_uses_its_fixings() {
     loan.day_count = DayCount::Act360;
     loan.rate = RateSpec::Floating(FloatingRateSpec {
         index_id: "USD-TERM".into(),
-        forward_curve_id: "USD-TERM".into(),
+        forward_curve_id: Some("USD-TERM".into()),
         spread_bp: dec!(400),
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -223,14 +227,12 @@ fn a_floating_loan_issued_before_the_valuation_date_uses_its_fixings() {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: Default::default(),
-        reset_frequency: Tenor::annual(),
-        index_tenor: None,
+        overnight_index_constraints: None,
         reset_lag_days: 0,
         fixing_calendar_id: Some("weekends_only".into()),
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
-        index_day_count: None,
+        index_day_count: Some(DayCount::Act360),
     });
     let fixings = ScalarTimeSeries::new(
         "FIXING:USD-TERM",

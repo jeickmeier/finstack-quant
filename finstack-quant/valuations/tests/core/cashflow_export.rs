@@ -79,7 +79,9 @@ fn revolving_credit_credit_risk_export_fails_instead_of_returning_false_reconcil
         .drawn(Money::from((1_000_000_i64, Currency::USD)))
         .issue_date(as_of)
         .maturity(maturity)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(DayCount::Act365F)
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
         .frequency(Tenor::annual())
@@ -229,13 +231,21 @@ fn mixed_currency_fx_swap_rows_use_native_curves_and_reporting_currency_pv() {
     )
     .expect("canonical period");
     let totals = envelope
-        .native_pv_by_period(&[far_period])
+        .native_pv_by_period(
+            &finstack_quant_core::dates::PeriodPlan::new(
+                finstack_quant_core::dates::PeriodCalendar::Gregorian,
+                vec![far_period],
+            )
+            .expect("quarterly plan"),
+        )
         .expect("native PV buckets");
     let usd = totals
         .get_amount("2024Q4".parse().expect("period id"), Currency::USD)
+        .expect("in plan")
         .expect("USD leg");
     let eur = totals
         .get_amount("2024Q4".parse().expect("period id"), Currency::EUR)
+        .expect("in plan")
         .expect("EUR leg");
     assert!((usd.amount() - 95_000_000.0).abs() < 1e-7);
     assert!((eur.amount() + 98_000_000.0).abs() < 1e-7);
@@ -369,7 +379,9 @@ fn discounting_reconciles_with_schedule_pv_for_fixed_bond() {
 // Independent Hagan-West valuation on July 1, 2025. Each row gives the
 // Federal Reserve payment date, base USD PV and USD PV after a -10% shock.
 // The last coupon and principal are separate payments on January 15, 2030.
-const BOND_PVS: [(Date, f64, f64); 11] = [
+const BOND_PVS: [(Date, f64, f64); 12] = [
+    // Historical issue funding remains in the source schedule without a PV.
+    (date!(2025 - 01 - 15), 0.0, 0.0),
     (
         date!(2025 - 07 - 15),
         24_961.031_063_190_5,
@@ -725,7 +737,9 @@ fn seasoned_instrument_discount_factors_use_correct_time_origin() {
 
     // Each exported discount factor must equal df_between_dates(as_of, date).
     for row in &envelope.flows {
-        if row.year_fraction < 0.0 {
+        if row.native_pv.is_none() {
+            assert_eq!(row.pv, 0.0);
+            assert_eq!(row.fx_rate, None);
             continue;
         }
         let expected_df = disc
@@ -908,49 +922,27 @@ fn bond_recovery_is_funded_and_attributed_to_default_intervals() {
     }
 }
 
-/// Each row rolls its opening balance to its closing balance, and each principal
-/// row opens where the previous one closed. Rows that move nothing need not
-/// chain: a coupon paid after its period's balance date opens at the later balance.
-fn assert_balances_roll(envelope: &InstrumentCashflowEnvelope, opening: f64, closing: f64) {
-    let mut previous: Option<f64> = None;
-    for row in &envelope.flows {
-        if row.beginning_balance.is_none() {
-            assert!(row.ending_balance.is_none());
-            assert!(row.principal_date.is_none() && row.accrual_end.is_none());
-            assert!(envelope.flows.iter().any(|other| {
-                other.principal_date == Some(row.date)
-                    && other.principal_delta.is_some_and(|delta| delta != 0.0)
-            }));
-            continue;
-        }
-        let begin = row.beginning_balance.expect("beginning balance");
-        let end = row.ending_balance.expect("ending balance");
-        // Principal changes are explicit on every principal-bearing row.
-        // Never infer a delta from the kind or sign of the cash payment.
-        if row.principal_delta.is_none_or(|delta| delta == 0.0) {
-            assert!((begin - end).abs() < 1e-6);
-            continue;
-        }
-        let delta = row.principal_delta.expect("explicit principal movement");
-        assert!(((end - begin) - delta).abs() < 1e-6, "{}", row.date);
-        if let Some(previous) = previous {
-            assert!(
-                (previous - begin).abs() < 1e-6,
-                "{} opens at {begin}",
-                row.date
-            );
-        }
-        previous = Some(end);
-    }
-    let first = envelope.flows.first().expect("flows");
-    assert!((first.beginning_balance.expect("begin") - opening).abs() < 1e-6);
-    assert!((previous.expect("flows") - closing).abs() < 1e-6);
-    if closing == 0.0 {
-        assert_eq!(
-            previous,
-            Some(0.0),
-            "a repaid balance closes at exactly zero"
-        );
+/// No event carries synthetic intraday balances. A tracked maturity batch
+/// includes the capitalisation, amortisation and redemption on that date.
+fn assert_repaid(envelope: &InstrumentCashflowEnvelope) {
+    assert!(
+        envelope
+            .flows
+            .iter()
+            .all(|row| row.beginning_balance.is_none() && row.ending_balance.is_none())
+    );
+    let last = envelope
+        .flows
+        .iter()
+        .filter_map(|row| row.principal_date)
+        .max()
+        .expect("principal movements");
+    for row in envelope
+        .flows
+        .iter()
+        .filter(|r| r.principal_date == Some(last))
+    {
+        assert_eq!(row.closing_outstanding, Some(Money::zero(Currency::USD)));
     }
 }
 
@@ -996,15 +988,60 @@ fn export(instrument: &dyn Instrument, as_of: Date) -> InstrumentCashflowEnvelop
 fn bullet_bond_balances_hold_until_redemption() {
     let as_of = Date::from_calendar_date(2026, Month::March, 1).expect("date");
     let envelope = export(&balance_bond("BOND-BULLET"), as_of);
-    assert_balances_roll(&envelope, 1_000_000.0, 0.0);
+    assert_repaid(&envelope);
     for row in envelope
         .flows
         .iter()
         .filter(|row| row.kind == CFKind::Fixed)
     {
-        assert_eq!(row.beginning_balance, Some(1_000_000.0));
-        assert_eq!(row.ending_balance, Some(1_000_000.0));
+        assert_eq!(row.accrual_notional, Some(1_000_000.0));
     }
+}
+
+#[test]
+fn tracked_export_preserves_principal_cents_beyond_binary64_resolution() {
+    // The cent above 2^53 is absent from a binary64 display. A bullet's
+    // opening principal and final repayment have opposite exact effects.
+    let bond = Bond::fixed(
+        "BOND-EXACT-PRINCIPAL",
+        Money::from_decimal_str("9007199254740992.01", Currency::USD).unwrap(),
+        finstack_quant_core::types::Rate::from_decimal(0.05).unwrap(),
+        Date::from_calendar_date(2025, Month::January, 15).unwrap(),
+        Date::from_calendar_date(2030, Month::January, 15).unwrap(),
+        finstack_quant_core::dates::StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .unwrap();
+    let envelope = export(
+        &bond,
+        Date::from_calendar_date(2026, Month::March, 1).unwrap(),
+    );
+    let encoded = serde_json::to_vec(&envelope).unwrap();
+    let restored: InstrumentCashflowEnvelope = serde_json::from_slice(&encoded).unwrap();
+    let opening = restored.opening.unwrap();
+    assert_eq!(
+        opening.balance,
+        Money::from_decimal_str("9007199254740992.01", Currency::USD).unwrap()
+    );
+    assert_eq!(
+        opening.opening_date,
+        Date::from_calendar_date(2025, Month::January, 15).unwrap()
+    );
+    let terminal = Date::from_calendar_date(2030, Month::January, 15).unwrap();
+    assert_eq!(opening.through_date, terminal);
+    let redemption = restored
+        .flows
+        .iter()
+        .find(|row| row.kind == CFKind::Notional && row.principal_date == Some(terminal))
+        .unwrap();
+    assert_eq!(
+        redemption.principal_delta,
+        Some(Money::from_decimal_str("-9007199254740992.01", Currency::USD).unwrap())
+    );
+    assert_eq!(
+        redemption.closing_outstanding,
+        Some(Money::zero(Currency::USD))
+    );
 }
 
 #[test]
@@ -1015,10 +1052,15 @@ fn issue_funding_row_keeps_the_opening_balance() {
     let envelope = export(&balance_bond("BOND-FUNDING"), as_of);
     let funding = &envelope.flows[0];
     assert_eq!(funding.kind, CFKind::Notional);
-    assert_eq!(funding.principal_delta, Some(0.0));
-    assert_eq!(funding.beginning_balance, Some(1_000_000.0));
-    assert_eq!(funding.ending_balance, Some(1_000_000.0));
-    assert_balances_roll(&envelope, 1_000_000.0, 0.0);
+    assert_eq!(funding.principal_delta, Some(Money::zero(Currency::USD)));
+    let opening = envelope.opening.expect("tracked bond principal");
+    assert_eq!(opening.balance, Money::from((1_000_000_i64, Currency::USD)));
+    assert_eq!(opening.opening_date, as_of);
+    assert_eq!(
+        funding.closing_outstanding,
+        Some(Money::from((1_000_000_i64, Currency::USD)))
+    );
+    assert_repaid(&envelope);
 }
 
 #[test]
@@ -1029,36 +1071,26 @@ fn amortizing_term_loan_balances_match_the_schedule_path() {
             .expect("example loan");
     let as_of = Date::from_calendar_date(2025, Month::February, 1).expect("date");
     let envelope = export(instrument.as_instrument(), as_of);
-    let opening = envelope.flows[0].beginning_balance.expect("begin");
-    // 2.5% of remaining a quarter from 10m, four quarters paid before as_of.
-    assert!((opening - 9_036_878.906_25).abs() < 1e-3, "{opening}");
-    assert_balances_roll(&envelope, opening, 0.0);
-    // A coupon shows the principal it accrued on, even when it pays on a
-    // business-day-adjusted date after the amortization of its accrual end.
-    for row in envelope
+    // The complete schedule starts at issue and includes all four 2024
+    // reductions of 2.5% of remaining principal, annual opening USD 10m.
+    let after_year = envelope
         .flows
         .iter()
-        .filter(|row| row.kind == CFKind::Fixed)
-    {
-        let accrued_on = row.accrual_notional.expect("accrual notional");
-        assert!(
-            (row.beginning_balance.expect("begin") - accrued_on).abs() < 1e-6,
-            "{}",
-            row.date
-        );
-        assert_eq!(row.beginning_balance, row.ending_balance);
-    }
-    let amortization: Vec<_> = envelope
-        .flows
-        .iter()
-        .filter(|row| row.kind == CFKind::Amortization)
-        .collect();
-    assert!(!amortization.is_empty());
-    assert!(
-        amortization
-            .iter()
-            .all(|row| row.ending_balance < row.beginning_balance)
+        .find(|row| {
+            row.kind == CFKind::Amortization && row.principal_date == Some(date!(2025 - 01 - 01))
+        })
+        .expect("fourth amortization");
+    assert_eq!(
+        after_year.closing_outstanding,
+        Some(Money::from_decimal_str("9036878.90625", Currency::USD).unwrap())
     );
+    let coupon = envelope
+        .flows
+        .iter()
+        .find(|row| row.kind == CFKind::Fixed && row.accrual_start == Some(date!(2025 - 01 - 01)))
+        .expect("next coupon");
+    assert_eq!(coupon.accrual_notional, Some(9_036_878.906_25));
+    assert_repaid(&envelope);
 }
 
 #[test]
@@ -1072,7 +1104,7 @@ fn pik_bond_balance_capitalises_every_coupon() {
     spec.coupon_type = finstack_quant_cashflows::builder::CouponType::Pik;
     let as_of = Date::from_calendar_date(2025, Month::January, 16).expect("date");
     let envelope = export(&bond, as_of);
-    assert_balances_roll(&envelope, 1_000_000.0, 0.0);
+    assert_repaid(&envelope);
 
     let pik: Vec<_> = envelope
         .flows
@@ -1081,19 +1113,26 @@ fn pik_bond_balance_capitalises_every_coupon() {
         .collect();
     assert!(!pik.is_empty());
     for row in &pik {
-        assert!(row.ending_balance.expect("end") > row.beginning_balance.expect("begin"));
+        assert!(
+            row.principal_delta
+                .is_some_and(|delta| delta.amount_decimal() > rust_decimal::Decimal::ZERO)
+        );
+        assert_eq!(row.native_pv, None);
     }
-    // The redemption repays the capitalised balance, not the original face.
+    // Capitalisation and redemption on the final date close together.
     let redeemed = envelope
         .flows
         .iter()
-        .find(|row| row.kind == CFKind::Notional)
+        .find(|row| row.kind == CFKind::Notional && row.amount > 0.0)
         .expect("redemption");
     assert_eq!(
-        redeemed.beginning_balance,
-        pik.last().expect("pik").ending_balance
+        redeemed.closing_outstanding,
+        Some(Money::zero(Currency::USD))
     );
-    assert!((redeemed.amount - redeemed.beginning_balance.expect("begin")).abs() < 1e-6);
+    assert_eq!(
+        pik.last().unwrap().closing_outstanding,
+        Some(Money::zero(Currency::USD))
+    );
     assert!(redeemed.amount > 1_000_000.0);
 }
 
@@ -1106,7 +1145,9 @@ fn revolver_balances_follow_draws_and_repayments() {
     let mut facility = RevolvingCredit::example().expect("example facility");
     facility.issue_date = issue;
     facility.maturity = maturity;
-    facility.rate = RateSpec::Fixed { rate: 0.05 };
+    facility.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(5, 2),
+    };
     facility.drawn = Money::new(10_000_000.0, Currency::USD).expect("money");
     facility.commitment = Money::new(50_000_000.0, Currency::USD).expect("money");
     facility.draw_repay_spec = DrawRepaySpec::Deterministic(vec![
@@ -1123,7 +1164,7 @@ fn revolver_balances_follow_draws_and_repayments() {
     ]);
     let as_of = issue;
     let envelope = export(&facility, as_of);
-    assert_balances_roll(&envelope, 10_000_000.0, 0.0);
+    assert_repaid(&envelope);
     let at = |date: Date| {
         envelope
             .flows
@@ -1131,8 +1172,14 @@ fn revolver_balances_follow_draws_and_repayments() {
             .find(|row| row.date == date && row.kind == CFKind::Notional)
             .expect("principal row")
     };
-    assert_eq!(at(draw).ending_balance, Some(15_000_000.0));
-    assert_eq!(at(repay).ending_balance, Some(13_000_000.0));
+    assert_eq!(
+        at(draw).closing_outstanding,
+        Some(Money::from((15_000_000_i64, Currency::USD)))
+    );
+    assert_eq!(
+        at(repay).closing_outstanding,
+        Some(Money::from((13_000_000_i64, Currency::USD)))
+    );
 }
 
 /// A coupon row shows the balance its period opened with. A draw on the opening
@@ -1144,7 +1191,9 @@ fn revolver_accrual_notional_is_the_opening_balance() {
     let mut facility = RevolvingCredit::example().expect("example facility");
     facility.issue_date = date(2025, Month::January, 1);
     facility.maturity = date(2025, Month::July, 1);
-    facility.rate = RateSpec::Fixed { rate: 0.05 };
+    facility.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(5, 2),
+    };
     facility.day_count = DayCount::Act360;
     facility.frequency = Tenor::quarterly();
     facility.drawn = usd(10_000_000.0);
@@ -1181,23 +1230,4 @@ fn revolver_accrual_notional_is_the_opening_balance() {
         assert_eq!(row.accrual_notional, Some(opening));
         assert!((row.amount - amount).abs() < 1e-6, "{}", row.amount);
     }
-}
-
-#[test]
-fn schedule_balances_accepts_schedule_without_issue_date() {
-    let terms = CashflowExportTerms::from_schedule(
-        finstack_quant_cashflows::schedule_from_dated_flows(
-            vec![(
-                Date::from_calendar_date(2025, Month::June, 2).expect("date"),
-                Money::from((100_i64, Currency::USD)),
-            )],
-            CFKind::Fixed,
-            DayCount::Act360,
-            finstack_quant_cashflows::ScheduleBuildOpts::default(),
-        )
-        .expect("schedule"),
-    );
-    let _no_issue_date = terms
-        .with_schedule_balances()
-        .expect("no issue date is not an error");
 }

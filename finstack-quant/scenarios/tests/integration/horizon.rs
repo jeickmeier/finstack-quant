@@ -779,22 +779,22 @@ fn floating_horizon_materializes_crossed_fixing_for_all_methods() -> Result<()> 
                 DayCount::Act360,
             )?)
             .expect("insert market curve");
-        if after_release {
-            use finstack_quant_core::market_data::scalars::{
-                ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
-            };
+        use finstack_quant_core::market_data::scalars::{
+            ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+        };
+        let observations = if after_release {
             market = market.with_published_fixings(origin, vec!["USD-SOFR-3M".into()])?;
-            market.insert_fixing(
-                "USD-SOFR-3M",
-                ScalarTimeSeries::new(
-                    "FIXING:USD-SOFR-3M",
-                    vec![(origin, 0.075)],
-                    None,
-                    SeriesInterpolation::Step,
-                    SeriesExtrapolation::Error,
-                )?,
-            )?;
-        }
+            vec![(origin, 0.075)]
+        } else {
+            vec![]
+        };
+        market.insert_series_mut(ScalarTimeSeries::new(
+            "FIXING:USD-SOFR-3M",
+            observations,
+            Some(Currency::USD),
+            SeriesInterpolation::Step,
+            SeriesExtrapolation::Error,
+        )?);
         let scenario = ScenarioSpec {
             id: "crossed-reset".into(),
             operations: vec![OperationSpec::TimeRollForward {
@@ -825,9 +825,7 @@ fn floating_horizon_materializes_crossed_fixing_for_all_methods() -> Result<()> 
                     "{issue_date}: {actual} vs {expected}"
                 );
             }
-            None => assert!(matches!(fixing_market.get_series("FIXING:USD-SOFR-3M"),
-                Err(finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound { id }))
-                if id == "FIXING:USD-SOFR-3M")),
+            None => assert!(fixing_market.get_series("FIXING:USD-SOFR-3M")?.is_empty()),
         }
 
         for method in [
@@ -880,7 +878,7 @@ fn floating_horizon_materializes_crossed_fixing_for_all_methods() -> Result<()> 
             );
         }
         assert_eq!(
-            market.get_series("FIXING:USD-SOFR-3M").is_ok(),
+            !market.get_series("FIXING:USD-SOFR-3M")?.is_empty(),
             after_release
         );
     }

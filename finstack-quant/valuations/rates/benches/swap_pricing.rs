@@ -907,12 +907,18 @@ fn assert_ois_schedule(schedule: &CashFlowSchedule) {
     // Pin the full five-year export so dropping observations cannot look faster.
     let fixings = &schedule.get_meta().projected_fixings;
     assert_eq!(fixings.len(), 1_254);
-    assert_eq!(fixings[0].date, time::macros::date!(2025 - 01 - 02));
-    assert_eq!(fixings[1_253].date, time::macros::date!(2029 - 12 - 31));
-    assert!(fixings.windows(2).all(|pair| pair[0].date < pair[1].date));
-    assert!(fixings.iter().all(|fixing| {
-        fixing.series_id == "FIXING:USD-OIS" && fixing.value.is_some_and(f64::is_finite)
-    }));
+    assert_eq!(fixings[0].date(), time::macros::date!(2025 - 01 - 02));
+    assert_eq!(fixings[1_253].date(), time::macros::date!(2029 - 12 - 31));
+    assert!(
+        fixings
+            .windows(2)
+            .all(|pair| pair[0].date() < pair[1].date())
+    );
+    assert!(
+        fixings
+            .iter()
+            .all(|fixing| { fixing.index_id() == "USD-OIS" && fixing.value().is_finite() })
+    );
     for flow in schedule.get_flows() {
         assert_usd(&flow.get_amount());
         assert!(flow.get_accrual_factor().is_finite());

@@ -60,7 +60,9 @@ fn auto_abs(senior: f64, equity: f64) -> StructuredCredit {
             "A",
             TrancheSeniority::Senior,
             usd(senior),
-            RateSpec::Fixed { rate: 0.04 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(4, 2),
+            },
             maturity(),
         )
         .expect("A"),
@@ -68,7 +70,9 @@ fn auto_abs(senior: f64, equity: f64) -> StructuredCredit {
             "E",
             TrancheSeniority::Equity,
             usd(equity),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity(),
         )
         .expect("E"),
@@ -91,7 +95,7 @@ fn auto_abs(senior: f64, equity: f64) -> StructuredCredit {
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.0, 0).expect("valid model");
     deal.waterfall_rules = Some(WaterfallRules {
         target_oc: Some(TargetOcSpec {
             fraction_of_current: 0.12,

@@ -2,12 +2,13 @@
 
 use super::super::exercise::RateView;
 use super::super::pool_flows::PoolFlows;
+use super::super::recovery::RecoveryFactor;
 use super::super::reserve::{fund_collateral_draws, replenish_reserve_from_repayments};
 use super::super::state::SimulationState;
 use super::schedule::PreparedInstrumentSchedules;
 use super::types::{CollateralKind, NameState, PeriodBucket};
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DateExt, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 
@@ -46,7 +47,7 @@ pub(in super::super) struct NamePeriod {
     /// Period default probability (a realized default is `1.0`).
     pub(in super::super) pd: f64,
     /// Recovery fraction applied to this period's default.
-    pub(in super::super) recovery_rate: f64,
+    pub(in super::super) recovery_rate: RecoveryFactor,
     /// End-of-period utilization for revolvers with simulated draws; `None`
     /// keeps the bucketed draw schedule.
     pub(in super::super) utilization: Option<f64>,
@@ -78,7 +79,7 @@ enum DrawUse {
     /// before this legal payment date (e.g. a draw followed by maturity).
     Balance { repayment_due: f64 },
     /// Drawn at default and written off, recovering at the given rate.
-    LossAtDefault { recovery_rate: f64 },
+    LossAtDefault { recovery_rate: RecoveryFactor },
 }
 
 struct DrawRequest {
@@ -132,8 +133,8 @@ pub(in super::super) fn run_period(
     let mut total_interest = 0.0;
     let mut total_scheduled = 0.0;
     let mut total_prepay = 0.0;
-    let mut total_default = 0.0;
-    let mut total_recovery = 0.0;
+    let mut total_default = Money::zero(ccy);
+    let mut total_recovery = Money::zero(ccy);
     let mut total_premium = 0.0;
     let mut requests: Vec<DrawRequest> = Vec::new();
     let mut revolver_repayments = 0.0;
@@ -155,7 +156,7 @@ pub(in super::super) fn run_period(
         }
 
         let pd = input.pd.clamp(0.0, 1.0);
-        let recovery_rate = input.recovery_rate.clamp(0.0, 1.0);
+        let recovery_rate = input.recovery_rate;
         let scale_bop = name.scale;
         // Interest and fees on the pre-default position, haircut for the
         // defaulting fraction accruing half the period on average.
@@ -174,11 +175,11 @@ pub(in super::super) fn run_period(
                     )?;
                     balance * accrual * schedule.fallback_rate(k)
                 } else {
-                    bucket.interest_on_balance(balance, shift, as_of, params)
+                    bucket.interest_on_balance(balance, shift, as_of, params)?
                 };
                 interest + bucket.fees_on_balance(balance, commitment, scale_bop)
             }
-            None => (bucket.interest_with_shift(shift, as_of, params) + bucket.fees()) * scale_bop,
+            None => (bucket.interest_with_shift(shift, as_of, params)? + bucket.fees()) * scale_bop,
         };
         total_interest += (carry + input.interest_addon) * haircut;
 
@@ -203,8 +204,9 @@ pub(in super::super) fn run_period(
         }
 
         let default_amt = balance * pd;
-        total_default += default_amt;
-        total_recovery += default_amt * recovery_rate;
+        let par = Money::from_model_value(default_amt, ccy)?;
+        total_default = total_default.checked_add(par)?;
+        total_recovery = total_recovery.checked_add(recovery_rate.proceeds(par)?)?;
         if pd >= 1.0 - 1e-10 {
             state.pool_state.defaulted[i] = true;
             state.pool_state.balances[i] = 0.0;
@@ -255,14 +257,10 @@ pub(in super::super) fn run_period(
             total_premium += premium;
             let discount_loss = (par - cash).max(0.0);
             if discount_loss > 0.0 {
-                total_default += discount_loss;
-                let immediate_date =
-                    pay_date.add_months(-super::super::period_helpers::months_i32(
-                        state.recovery_lag_months,
-                        "recovery lag months",
-                    )?)?;
+                total_default =
+                    total_default.checked_add(Money::from_model_value(discount_loss, ccy)?)?;
                 flows.workout_claims.push((
-                    immediate_date,
+                    pay_date,
                     Money::from((0_i64, ccy)),
                     Money::from_model_value(discount_loss, ccy)?,
                 ));
@@ -343,8 +341,9 @@ pub(in super::super) fn run_period(
                 names[request.index].period_draw += amount;
             }
             DrawUse::LossAtDefault { recovery_rate } => {
-                total_default += amount;
-                total_recovery += amount * recovery_rate;
+                let par = Money::from_model_value(amount, ccy)?;
+                total_default = total_default.checked_add(par)?;
+                total_recovery = total_recovery.checked_add(recovery_rate.proceeds(par)?)?;
             }
         }
     }
@@ -360,8 +359,8 @@ pub(in super::super) fn run_period(
     flows.interest = Money::from_model_value(total_interest, ccy)?;
     flows.scheduled_principal = Money::from_model_value(total_scheduled, ccy)?;
     flows.prepayment = Money::from_model_value(total_prepay, ccy)?;
-    flows.default = Money::from_model_value(total_default, ccy)?;
-    flows.recovery = Money::from_model_value(total_recovery, ccy)?;
+    flows.default = total_default;
+    flows.recovery = total_recovery;
     flows.call_premium = Money::from_model_value(total_premium, ccy)?;
     flows.draw_from_principal = funding.from_principal;
     flows.reserve_replenished = replenished;

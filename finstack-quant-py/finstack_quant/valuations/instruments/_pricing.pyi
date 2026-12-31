@@ -13,7 +13,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.cashflows.aggregation import PeriodAggregation
 from finstack_quant.core.cashflow import CFKind
-from finstack_quant.core.dates import Period, Tenor
+from finstack_quant.core.dates import PeriodPlan, Tenor
 from finstack_quant.core.money import Money
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
@@ -1817,6 +1817,23 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
         """
         ...
     @property
+    def opening(self) -> dict[str, Any] | None:
+        """
+        Tracked principal immediately before events on the opening date.
+
+        Returns
+        -------
+        dict[str, Any] or None
+            ISO ``opening_date``, exact Money ``balance`` and inclusive ISO
+            ``through_date``, or ``None`` for untracked events.
+
+        Notes
+        -----
+        This accessor does not raise. It returns the stored value.
+        """
+        ...
+
+    @property
     def flows(self) -> list[dict[str, Any]]:
         """
         Per-flow rows (serde form of ``CashflowRow``).
@@ -1824,7 +1841,13 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
         Returns
         -------
         list[dict[str, Any]]
-            One dict per cashflow in schedule order. Its native_pv is a currency-
+            One dict per source row, including historical events. The exact
+            signed Money is native_amount, with amount as its numeric display.
+            Each principal instruction includes the exact signed Money
+            principal_delta and its economic principal_date, even for zero.
+            The closing_outstanding Money reports tracked principal at the
+            economic date close, or payment date for an event without a
+            principal date, when covered. Its native_pv is a currency-
             tagged Money object with an exact decimal amount, or None for an
             excluded source row. In the numeric table these are nullable floating-point values.
 
@@ -1878,13 +1901,13 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
         This accessor does not raise; it returns the stored value.
         """
         ...
-    def native_pv_by_period(self, periods: list[Period]) -> PeriodAggregation:
+    def native_pv_by_period(self, periods: PeriodPlan) -> PeriodAggregation:
         """Bucket model-priced cash and default recovery by native currency.
 
         Parameters
         ----------
-        periods : list[Period]
-            Ordered, disjoint half-open periods. Cash uses its payment date and
+        periods : PeriodPlan
+            One Gregorian or fiscal plan of 1 to 100,000 contiguous half-open periods. Cash uses its payment date and
             recovery uses the end date of its default interval.
 
         Returns
@@ -1947,13 +1970,14 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
         >>> from finstack_quant.valuations.instruments import InstrumentCashflowEnvelope
         >>> row = (
         ...     '{"date": "%s", "amount": %s, "currency": "USD", "kind": "%s", "accrual_factor": 0.0,'
+        ...     ' "native_amount": {"amount": "%s", "currency": "USD"},'
         ...     ' "year_fraction": 1.0, "rate": null, "discount_factor": 1.0, "discount_curve_id": "USD-OIS",'
         ...     ' "native_pv": null, "pv": 0.0}'
         ... )
         >>> flows = ", ".join([
-        ...     row % ("2025-04-15", 10.0, "commitment_fee"),
-        ...     row % ("2026-01-15", 5.0, "facility_fee"),
-        ...     row % ("2026-04-15", 3.0, "facility_fee"),
+        ...     row % ("2025-04-15", 10.0, "commitment_fee", 10.0),
+        ...     row % ("2026-01-15", 5.0, "facility_fee", 5.0),
+        ...     row % ("2026-04-15", 3.0, "facility_fee", 3.0),
         ... ])
         >>> envelope = InstrumentCashflowEnvelope.from_json(
         ...     '{"instrument_id": "RC", "currency": "USD", "model": "discounting", "as_of": "2025-01-15",'
@@ -1990,13 +2014,14 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
         >>> from finstack_quant.valuations.instruments import InstrumentCashflowEnvelope
         >>> row = (
         ...     '{"date": "%s", "amount": %s, "currency": "USD", "kind": "%s", "accrual_factor": 0.0,'
+        ...     ' "native_amount": {"amount": "%s", "currency": "USD"},'
         ...     ' "year_fraction": 1.0, "rate": null, "discount_factor": 1.0, "discount_curve_id": "USD-OIS",'
-        ...     ' "native_pv": null, "pv": %s}'
+        ...     ' "native_pv": {"amount": "%s", "currency": "USD"}, "pv": %s}'
         ... )
         >>> flows = ", ".join([
-        ...     row % ("2025-04-15", 10.0, "commitment_fee", 9.5),
-        ...     row % ("2025-07-15", 100.0, "notional", 98.0),
-        ...     row % ("2025-10-15", 5.0, "commitment_fee", 4.5),
+        ...     row % ("2025-04-15", 10.0, "commitment_fee", 10.0, 9.5, 9.5),
+        ...     row % ("2025-07-15", 100.0, "notional", 100.0, 98.0, 98.0),
+        ...     row % ("2025-10-15", 5.0, "commitment_fee", 5.0, 4.5, 4.5),
         ... ])
         >>> envelope = InstrumentCashflowEnvelope.from_json(
         ...     '{"instrument_id": "TL", "currency": "USD", "model": "discounting", "as_of": "2025-01-15",'
@@ -2065,9 +2090,9 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
             ``year_fraction``, ``rate``, ``reset_date``, ``discount_factor``,
             ``discount_curve_id``, ``survival_probability``,
             ``inflation_index_ratio``, ``prepayment_smm``,
-            ``beginning_balance``, ``ending_balance`` (outstanding principal
-            before and after the row for bonds, term loans and revolving credit,
-            a period's pool balances for agency MBS, null otherwise),
+            ``beginning_balance`` and ``ending_balance`` (period pool states),
+            ``closing_outstanding`` (the whole tracked balance after all
+            movements on the principal date, or payment date if absent),
             ``native_pv`` (row currency, before FX and scenario shock),
             ``fx_rate`` (reporting per row currency) and ``pv``. The five date
             columns (``date``, ``reset_date``, ``accrual_start``,

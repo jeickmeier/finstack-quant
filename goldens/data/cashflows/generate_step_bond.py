@@ -60,6 +60,8 @@ def main() -> None:
             accrued -= coupon
         rows.append({
             "payment_date": payment.ISO(),
+            "accrual_end": end.isoformat(),
+            "first_ex_date": ex_date.ISO(),
             "rate": float(rate),
             "coupon": float(coupon),
             "query_date": query.isoformat(),

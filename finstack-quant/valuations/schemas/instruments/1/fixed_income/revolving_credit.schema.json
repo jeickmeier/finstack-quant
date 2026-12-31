@@ -99,7 +99,7 @@
       "oneOf": [
         {
           "const": "none",
-          "description": "No amortization – principal remains constant until final redemption.",
+          "description": "No scheduled reduction. Other principal activity and redemption remain independent.",
           "type": "string"
         },
         {
@@ -127,13 +127,13 @@
         },
         {
           "additionalProperties": false,
-          "description": "Explicit schedule of remaining principal amounts after given economic dates.\nTargets include PIK capitalized and principal events effective on that date.\nA target may exceed initial or earlier remaining principal when funded by\nintervening draws or PIK, but must not exceed the live balance on its date\nby more than the principal prepaid so far. A prepayment reduces the next\npayments to a target, whatever [`PrepaymentApplicationOrder`] is selected.\nEach pair stores `(date, remaining_principal_after_date)`.",
+          "description": "Remaining principal after scheduled amortization, before any terminal redemption.\nTargets include PIK capitalized and principal events effective on that date.\nA target may exceed initial or earlier remaining principal when funded by\nintervening draws or PIK, but must not exceed the live balance on its date\nby more than the principal prepaid so far. A prepayment reduces the next\npayments to a target, whatever [`PrepaymentApplicationOrder`] is selected.\nEach pair stores `(date, remaining_principal_after_amortization)`.",
           "properties": {
             "step_remaining": {
               "additionalProperties": false,
               "properties": {
                 "schedule": {
-                  "description": "Ordered list of `(date, remaining_principal_after_date)`.",
+                  "description": "Ordered list of `(date, remaining_principal_after_amortization)`.",
                   "items": {
                     "maxItems": 2,
                     "minItems": 2,
@@ -1927,7 +1927,7 @@
       "oneOf": [
         {
           "const": "simple",
-          "description": "Simple term-rate projection: one fixing or forward over the period.\n\n`Coupon = Notional × (Forward_Rate + Spread) × DCF`. This is the\ndefault; a registered overnight RFR index rejects it.",
+          "description": "Simple term-rate projection: one fixing or forward over the period.\n\n`Coupon = Notional × (Forward_Rate + Spread) × DCF`. This is the\nsimple form assumes unit gearing. Registered overnight indices reject it.",
           "type": "string"
         },
         {
@@ -1945,7 +1945,7 @@
                 "lookback_days": {
                   "description": "Business days by which observation dates move backward while the\nday-count weights stay on the original accrual dates (\"lookback\nwithout observation shift\", ISDA 2021 / ARRC). `0` is plain\nin-arrears, the cleared-OIS convention.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -1971,7 +1971,7 @@
                 "shift_days": {
                   "description": "Business days to count back from each end of the accrual period.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -1997,7 +1997,7 @@
                 "cutoff_days": {
                   "description": "Business days before period end over which the rate is frozen.",
                   "format": "uint32",
-                  "maximum": 31,
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 }
@@ -2017,7 +2017,7 @@
     },
     "FloatingRateSpec": {
       "additionalProperties": false,
-      "description": "Canonical floating rate specification for all instruments.\n\nUsed by bonds, swaps, credit facilities, and structured products.\nAll instruments should compose this type rather than defining their own\nfloating rate specifications.\n\n# Rate Calculation\n\nThe all-in rate is computed as:\n1. Look up forward rate from `forward_curve_id` curve for the accrual period\n2. Apply `index_floor_bp` / `index_cap_bp` to the index rate (if specified),\n   BEFORE adding spread\n3. Combine with `spread_bp` and `gearing`: `(index + spread) * gearing` by\n   default, `index * gearing + spread` when `gearing_includes_spread` is false\n4. Apply `all_in_floor_bp` / `all_in_cap_bp` to the result (if specified),\n   AFTER spread and gearing\n\nDefault formula: `all_in_bounds(gearing * (index_bounds(index) + spread))`\n\n# Negative Rate Handling\n\nNegative index rates are supported and will flow through calculations\nunless constrained by floors. For markets with negative rates (EUR, JPY, CHF):\n\n- Set `index_floor_bp: Some(0.0)` to floor the index at zero\n- Set `all_in_floor_bp: Some(0.0)` to floor the total coupon at zero\n- Omit floors to allow negative coupons (rare but valid in some structures)\n\nThe implementation does not reject negative rates; the policy is controlled\nby the floor configuration.\n\n# Seasoned Instruments (Historical Fixings)\n\nHistorical fixings **are supported** via the `MarketContext`: store a\n`ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see\n`finstack_quant_core::market_data::fixings`) containing realized index\nobservations. An observation published before the valuation cutoff then\nresolves from that series instead of the curve. The cutoff is the valuation\ndate given to `build`, or the market's fixings-known-through date when that\nis later:\n\n- **Overnight observations** (compounded/averaged paths) use exact-date\n  lookup on the index's fixing business days. Weekend and holiday carry\n  comes from each observation's accrual-day weight, so a missing required\n  business-day fixing is an error rather than reuse of an older fixing.\n  A partially seasoned compounding window mixes realized fixings and\n  curve-projected forwards with identical `(rate, days)` weighting.\n- **Term-rate resets** use exact-date lookup on the (business-day\n  adjusted) reset date — a term rate fixes on a specific published date.\n  The fixing is the index rate only; gearing/spread/floors/caps apply on\n  top exactly as for projected rates.\n\nAn observation published on the cutoff date itself is realized only when the\nmarket marks that index as published for the day\n(`MarketContext::with_published_fixings`); otherwise it projects from the\ncurve, even if the series already holds a value for it.\n\nPublished observations must be supplied exactly. Only pending observations\nuse a projection curve; missing dependencies are reported as errors.\n\n# Example\n\n```rust\nuse finstack_quant_core::dates::Tenor;\nuse finstack_quant_cashflows::builder::{FloatingRateSpec, OvernightIndexConstraintApplication};\nuse rust_decimal_macros::dec;\n\n// 3M SOFR + 200bps with 0% floor\nlet spec = FloatingRateSpec {\n    index_id: \"USD-SOFR-3M\".into(),\n    forward_curve_id: \"USD-SOFR-3M\".into(),\n    spread_bp: dec!(200.0),\n    gearing: dec!(1.0),\n    gearing_includes_spread: true,\n    index_floor_bp: Some(dec!(0.0)),\n    all_in_floor_bp: None,\n    all_in_cap_bp: None,\n    index_cap_bp: None,\n    overnight_index_constraints: OvernightIndexConstraintApplication::Daily,\n    reset_frequency: Tenor::quarterly(),\n    index_tenor: None,\n    reset_lag_days: 2,\n    fixing_calendar_id: None,\n    compounding: None,\n    overnight_basis: None,\n    index_day_count: None,\n};\n```",
+      "description": "Floating coupon benchmark and exact controls. Simple term requests use\nthe registered benchmark tenor, independently of the payment frequency.",
       "properties": {
         "all_in_cap_bp": {
           "anyOf": [
@@ -2044,15 +2044,8 @@
           "description": "Floor on all-in rate in basis points (Min Coupon).\n\nApplied to the final calculated rate after gearing and spread."
         },
         "compounding": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/FloatingLegCompounding"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "How each accrual period's fixings combine into the period rate.\n\nAn overnight variant (anything but `simple`) computes the period rate\nfrom daily overnight fixings. `simple` projects one term forward over\nthe period. `None` leaves the choice to the instrument: revolving credit\nfacilities resolve it from the rate-index convention registry. The\ncashflow builder, and the bonds and term loans that use it, read `None`\nas `simple` and reject both for a registered overnight index such as\n`USD-SOFR`, because one fixing cannot set the rate of a whole period."
+          "$ref": "#/$defs/FloatingLegCompounding",
+          "description": "One term fixing (`Simple`) or an explicit overnight aggregation method."
         },
         "fixing_calendar_id": {
           "anyOf": [
@@ -2067,17 +2060,22 @@
           "description": "Calendar on which the reset lag is counted and overnight rates are\nobserved.\n\nWhen omitted, a registered index uses its own fixing calendar (`sofr`\nfor `USD-SOFR`) and any other index uses weekends only. The coupon\nschedule's calendar never supplies it."
         },
         "forward_curve_id": {
-          "$ref": "#/$defs/Id",
-          "description": "Forward curve identifier (e.g., \"USD-SOFR-3M\", \"EUR-EURIBOR-6M\")."
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Associated projection factor curve, required only for unpublished observations."
         },
         "gearing": {
           "$ref": "#/$defs/DecimalWire",
-          "default": "1",
-          "description": "Gearing/leverage multiplier (default: 1.0), applied before the all-in\nfloor and cap; [`Self::gearing_includes_spread`] sets whether it also\nscales the spread.\n\nExample: gearing = 2.0 with the default `gearing_includes_spread`\ndoubles `index + spread`.\n\n**Restriction:** gearing must be strictly positive (`gearing > 0`);\nprojection rejects zero or negative gearing, so inverse floaters\n(negative gearing) are not currently expressible with this field."
+          "description": "Gearing/leverage multiplier, applied before the all-in\nfloor and cap; [`Self::gearing_includes_spread`] sets whether it also\nscales the spread.\n\nExample: gearing = 2.0 with `gearing_includes_spread = true`\ndoubles `index + spread`.\n\n**Restriction:** gearing must be strictly positive (`gearing > 0`);\nprojection rejects zero or negative gearing, so inverse floaters\n(negative gearing) are not currently expressible with this field."
         },
         "gearing_includes_spread": {
-          "default": true,
-          "description": "Whether gearing includes the spread (default: true).\n\n- `true`: `rate = (index + spread) * gearing`\n- `false`: `rate = (index * gearing) + spread` (Affine model)",
+          "description": "Whether gearing includes the spread.\n\n- `true`: `rate = (index + spread) * gearing`\n- `false`: `rate = (index * gearing) + spread` (Affine model)",
           "type": "boolean"
         },
         "index_cap_bp": {
@@ -2101,7 +2099,7 @@
               "type": "null"
             }
           ],
-          "description": "Annualization convention for a custom term benchmark. Registered indices\nrequire the registered day count if this is supplied. When the custom\nindex value period differs from the coupon period this field is required."
+          "description": "Annualization convention for a custom term benchmark. Registered indices\nrequire the registered day count if this is supplied. Custom variable-term\nobservations require an explicit day count for their own index interval."
         },
         "index_floor_bp": {
           "anyOf": [
@@ -2117,18 +2115,7 @@
         },
         "index_id": {
           "$ref": "#/$defs/Id",
-          "description": "Contractual rate index used for historical observations in FIXING series."
-        },
-        "index_tenor": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Tenor"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Contractual term-index tenor. Registered indices derive this from the\nbenchmark conventions. An explicit tenor must match both the registry\nand any tenor on the resolved curve. A custom index without a specified\ntenor uses the contractual accrual interval. Ignored for overnight rates."
+          "description": "Contractual index in the selected annual-decimal fixing snapshot."
         },
         "overnight_basis": {
           "anyOf": [
@@ -2139,19 +2126,21 @@
               "type": "null"
             }
           ],
-          "description": "Day-count basis for the overnight compounding denominator.\n\nThis controls the annualization factor used when compounding daily\novernight fixings: 360 for SOFR and €STR, 365 for SONIA and TONA. It\nbelongs to the index and never comes from the coupon's accrual day count.\n\nWhen `None` and `compounding` is an overnight variant, a registered index\nsupplies its own day count. An index that is not registered needs an\nexplicit `Act360` or `Act365F`. A value that contradicts the registered\nindex is an error. Ignored when `compounding` is not an overnight variant."
+          "description": "Day-count basis for the overnight compounding denominator.\n\nThis controls the annualization factor used when compounding daily\novernight fixings: 360 for SOFR and €STR, 365 for SONIA and TONA. It\nbelongs to the index and never comes from the coupon's accrual day count.\n\nWhen `None` and `compounding` is an overnight variant, a registered index\nsupplies its own day count. An index that is not registered needs an\nexplicit `Act360` or `Act365F`. A value that contradicts the registered\nindex is an error. Forbidden for term coupons."
         },
         "overnight_index_constraints": {
-          "$ref": "#/$defs/OvernightIndexConstraintApplication",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OvernightIndexConstraintApplication"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "description": "Index floor/cap application policy for overnight-compounded coupons.\n\nWith changing principal, the builder retains daily compounded-rate\nincrements. Any bound applied to the final period index or all-in\nrate contributes a uniform annual-rate adjustment over the coupon's\ncontractual accrual time; interim cumulative prefixes are not bounded."
         },
-        "reset_frequency": {
-          "$ref": "#/$defs/Tenor",
-          "description": "Contractual reset frequency. A simple coupon uses one observation per\nreset component. A payment containing multiple resets requires its\ninstrument owner to supply the component dates. Overnight coupons\nobserve every fixing business day."
-        },
         "reset_lag_days": {
-          "default": 2,
-          "description": "Reset lag in business days (e.g., 2 for T-2 SOFR convention).",
+          "description": "Term reset lag in business days before the actual parent start. Overnight methods require zero.",
           "format": "int32",
           "type": "integer"
         },
@@ -2162,9 +2151,11 @@
       },
       "required": [
         "index_id",
-        "forward_curve_id",
         "spread_bp",
-        "reset_frequency"
+        "gearing",
+        "gearing_includes_spread",
+        "reset_lag_days",
+        "compounding"
       ],
       "type": "object"
     },
@@ -2949,7 +2940,7 @@
       ]
     },
     "RateSpec": {
-      "description": "Contractual coupon of a loan facility or note: a fixed all-in rate or a\nfloating index plus spread.\n\nShared by the valuations term loan, revolving credit facility, asset-backed\nfacility and structured-credit tranche coupons.\n\n# Examples\n\n```rust\nuse finstack_quant_cashflows::builder::RateSpec;\n\nlet fixed = RateSpec::Fixed { rate: 0.06 }; // 6% all-in\nassert!(matches!(fixed, RateSpec::Fixed { .. }));\n```",
+      "description": "A fixed all-in coupon or a floating benchmark plus contractual controls.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -2959,9 +2950,8 @@
               "additionalProperties": false,
               "properties": {
                 "rate": {
-                  "description": "Annual rate as a decimal (`0.06` = 6%).",
-                  "format": "double",
-                  "type": "number"
+                  "$ref": "#/$defs/DecimalWire",
+                  "description": "Annual decimal rate, e.g. 0.06 for 6%."
                 }
               },
               "required": [
@@ -2977,7 +2967,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Floating index plus spread, with the canonical floor, cap, gearing and\nreset conventions of [`FloatingRateSpec`].\n\nSingle-observation term coupons share the builder's benchmark projection\nand fixing selection; without a fixing calendar they count weekdays.",
+          "description": "Floating quote. Period evaluation supports one term observation.",
           "properties": {
             "floating": {
               "$ref": "#/$defs/FloatingRateSpec"
@@ -3184,6 +3174,17 @@
           "description": "Recovery rate on default (used when credit_curve_id is present).\n\nRepresents the fraction of exposure recovered in the event of default.\nTypical values: 0.30-0.50 for senior secured facilities.\nCallers must provide the value explicitly; zero recovery remains valid.",
           "format": "double",
           "type": "number"
+        },
+        "reset_frequency": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tenor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Independent term reset grid. Omit for one reset per payment period."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -3758,6 +3759,7 @@
             "floating": {
               "all_in_cap_bp": null,
               "all_in_floor_bp": null,
+              "compounding": "simple",
               "fixing_calendar_id": null,
               "forward_curve_id": "USD-SOFR-3M",
               "gearing": "1",
@@ -3765,10 +3767,6 @@
               "index_cap_bp": null,
               "index_floor_bp": "0",
               "index_id": "USD-SOFR-3M",
-              "reset_frequency": {
-                "count": 3,
-                "unit": "months"
-              },
               "reset_lag_days": 2,
               "spread_bp": "250"
             }

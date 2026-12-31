@@ -19,13 +19,14 @@ fn build_schedule(
         frequency,
         stub: StubKind::None,
         business_day_convention,
-        calendar_id: "weekends_only",
-        end_of_month: false,
+        calendar_id: Some("weekends_only"),
+        grid: finstack_quant_core::dates::GridMode::Natural,
         day_count: DayCount::Act360,
         payment_lag_days: 0,
+        end_is_termination_date: Some(true),
+        fixing_calendar_id: None,
         reset_lag_days: None,
         adjust_accrual_dates: false,
-        roll_rule: finstack_quant_cashflows::builder::RollRule::None,
     })
 }
 
@@ -43,8 +44,8 @@ fn test_quarterly_schedule_generation() -> Result<()> {
 
     // Should have 4 quarterly periods
     assert_eq!(schedule.len(), 4, "Should have 4 quarterly periods");
-    assert_eq!(schedule[0].accrual_start, start);
-    assert_eq!(schedule.last().unwrap().accrual_end, end);
+    assert_eq!(schedule[0].get_accrual_start(), start);
+    assert_eq!(schedule.last().unwrap().get_accrual_end(), end);
     Ok(())
 }
 
@@ -114,7 +115,7 @@ fn test_schedule_ordering() -> Result<()> {
     // Verify dates are in ascending order
     for i in 1..schedule.len() {
         assert!(
-            schedule[i].payment_date > schedule[i - 1].payment_date,
+            schedule[i].get_payment_date() > schedule[i - 1].get_payment_date(),
             "Dates should be in ascending order"
         );
     }
@@ -135,13 +136,14 @@ fn test_period_coverage() -> Result<()> {
 
     // First period should start at start
     assert_eq!(
-        schedule[0].accrual_start, start,
+        schedule[0].get_accrual_start(),
+        start,
         "First period should start at schedule start"
     );
 
     // Last period should end at end
     assert_eq!(
-        schedule.last().unwrap().accrual_end,
+        schedule.last().unwrap().get_accrual_end(),
         end,
         "Last period should end at schedule end"
     );

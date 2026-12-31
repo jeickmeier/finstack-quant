@@ -1,24 +1,23 @@
 # CASHFLOWS-009 — Fixed, periodic and utilization-tier fees
 
 - Decision status: **Accepted — complete explicit fee-parent, amount and tier package, 2026-11-09**.
-- Implementation status: **Observed; reconciliation pending**, scoped to fee specs/compiler/emission and their actual consumers.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded exact examples and read-only source/consumer reviews are reported below; these do not establish contractual applicability or production qualification.
+- Implementation status: **Implemented** for fixed and periodic fees and the standalone tier selector. Periodic parents use explicit Opening or Integrated balances, exact cumulative weights and one monetary restoration.
+- Validation status: Rust fee emission and tier tests passed, including fixed dates outside the principal horizon, independent ACT/365L and ICMA cases, sub-Decimal contributions and sculpting attribution. Host admission checks are included in the separate binding suites.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice and domain
 
-The builder supports fixed dated amounts and periodic annual-basis-point fees on drawn or undrawn principal. Observed PointInTime is the default accrual basis; observed TimeWeightedAverage integrates economic balance changes using direct segment day counts. Tier evaluation is a standalone rate selector, used by a revolving-credit product but not automatically connected to periodic builder emission. The replacement below selects explicit fee-parent economics without adopting every product fee clause.
+Fixed instructions preserve each supplied date, amount and currency. Periodic instructions charge annual basis points against drawn or undrawn principal on an independent contractual grid. The standalone utilization tier selector is also used by revolving credit.
 
 ## Accepted decision: explicit fee parents, exact amounts and literal tier selection
 
-Accepted on **2026-11-09** after complete whole-record review. Runtime/caller/host
-reconciliation and independent complete-path qualification remain pending. Inherit accepted
+Accepted on **2026-11-09** after complete whole-record review. Inherit accepted
 [001's periods and complete day-count context](01-schedule-periods.md#accepted-decision-contractual-periods-calendars-and-day-count-context),
 [003's covered economic stock and event phases](03-principal-and-emission-order.md#accepted-decision-dated-opening-principal-signed-cash-and-atomic-event-phases),
 [005's original-parent prefix/amount pattern](05-coupon-cash-and-pik.md#accepted-decision-parent-coupon-accrual-exact-splits-and-capitalization)
 and [core012's exact monetary inputs and restoration](../core-conventions/012-money-decimal-precision.md#accepted-decision-monetary-precision-rounding-and-currency-identity).
 This package applies that pattern to a fee's OWN parent, without treating fees as
-coupons or importing cash/PIK allocation. No runtime changes are authorized here.
+coupons or importing cash/PIK allocation. The product-specific contract remains with its owner.
 
 1. **Retain one explicit, limited periodic-fee recipe.** Keep Fixed and
    PeriodicBp. PeriodicBp requires base, exact annual bp, positive frequency,
@@ -223,31 +222,9 @@ importing or running production code, checked these definitions:
 These are reference arithmetic and semantic checks, not production tests,
 contractual fee qualification or validation of product normalization/model paths.
 
-## Observed algorithms and controls
+## Implementation and evidence
 
-- Fixed fees emit once at the exact supplied date, with no BDC or lag. Zero amounts are suppressed. Dates after raw maturity fail; pre-issue dates are accepted. The fixed amount's currency is retained.
-- Periodic fee specifications supply tenor, day count, BDC, calendar, stub and annual bp. Compiler uses one full-horizon schedule with unadjusted accrual, no EOM, no roll rule and no payment lag. Default stub is short-front. Empty schedules or unknown calendars fail.
-- PointInTime chooses the balance at the **start of the fee period**, then uses it for the full accrual interval. TimeWeightedAverage partitions at economic balance changes and emits one fee per nonzero segment using that segment's contractual day-count fraction.
-- Drawn base is outstanding `B`. Undrawn base is `max(commitment-B,0)` and requires commitment currency to match the builder currency. No negative-commitment rejection is imposed by this branch; a negative commitment ordinarily produces zero undrawn fee.
-- Fee amount is `base × bp × 10^-4 × year_fraction`. Checked Decimal multiplication pairs smallest and largest magnitudes at each step to reduce intermediate overflow/underflow. Nonrepresentable final/intermediate arithmetic errors. Negative bp fees are permitted and emit negative amounts. Flow rate records `bp×10^-4`; each flow carries its own accrual metadata.
-- `evaluate_fee_tiers` requires strictly ascending thresholds, then selects the last tier with `utilization >= threshold`. It returns zero below the first threshold or for an empty table. The selected rate applies to the whole utilization input; this is not marginal-band integration. Decimal utilization, thresholds and quotes are not constrained to `[0,1]` or nonnegative values by this function.
-
-## Observed ordering, alternatives and limitations
-
-Emission runs after same-day coupon capitalization, principal events and amortization, but period calculations use history on `[start,end)`, so closing-date movements do not retrospectively change the preceding fee base. Issue-date amortization updates the initial history before later fee accrual.
-
-Supported alternatives are opening-balance and integrated-balance fees. Ending-balance fees, marginal tier bands, dynamic commitments and fee-specific payment lags are not implemented in these specs. No currency minor-unit rounding per fee is configured here. Caller-side checks must establish product-specific utilization/commitment domains.
-
-## Evidence
-
-- [fees spec/tier selector](../../../../finstack-quant/cashflows/src/builder/specs/fees.rs), [fee compiler](../../../../finstack-quant/cashflows/src/builder/compiler.rs), [fee emission](../../../../finstack-quant/cashflows/src/builder/emission/fees.rs).
-- Inspected hand formula `b14_fee_uses_contract_daycount_on_each_balance_segment` in emission/fees uses ACT/ACT and an extinguished balance to expect `1,000,000×0.005×30/365`. Located PointInTime/TWA constant-balance equivalence and changing-balance cases there. [principal_credit_regressions.rs](../../../../finstack-quant/cashflows/tests/cashflows/principal_credit_regressions.rs) locates large-notional/tiny-quote precision tests. Tier source tests check ordering and zero-below-threshold behavior.
-- No universal fee-calculation standard or contract fixture establishes the default basis. Existing tests substantiate formulas/branches but do not supply product adoption authority.
-- [World Acceptance2015 amendment, section3.1](https://www.sec.gov/Archives/edgar/data/108385/000010838515000047/exhibit101_62215.htm) uses actual/360 average daily unused commitment with monthly payment terms. [Wintrust2025 amendment, section4.3](https://www.sec.gov/Archives/edgar/data/1015328/000101532825000211/ex1025thamdtoarcreditagree.htm) has average daily unused commitment and quarterly payment terms. These primary contractual examples support explicit selection, not a universal basis/payment rule or a claim that this limited builder recipe implements either agreement completely.
-- [Revolver types](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/types.rs) calls the shared tier selector and applies its own rate/floor policies. [Term-loan cashflows](../../../../finstack-quant/valuations/fixed-income/src/term_loan/cashflows.rs) uses builder fee construction and a separate custom commitment-fee path. These are actual reconciliation owners, not evidence of approved product policies.
-- Existing [Python fee specs](../../../../finstack-quant-py/src/bindings/cashflows/builder/specs/fees.rs), [WASM cashflow API](../../../../finstack-quant-wasm/src/api/cashflows) and [parity ledger](../../../../finstack-quant-py/parity_contract.toml) expose existing specs/enums while the standalone tier helper remains Rust-only. Reconcile those surfaces without introducing new host classes. Source/consumer reviews and the bounded independent checks above do not execute production functions.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).
+- [Fee terms and tiers](../../../../finstack-quant/cashflows/src/builder/specs/fees.rs) require all periodic inputs. Invalid utilization and thresholds fail before selection. [Revolving credit](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/types/fees.rs) explicitly charges zero below the first tier and propagates unrepresentable quotes.
+- [Fee emission](../../../../finstack-quant/cashflows/src/builder/emission/fees.rs) uses the [shared exact arithmetic](../../../../finstack-quant/cashflows/src/builder/coupon_amount.rs). Its tests exercise overdrawn intervals, OneOne, history coverage, signed quotes and sub-Decimal contributions. [ACT/365L cases](../../../../finstack-quant/cashflows/tests/cashflows/audit_regressions.rs) use whole-parent references. [Sculpting](../../../../finstack-quant/cashflows/src/sculpting/solver.rs) allocates posted fees to coupons by their drawn exposure and parent accrual weight.
+- [Python](../../../../finstack-quant-py/src/bindings/cashflows/builder/specs/fees.rs) and [WASM](../../../../finstack-quant-wasm/src/api/cashflows/specs.rs) require the new wire values. [Facade checks](../../../../finstack-quant-wasm/tests/facade/cashflows.test.mjs) cover presence and validation. Tier lookup remains Rust-only.
+- [World Acceptance 2015 amendment, section 3.1](https://www.sec.gov/Archives/edgar/data/108385/000010838515000047/exhibit101_62215.htm) and [Wintrust 2025 amendment, section 4.3](https://www.sec.gov/Archives/edgar/data/1015328/000101532825000211/ex1025thamdtoarcreditagree.htm) illustrate product-specific unused commitment terms. The generic fee recipe does not certify either contract or the separate [term-loan commitment fee](../../../../finstack-quant/valuations/fixed-income/src/term_loan/cashflows.rs).

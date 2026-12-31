@@ -88,7 +88,9 @@ fn create_simple_tranches() -> TrancheStructure {
         100.0,
         TrancheSeniority::Senior,
         Money::new(8_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.035 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(35, 3),
+        },
         Date::from_calendar_date(2030, Month::January, 1).unwrap(),
     )
     .unwrap();
@@ -402,7 +404,7 @@ fn test_prepayment01_default01_nonzero_for_curve_specs() {
     )
     .expect("valid structured-credit dates");
     sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(1.5).expect("valid model");
-    sc.credit_model.default_spec = DefaultModelSpec::sda(1.0).expect("valid model");
+    sc.credit_model.default_spec = DefaultModelSpec::sda_age(1.0).expect("valid model");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
@@ -446,7 +448,12 @@ fn test_scenario_price_shock_scales_structured_credit_pv_and_dollar_risk_once() 
     baseline.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.06).expect("valid model");
     baseline.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
-    baseline.credit_model.recovery_spec.rate = 0.40;
+    baseline.credit_model.recovery_spec =
+        finstack_quant_cashflows::builder::RecoveryModelSpec::constant(
+            0.40,
+            baseline.credit_model.recovery_spec.get_lag_months(),
+        )
+        .expect("valid recovery");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
@@ -741,7 +748,7 @@ fn test_structured_credit_pool_balance_cleanup() {
         .expect("insert market curve");
 
     // Act
-    let result = sc.dated_cashflows(&market, test_date());
+    let result = sc.get_settlements(&market, test_date(), test_date(), true);
 
     // Assert: Should handle small balances gracefully
     assert!(result.is_ok());
@@ -768,7 +775,11 @@ fn test_sensitivity01_in_native_units() {
     )
     .expect("valid structured-credit dates");
     sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.06).expect("valid model");
-    sc.credit_model.recovery_spec.rate = 0.40;
+    sc.credit_model.recovery_spec = finstack_quant_cashflows::builder::RecoveryModelSpec::constant(
+        0.40,
+        sc.credit_model.recovery_spec.get_lag_months(),
+    )
+    .expect("valid recovery");
 
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.04, test_date()))
@@ -797,7 +808,11 @@ fn test_sensitivity01_in_native_units() {
     let pv = higher_cpr.value(&market, test_date()).expect("6.2% CPR");
     assert!((pv.amount() - 7_649_549.345_016_298).abs() < 1e-8);
 
-    sc.credit_model.recovery_spec.rate = 0.45;
+    sc.credit_model.recovery_spec = finstack_quant_cashflows::builder::RecoveryModelSpec::constant(
+        0.45,
+        sc.credit_model.recovery_spec.get_lag_months(),
+    )
+    .expect("valid recovery");
     let pv = sc.value(&market, test_date()).expect("45% recovery");
     assert!((pv.amount() - 7_670_250.571_779_561).abs() < 1e-8);
 }

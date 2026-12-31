@@ -8,11 +8,11 @@
 //! their first argument.
 
 use crate::api::core::market_context::JsMarketContext;
-use crate::utils::input::{js_currency, js_f64, js_f64_seq, js_uint};
-use crate::utils::wire::{js_date, js_decimal, js_opt_wire, js_wire};
+use crate::utils::input::{js_f64, js_f64_seq, js_uint};
+use crate::utils::wire::{js_date, js_decimal, js_wire};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_cashflows::builder::{
-    AmortizationSpec, CouponType, DefaultModelSpec, FeeSpec, FloatingLegCompounding,
+    AmortizationSpec, CouponType, DefaultModelSpec, FeeBase, FeeSpec, FloatingLegCompounding,
     FloatingRateSpec, Notional, PrepaymentModelSpec, RecoveryModelSpec, ScheduleParams,
 };
 use finstack_quant_core::wire::DecimalWire;
@@ -53,25 +53,22 @@ pub fn amortization_spec_percent_of_remaining_per_period(
 /// Construct a coupon paid partly in cash and partly capitalized into principal.
 ///
 /// @param cashFraction - Exact decimal string in `[0, 1]`: the share of each coupon paid in cash.
-/// @param pikFraction - Exact decimal string in `[0, 1]`: the share added to principal. The two shares must sum to exactly one.
-/// @returns A `split` coupon type with both shares encoded as canonical decimal strings.
-/// @throws If a share is not a string (kind `invalid_type`), is malformed, falls outside `[0, 1]`, or the shares do not sum to one (kind `validation`).
+/// @returns A `split` coupon type with the cash share encoded as a canonical decimal string.
+/// @throws If the cash share is not a string (kind `invalid_type`), is malformed, or falls outside `[0, 1]` (kind `validation`).
 #[wasm_bindgen(
     js_name = couponTypeSplit,
     unchecked_return_type = "generated.cashflows.CouponType"
 )]
 pub fn coupon_type_split(
     #[wasm_bindgen(js_name = cashFraction, unchecked_param_type = "string")] cash_fraction: JsValue,
-    #[wasm_bindgen(js_name = pikFraction, unchecked_param_type = "string")] pik_fraction: JsValue,
 ) -> Result<JsValue, JsValue> {
     let cash = js_decimal(&cash_fraction, "cashFraction")?.0;
-    let pik = js_decimal(&pik_fraction, "pikFraction")?.0;
-    to_js_value(&CouponType::split(cash, pik).map_err(to_js_err)?)
+    to_js_value(&CouponType::split(cash).map_err(to_js_err)?)
 }
 
 /// Return the quoted share of a coupon paid in cash.
 ///
-/// @param coupon - Coupon settlement: `"cash"`, `"pik"`, or a split carrying both shares as exact decimal strings. Accepts the wire value or its JSON text.
+/// @param coupon - Coupon settlement: `"cash"`, `"pik"`, or a split carrying one exact decimal cash share. Accepts the wire value or its JSON text.
 /// @returns Exact decimal share as a string: `"1"` for cash, `"0"` for PIK, or the stored cash fraction for a split. Split shares are reported as quoted.
 /// @throws If `coupon` cannot be decoded as a coupon type (kind `invalid_type` or `validation`).
 #[wasm_bindgen(
@@ -86,10 +83,10 @@ pub fn coupon_type_get_cash_fraction(
     to_js_value(&DecimalWire::from(coupon.get_cash_fraction()))
 }
 
-/// Return the quoted share of a coupon capitalized into principal.
+/// Return the derived share before capitalization rounding.
 ///
-/// @param coupon - Coupon settlement: `"cash"`, `"pik"`, or a split carrying both shares as exact decimal strings. Accepts the wire value or its JSON text.
-/// @returns Exact decimal share as a string: `"0"` for cash, `"1"` for PIK, or the stored PIK fraction for a split. Split shares are reported as quoted.
+/// @param coupon - Coupon settlement: `"cash"`, `"pik"`, or a split carrying one exact decimal cash share. Accepts the wire value or its JSON text.
+/// @returns Exact decimal share as a string: `"0"` for cash, `"1"` for PIK, or the exact complement of the cash share for a split.
 /// @throws If `coupon` cannot be decoded as a coupon type (kind `invalid_type` or `validation`).
 #[wasm_bindgen(
     js_name = couponTypeGetPikFraction,
@@ -103,10 +100,43 @@ pub fn coupon_type_get_pik_fraction(
     to_js_value(&DecimalWire::from(coupon.get_pik_fraction()))
 }
 
+/// Construct the undrawn base for periodic fees.
+/// @param commitment - Static nonnegative commitment in the fee currency, as Money or its JSON text.
+/// @returns A validated undrawn fee base with the exact commitment.
+/// @throws FinstackError if the amount is negative or the Money wire value is invalid.
+#[wasm_bindgen(js_name = feeBaseUndrawn, unchecked_return_type = "generated.cashflows.FeeBase")]
+pub fn fee_base_undrawn(
+    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.Money | string")]
+    commitment: JsValue,
+) -> Result<JsValue, JsValue> {
+    let base = FeeBase::Undrawn {
+        commitment: js_wire(&commitment, "commitment")?,
+    };
+    base.validate().map_err(to_js_err)?;
+    to_js_value(&base)
+}
+
+/// Admit a periodic fee with signed annual basis points and explicit schedule terms.
+/// @param spec - Tagged periodic_bp instruction or JSON text including stub and opening or integrated basis.
+/// @returns A validated periodic fee with a canonical decimal quote.
+/// @throws FinstackError for missing or invalid fields, a fixed instruction or an unknown payment calendar.
+#[wasm_bindgen(js_name = feeSpecPeriodicBp, unchecked_return_type = "generated.cashflows.FeeSpec")]
+pub fn fee_spec_periodic_bp(
+    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.FeeSpec | string")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    let fee = js_wire::<FeeSpec>(&spec, "spec")?;
+    if !matches!(fee, FeeSpec::PeriodicBp { .. }) {
+        return Err(to_js_err(finstack_quant_core::Error::Validation(
+            "expected a periodic_bp fee".into(),
+        )));
+    }
+    to_js_value(&fee)
+}
+
 /// Return the balance-sampling convention for a periodic fee.
 ///
 /// @param spec - Fee specification as a tagged wire object or JSON text.
-/// @returns `"point_in_time"` for starting-balance accrual (also the default), `"time_weighted_average"` for accrual over constant-balance intervals, or `null` for a one-time fixed fee.
+/// @returns `"opening"` for the starting balance, `"integrated"` for cumulative-accrual weighting, or `null` for a one-time fixed fee.
 /// @throws If `spec` cannot be decoded as a fee specification (kind `invalid_type` or `validation`).
 #[wasm_bindgen(
     js_name = feeSpecGetAccrualBasis,
@@ -122,7 +152,7 @@ pub fn fee_spec_get_accrual_basis(
 /// Return the irregular-period convention for a periodic fee schedule.
 ///
 /// @param spec - Fee specification as a tagged wire object or JSON text.
-/// @returns The stub convention, `"short_front"` if omitted, or `null` for a one-time fixed fee.
+/// @returns The required periodic stub convention or `null` for a one-time fixed fee.
 /// @throws If `spec` cannot be decoded as a fee specification (kind `invalid_type` or `validation`).
 #[wasm_bindgen(js_name = feeSpecGetStub, unchecked_return_type = "generated.cashflows.StubKind | null")]
 pub fn fee_spec_get_stub(
@@ -155,15 +185,18 @@ macro_rules! validate_specs {
 /// List the overnight fixings behind one accrual period and how they compound.
 ///
 /// Uses the observation calendar, lookback, observation shift, lockout and daily
-/// index bounds that the cashflow builder applies.
+/// index bounds that the cashflow builder applies. The raw columns precede
+/// daily bounds. Materialized model fixings have `published=false` and
+/// `materialized=true`. The benchmark interval ends at `observation_end`
+/// even when the coupon clips its calendar weight.
 ///
 /// @param spec - `FloatingRateSpec` wire object with overnight compounding; an omitted `fixing_calendar_id` uses the registered index's own calendar, or weekends only for an unregistered index, which also needs `overnight_basis`.
 /// @param accrualStart - ISO-8601 inclusive start of the coupon accrual period.
 /// @param accrualEnd - ISO-8601 exclusive end of the coupon accrual period.
 /// @param market - Supplies `FIXING:{index_id}` for published dates and the spec's forward curve for later ones.
 /// @param asOf - ISO-8601 valuation date separating published from projected fixings.
-/// @returns `TableEnvelope` with columns `observation_date`, `weight_start`, `weight_end`, `weight_days`, `rate`, `published`, `growth_factor` and `accrued_return`, one row per fixing. The last `accrued_return` is the index part of the coupon return, before spread, gearing, all-in bounds and period-level index bounds. Under an observation shift the weight dates are the shifted days.
-/// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) when the spec does not compound an overnight rate, the dates are reversed or a published fixing is missing, and (kind `not_found`) when a projected fixing has no forward curve.
+/// @returns `TableEnvelope` with columns `observation_date`, `observation_end`, `raw_rate`, `raw_growth`, `materialized`, `weight_start`, `weight_end`, `weight_days`, `rate`, `published`, `growth_factor` and `accrued_return`, one row per fixing. The last `accrued_return` is the index part of the coupon return, before spread, gearing, all-in bounds and period-level index bounds. Under an observation shift the weight dates are the shifted days.
+/// @throws `TypeError` for a mistyped argument. `FinstackError` has kind `validation` for invalid terms, empty or reversed windows or missing history, `not_found` for an absent forward curve and `computation` for an unresolved growth increment.
 #[wasm_bindgen(
     js_name = floatingRateSpecOvernightFixings,
     unchecked_return_type = "TableEnvelope"
@@ -194,7 +227,7 @@ validate_specs! {
     /// Check a floating-rate specification's reset lag, caps and floors.
     ///
     /// @param spec - `FloatingRateSpec` wire object.
-    /// @throws If `spec` is not a `FloatingRateSpec`, its reset lag is negative, its index floor exceeds its index cap, or its all-in floor exceeds its all-in cap (kind `validation`).
+    /// @throws If required method, gearing, spread placement, or lag is absent, controls conflict, gearing is not positive, a calendar is unknown or a floor exceeds its cap (kind `validation`).
     fn floating_rate_spec_validate(spec: FloatingRateSpec => "generated.cashflows.FloatingRateSpec") as floatingRateSpecValidate;
 
     /// Check a standalone notional assuming no extra funding for its balloon.
@@ -215,7 +248,7 @@ validate_specs! {
     /// @throws If `spec` is not a `PrepaymentModelSpec`, or its CPR, PSA multiplier, ABS speed or vector is out of range (kind `validation`).
     fn prepayment_model_spec_validate(spec: PrepaymentModelSpec => "generated.cashflows.PrepaymentModelSpec") as prepaymentModelSpecValidate;
 
-    /// Check a recovery model's rate and severity vector.
+    /// Check a recovery model's primary rate or severity vector and lag.
     ///
     /// @param spec - `RecoveryModelSpec` wire object.
     /// @throws If `spec` is not a `RecoveryModelSpec`, its rate is outside `[0, 1]`, or its severity vector is empty or holds a value outside `[0, 1]` (kind `validation`).
@@ -249,37 +282,20 @@ pub fn floating_leg_compounding_is_overnight(
 /// Construct a notional and check its terms independently of future funding.
 ///
 /// @param initial - Opening principal as nonnegative money in the leg currency.
-/// @param amort - Optional amortization rule in that currency, defaulting to a bullet. Schedule construction checks funding on each economic date.
+/// @param openingDate - ISO economic date of the opening balance, before same-day movements.
+/// @param amort - Explicit scheduled amortization rule in that currency. Use "none" for no scheduled reductions.
 /// @returns Checked notional with exact decimal amounts, ready to use in a schedule specification.
 /// @throws If the balance is negative or the rule contains invalid amounts, currencies, weights or dates (kind `invalid_type` or `validation`).
 #[wasm_bindgen(js_name = notionalNew, unchecked_return_type = "generated.cashflows.Notional")]
 pub fn notional_new(
     #[wasm_bindgen(unchecked_param_type = "MoneyValue")] initial: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "generated.cashflows.AmortizationSpec | null")]
-    amort: Option<JsValue>,
+    #[wasm_bindgen(js_name = "openingDate", unchecked_param_type = "string")] opening_date: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.AmortizationSpec")] amort: JsValue,
 ) -> Result<JsValue, JsValue> {
     let initial = js_wire(&initial, "initial")?;
-    let amort = js_opt_wire(amort.as_ref(), "amort")?.unwrap_or_default();
-    to_js_value(&Notional::new(initial, amort).map_err(to_js_err)?)
-}
-
-/// Bullet notional of a given amount: no amortization.
-///
-/// @param amount - Finite, nonnegative opening balance in major currency units.
-/// @param currency - ISO-4217 currency code such as `"USD"`.
-/// @returns `Notional` wire object `{ initial, amort: "none" }`.
-/// @throws If `amount` is negative, non-finite or outside the decimal range, or `currency` is not an ISO-4217 code (kind `invalid_type` or `validation`).
-#[wasm_bindgen(js_name = notionalPar, unchecked_return_type = "generated.cashflows.Notional")]
-pub fn notional_par(
-    #[wasm_bindgen(unchecked_param_type = "number")] amount: JsValue,
-    #[wasm_bindgen(
-        unchecked_param_type = "generated.core.Currency | Lowercase<generated.core.Currency>"
-    )]
-    currency: JsValue,
-) -> Result<JsValue, JsValue> {
-    let currency = js_currency(&currency, "currency")?;
-    let notional = Notional::par(js_f64(&amount, "amount")?, currency).map_err(to_js_err)?;
-    to_js_value(&notional)
+    let opening_date = js_date(&opening_date, "openingDate")?;
+    let amort = js_wire(&amort, "amort")?;
+    to_js_value(&Notional::new(initial, opening_date, amort).map_err(to_js_err)?)
 }
 
 // --- Credit model constructors ----------------------------------------------------
@@ -316,22 +332,22 @@ credit_model_factories!(DefaultModelSpec, "generated.cashflows.DefaultModelSpec"
         cdr: "cdr" => js_f64: "number",
     );
 
-    /// Construct a Standard Default Assumption seasoning curve.
+    /// Construct the SDA age profile without liquidation-window rules.
     ///
     /// @param speedMultiplier - Nonnegative multiple of the SDA curve, where 1 means 100% SDA.
     /// @returns A validated SDA model that peaks at month 30.
     /// @throws If the multiplier is nonnumeric, nonfinite, negative or implies a peak annual rate above 1.
-    sda as default_model_spec_sda => defaultModelSpecSda(
+    sda_age as default_model_spec_sda_age => defaultModelSpecSdaAge(
         speed_multiplier: "speedMultiplier" => js_f64: "number",
     );
 
     /// Construct a default curve from a sequence of annual default rates.
     ///
-    /// @param monthlyCdr - Annual rates in [0, 1], starting with seasoning month one.
+    /// @param annualCdr - Annual rates in [0, 1], starting with seasoning month one.
     /// @returns A validated default model that holds the final rate for later months.
     /// @throws If the sequence is empty or contains a nonnumeric, nonfinite or out-of-range rate.
     vector as default_model_spec_vector => defaultModelSpecVector(
-        monthly_cdr: "monthlyCdr" => js_f64_seq: "number[] | Float64Array",
+        annual_cdr: "annualCdr" => js_f64_seq: "number[] | Float64Array",
     );
 
     /// Derive defaults from cumulative net losses and a constant severity.
@@ -339,7 +355,7 @@ credit_model_factories!(DefaultModelSpec, "generated.cashflows.DefaultModelSpec"
     /// @param cumulativeNetLossPct - Nondecreasing monthly losses in percent of original par, where 1.5 means 1.5%.
     /// @param severity - Loss given default as a decimal in (0, 1].
     /// @returns A validated default model that holds the last cumulative loss beyond the supplied months.
-    /// @throws If the inputs have invalid types, losses are empty, negative, nonfinite or decreasing, severity is out of range, or implied defaults are nonfinite.
+    /// @throws If the inputs have invalid types, losses are empty, negative, nonfinite or decreasing, severity is out of range, or the horizon exceeds unsigned 32-bit months.
     cumulative_loss as default_model_spec_cumulative_loss => defaultModelSpecCumulativeLoss(
         cumulative_net_loss_pct: "cumulativeNetLossPct" => js_f64_seq: "number[] | Float64Array",
         severity: "severity" => js_f64: "number",
@@ -367,7 +383,7 @@ credit_model_factories!(PrepaymentModelSpec, "generated.cashflows.PrepaymentMode
         cpr: "cpr" => js_f64: "number",
     );
 
-    /// Construct a PSA prepayment seasoning curve.
+    /// Construct a PSA prepayment seasoning curve, flat after month 30 and capped at one annual CPR.
     ///
     /// @param speedMultiplier - Nonnegative multiple of the PSA ramp, where 1 reaches 6% CPR in month 30.
     /// @returns A validated PSA prepayment model with annual rates capped at 100%.
@@ -376,20 +392,20 @@ credit_model_factories!(PrepaymentModelSpec, "generated.cashflows.PrepaymentMode
         speed_multiplier: "speedMultiplier" => js_f64: "number",
     );
 
-    /// Apply zero prepayments during a CMBS lockout and a constant annual rate afterwards.
+    /// Apply zero prepayments during a lockout and a constant annual rate afterwards.
     ///
     /// @param lockoutMonths - Number of initial seasoning months without prepayments, a nonnegative integer.
     /// @param postLockoutCpr - Annual prepayment rate after the lockout as a decimal in [0, 1].
     /// @returns A validated prepayment model that applies the rate from the first month after lockout.
     /// @throws If the lockout is not an unsigned 32-bit integer or the rate is nonnumeric, nonfinite or outside [0, 1].
-    cmbs_with_lockout as prepayment_model_spec_cmbs_with_lockout => prepaymentModelSpecCmbsWithLockout(
+    lockout as prepayment_model_spec_lockout => prepaymentModelSpecLockout(
         lockout_months: "lockoutMonths" => js_uint: "number",
         post_lockout_cpr: "postLockoutCpr" => js_f64: "number",
     );
 
     /// Construct an ABS model that prepays a fixed share of original par each month.
     ///
-    /// @param speed - Monthly prepayment as a decimal fraction of the original balance in [0, 1].
+    /// @param speed - Monthly prepayment as a decimal fraction of the original loan count in [0, 1].
     /// @returns A validated ABS model with monthly mortality capped at 100%.
     /// @throws If the speed is nonnumeric, nonfinite or outside [0, 1].
     abs as prepayment_model_spec_abs => prepaymentModelSpecAbs(
@@ -398,105 +414,75 @@ credit_model_factories!(PrepaymentModelSpec, "generated.cashflows.PrepaymentMode
 
     /// Construct a prepayment curve from a sequence of annual prepayment rates.
     ///
-    /// @param monthlyCpr - Annual rates in [0, 1], starting with seasoning month one.
+    /// @param annualCpr - Annual rates in [0, 1], starting with seasoning month one.
     /// @returns A validated prepayment model that holds the final rate for later months.
     /// @throws If the sequence is empty or contains a nonnumeric, nonfinite or out-of-range rate.
     vector as prepayment_model_spec_vector => prepaymentModelSpecVector(
-        monthly_cpr: "monthlyCpr" => js_f64_seq: "number[] | Float64Array",
+        annual_cpr: "annualCpr" => js_f64_seq: "number[] | Float64Array",
     );
 });
 
 credit_model_factories!(RecoveryModelSpec, "generated.cashflows.RecoveryModelSpec" => {
-    /// Construct a recovery model with a fixed payment lag.
+    /// Construct a constant recovery assumption with a fixed payment lag.
     ///
-    /// @param rate - Recovery as a decimal fraction of defaulted par in [0, 1].
-    /// @param recoveryLag - Number of months between default and recovery payment, a nonnegative integer.
-    /// @returns A validated recovery model with a constant recovery rate.
-    /// @throws If the lag is not an unsigned 32-bit integer or the rate is nonnumeric, nonfinite or outside [0, 1].
-    with_lag as recovery_model_spec_with_lag => recoveryModelSpecWithLag(
+    /// @param rate - Decimal recovery fraction of defaulted par in [0, 1].
+    /// @param lagMonths - Calendar months from economic default to receipt.
+    /// @returns A validated flat recovery model.
+    /// @throws If the lag is outside unsigned 32-bit integers or the rate is nonnumeric, nonfinite or outside [0, 1].
+    constant as recovery_model_spec_constant => recoveryModelSpecConstant(
         rate: "rate" => js_f64: "number",
-        recovery_lag: "recoveryLag" => js_uint: "number",
+        lag_months: "lagMonths" => js_uint: "number",
+    );
+
+    /// Construct a severity curve by month of economic default.
+    ///
+    /// @param severityByMonth - Nonempty decimal loss fractions in [0, 1], month one first, last held.
+    /// @param lagMonths - Calendar months from economic default to receipt.
+    /// @returns A validated vector model retaining the supplied severities.
+    /// @throws If the lag is outside unsigned 32-bit integers, the vector is empty or any severity is invalid.
+    vector as recovery_model_spec_vector => recoveryModelSpecVector(
+        severity_by_month: "severityByMonth" => js_f64_seq: "number[] | Float64Array",
+        lag_months: "lagMonths" => js_uint: "number",
     );
 });
 
-/// Replace a recovery model's loss severity curve by seasoning month of default.
+/// Evaluate monthly defaults against the supplied eligible exposure.
 ///
-/// @param spec - Recovery model providing the base rate and payment lag.
-/// @param severityVector - Monthly loss severities as decimal fractions of defaulted par in [0, 1], month one first.
-/// @returns A validated copy using one minus the severity for recoveries, holding the last severity for later months.
-/// @throws If the model cannot be decoded, the base rate is invalid, or the sequence is empty or contains a nonnumeric, nonfinite or out-of-range severity.
-#[wasm_bindgen(js_name = recoveryModelSpecWithSeverityVector, unchecked_return_type = "generated.cashflows.RecoveryModelSpec")]
-pub fn recovery_model_spec_with_severity_vector(
-    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.RecoveryModelSpec")] spec: JsValue,
-    #[wasm_bindgen(
-        js_name = "severityVector",
-        unchecked_param_type = "number[] | Float64Array"
-    )]
-    severity_vector: JsValue,
-) -> Result<JsValue, JsValue> {
-    let model = js_wire::<RecoveryModelSpec>(&spec, "spec")?
-        .with_severity_vector(js_f64_seq(&severity_vector, "severityVector")?)
-        .map_err(to_js_err)?;
-    to_js_value(&model)
-}
-
-/// Monthly default rate (MDR) of a default model at a seasoning month.
-///
-/// @param spec - `DefaultModelSpec` wire object.
-/// @param seasoningMonths - Months since origination or pool start (positive integer, 1-indexed).
-/// @returns Monthly default rate as a decimal; a constant CDR converts as `1 - (1 - CDR)^(1/12)`.
-/// @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, `seasoningMonths` is `0`, or a positive timing result is too small to represent (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
+/// @param spec - Validated default assumptions or their plain wire representation.
+/// @param month - Positive applied model month, starting at one.
+/// @param availableFraction - Null for conditional curves, otherwise eligible default exposure divided by positive original par.
+/// @returns A monthly probability in [0, 1].
+/// @throws If any input is malformed, context is missing or inapplicable, demand exceeds capacity or a nonzero rate cannot be represented.
 #[wasm_bindgen(js_name = defaultModelSpecMdr)]
 pub fn default_model_spec_mdr(
     #[wasm_bindgen(unchecked_param_type = "generated.cashflows.DefaultModelSpec")] spec: JsValue,
-    #[wasm_bindgen(js_name = "seasoningMonths", unchecked_param_type = "number")] seasoning_months: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] month: JsValue,
+    #[wasm_bindgen(js_name = "availableFraction", unchecked_param_type = "number | null")]
+    available_fraction: JsValue,
 ) -> Result<f64, JsValue> {
+    let available = if available_fraction.is_null() {
+        None
+    } else {
+        Some(js_f64(&available_fraction, "availableFraction")?)
+    };
     js_wire::<DefaultModelSpec>(&spec, "spec")?
-        .mdr(js_uint(&seasoning_months, "seasoningMonths")?)
+        .mdr(js_uint(&month, "month")?, available)
         .map_err(to_js_err)
 }
 
-/// Survival-adjusted monthly default rate (Rust `DefaultModelSpec::mdr_with_survival`).
+/// Return cumulative gross defaults on the original reference through a model endpoint.
 ///
-/// Identical to `defaultModelSpecMdr` for constant, SDA and vector curves. For
-/// cumulative-loss and timing curves the month's default share of the original
-/// balance is divided by `survivingBalanceFraction`, so applying the rate to the
-/// current balance reproduces the curve's defaults.
-///
-/// @param spec - `DefaultModelSpec` wire object.
-/// @param seasoningMonths - Months since origination or pool start (positive integer, 1-indexed).
-/// @param survivingBalanceFraction - Current pool balance divided by the balance the curve is expressed against, as a finite non-negative decimal (may exceed 1.0 after par build).
-/// @returns Monthly default rate as a decimal in `[0, 1]`. A timing curve returns zero in months with no scheduled defaults.
-/// @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, `seasoningMonths` is `0`, `survivingBalanceFraction` is negative or non-finite, default demand exceeds survival, or a positive timing result is too small to represent (kind `validation`); if `seasoningMonths` is not a non-negative integer or `survivingBalanceFraction` is not a number (kind `invalid_type`).
-#[wasm_bindgen(js_name = defaultModelSpecMdrWithSurvival)]
-pub fn default_model_spec_mdr_with_survival(
+/// @param spec - Default assumptions with a conditional curve or original-par target.
+/// @param month - Unsigned 32-bit endpoint including zero for the origin.
+/// @returns Original-par fraction for target curves or undefined for conditional rates.
+/// @throws If inputs are invalid or the target overflows or loses a nonzero value.
+#[wasm_bindgen(js_name = defaultModelSpecGetTarget)]
+pub fn default_model_spec_get_target(
     #[wasm_bindgen(unchecked_param_type = "generated.cashflows.DefaultModelSpec")] spec: JsValue,
-    #[wasm_bindgen(js_name = "seasoningMonths", unchecked_param_type = "number")] seasoning_months: JsValue,
-    #[wasm_bindgen(js_name = "survivingBalanceFraction", unchecked_param_type = "number")]
-    surviving_balance_fraction: JsValue,
-) -> Result<f64, JsValue> {
-    js_wire::<DefaultModelSpec>(&spec, "spec")?
-        .mdr_with_survival(
-            js_uint(&seasoning_months, "seasoningMonths")?,
-            js_f64(&surviving_balance_fraction, "survivingBalanceFraction")?,
-        )
-        .map_err(to_js_err)
-}
-
-/// Cumulative defaults through a seasoning month as a fraction of the original
-/// balance (Rust `DefaultModelSpec::cumulative_default_fraction`).
-///
-/// @param spec - `DefaultModelSpec` wire object.
-/// @param seasoningMonths - Months since origination (non-negative integer); month 0 is before any default.
-/// @returns The fraction for cumulative-loss and timing curves (may exceed 1.0 with replenishment or par build); `undefined` for rate-based curves.
-/// @throws If `spec` is not a `DefaultModelSpec`, its curve parameters are invalid, or a positive timing target is too small to represent (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
-#[wasm_bindgen(js_name = defaultModelSpecCumulativeDefaultFraction)]
-pub fn default_model_spec_cumulative_default_fraction(
-    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.DefaultModelSpec")] spec: JsValue,
-    #[wasm_bindgen(js_name = "seasoningMonths", unchecked_param_type = "number")] seasoning_months: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] month: JsValue,
 ) -> Result<Option<f64>, JsValue> {
     js_wire::<DefaultModelSpec>(&spec, "spec")?
-        .cumulative_default_fraction(js_uint(&seasoning_months, "seasoningMonths")?)
+        .get_target(js_uint(&month, "month")?)
         .map_err(to_js_err)
 }
 
@@ -505,33 +491,64 @@ pub fn default_model_spec_cumulative_default_fraction(
 /// Single-month mortality (SMM) of a prepayment model at a seasoning month.
 ///
 /// @param spec - `PrepaymentModelSpec` wire object.
-/// @param seasoningMonths - Months since origination or pool start (positive integer, 1-indexed).
+/// @param month - One-based applied month from the chosen origin. ABS uses loan age.
 /// @returns Monthly prepayment rate as a decimal; a constant CPR converts as `1 - (1 - CPR)^(1/12)`.
-/// @throws If `spec` is not a `PrepaymentModelSpec`, its curve parameters are invalid or `seasoningMonths` is `0` (kind `validation`), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
+/// @throws If `spec` is not a `PrepaymentModelSpec`, its curve parameters are invalid or `month` is `0` (kind `validation`), or `month` is not a non-negative integer (kind `invalid_type`).
+/// A positive rate too small to represent causes a computation error.
 #[wasm_bindgen(js_name = prepaymentModelSpecSmm)]
 pub fn prepayment_model_spec_smm(
     #[wasm_bindgen(unchecked_param_type = "generated.cashflows.PrepaymentModelSpec")] spec: JsValue,
-    #[wasm_bindgen(js_name = "seasoningMonths", unchecked_param_type = "number")] seasoning_months: JsValue,
+    #[wasm_bindgen(js_name = "month", unchecked_param_type = "number")] month: JsValue,
 ) -> Result<f64, JsValue> {
     js_wire::<PrepaymentModelSpec>(&spec, "spec")?
-        .smm(js_uint(&seasoning_months, "seasoningMonths")?)
+        .smm(js_uint(&month, "month")?)
         .map_err(to_js_err)
 }
 
 // --- RecoveryModelSpec -----------------------------------------------------------
 
-/// Recovery rate of a recovery model for a default in a seasoning month.
+/// Read the recovery fraction for a default vintage.
 ///
-/// @param spec - `RecoveryModelSpec` wire object.
-/// @param seasoningMonths - Months since origination of the defaulting balance (positive integer, 1-indexed).
-/// @returns Recovery as a decimal fraction of defaulted par: `1 − severity` for the month when a severity vector is set, otherwise the flat `rate`.
-/// @throws If `spec` is not a `RecoveryModelSpec`, its `rate` is outside `[0, 1]`, its severity vector is empty or out of range, or `seasoningMonths` is `0` (kind `validation`; the spec is validated before the query, as Python validates at construction), or `seasoningMonths` is not a non-negative integer (kind `invalid_type`).
-#[wasm_bindgen(js_name = recoveryModelSpecRecoveryRate)]
-pub fn recovery_model_spec_recovery_rate(
+/// @param spec - Constant recovery or vector severity assumptions.
+/// @param defaultMonth - Positive month of economic default, independent of receipt lag.
+/// @returns Decimal recovery fraction of defaulted par in [0, 1].
+/// @throws If the model is invalid or the month is outside positive unsigned 32-bit integers.
+#[wasm_bindgen(js_name = recoveryModelSpecGetRate)]
+pub fn recovery_model_spec_get_rate(
     #[wasm_bindgen(unchecked_param_type = "generated.cashflows.RecoveryModelSpec")] spec: JsValue,
-    #[wasm_bindgen(js_name = "seasoningMonths", unchecked_param_type = "number")] seasoning_months: JsValue,
+    #[wasm_bindgen(js_name = "defaultMonth", unchecked_param_type = "number")]
+    default_month: JsValue,
 ) -> Result<f64, JsValue> {
     js_wire::<RecoveryModelSpec>(&spec, "spec")?
-        .recovery_rate(js_uint(&seasoning_months, "seasoningMonths")?)
+        .get_rate(js_uint(&default_month, "defaultMonth")?)
         .map_err(to_js_err)
+}
+
+/// Read the loss fraction for a default vintage.
+///
+/// @param spec - Constant recovery or vector severity assumptions.
+/// @param defaultMonth - Positive month of economic default, independent of receipt lag.
+/// @returns Decimal loss fraction of defaulted par in [0, 1].
+/// @throws If the model is invalid or the month is outside positive unsigned 32-bit integers.
+#[wasm_bindgen(js_name = recoveryModelSpecGetSeverity)]
+pub fn recovery_model_spec_get_severity(
+    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.RecoveryModelSpec")] spec: JsValue,
+    #[wasm_bindgen(js_name = "defaultMonth", unchecked_param_type = "number")]
+    default_month: JsValue,
+) -> Result<f64, JsValue> {
+    js_wire::<RecoveryModelSpec>(&spec, "spec")?
+        .get_severity(js_uint(&default_month, "defaultMonth")?)
+        .map_err(to_js_err)
+}
+
+/// Read calendar months between default and recovery receipt.
+///
+/// @param spec - Constant recovery or vector severity assumptions.
+/// @returns Nonnegative lag in calendar months.
+/// @throws If the model or recovery lag is invalid.
+#[wasm_bindgen(js_name = recoveryModelSpecGetLagMonths)]
+pub fn recovery_model_spec_get_lag_months(
+    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.RecoveryModelSpec")] spec: JsValue,
+) -> Result<u32, JsValue> {
+    Ok(js_wire::<RecoveryModelSpec>(&spec, "spec")?.get_lag_months())
 }

@@ -4,14 +4,13 @@
 use crate::capital_structure::waterfall::run_waterfall;
 use finstack_quant_cashflows::CashflowScheduleSource;
 use finstack_quant_cashflows::builder::{
-    AmortizationSpec, CashFlowMeta, CashFlowSchedule, CouponType, FloatingRateSpec, Notional,
-    OvernightIndexConstraintApplication, RateSpec,
+    AmortizationSpec, CashFlowMeta, CashFlowSchedule, CouponType, FloatingRateSpec, RateSpec,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::cashflow::CashFlowParams;
 use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::dates::{Date, DayCount, StubKind, build_periods};
-use finstack_quant_core::dates::{PeriodId, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::money::Money;
@@ -186,8 +185,7 @@ fn declared_swap_kind_nets_negative_rates_and_zero_fixed_legs() {
         dated_meta.issue_date = Some(period.get_start());
         let dated = CashFlowSchedule::from_flows(
             raw.get_flows().to_vec(),
-            raw.get_notional().clone(),
-            raw.get_day_count(),
+            raw.get_opening().copied(),
             dated_meta,
         )
         .expect("valid schedule fixture");
@@ -283,9 +281,9 @@ fn canonical_negative_debt_coupons_are_income() {
         .into_periods()
         .remove(0);
     let mut negative_loan = loan(as_of);
-    let mut floating = FloatingRateSpec {
-        index_id: "EUR-EURIBOR-3M".into(),
-        forward_curve_id: "EUR-EURIBOR-3M".into(),
+    let floating = FloatingRateSpec {
+        index_id: "USD-SOFR-3M".into(),
+        forward_curve_id: Some("USD-SOFR-3M".into()),
         spread_bp: Decimal::ZERO,
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -293,17 +291,13 @@ fn canonical_negative_debt_coupons_are_income() {
         all_in_floor_bp: None,
         all_in_cap_bp: None,
         index_cap_bp: None,
-        overnight_index_constraints: OvernightIndexConstraintApplication::default(),
-        reset_frequency: Tenor::quarterly(),
-        index_tenor: Some(Tenor::quarterly()),
-        reset_lag_days: 2,
-        fixing_calendar_id: Some("target2".into()),
-        compounding: None,
+        overnight_index_constraints: None,
+        reset_lag_days: 0,
+        fixing_calendar_id: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
         index_day_count: None,
     };
-    floating.forward_curve_id = "USD-SOFR-3M".into();
-    floating.reset_lag_days = 0;
     negative_loan.rate = RateSpec::Floating(floating);
     let market = swap_market(-0.01);
     let spec = FinancialStatementInstrument::TermLoan(negative_loan);
@@ -364,7 +358,7 @@ fn canonical_negative_debt_coupons_are_income() {
 }
 
 #[test]
-fn placeholder_rate_option_schedule_is_rejected_explicitly() {
+fn unmodeled_rate_option_schedule_is_rejected_explicitly() {
     let option = finstack_quant_valuations::instruments::rates::cap_floor::CapFloor::example()
         .expect("canonical cap/floor fixture");
     let as_of = date!(2025 - 01 - 01);
@@ -381,7 +375,11 @@ fn placeholder_rate_option_schedule_is_rejected_explicitly() {
         None,
     )
     .expect_err("unmodeled contingent payouts must not appear as zero income");
-    assert!(error.to_string().contains("placeholder cashflow schedule"));
+    assert!(
+        error
+            .to_string()
+            .contains("unsupported cashflow schedule for unmodeled payoff")
+    );
     let model = {
         let mut model_builder = ModelBuilder::new("placeholder-option");
         model_builder.add_debt("OPTION", FinancialStatementInstrument::CapFloor(option));
@@ -397,8 +395,12 @@ fn placeholder_rate_option_schedule_is_rejected_explicitly() {
             as_of,
             crate::evaluator::ObservationCutoff::FullSnapshot,
         )
-        .expect_err("runtime must reject the placeholder too");
-    assert!(error.to_string().contains("placeholder cashflow schedule"));
+        .expect_err("runtime must reject the unsupported payoff too");
+    assert!(
+        error
+            .to_string()
+            .contains("unsupported cashflow schedule for unmodeled payoff")
+    );
 }
 
 #[test]
@@ -493,7 +495,9 @@ fn loan(issue: Date) -> TermLoan {
     loan.issue_date = issue;
     loan.maturity = date!(2027 - 01 - 01);
     loan.stub = StubKind::ShortFront;
-    loan.rate = RateSpec::Fixed { rate: 0.0 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(0, 1),
+    };
     loan.amortization = AmortizationSpec::None;
     loan
 }
@@ -524,11 +528,16 @@ fn no_funding_schedule(
 ) -> finstack_quant_core::Result<CashFlowSchedule> {
     CashFlowSchedule::from_flows(
         flows,
-        Notional::par(initial, Currency::USD)?,
-        DayCount::Act365F,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: issue,
+            balance: finstack_quant_core::money::Money::new(initial, Currency::USD)?,
+            through_date: time::macros::date!(2035 - 12 - 31),
+        }),
         CashFlowMeta {
             issue_date: Some(issue),
-            ..Default::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
 }
@@ -640,7 +649,9 @@ fn plain_evaluate_generates_fixed_rate_capital_structure_cashflows() {
     let q1 = PeriodId::quarter(2025, 1).expect("valid quarter");
     let q2 = PeriodId::quarter(2025, 2).expect("valid quarter");
     let mut fixed = loan(date!(2024 - 01 - 01));
-    fixed.rate = RateSpec::Fixed { rate: 0.08 };
+    fixed.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(8, 2),
+    };
     let mut model = {
         let mut model_builder = ModelBuilder::new("plain capital structure");
         model_builder.add_debt("TL", FinancialStatementInstrument::TermLoan(fixed));
@@ -1037,11 +1048,17 @@ fn oid_funding_preserves_custom_bond_face_with_separate_cash_dates() {
                 .build()
                 .expect("valid cashflow")
             }],
-            Notional::par(initial_face, Currency::USD).expect("initial face"),
-            DayCount::Act365F,
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: issue,
+                balance: finstack_quant_core::money::Money::new(initial_face, Currency::USD)
+                    .expect("initial face"),
+                through_date: date!(2027 - 01 - 01),
+            }),
             CashFlowMeta {
                 issue_date: Some(issue),
-                ..Default::default()
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )
         .expect("valid schedule fixture");
@@ -1259,7 +1276,7 @@ fn implicit_issuance_rejects_negative_principal_and_keeps_zero_at_zero() {
     assert!(
         no_funding_schedule(-100.0, date!(2025 - 01 - 15), vec![]).is_err_and(|error| error
             .to_string()
-            .contains("initial notional must be non-negative"))
+            .contains("invalid opening balance or principal coverage"))
     );
     let instrument =
         no_funding_schedule(0.0, date!(2025 - 01 - 15), vec![]).expect("zero principal");
@@ -1301,7 +1318,9 @@ fn newly_funded_loan_preserves_contractual_pik_in_its_first_period() {
     let period = PeriodId::annual(2025).expect("valid annual period");
     let issue = date!(2025 - 01 - 01);
     let mut loan = loan(issue);
-    loan.rate = RateSpec::Fixed { rate: 0.08 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(8, 2),
+    };
     loan.coupon_type = CouponType::Pik;
     let market = MarketContext::new();
     let schedule = loan
@@ -1354,7 +1373,9 @@ fn contractual_pik_is_redeemed_at_maturity_and_capitalized_once() {
     let issue = date!(2025 - 01 - 01);
     let mut loan = loan(issue);
     loan.maturity = date!(2025 - 10 - 01);
-    loan.rate = RateSpec::Fixed { rate: 0.08 };
+    loan.rate = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(8, 2),
+    };
     loan.coupon_type = CouponType::Pik;
     let market = MarketContext::new();
     let schedule = loan
@@ -1668,11 +1689,17 @@ fn newly_funded_balance_capitalizes_pik_on_its_effective_date() {
     ];
     let instrument = CashFlowSchedule::from_flows(
         flows,
-        Notional::par(100.0, Currency::USD).expect("valid decimal principal"),
-        DayCount::Act365F,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: issue,
+            balance: finstack_quant_core::money::Money::new(100.0, Currency::USD)
+                .expect("valid decimal principal"),
+            through_date: date!(2027 - 01 - 01),
+        }),
         CashFlowMeta {
             issue_date: Some(issue),
-            ..Default::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("valid schedule fixture");

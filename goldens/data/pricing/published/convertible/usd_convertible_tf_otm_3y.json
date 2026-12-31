@@ -14,15 +14,20 @@
         },
         "cashflow_spec": {
           "fixed": {
-            "business_day_convention": "unadjusted",
-            "calendar_id": "weekends_only",
-            "day_count": "act_365f",
-            "frequency": {
-              "count": 12,
-              "unit": "months"
-            },
+            "coupon_type": "cash",
             "rate": "0",
-            "stub": "none"
+            "schedule": {
+              "adjust_accrual_dates": false,
+              "business_day_convention": "unadjusted",
+              "calendar_id": "weekends_only",
+              "day_count": "act_365f",
+              "frequency": {
+                "count": 12,
+                "unit": "months"
+              },
+              "grid": "natural",
+              "stub": "none"
+            }
           }
         },
         "conversion": {

@@ -2,21 +2,22 @@
 //! constructors.
 //!
 //! The schedule is held parsed, so analytics run without re-reading JSON; its
-//! parts (flows, notional, metadata) and every spec argument cross as wire
+//! parts (flows, opening, metadata) and every spec argument cross as wire
 //! values typed by the generated `cashflows` TypeScript declarations.
 
 use crate::api::core::market_context::JsMarketContext;
 use crate::utils::wire::{js_date, js_opt_date, js_opt_wire, js_wire};
 use crate::utils::{date_to_iso, to_js_err, to_js_value};
 use finstack_quant_cashflows::builder::{
-    CashFlowBuilder, CashFlowMeta, CashFlowSchedule, CouponType, FixedCouponSpec,
-    FloatingCouponSpec, Notional, merge_cashflow_schedules as rust_merge_cashflow_schedules,
+    CashFlowBuilder, CashFlowMeta, CashFlowSchedule, CashflowRepresentation, CouponType,
+    FixedCouponSpec, FloatingCouponSpec, Opening,
+    merge_cashflow_schedules as rust_merge_cashflow_schedules,
 };
 use finstack_quant_cashflows::{CashflowScheduleBuildSpec, DatedFlowJson};
 use finstack_quant_core::cashflow::CashFlow;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::wire::DecimalWire;
+use finstack_quant_core::wire::{DateWire, DecimalWire};
 use wasm_bindgen::prelude::*;
 
 /// Dated amounts as `{ date, amount }` objects.
@@ -37,8 +38,8 @@ pub(crate) fn dated_flows_arg(value: &JsValue, label: &str) -> Result<Vec<(Date,
         .collect())
 }
 
-/// Canonical cashflow schedule: classified dated flows with their notional,
-/// day count and metadata.
+/// Canonical cashflow schedule: classified dated flows with optional
+/// principal coverage and required source metadata.
 ///
 /// Obtain one from `CashFlowSchedule.builder()`, `buildCashflowSchedule`,
 /// `CashFlowSchedule.fromJson` or `CashFlowSchedule.fromFlows`. Methods that
@@ -51,13 +52,20 @@ pub(crate) fn dated_flows_arg(value: &JsValue, label: &str) -> Result<Vec<(Date,
 /// const terms = {
 ///   rate: "0.05",
 ///   coupon_type: "cash",
-///   frequency: { count: 6, unit: "months" },
-///   day_count: "30_360",
-///   business_day_convention: "modified_following",
-///   calendar_id: "weekends_only",
+///   schedule: {
+///     frequency: { count: 6, unit: "months" },
+///     day_count: "30_360",
+///     business_day_convention: "modified_following",
+///     calendar_id: "weekends_only",
+///     adjust_accrual_dates: false,
+///     grid: "natural",
+///     stub: "none",
+///   },
 /// } as const;
 /// const schedule = cashflows.CashFlowSchedule.builder()
-///   .principal({ amount: "1000000", currency: "USD" }, "2025-01-15", "2027-01-15")
+///   .principal({ amount: "1000000", currency: "USD" }, "2025-01-15", "2025-01-15", "2027-01-15")
+///   .principalExchange("initial_and_final")
+///   .amortization("none")
 ///   .fixedCf(terms)
 ///   .build();
 /// console.log(schedule.getFlows().length);
@@ -89,34 +97,25 @@ impl JsCashFlowSchedule {
         }
     }
 
-    /// Assemble a schedule from classified flows, sorted into canonical order
-    /// (Rust `CashFlowSchedule::from_flows`).
+    /// Validate and order a complete source schedule.
     ///
-    /// Each flow is validated as it is read from its wire object, so an
-    /// invalid row is rejected before the schedule exists. (Python's
-    /// `from_flows` also reads a pandas DataFrame; WASM takes the flow list.)
-    ///
-    /// @param flows - `CashFlow` wire objects.
-    /// @param notional - `Notional` wire object: initial balance and amortization rule.
-    /// @param dayCount - `DayCount` wire string used for accrual and year fractions.
-    /// @param meta - Optional `CashFlowMeta` wire object; omitted means the default metadata (contractual representation, no issue date).
-    /// @returns The assembled `CashFlowSchedule`.
-    /// @throws If an argument, row or schedule date is invalid, or tracked principal movements do not reconcile with the opening currency and balance on each economic date (kind `validation`).
+    /// @param flows - Classified cashflow rows with explicit economic movements and settlement dates.
+    /// @param opening - Balance before movements on the opening date and inclusive coverage end, or null for untracked rows.
+    /// @param meta - Explicit representation and provenance of the source rows.
+    /// @returns A new schedule retaining all input rows.
+    /// @throws If rows, metadata or principal coverage are inconsistent, including a negative closing balance.
     #[wasm_bindgen(js_name = fromFlows)]
     pub fn from_flows(
         #[wasm_bindgen(unchecked_param_type = "readonly generated.cashflows.CashFlow[]")]
         flows: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "generated.cashflows.Notional")] notional: JsValue,
-        #[wasm_bindgen(js_name = "dayCount", unchecked_param_type = "generated.core.DayCount")]
-        day_count: JsValue,
-        #[wasm_bindgen(unchecked_optional_param_type = "generated.cashflows.CashFlowMeta | null")]
-        meta: Option<JsValue>,
+        #[wasm_bindgen(unchecked_param_type = "generated.cashflows.Opening | null")]
+        opening: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "generated.cashflows.CashFlowMeta")] meta: JsValue,
     ) -> Result<JsCashFlowSchedule, JsValue> {
         CashFlowSchedule::from_flows(
             js_wire::<Vec<CashFlow>>(&flows, "flows")?,
-            js_wire::<Notional>(&notional, "notional")?,
-            js_wire::<DayCount>(&day_count, "dayCount")?,
-            js_opt_wire::<CashFlowMeta>(meta.as_ref(), "meta")?.unwrap_or_default(),
+            js_opt_wire::<Opening>(Some(&opening), "opening")?,
+            js_wire::<CashFlowMeta>(&meta, "meta")?,
         )
         .map(Self::from_inner)
         .map_err(to_js_err)
@@ -156,22 +155,13 @@ impl JsCashFlowSchedule {
         )
     }
 
-    /// Notional of the schedule.
+    /// Read the principal coverage of this schedule.
     ///
-    /// @returns `Notional` wire object: initial balance and amortization rule.
-    /// @throws If the notional cannot be serialized.
-    #[wasm_bindgen(js_name = getNotional, unchecked_return_type = "generated.cashflows.Notional")]
-    pub fn get_notional(&self) -> Result<JsValue, JsValue> {
-        to_js_value(self.inner.get_notional())
-    }
-
-    /// Day count attached to the schedule.
-    ///
-    /// @returns `DayCount` wire string such as `"act_360"`.
-    /// @throws If the day count cannot be serialized.
-    #[wasm_bindgen(js_name = getDayCount, unchecked_return_type = "generated.core.DayCount")]
-    pub fn get_day_count(&self) -> Result<JsValue, JsValue> {
-        to_js_value(&self.inner.get_day_count())
+    /// @returns Opening date, pre-movement Money balance and inclusive coverage end, or null for untracked rows.
+    /// @throws If the opening cannot be serialized.
+    #[wasm_bindgen(js_name = getOpening, unchecked_return_type = "generated.cashflows.Opening | null")]
+    pub fn get_opening(&self) -> Result<JsValue, JsValue> {
+        to_js_value(&self.inner.get_opening())
     }
 
     /// Schedule-level metadata.
@@ -191,17 +181,26 @@ impl JsCashFlowSchedule {
         self.inner.validate().map_err(to_js_err)
     }
 
-    /// Settlement cash flows of this schedule as dated amounts.
+    /// Select actual settlement rows without capitalizations or write-downs.
     ///
-    /// Validates the schedule and keeps only cash-settling rows (`pik` and
-    /// `defaulted_notional` state rows are excluded), so the result is safe to
-    /// sum per currency. Typed twin of `datedFlowsJson`.
-    ///
-    /// @returns `{ date, amount }` entries in schedule order. (Python returns `(date, Money)` tuples.)
-    /// @throws If the schedule fails validation (kind `validation`).
-    #[wasm_bindgen(js_name = datedFlows, unchecked_return_type = "DatedFlowJson[]")]
-    pub fn dated_flows(&self) -> Result<JsValue, JsValue> {
-        dated_flows_wire(self.inner.dated_flows().map_err(to_js_err)?)
+    /// @param cutoff - ISO calendar date for settlement inclusion, independent of the source projection date.
+    /// @param includeCutoff - Include cash settling exactly on the cutoff when true.
+    /// @returns Dated native Money amounts in schedule order, including zero cash rows.
+    /// @throws If the date or source schedule is invalid or includeCutoff is not a boolean.
+    #[wasm_bindgen(js_name = getSettlements, unchecked_return_type = "DatedFlowJson[]")]
+    pub fn get_settlements(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "generated.core.DateWire")] cutoff: JsValue,
+        #[wasm_bindgen(js_name = "includeCutoff", unchecked_param_type = "boolean")] include_cutoff: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        dated_flows_wire(
+            self.inner
+                .get_settlements(
+                    js_date(&cutoff, "cutoff")?,
+                    crate::utils::input::js_bool(&include_cutoff, "includeCutoff")?,
+                )
+                .map_err(to_js_err)?,
+        )
     }
 
     /// Outstanding principal balance after each unique balance date.
@@ -234,17 +233,16 @@ impl JsCashFlowSchedule {
 ///
 /// Created by `CashFlowSchedule.builder()`. Every setter updates the builder
 /// in place and returns it, so calls chain. A setter whose argument is
-/// rejected throws and leaves the builder unchanged. Setter errors are
-/// recorded and reported by `build`.
+/// rejected throws and leaves the builder unchanged. Every build needs explicit
+/// principal, exchange and amortization terms.
 ///
 /// Window boundaries: the dates of `addFixedWindow`, `addFloatingWindow`,
 /// `fixedToFloat`, `floatMarginSteps`, `addPaymentWindow` and
-/// `paymentSplitProgram` all cut the principal horizon, and coupon dates are
-/// generated independently between adjacent cut points. With the default
-/// front stub the coupon dates before an off-cycle boundary roll back from it
-/// rather than from issue; with no stub such a boundary is rejected.
-/// `stepUpCf` keeps one full-horizon grid instead. Snap off-cycle dates onto
-/// the accrual grid first when coupon dates must not move.
+/// `paymentSplitsUntil` all cut the principal horizon, and coupon dates are
+/// generated independently between adjacent cut points. A front stub rolls
+/// each window from its end. An off-cycle cut can move earlier coupons and
+/// fails when stubs are prohibited. `stepUpCf` samples the rate on each raw
+/// period start, including new starts introduced by payment windows.
 /// Each shared boundary must have the same actual accrual date under both
 /// windows' conventions. A gap or overlap raises a validation error at build.
 ///
@@ -255,13 +253,19 @@ impl JsCashFlowSchedule {
 /// const terms = {
 ///   rate: "0.05",
 ///   coupon_type: "cash",
-///   frequency: { count: 6, unit: "months" },
-///   day_count: "30_360",
-///   business_day_convention: "modified_following",
-///   calendar_id: "weekends_only",
+///   schedule: {
+///     frequency: { count: 6, unit: "months" },
+///     day_count: "30_360",
+///     business_day_convention: "modified_following",
+///     calendar_id: "weekends_only",
+///     adjust_accrual_dates: false,
+///     grid: "natural",
+///     stub: "none",
+///   },
 /// } as const;
 /// const builder = cashflows.CashFlowSchedule.builder()
-///   .principal({ amount: "1000000", currency: "USD" }, "2025-01-15", "2027-01-15")
+///   .principal({ amount: "1000000", currency: "USD" }, "2025-01-15", "2025-01-15", "2027-01-15")
+///   .principalExchange("initial_and_final")
 ///   .amortization({ linear_to: { final_notional: { amount: "500000", currency: "USD" } } })
 ///   .fixedCf(terms);
 /// const schedule = builder.build();
@@ -280,28 +284,34 @@ impl JsCashFlowBuilder {
     /// Set the initial principal and the issue and maturity dates.
     ///
     /// @param initial - `Money` wire object: initial outstanding balance; its currency is the schedule currency.
+    /// @param openingDate - ISO economic opening date of the initial balance, on or before issue.
     /// @param issueDate - ISO-8601 issue date; accrual starts here.
-    /// @param maturity - ISO-8601 maturity date; the final principal is repaid here.
+    /// @param maturity - Exclusive raw horizon end, strictly after issue. Payment conventions determine settlement.
     /// @returns The builder, for chaining.
-    /// @throws If an argument does not match its wire type (kind `invalid_type` or `validation`).
+    /// @throws If the opening balance is negative, dates are invalid or out of order, or the input has the wrong type.
     #[wasm_bindgen]
     pub fn principal(
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "MoneyValue")] initial: JsValue,
+        #[wasm_bindgen(js_name = "openingDate", unchecked_param_type = "string")]
+        opening_date: JsValue,
         #[wasm_bindgen(js_name = "issueDate", unchecked_param_type = "string")] issue_date: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] maturity: JsValue,
     ) -> Result<(), JsValue> {
-        let _ = self.inner.principal(
-            js_wire::<Money>(&initial, "initial")?,
-            js_date(&issue_date, "issueDate")?,
-            js_date(&maturity, "maturity")?,
-        );
+        self.inner
+            .principal(
+                js_wire::<Money>(&initial, "initial")?,
+                js_date(&opening_date, "openingDate")?,
+                js_date(&issue_date, "issueDate")?,
+                js_date(&maturity, "maturity")?,
+            )
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
     /// Choose whether the initial funding and final redemption are emitted as flows.
     ///
-    /// @param exchange - `"none"` or `"initial_and_final"` (the default when never called).
+    /// @param exchange - `"none"` or `"initial_and_final"` (an explicit choice is required).
     /// @returns The builder, for chaining.
     /// @throws If `exchange` is not one of the listed strings (kind `validation`).
     #[wasm_bindgen(js_name = principalExchange)]
@@ -310,9 +320,9 @@ impl JsCashFlowBuilder {
         #[wasm_bindgen(unchecked_param_type = "generated.cashflows.PrincipalExchange")]
         exchange: JsValue,
     ) -> Result<(), JsValue> {
-        let _ = self
-            .inner
-            .principal_exchange(js_wire(&exchange, "exchange")?);
+        self.inner
+            .principal_exchange(js_wire(&exchange, "exchange")?)
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
@@ -327,7 +337,9 @@ impl JsCashFlowBuilder {
         #[wasm_bindgen(unchecked_param_type = "generated.cashflows.AmortizationSpec")]
         spec: JsValue,
     ) -> Result<(), JsValue> {
-        let _ = self.inner.amortization(js_wire(&spec, "spec")?);
+        self.inner
+            .amortization(js_wire(&spec, "spec")?)
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
@@ -342,38 +354,35 @@ impl JsCashFlowBuilder {
         #[wasm_bindgen(unchecked_param_type = "generated.cashflows.PrepaymentApplicationOrder")]
         order: JsValue,
     ) -> Result<(), JsValue> {
-        let _ = self
-            .inner
-            .prepayment_application_order(js_wire(&order, "order")?);
+        self.inner
+            .prepayment_application_order(js_wire(&order, "order")?)
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
     /// Add a dated principal event (draw, repayment or other balance change).
     ///
     /// Use a positive `delta` for draws and a negative one for repayments.
-    /// Optional `settlement_cash` is positive for receipts and negative for
-    /// outflows. It defaults to `-delta` for draws and repayments. A zero
-    /// balance change permits a cash-only exchange. PIK and write-downs
-    /// require zero cash and equal economic and payment dates.
-    /// Set `cap_to_outstanding` (default false) to reduce a repayment above the
-    /// outstanding balance, with its cash leg, to that balance. A repayment
-    /// within the balance keeps its cash, including a premium. Uncapped
-    /// changes on the same economic date precede capped repayments in input
-    /// order.
+    /// Supply signed `cash`, positive for receipts and negative for outflows.
+    /// PIK and write-downs require zero cash and equal economic and payment
+    /// dates. A zero change permits a cash-only exchange. Same-day changes
+    /// are applied together while retaining each settlement.
     /// For `"pre_payment"`, `application_order`
     /// overrides the builder's order with `"inverse_order"`, `"pro_rata"` or
     /// `"forward_order"`.
     ///
-    /// @param spec - `PrincipalEventSpec` with ISO economic `date`, ISO settlement `payment_date`, flow `kind` and signed `delta` in major currency units. Supply all amounts in the principal currency.
+    /// @param spec - `PrincipalEventSpec` with ISO economic `date`, ISO settlement `payment_date`, flow `kind`, signed `delta` and signed `cash` in major currency units. Supply all amounts in the principal currency.
     /// @returns The builder, for chaining.
-    /// @throws If `spec` is malformed (kind `invalid_type` or `validation`). Building the schedule rejects non-principal kinds, invalid balance or cash directions, invalid noncash dates, currency mismatches and negative closing balances.
+    /// @throws If `spec` is malformed, has a non-principal kind, inconsistent currencies or invalid noncash terms. Building rejects currency and horizon mismatches and negative closing balances.
     #[wasm_bindgen(js_name = addPrincipalEvent)]
     pub fn add_principal_event(
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "generated.cashflows.PrincipalEventSpec")]
         spec: JsValue,
     ) -> Result<(), JsValue> {
-        let _ = self.inner.add_principal_event(js_wire(&spec, "spec")?);
+        self.inner
+            .add_principal_event(js_wire(&spec, "spec")?)
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
@@ -387,7 +396,9 @@ impl JsCashFlowBuilder {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "generated.cashflows.FixedCouponSpec")] spec: JsValue,
     ) -> Result<(), JsValue> {
-        let _ = self.inner.fixed_cf(js_wire(&spec, "spec")?);
+        self.inner
+            .fixed_cf(js_wire(&spec, "spec")?)
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
@@ -402,7 +413,9 @@ impl JsCashFlowBuilder {
         #[wasm_bindgen(unchecked_param_type = "generated.cashflows.FloatingCouponSpec")]
         spec: JsValue,
     ) -> Result<(), JsValue> {
-        let _ = self.inner.floating_cf(js_wire(&spec, "spec")?);
+        self.inner
+            .floating_cf(js_wire(&spec, "spec")?)
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
@@ -417,7 +430,9 @@ impl JsCashFlowBuilder {
         #[wasm_bindgen(unchecked_param_type = "generated.cashflows.StepUpCouponSpec")]
         spec: JsValue,
     ) -> Result<(), JsValue> {
-        let _ = self.inner.step_up_cf(js_wire(&spec, "spec")?);
+        self.inner
+            .step_up_cf(js_wire(&spec, "spec")?)
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
@@ -431,7 +446,9 @@ impl JsCashFlowBuilder {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "generated.cashflows.FeeSpec")] spec: JsValue,
     ) -> Result<(), JsValue> {
-        let _ = self.inner.fee(js_wire(&spec, "spec")?);
+        self.inner
+            .fee(js_wire(&spec, "spec")?)
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
@@ -452,11 +469,13 @@ impl JsCashFlowBuilder {
         #[wasm_bindgen(unchecked_param_type = "string")] end: JsValue,
         #[wasm_bindgen(unchecked_param_type = "generated.cashflows.FixedCouponSpec")] spec: JsValue,
     ) -> Result<(), JsValue> {
-        let _ = self.inner.add_fixed_window(
-            js_date(&start, "start")?,
-            js_date(&end, "end")?,
-            js_wire(&spec, "spec")?,
-        );
+        self.inner
+            .add_fixed_window(
+                js_date(&start, "start")?,
+                js_date(&end, "end")?,
+                js_wire(&spec, "spec")?,
+            )
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
@@ -478,11 +497,13 @@ impl JsCashFlowBuilder {
         #[wasm_bindgen(unchecked_param_type = "generated.cashflows.FloatingCouponSpec")]
         spec: JsValue,
     ) -> Result<(), JsValue> {
-        let _ = self.inner.add_floating_window(
-            js_date(&start, "start")?,
-            js_date(&end, "end")?,
-            js_wire(&spec, "spec")?,
-        );
+        self.inner
+            .add_floating_window(
+                js_date(&start, "start")?,
+                js_date(&end, "end")?,
+                js_wire(&spec, "spec")?,
+            )
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
@@ -494,7 +515,7 @@ impl JsCashFlowBuilder {
     ///
     /// @param start - ISO-8601 start of the window (inclusive).
     /// @param end - ISO-8601 end of the window (exclusive).
-    /// @param split - `CouponType` wire value: `"cash"`, `"pik"` or `{ split: { cash_fraction, pik_fraction } }`.
+    /// @param split - `CouponType` wire value: `"cash"`, `"pik"` or `{ split: { cash_fraction } }`.
     /// @returns The builder, for chaining.
     /// @throws If an argument does not match its wire type (kind `invalid_type` or `validation`).
     #[wasm_bindgen(js_name = addPaymentWindow)]
@@ -504,11 +525,13 @@ impl JsCashFlowBuilder {
         #[wasm_bindgen(unchecked_param_type = "string")] end: JsValue,
         #[wasm_bindgen(unchecked_param_type = "generated.cashflows.CouponType")] split: JsValue,
     ) -> Result<(), JsValue> {
-        let _ = self.inner.add_payment_window(
-            js_date(&start, "start")?,
-            js_date(&end, "end")?,
-            js_wire::<CouponType>(&split, "split")?,
-        );
+        self.inner
+            .add_payment_window(
+                js_date(&start, "start")?,
+                js_date(&end, "end")?,
+                js_wire::<CouponType>(&split, "split")?,
+            )
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
@@ -519,17 +542,22 @@ impl JsCashFlowBuilder {
     ///
     /// @param steps - `[isoDate, CouponType]` pairs in strictly increasing date order. Each split applies up to its exclusive end date. Periods after the last step inherit the base coupon's payment type.
     /// @returns The builder, for chaining.
-    /// @throws If `steps` is not an array of `[isoDate, CouponType]` pairs (kind `validation`).
-    #[wasm_bindgen(js_name = paymentSplitProgram)]
-    pub fn payment_split_program(
+    /// @throws If a date or split is invalid, or dates fail to increase strictly (kind `validation`).
+    #[wasm_bindgen(js_name = paymentSplitsUntil)]
+    pub fn payment_splits_until(
         &mut self,
         #[wasm_bindgen(
             unchecked_param_type = "readonly (readonly [string, generated.cashflows.CouponType])[]"
         )]
         steps: JsValue,
     ) -> Result<(), JsValue> {
-        let steps = js_wire::<Vec<(Date, CouponType)>>(&steps, "steps")?;
-        let _ = self.inner.payment_split_program(&steps);
+        let steps: Vec<_> = js_wire::<Vec<(DateWire, CouponType)>>(&steps, "steps")?
+            .into_iter()
+            .map(|(date, split)| (date.0, split))
+            .collect();
+        self.inner
+            .payment_splits_until(&steps)
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
@@ -553,11 +581,13 @@ impl JsCashFlowBuilder {
         #[wasm_bindgen(unchecked_param_type = "generated.cashflows.FloatingCouponSpec")]
         floating: JsValue,
     ) -> Result<(), JsValue> {
-        let _ = self.inner.fixed_to_float(
-            js_date(&switch_date, "switchDate")?,
-            js_wire::<FixedCouponSpec>(&fixed, "fixed")?,
-            js_wire::<FloatingCouponSpec>(&floating, "floating")?,
-        );
+        self.inner
+            .fixed_to_float(
+                js_date(&switch_date, "switchDate")?,
+                js_wire::<FixedCouponSpec>(&fixed, "fixed")?,
+                js_wire::<FloatingCouponSpec>(&floating, "floating")?,
+            )
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
@@ -582,13 +612,13 @@ impl JsCashFlowBuilder {
         )]
         base_spec: JsValue,
     ) -> Result<(), JsValue> {
-        let steps: Vec<_> = js_wire::<Vec<(Date, DecimalWire)>>(&steps, "steps")?
+        let steps: Vec<_> = js_wire::<Vec<(DateWire, DecimalWire)>>(&steps, "steps")?
             .into_iter()
-            .map(|(date, margin)| (date, margin.0))
+            .map(|(date, margin)| (date.0, margin.0))
             .collect();
-        let _ = self
-            .inner
-            .float_margin_steps(&steps, js_wire(&base_spec, "baseSpec")?);
+        self.inner
+            .float_margin_steps(&steps, js_wire(&base_spec, "baseSpec")?)
+            .map_err(crate::utils::to_js_err)?;
         Ok(())
     }
 
@@ -600,7 +630,7 @@ impl JsCashFlowBuilder {
     ///
     /// @param asOf - ISO-8601 valuation date, required with a floating leg: earlier releases need exact historical fixings, and on this date the market snapshot identifies which indices have published.
     /// @returns The built `CashFlowSchedule` handle; release it with free().
-    /// @throws If a setter recorded an error, the principal is unset, a referenced curve or fixing is missing (kind `not_found`), or schedule generation fails (kind `validation`).
+    /// @throws If principal, amortization or exchange is missing, a referenced curve or fixing is missing (kind `not_found`), or schedule generation fails (kind `validation`).
     #[wasm_bindgen(skip_typescript)]
     pub fn build(
         &self,
@@ -618,7 +648,7 @@ impl JsCashFlowBuilder {
     /// @param market - `MarketContext` handle holding the forward curves and fixings the floating legs reference.
     /// @param asOf - ISO-8601 valuation date, required with a floating leg: earlier releases need exact historical fixings, and on this date the market snapshot identifies which indices have published.
     /// @returns The built `CashFlowSchedule` handle; release it with free().
-    /// @throws If a setter recorded an error, the principal is unset, a referenced curve or fixing is missing (kind `not_found`), or schedule generation fails (kind `validation`).
+    /// @throws If principal, amortization or exchange is missing, a referenced curve or fixing is missing (kind `not_found`), or schedule generation fails (kind `validation`).
     #[wasm_bindgen(skip_typescript, js_name = buildWithMarket)]
     pub fn build_with_market(
         &self,
@@ -715,10 +745,8 @@ pub(crate) fn schedules_arg(
                     Ok(JsCashFlowSchedule::from_inner(
                         CashFlowSchedule::from_flows(
                             Vec::new(),
-                            Notional::par(1.0, finstack_quant_core::currency::Currency::USD)
-                                .map_err(to_js_err)?,
-                            DayCount::Act365F,
-                            CashFlowMeta::default(),
+                            None,
+                            CashFlowMeta::new(CashflowRepresentation::Contractual),
                         )
                         .map_err(to_js_err)?,
                     ))
@@ -732,30 +760,17 @@ pub(crate) fn schedules_arg(
         .collect()
 }
 
-/// Merge several schedules into one under a new notional and day count.
+/// Combine compatible untracked contractual schedules or empty no-residual schedules.
 ///
-/// Flows are concatenated and put into canonical order; calendar ids and
-/// projected fixings are merged.
-///
-/// @param schedules - Schedules to merge: `CashFlowSchedule` handles, canonical JSON strings or plain objects.
-/// @param notional - `Notional` wire object of the merged schedule.
-/// @param dayCount - `DayCount` wire string of the merged schedule.
-/// @returns The merged `CashFlowSchedule` handle.
-/// @throws If `schedules` is not an array (kind `invalid_type`), an argument does not match its wire type, or merged tracked principal does not reconcile with `notional` on each economic date (kind `validation`).
+/// @param schedules - Nonempty array of schedule handles, canonical JSON strings or wire objects.
+/// @returns A new untracked schedule in canonical order.
+/// @throws If inputs are empty, tracked, projected or have incompatible representations or metadata.
 #[wasm_bindgen(js_name = mergeCashflowSchedules)]
 pub fn merge_cashflow_schedules(
     #[wasm_bindgen(unchecked_param_type = "readonly (CashFlowSchedule | JsonInput)[]")]
     schedules: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.Notional")] notional: JsValue,
-    #[wasm_bindgen(js_name = "dayCount", unchecked_param_type = "generated.core.DayCount")]
-    day_count: JsValue,
 ) -> Result<JsCashFlowSchedule, JsValue> {
-    Ok(JsCashFlowSchedule::from_inner(
-        rust_merge_cashflow_schedules(
-            schedules_arg(&schedules, "schedules")?,
-            js_wire::<Notional>(&notional, "notional")?,
-            js_wire::<DayCount>(&day_count, "dayCount")?,
-        )
-        .map_err(to_js_err)?,
-    ))
+    rust_merge_cashflow_schedules(schedules_arg(&schedules, "schedules")?)
+        .map(JsCashFlowSchedule::from_inner)
+        .map_err(to_js_err)
 }

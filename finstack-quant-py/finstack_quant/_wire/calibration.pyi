@@ -86,6 +86,7 @@ from finstack_quant._wire._common import (
     PiecewiseConstantCurve as PiecewiseConstantCurve,
     PiecewiseLinearAdjustment as PiecewiseLinearAdjustment,
     PriceCurveKind as PriceCurveKind,
+    ProjectedFixing as ProjectedFixing,
     RateCalibrationCurveRole as RateCalibrationCurveRole,
     RateCalibrationExecution as RateCalibrationExecution,
     RateCalibrationMethod as RateCalibrationMethod,
@@ -867,6 +868,10 @@ class MarketDatumFixingSeries(TypedDict):
     Interpolation method
     """
     kind: Literal["fixing_series"]
+    model_fixings: NotRequired[list[ProjectedFixing]]
+    """
+    Hypothetical observations are disjoint from published observations.
+    """
     observations: list[tuple[DateWire, float] | list[DateWire | float]]
     """
     Observations as (date, value) pairs
@@ -4984,6 +4989,7 @@ __all__ = [
     "Pillar",
     "PriceCurveKind",
     "PriorMarketObject",
+    "ProjectedFixing",
     "QuoteId",
     "QuoteQuality",
     "RateBounds",

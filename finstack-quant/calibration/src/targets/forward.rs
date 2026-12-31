@@ -191,9 +191,11 @@ impl ForwardCurveTarget {
             let mut rates = Vec::new();
             for pq in quotes {
                 let id = pq.quote.id();
-                let invalid_type = || finstack_quant_core::Error::Validation(format!(
-                    "Forward benchmark {id} has an inconsistent prepared instrument"
-                ));
+                let invalid_type = || {
+                    finstack_quant_core::Error::Validation(format!(
+                        "Forward benchmark {id} has an inconsistent prepared instrument"
+                    ))
+                };
                 let mut record = |date, rate| rates.push((id.as_str(), date, rate));
                 match pq.quote.as_ref() {
                     RateQuote::Deposit { .. } => {
@@ -201,40 +203,45 @@ impl ForwardCurveTarget {
                         record(date, rate);
                     }
                     RateQuote::Fra { .. } => {
-                        let fra = pq.instrument.as_any().downcast_ref::<ForwardRateAgreement>().ok_or_else(invalid_type)?;
+                        let fra = pq
+                            .instrument
+                            .as_any()
+                            .downcast_ref::<ForwardRateAgreement>()
+                            .ok_or_else(invalid_type)?;
                         let fixing = fra.resolved_fixing_date()?;
                         if fixing >= as_of && fra.start_date > as_of {
-                            let accrual = fra.day_count.year_fraction(fra.start_date, fra.maturity, DayCountContext::default())?;
-                            record(fixing, curve.rate_between_dates(fra.start_date, fra.maturity, accrual)?);
+                            let accrual = fra.day_count.year_fraction(
+                                fra.start_date,
+                                fra.maturity,
+                                DayCountContext::default(),
+                            )?;
+                            record(
+                                fixing,
+                                curve.rate_between_dates(fra.start_date, fra.maturity, accrual)?,
+                            );
                         }
                     }
                     RateQuote::Futures { .. } => {
-                        let future = pq.instrument.as_any().downcast_ref::<InterestRateFuture>().ok_or_else(invalid_type)?;
+                        let future = pq
+                            .instrument
+                            .as_any()
+                            .downcast_ref::<InterestRateFuture>()
+                            .ok_or_else(invalid_type)?;
                         for (date, rate) in future.projected_index_rates(ctx, as_of)? {
                             record(date, rate);
                         }
                     }
                     RateQuote::Swap { .. } => {
-                        let swap = pq.instrument.as_any().downcast_ref::<InterestRateSwap>().ok_or_else(invalid_type)?;
+                        let swap = pq
+                            .instrument
+                            .as_any()
+                            .downcast_ref::<InterestRateSwap>()
+                            .ok_or_else(invalid_type)?;
                         let schedule = swap.raw_cashflow_schedule(ctx, as_of)?;
-                        use finstack_quant_cashflows::builder::FloatingLegCompounding;
-                        let uses_same_day_print = matches!(swap.float_leg.compounding,
-                            FloatingLegCompounding::Simple | FloatingLegCompounding::SimpleAverage);
+                        // The coupon owner has already excluded exact observations.
+                        // A lagged publication can leave an earlier value date projected.
                         for fixing in &schedule.get_meta().projected_fixings {
-                            if fixing.date < as_of {
-                                continue;
-                            }
-                            // Term-rate coupons use an available same-day publication.
-                            // Compounded OIS is valued before the overnight publication.
-                            if uses_same_day_print && fixing.date == as_of
-                                && ctx.get_series(&fixing.series_id)
-                                    .and_then(|series| series.get_value_exact(as_of)).is_ok() {
-                                continue;
-                            }
-                            let rate = fixing.value.ok_or_else(|| finstack_quant_core::Error::Validation(format!(
-                                "Forward benchmark {id} has an unavailable projected fixing on {}", fixing.date
-                            )))?;
-                            record(fixing.date, rate);
+                            record(fixing.date(), fixing.value());
                         }
                     }
                 }

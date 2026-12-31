@@ -32,7 +32,8 @@ def _market() -> MarketContext:
 
 def _overnight(start: str, end: str) -> CashflowScheduleBuildSpec:
     return {
-        "notional": {"initial": {"amount": "1000000", "currency": "USD"}, "amort": "none"},
+        "notional": {"initial": {"amount": "1000000", "currency": "USD"}, "amort": "none", "opening_date": start},
+        "principal_exchange": "initial_and_final",
         "issue_date": start,
         "maturity": end,
         "coupon_program": [
@@ -40,18 +41,23 @@ def _overnight(start: str, end: str) -> CashflowScheduleBuildSpec:
                 "kind": "floating",
                 "spec": {
                     "coupon_type": "cash",
-                    "frequency": {"count": 3, "unit": "months"},
-                    "day_count": "act_360",
-                    "business_day_convention": "unadjusted",
-                    "calendar_id": "weekends_only",
-                    "stub": "short_back",
-                    "end_of_month": False,
-                    "payment_lag_days": 0,
+                    "schedule": {
+                        "frequency": {"count": 3, "unit": "months"},
+                        "day_count": "act_360",
+                        "business_day_convention": "unadjusted",
+                        "calendar_id": "weekends_only",
+                        "stub": "short_back",
+                        "grid": "natural",
+                        "payment_lag_days": 0,
+                        "adjust_accrual_dates": False,
+                    },
                     "rate_spec": {
                         "index_id": "TEST-ON",
                         "forward_curve_id": "TEST-ON",
                         "spread_bp": "0",
-                        "reset_frequency": {"count": 3, "unit": "months"},
+                        "gearing": "1",
+                        "gearing_includes_spread": True,
+                        "overnight_index_constraints": "daily",
                         "reset_lag_days": 0,
                         "compounding": "simple_average",
                         "overnight_basis": "act_360",
@@ -95,20 +101,44 @@ def test_adjacent_overnight_factors_and_projection_limit(factor: float, rate: fl
         extrapolation="error",
     )
     market = MarketContext().insert(curve)
-    schedule = build_cashflow_schedule(_overnight(BASE, "2025-01-07"), market, BASE)
-    (coupon,) = [flow for flow in schedule.get_flows() if flow.kind == CFKind.FLOATING]
-    assert coupon.date.isoformat() == "2025-01-07"
-    assert coupon.rate == pytest.approx(rate, abs=3e-28)
+    # The curve projects the full ACT/360 deposit. Both shortest rates
+    # need 29 decimal places, outside the admission domain of CASHFLOWS-007 §8.
+    assert curve.rate_between_dates(BASE, "2025-01-07", 0.002777777777777778) == pytest.approx(rate, abs=3e-28)
+    with pytest.raises(ValueError, match="overnight input must be finite and representable as Decimal"):
+        build_cashflow_schedule(_overnight(BASE, "2025-01-07"), market, BASE)
     with pytest.raises(ValueError, match="exceeds maximum knot"):
         build_cashflow_schedule(_overnight("2025-01-07", "2025-01-08"), market, BASE)
+
+
+# Decimal(120) on the exact binary64 factors, one ACT/360 day. These small
+# discounts and premiums have an admissible growth and quote. Four binary64
+# ulps cover division and annualization at this rate magnitude.
+@pytest.mark.parametrize(
+    ("factor", "rate"), [(0.999999999999, 3.5999203618111624e-10), (1.000000000001, -3.600320042092827e-10)]
+)
+def test_near_par_overnight_factors_reach_the_coupon(factor: float, rate: float) -> None:
+    curve = ForwardCurve(
+        "TEST-ON",
+        BASE,
+        [(0.0, 1.0), (0.0027397260273972603, factor)],
+        day_count="act_365f",
+        interp="linear",
+        extrapolation="error",
+    )
+    schedule = build_cashflow_schedule(_overnight(BASE, "2025-01-07"), MarketContext().insert(curve), BASE)
+    (coupon,) = [flow for flow in schedule.get_flows() if flow.kind == CFKind.FLOATING]
+    assert coupon.date.isoformat() == "2025-01-07"
+    assert coupon.rate == pytest.approx(rate, abs=2.1e-25)
 
 
 def _level_payment(rate: str, periods: int) -> CashflowScheduleBuildSpec:
     return {
         "notional": {
+            "opening_date": "2025-01-15",
             "initial": {"amount": "1000000", "currency": "USD"},
             "amort": {"level_payment": {"amortization_periods": periods}},
         },
+        "principal_exchange": "initial_and_final",
         "issue_date": "2025-01-15",
         "maturity": "2025-04-15",
         "coupon_program": [
@@ -117,13 +147,16 @@ def _level_payment(rate: str, periods: int) -> CashflowScheduleBuildSpec:
                 "spec": {
                     "coupon_type": "cash",
                     "rate": rate,
-                    "frequency": {"count": 3, "unit": "months"},
-                    "day_count": "act_360",
-                    "business_day_convention": "unadjusted",
-                    "calendar_id": "weekends_only",
-                    "stub": "short_back",
-                    "end_of_month": False,
-                    "payment_lag_days": 0,
+                    "schedule": {
+                        "frequency": {"count": 3, "unit": "months"},
+                        "day_count": "act_360",
+                        "business_day_convention": "unadjusted",
+                        "calendar_id": "weekends_only",
+                        "stub": "short_back",
+                        "grid": "natural",
+                        "payment_lag_days": 0,
+                        "adjust_accrual_dates": False,
+                    },
                 },
             }
         ],
@@ -157,7 +190,7 @@ def test_level_payment_rejects_zero_periods() -> None:
         build_cashflow_schedule(_level_payment("0.05", 0))
 
 
-def _loan_measures(face: str, coupon: float, fee: str) -> dict[str, float]:
+def _loan_measures(face: str, coupon: str, fee: str) -> dict[str, float]:
     loan = json.loads((EXAMPLES / "term_loan.json").read_text())
     loan["instrument"]["spec"].update({
         "issue_date": "2024-01-01",
@@ -184,7 +217,7 @@ def _loan_measures(face: str, coupon: float, fee: str) -> dict[str, float]:
 def test_effective_interest_uses_net_funding_and_dated_carrying_amounts() -> None:
     # Offline Decimal(120) bisection on USD 980k funded, coupons for 182 and
     # 184 ACT/365F days. USD tolerances propagate the 1e-12 log-root budget.
-    measures = _loan_measures("1000000", 0.04, "20000")
+    measures = _loan_measures("1000000", "0.04", "20000")
     assert measures["oid_eir_rate"] == pytest.approx(0.061786388820620215, abs=1e-12)
     assert measures["oid_eir_amortization"] == pytest.approx(20000.0, abs=1e-6)
     assert measures["oid_eir_amortization::2024-07-01"] == pytest.approx(9793.456312223128, abs=1e-6)
@@ -196,7 +229,7 @@ def test_effective_interest_uses_net_funding_and_dated_carrying_amounts() -> Non
 def test_tiny_discount_keeps_both_interest_income_rows() -> None:
     # A zero coupon isolates interest income. Net funding is one binary64
     # step below USD 2^20. Decimal(120) powers use the 182/366 and 184/366 spans.
-    measures = _loan_measures("1048576", 0.0, "0.00000000011641532182693481")
+    measures = _loan_measures("1048576", "0", "0.00000000011641532182693481")
     assert measures["oid_eir_rate"] == pytest.approx(1.1071896283830114e-16, abs=4e-31)
     assert measures["oid_eir_amortization"] == pytest.approx(1.1641532182693481e-10, abs=4e-25)
     assert measures["oid_eir_amortization::2024-07-01"] == pytest.approx(5.788958626366704e-11, abs=2e-25)
@@ -239,7 +272,7 @@ def test_mortgage_first_scheduled_principal(wac: float, principal: float) -> Non
 # Decimal(120) survival roots from exact binary64 probabilities, no round trips.
 @pytest.mark.parametrize(("annual", "monthly"), [(0.06, 0.005143012831822946), (1.2e-19, 1.0000000000000001e-20)])
 def test_monthly_default_and_prepayment_rates(annual: float, monthly: float) -> None:
-    assert DefaultModelSpec.constant_cdr(annual).mdr(1) == pytest.approx(monthly, rel=2e-15, abs=0.0)
+    assert DefaultModelSpec.constant_cdr(annual).mdr(1, None) == pytest.approx(monthly, rel=2e-15, abs=0.0)
     assert PrepaymentModelSpec.constant_cpr(annual).smm(1) == pytest.approx(monthly, rel=2e-15, abs=0.0)
 
 

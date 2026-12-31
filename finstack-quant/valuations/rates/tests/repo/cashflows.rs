@@ -34,7 +34,8 @@ fn export_reconciles_funding_and_repayment_at_adjusted_settlement_dates() {
     ];
     // USD row PVs and totals computed offline with the linear DF curve
     // (ACT/365F, DF 0.9875 at 0.25y), rebased at each valuation date.
-    // None denotes an absent exchange. At maturity settled rows have zero PV.
+    // None denotes an exchange outside the inclusive settlement view.
+    // The complete export still reports its original cash, with no native PV.
     let cases = [
         (
             date(2025, 1, 11),
@@ -69,21 +70,25 @@ fn export_reconciles_funding_and_repayment_at_adjusted_settlement_dates() {
     for (as_of, expected_rows, expected_total) in cases {
         let export = instrument_cashflows(&repo, &market, &as_of.to_string(), "discounting")
             .expect("repo cashflow export must reconcile");
+        let settlements = repo.get_settlements(&market, as_of, as_of, true).unwrap();
+        assert_eq!(export.flows.len(), 3);
         for ((date, kind, cash), expected) in exchanges.into_iter().zip(expected_rows) {
             let row = export
                 .flows
                 .iter()
-                .find(|row| row.date == date && row.kind == kind);
-            let Some(expected) = expected else {
-                assert!(row.is_none());
-                continue;
-            };
-            let row = row.expect("contractual exchange");
+                .find(|row| row.date == date && row.kind == kind)
+                .expect("contractual exchange");
             assert_eq!(row.amount, cash);
-            if as_of == maturity {
+            assert_eq!(
+                settlements
+                    .iter()
+                    .any(|(payment, amount)| *payment == date && amount.amount() == cash),
+                expected.is_some()
+            );
+            if expected.is_none() || as_of == maturity {
                 assert_eq!(row.native_pv, None);
                 assert_eq!(row.pv, 0.0);
-            } else {
+            } else if let Some(expected) = expected {
                 assert!((row.pv - expected).abs() < 1e-7);
                 assert!((row.native_pv.unwrap().amount() - expected).abs() < 1e-7);
             }
@@ -164,7 +169,9 @@ fn test_cashflow_schedule_structure() {
     )
     .expect("Repo construction should succeed");
 
-    let cashflows = repo.dated_cashflows(&context, date(2025, 1, 10)).unwrap();
+    let cashflows = repo
+        .get_settlements(&context, date(2025, 1, 10), date(2025, 1, 10), true)
+        .unwrap();
 
     // Initial principal, maturity interest, and maturity principal.
     assert_eq!(cashflows.len(), 3);
@@ -213,7 +220,9 @@ fn test_initial_cashflow_negative() {
     )
     .expect("Repo construction should succeed");
 
-    let cashflows = repo.dated_cashflows(&context, date(2025, 1, 10)).unwrap();
+    let cashflows = repo
+        .get_settlements(&context, date(2025, 1, 10), date(2025, 1, 10), true)
+        .unwrap();
 
     let (start_date, cash_outflow) = &cashflows[0];
 
@@ -242,7 +251,9 @@ fn test_final_cashflow_includes_interest() {
     )
     .expect("Repo construction should succeed");
 
-    let cashflows = repo.dated_cashflows(&context, date(2025, 1, 10)).unwrap();
+    let cashflows = repo
+        .get_settlements(&context, date(2025, 1, 10), date(2025, 1, 10), true)
+        .unwrap();
 
     // 90 ACT/360 days at 5% on USD 1m.
     assert_eq!(cashflows[1].0, date(2025, 4, 15));
@@ -280,7 +291,9 @@ fn test_cashflow_dates_match_repo_dates() {
     // Get the expected adjusted dates
     let (adj_start, adj_maturity) = repo.adjusted_dates().unwrap();
 
-    let cashflows = repo.dated_cashflows(&context, date(2025, 1, 10)).unwrap();
+    let cashflows = repo
+        .get_settlements(&context, date(2025, 1, 10), date(2025, 1, 10), true)
+        .unwrap();
 
     assert_eq!(
         cashflows[0].0, adj_start,
@@ -309,7 +322,9 @@ fn test_cashflow_principal_and_interest() {
     )
     .expect("Repo construction should succeed");
 
-    let cashflows = repo.dated_cashflows(&context, date(2025, 1, 10)).unwrap();
+    let cashflows = repo
+        .get_settlements(&context, date(2025, 1, 10), date(2025, 1, 10), true)
+        .unwrap();
 
     // 90 ACT/360 days at 5% on USD 1m.
     assert_eq!(cashflows.len(), 3);
@@ -363,7 +378,7 @@ fn test_dated_flows_exclude_settled_start_leg_mid_life() {
     .expect("Repo construction should succeed");
 
     let cashflows = repo
-        .dated_cashflows(&context, date(2025, 2, 1))
+        .get_settlements(&context, date(2025, 2, 1), date(2025, 2, 1), true)
         .expect("mid-life dated flows should build");
 
     assert_eq!(cashflows.len(), 2);
@@ -388,7 +403,9 @@ fn test_zero_rate_cashflows() {
     )
     .expect("Repo construction should succeed");
 
-    let cashflows = repo.dated_cashflows(&context, date(2025, 1, 10)).unwrap();
+    let cashflows = repo
+        .get_settlements(&context, date(2025, 1, 10), date(2025, 1, 10), true)
+        .unwrap();
 
     // Final cashflow should equal principal (no interest)
     assert_eq!(cashflows[1].1.amount(), 0.0);
@@ -411,7 +428,9 @@ fn test_overnight_repo_cashflows() {
     )
     .unwrap();
 
-    let cashflows = repo.dated_cashflows(&context, date(2025, 1, 14)).unwrap();
+    let cashflows = repo
+        .get_settlements(&context, date(2025, 1, 14), date(2025, 1, 14), true)
+        .unwrap();
 
     assert_eq!(cashflows.len(), 3);
     assert_eq!(cashflows[0].0, date(2025, 1, 15));
@@ -445,7 +464,9 @@ fn test_cashflows_currency_consistency() {
         .build()
         .expect("explicit repo terms");
 
-    let cashflows = repo.dated_cashflows(&context, date(2025, 1, 10)).unwrap();
+    let cashflows = repo
+        .get_settlements(&context, date(2025, 1, 10), date(2025, 1, 10), true)
+        .unwrap();
 
     // All cashflows should be in EUR
     assert_eq!(cashflows[0].1.currency(), Currency::EUR);
@@ -469,7 +490,9 @@ fn test_large_notional_cashflows() {
     )
     .expect("Repo construction should succeed");
 
-    let cashflows = repo.dated_cashflows(&context, date(2025, 1, 10)).unwrap();
+    let cashflows = repo
+        .get_settlements(&context, date(2025, 1, 10), date(2025, 1, 10), true)
+        .unwrap();
 
     assert_eq!(cashflows[0].1.amount(), -100_000_000.0);
     assert_eq!(cashflows[2].1.amount(), 100_000_000.0);

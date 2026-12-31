@@ -219,7 +219,9 @@ fn compile_floating_bond_view(
     {
         return Ok(None);
     }
-    let forward_curve_id = &float_spec.rate_spec.forward_curve_id;
+    let Some(forward_curve_id) = &float_spec.rate_spec.forward_curve_id else {
+        return Ok(None);
+    };
     let Ok(fwd) = market.get_forward(forward_curve_id.as_str()) else {
         return Ok(None);
     };
@@ -522,7 +524,7 @@ impl BondRateView {
 
         let mut base_pv: Option<f64> = None;
         let floating = if let Some(spec) = bond.cashflow_spec.floating_rate_spec() {
-            let projection = &spec.forward_curve_id;
+            let projection = spec.get_forward_curve_id()?;
             let source = market
                 .get_overnight_projection_source(projection)
                 .unwrap_or(projection)
@@ -1365,7 +1367,8 @@ mod dispatch_tests {
             .cashflow_spec
             .floating_rate_spec()
             .expect("floating spec")
-            .forward_curve_id
+            .get_forward_curve_id()
+            .expect("projection source")
             .clone();
         let fwd = finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
             fwd_id,

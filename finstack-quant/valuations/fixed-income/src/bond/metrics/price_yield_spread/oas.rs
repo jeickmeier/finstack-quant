@@ -458,7 +458,14 @@ mod tests {
                 0.04,
                 DayCount::Act365F,
             )?)?
-            .insert(forward)?;
+            .insert(forward)?
+            .insert_series(ScalarTimeSeries::new(
+                "FIXING:USD-SOFR-3M",
+                vec![],
+                None,
+                SeriesInterpolation::Step,
+                SeriesExtrapolation::Error,
+            )?);
         let with_quote = |rate| -> finstack_quant_core::Result<MarketContext> {
             Ok(market.clone().insert_series(ScalarTimeSeries::new(
                 "FIXING:USD-SOFR-3M",

@@ -109,7 +109,9 @@ fn term_loan(maturity: Date) -> TermLoan {
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .issue_date(base)
         .maturity(maturity)
-        .rate(RateSpec::Fixed { rate: 0.05 })
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .frequency(Tenor::semi_annual())
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .day_count(DayCount::Act360)
@@ -139,7 +141,7 @@ fn revolving_credit_floating(maturity: Date) -> RevolvingCredit {
         .rate(RateSpec::Floating(
             finstack_quant_cashflows::builder::FloatingRateSpec {
                 index_id: "USD-SOFR-3M".into(),
-                forward_curve_id: "USD-SOFR-3M".into(),
+                forward_curve_id: Some("USD-SOFR-3M".into()),
                 spread_bp: Decimal::try_from(100.0).unwrap(),
                 gearing: Decimal::try_from(1.0).unwrap(),
                 gearing_includes_spread: true,
@@ -147,12 +149,10 @@ fn revolving_credit_floating(maturity: Date) -> RevolvingCredit {
                 all_in_floor_bp: None,
                 all_in_cap_bp: None,
                 index_cap_bp: None,
-                overnight_index_constraints: Default::default(),
-                reset_frequency: Tenor::quarterly(),
-                index_tenor: None,
+                overnight_index_constraints: None,
                 reset_lag_days: 2,
                 fixing_calendar_id: None,
-                compounding: None,
+                compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
                 overnight_basis: None,
                 index_day_count: None,
             },
@@ -338,7 +338,7 @@ fn bench_term_loan_discount_margin(c: &mut Criterion) {
         let mut loan = term_loan(Date::from_calendar_date(2030, Month::January, 1).unwrap());
         loan.rate = RateSpec::Floating(finstack_quant_cashflows::builder::FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: "USD-SOFR-3M".into(),
+            forward_curve_id: Some("USD-SOFR-3M".into()),
             spread_bp: Decimal::from(350),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -346,12 +346,10 @@ fn bench_term_loan_discount_margin(c: &mut Criterion) {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         });
@@ -863,17 +861,19 @@ fn bench_fi_trs_pv(c: &mut Criterion) {
             trs.schedule = TrsScheduleSpec::from_params(
                 as_of,
                 maturity,
-                finstack_quant_cashflows::builder::ScheduleParams {
-                    frequency: Tenor::quarterly(),
-                    day_count: DayCount::Act360,
-                    business_day_convention: BusinessDayConvention::Following,
-                    calendar_id: "weekends_only".into(),
-                    stub: StubKind::None,
-                    end_of_month: false,
-                    payment_lag_days: 0,
-                    adjust_accrual_dates: false,
-                    roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-                },
+                finstack_quant_cashflows::builder::ScheduleParams::new(
+                    finstack_quant_cashflows::builder::ScheduleParamsInput {
+                        frequency: Tenor::quarterly(),
+                        day_count: DayCount::Act360,
+                        business_day_convention: BusinessDayConvention::Following,
+                        calendar_id: Some("weekends_only".into()),
+                        stub: StubKind::None,
+                        grid: finstack_quant_core::dates::GridMode::Natural,
+                        payment_lag_days: 0,
+                        adjust_accrual_dates: false,
+                    },
+                )
+                .expect("valid schedule conventions"),
             );
 
             support::bench(

@@ -2,8 +2,7 @@
 
 use finstack_quant_cashflows::aggregation::calendar_year_ladder_table;
 use finstack_quant_cashflows::builder::{
-    CashFlowMeta, CashFlowRow, CashFlowSchedule, CouponType, FixedCouponSpec, Notional, RollRule,
-    ScheduleParams,
+    CashFlowMeta, CashFlowRow, CashFlowSchedule, CouponType, FixedCouponSpec, ScheduleParams,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlow};
 use finstack_quant_core::currency::Currency;
@@ -37,23 +36,30 @@ fn fixed_bond_schedule() -> CashFlowSchedule {
         .principal(
             Money::new(1_000_000.0, Currency::USD).expect("money"),
             date(2025, Month::January, 15),
+            date(2025, Month::January, 15),
             date(2026, Month::January, 15),
         )
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.05),
-            schedule: ScheduleParams {
+            schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::semi_annual(),
                 day_count: DayCount::Thirty360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::ShortFront,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: RollRule::None,
-            },
-        });
+            })
+            .expect("valid schedule conventions"),
+        })
+        .expect("valid fixed cf");
     builder.build(None, None).expect("schedule")
 }
 
@@ -182,7 +188,7 @@ fn to_table_with_outstanding_appends_replayed_balances() {
     let table = schedule.to_table(true).expect("table");
 
     let mut expected_names = BASE_COLUMNS.to_vec();
-    expected_names.push("outstanding");
+    expected_names.push("closing_outstanding");
     assert_eq!(column_names(&table), expected_names);
     assert_eq!(table.get_row_count(), flows.len());
 
@@ -193,7 +199,7 @@ fn to_table_with_outstanding_appends_replayed_balances() {
         .iter()
         .map(Money::amount)
         .collect();
-    let outstanding = floats(&table, "outstanding");
+    let outstanding = floats(&table, "closing_outstanding");
     assert_eq!(outstanding, &[1_000_000.0, 1_000_000.0, 0.0, 0.0]);
     assert_eq!(outstanding, expected);
     let mid_year = flows
@@ -213,12 +219,8 @@ fn to_table_with_outstanding_rejects_untracked_collections() {
         .collect();
     let untracked = CashFlowSchedule::from_rows(
         &coupon_rows,
-        Notional::par(0.0, Currency::USD).expect("notional"),
-        DayCount::Thirty360,
-        CashFlowMeta {
-            untracked_principal: true,
-            ..CashFlowMeta::default()
-        },
+        None,
+        CashFlowMeta::new(finstack_quant_cashflows::builder::CashflowRepresentation::Contractual),
     )
     .expect("untracked schedule");
 
@@ -237,8 +239,7 @@ fn from_rows_round_trips_schedule_flows_in_canonical_order() {
 
     let rebuilt = CashFlowSchedule::from_rows(
         &rows,
-        schedule.get_notional().clone(),
-        schedule.get_day_count(),
+        schedule.get_opening().copied(),
         schedule.get_meta().clone(),
     )
     .expect("rebuilt");
@@ -268,9 +269,14 @@ fn settlement_provenance_survives_the_table_round_trip() {
     .expect("settlement row");
     let schedule = CashFlowSchedule::from_flows(
         vec![settlement],
-        Notional::par(0.0, Currency::USD).expect("notional"),
-        DayCount::Act360,
-        CashFlowMeta::default(),
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: time::macros::date!(2025 - 01 - 01),
+            balance: finstack_quant_core::money::Money::new(0.0, Currency::USD).expect("notional"),
+            through_date: time::macros::date!(2025 - 12 - 31),
+        }),
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+        ),
     )
     .expect("schedule");
     let table = schedule.to_table(false).expect("table");
@@ -282,8 +288,7 @@ fn settlement_provenance_survives_the_table_round_trip() {
     );
     let rebuilt = CashFlowSchedule::from_rows(
         &rows_from(&schedule),
-        schedule.get_notional().clone(),
-        schedule.get_day_count(),
+        schedule.get_opening().copied(),
         schedule.get_meta().clone(),
     )
     .expect("rebuilt");
@@ -302,8 +307,7 @@ fn from_rows_rejects_invalid_row() {
 
     let result = CashFlowSchedule::from_rows(
         &rows,
-        schedule.get_notional().clone(),
-        schedule.get_day_count(),
+        schedule.get_opening().copied(),
         schedule.get_meta().clone(),
     );
     assert!(result.is_err());
@@ -325,8 +329,11 @@ fn calendar_year_ladder_table_buckets_flows_by_year() {
     // 2026 carries the final coupon and the redemption.
     assert_eq!(years, &[2025, 2026]);
     assert_eq!(
-        floats(&table, "principal_cash"),
-        &[-1_000_000.0, 1_000_000.0]
+        table.column("principal_cash").expect("principal").data,
+        TableColumnData::String(vec!["-1000000".into(), "1000000".into()])
     );
-    assert_eq!(floats(&table, "other_cash"), &[25_000.0, 25_000.0]);
+    assert_eq!(
+        table.column("other_cash").expect("other").data,
+        TableColumnData::String(vec!["25000".into(), "25000".into()])
+    );
 }

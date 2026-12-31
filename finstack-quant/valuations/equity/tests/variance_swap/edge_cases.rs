@@ -528,7 +528,10 @@ fn contingent_cash_is_unavailable_even_with_a_forecast() {
     let ctx = add_series(base_context(), &[(swap.start_date, 5000.)]);
     assert!(swap.value(&ctx, swap.start_date).is_ok());
     assert!(swap.cashflow_schedule(&ctx, swap.start_date).is_err());
-    assert!(swap.dated_cashflows(&ctx, swap.start_date).is_err());
+    assert!(
+        swap.get_settlements(&ctx, swap.start_date, swap.start_date, true)
+            .is_err()
+    );
 }
 
 #[test]
@@ -540,7 +543,7 @@ fn fixed_cash_preserves_currency_side_and_observation_authority() {
     swap.settlement_date = date(2025, 4, 3);
     let ctx = add_series(MarketContext::new(), &price_series(DAILY_DATES, CLOSE_UP_3));
     let schedule = swap.cashflow_schedule(&ctx, swap.maturity).unwrap();
-    assert_eq!(schedule.get_notional().initial.currency(), Currency::EUR);
+    assert!(schedule.get_opening().is_none());
     assert_eq!(schedule.get_flows().len(), 1);
     let flow = &schedule.get_flows()[0];
     assert_eq!(
@@ -551,7 +554,9 @@ fn fixed_cash_preserves_currency_side_and_observation_authority() {
     assert_eq!(provenance.id, swap.id.as_str());
     assert_eq!(provenance.cutoff, swap.maturity);
     assert_eq!(provenance.authority, swap.publication.authority());
-    let flows = swap.dated_cashflows(&ctx, swap.maturity).unwrap();
+    let flows = swap
+        .get_settlements(&ctx, swap.maturity, swap.maturity, true)
+        .unwrap();
     assert_eq!(flows.len(), 1);
     assert_eq!(flows[0].0, date(2025, 4, 3));
     assert_eq!(flows[0].1.currency(), Currency::EUR);
@@ -577,7 +582,7 @@ fn residual_cash_and_discharge_need_evidence_in_the_settlement_currency() {
     assert!(swap.value(&market, date(2025, 4, 4)).is_err());
     assert!(swap.value(&MarketContext::new(), terms).is_err());
     assert_eq!(
-        swap.dated_cashflows(&market, terms).unwrap(),
+        swap.get_settlements(&market, terms, terms, true).unwrap(),
         [(terms, Money::from((-1500_i64, Currency::EUR)))]
     );
     swap.payment = VariancePayment::Discharged { date: terms };
@@ -587,7 +592,7 @@ fn residual_cash_and_discharge_need_evidence_in_the_settlement_currency() {
         cleared.get_meta().representation,
         CashflowRepresentation::NoResidual
     );
-    assert_eq!(cleared.get_notional().initial.currency(), Currency::EUR);
+    assert!(cleared.get_opening().is_none());
     assert_eq!(
         swap.value(&market, terms).unwrap(),
         Money::zero(Currency::EUR)

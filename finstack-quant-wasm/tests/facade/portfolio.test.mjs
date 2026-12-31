@@ -1626,7 +1626,9 @@ test('portfolio.aggregateFullCashflows returns a structured ladder', () => {
   const ladder = assertStructured(
     portfolio.aggregateFullCashflows(
       portfolio.Portfolio.fromSpec(EMPTY_SPEC),
-      portfolioCore.MarketContext.fromJson(EMPTY_MARKET)
+      portfolioCore.MarketContext.fromJson(EMPTY_MARKET),
+      '2024-01-15',
+      true
     ),
     'aggregateFullCashflows result'
   );
@@ -1635,7 +1637,12 @@ test('portfolio.aggregateFullCashflows returns a structured ladder', () => {
 
   const handle = portfolio.Portfolio.fromSpec(EMPTY_SPEC);
   const built = assertStructured(
-    portfolio.aggregateFullCashflows(handle, portfolioCore.MarketContext.fromJson(EMPTY_MARKET)),
+    portfolio.aggregateFullCashflows(
+      handle,
+      portfolioCore.MarketContext.fromJson(EMPTY_MARKET),
+      '2024-01-15',
+      true
+    ),
     'aggregateFullCashflows result'
   );
   assert.deepEqual(built, ladder);

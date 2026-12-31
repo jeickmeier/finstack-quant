@@ -2,13 +2,21 @@
 
 Examples:
 --------
+>>> import finstack_quant.cashflows.builder as cfb
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant.cashflows.builder import CashFlowSchedule
 >>> from finstack_quant.core.dates import build_periods
 >>> from finstack_quant.core.money import Money
->>> schedule = CashFlowSchedule.builder().principal(Money(500, "USD"), "2025-01-15", "2025-10-15").build()
+>>> schedule = (
+...     CashFlowSchedule
+...     .builder()
+...     .principal(Money(500, "USD"), "2025-01-15", "2025-01-15", "2025-10-15")
+...     .principal_exchange(cfb.PrincipalExchange.INITIAL_AND_FINAL)
+...     .amortization(cfb.AmortizationSpec.NONE)
+...     .build()
+... )
 >>> left, right = Figure().subplots(1, 2)
->>> _ = schedule.plot.buckets(build_periods("2025Q1..Q4").periods, ax=left)
+>>> _ = schedule.plot.buckets(build_periods("2025Q1..Q4"), ax=left)
 >>> _ = schedule.plot.outstanding_balance(ax=right)
 """
 
@@ -35,12 +43,13 @@ from ._style import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
 
     from matplotlib.axes import Axes
 
+    from finstack_quant.cashflows.aggregation import PeriodAggregation
     from finstack_quant.cashflows.builder import CashFlowSchedule
-    from finstack_quant.core.dates import Period
+    from finstack_quant.core.dates import PeriodPlan
     from finstack_quant.core.money import Money
     from finstack_quant.valuations.instruments import InstrumentCashflowEnvelope
 
@@ -106,7 +115,7 @@ class InstrumentCashflowEnvelopePlots(_ObjectPlots):
 
     def buckets(
         self,
-        periods: Sequence[Period],
+        periods: PeriodPlan,
         *,
         currency: str | None = None,
         kinds: Sequence[str] | None = None,
@@ -116,13 +125,13 @@ class InstrumentCashflowEnvelopePlots(_ObjectPlots):
         """Compare gross receipts and payments with net cash over a reporting calendar.
 
         Undiscounted amounts include all settlements in the selected periods, even
-        before the valuation date. PIK, write-downs and noncash principal markers
-        are excluded.
+        before the valuation date. Zero cash settlements remain visible.
+        PIK and write-downs are excluded.
 
         Parameters
         ----------
-        periods : sequence of Period
-            Sorted, disjoint periods with unique IDs, for example from build_periods.
+        periods : PeriodPlan
+            A contiguous Gregorian or fiscal plan, for example from build_periods.
             Include each start and exclude each end. Empty periods remain blank.
         currency : str or None
             Exact ISO currency to display. Required when several are present.
@@ -145,6 +154,8 @@ class InstrumentCashflowEnvelopePlots(_ObjectPlots):
 
         Raises:
         ------
+        TypeError
+            If periods is not a PeriodPlan.
         ValueError
             If periods or amounts are invalid, a currency or kind is unavailable
             or ambiguous, no data matches, or a PV request selects kinds.
@@ -160,7 +171,7 @@ class InstrumentCashflowEnvelopePlots(_ObjectPlots):
         >>> bond = Bond.example()
         >>> curve = DiscountCurve.flat(bond.discount_curve_id, bond.issue_date, 0.04, "act_365f")
         >>> flows = instrument_cashflows(bond, MarketContext().insert(curve), bond.issue_date, "discounting")
-        >>> periods = build_periods("2025Q1..Q4").periods
+        >>> periods = build_periods("2025Q1..Q4")
         >>> flows.plot.buckets(periods, pv=True, ax=Figure().subplots()).get_ylabel()
         'PV (USD)'
         """
@@ -173,11 +184,10 @@ class InstrumentCashflowEnvelopePlots(_ObjectPlots):
     def outstanding_balance(self, *, ax: Axes | None = None) -> Axes:
         """Trace outstanding principal on the economic balance dates.
 
-        Each principal event shows its closing balance on its economic date, which
-        may differ from its adjusted payment date. Same-day movements retain their
-        order. A balance already outstanding before the first principal event, such
-        as a revolver's opening drawn amount, starts the line at the earliest
-        accrual start with that event's recorded beginning balance.
+        The date-level close includes every principal movement with the same
+        economic date, which may differ from the adjusted payment date. A
+        dated opening balance supplies the first point unless a closing
+        balance is already recorded on that date.
 
         Parameters
         ----------
@@ -209,17 +219,16 @@ class InstrumentCashflowEnvelopePlots(_ObjectPlots):
         'Balance date'
         """
         flows = self._obj.flows
-        principal = [r for r in flows if r.get("principal_date") and r.get("ending_balance") is not None]
-        balances = [(date.fromisoformat(r["principal_date"]), r["ending_balance"], r["currency"]) for r in principal]
-        balances.sort(key=lambda row: row[0])
-        # A balance outstanding before the first principal event is the beginning balance the
-        # envelope records on that event, effective from the earliest accrual start it carries.
-        starts = [r["accrual_start"] for r in flows if r.get("accrual_start") and r.get("beginning_balance")]
-        if balances and starts:
-            first = min(principal, key=lambda r: r["principal_date"])
-            opening = date.fromisoformat(min(starts))
-            if first.get("beginning_balance") and opening < balances[0][0]:
-                balances.insert(0, (opening, first["beginning_balance"], first["currency"]))
+        principal = {
+            (date.fromisoformat(r["principal_date"]), closing["currency"]): float(closing["amount"])
+            for r in flows
+            if r.get("principal_date") and (closing := r.get("closing_outstanding")) is not None
+        }
+        if (opening := self._obj.opening) is not None:
+            stock = opening["balance"]
+            key = (date.fromisoformat(opening["opening_date"]), stock["currency"])
+            principal.setdefault(key, float(stock["amount"]))
+        balances = [(day, value, currency) for (day, currency), value in sorted(principal.items())]
         return _balances(balances, ax)
 
     def coupon_rates(self, *, currency: str | None = None, on_reset: bool = False, ax: Axes | None = None) -> Axes:
@@ -637,10 +646,18 @@ class CashFlowSchedulePlots(_ObjectPlots):
 
     Examples:
     --------
+    >>> import finstack_quant.cashflows.builder as cfb
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.cashflows.builder import CashFlowSchedule
     >>> from finstack_quant.core.money import Money
-    >>> schedule = CashFlowSchedule.builder().principal(Money(1000, "USD"), "2025-01-01", "2026-01-01").build()
+    >>> schedule = (
+    ...     CashFlowSchedule
+    ...     .builder()
+    ...     .principal(Money(1000, "USD"), "2025-01-01", "2025-01-01", "2026-01-01")
+    ...     .principal_exchange(cfb.PrincipalExchange.INITIAL_AND_FINAL)
+    ...     .amortization(cfb.AmortizationSpec.NONE)
+    ...     .build()
+    ... )
     >>> schedule.plot(ax=Figure().subplots()).get_ylabel()
     'Cash (USD)'
     """
@@ -682,7 +699,7 @@ class CashFlowSchedulePlots(_ObjectPlots):
 
     def buckets(
         self,
-        periods: Sequence[Period],
+        periods: PeriodPlan,
         *,
         currency: str | None = None,
         kinds: Sequence[str] | None = None,
@@ -690,14 +707,14 @@ class CashFlowSchedulePlots(_ObjectPlots):
     ) -> Axes:
         """Compare gross receipts and payments with net cash over a reporting calendar.
 
-        Undiscounted amounts include all settlements in the selected periods. PIK,
-        write-downs and noncash principal markers are excluded. For present values,
+        Undiscounted amounts include zero settlements in the selected periods.
+        PIK and write-downs are excluded. For present values,
         price the instrument with ``instrument_cashflows`` and use its ``plot.buckets``.
 
         Parameters
         ----------
-        periods : sequence of Period
-            Sorted, disjoint periods with unique IDs, for example from build_periods.
+        periods : PeriodPlan
+            A contiguous Gregorian or fiscal plan, for example from build_periods.
             Include each start and exclude each end. Empty periods remain blank.
         currency : str or None
             Exact ISO currency to display. Required when several are present.
@@ -716,6 +733,8 @@ class CashFlowSchedulePlots(_ObjectPlots):
 
         Raises:
         ------
+        TypeError
+            If periods is not a PeriodPlan.
         ValueError
             If periods or amounts are invalid, a currency or kind is unavailable
             or ambiguous, or no data matches.
@@ -724,12 +743,20 @@ class CashFlowSchedulePlots(_ObjectPlots):
 
         Examples:
         --------
+        >>> import finstack_quant.cashflows.builder as cfb
         >>> from matplotlib.figure import Figure
         >>> from finstack_quant.cashflows.builder import CashFlowSchedule
         >>> from finstack_quant.core.dates import build_periods
         >>> from finstack_quant.core.money import Money
-        >>> schedule = CashFlowSchedule.builder().principal(Money(100, "USD"), "2025-01-01", "2025-10-01").build()
-        >>> periods = build_periods("2025Q1..Q4").periods
+        >>> schedule = (
+        ...     CashFlowSchedule
+        ...     .builder()
+        ...     .principal(Money(100, "USD"), "2025-01-01", "2025-01-01", "2025-10-01")
+        ...     .principal_exchange(cfb.PrincipalExchange.INITIAL_AND_FINAL)
+        ...     .amortization(cfb.AmortizationSpec.NONE)
+        ...     .build()
+        ... )
+        >>> periods = build_periods("2025Q1..Q4")
         >>> schedule.plot.buckets(periods, ax=Figure().subplots()).get_ylabel()
         'Cash (USD)'
         """
@@ -758,10 +785,18 @@ class CashFlowSchedulePlots(_ObjectPlots):
 
         Examples:
         --------
+        >>> import finstack_quant.cashflows.builder as cfb
         >>> from matplotlib.figure import Figure
         >>> from finstack_quant.cashflows.builder import CashFlowSchedule
         >>> from finstack_quant.core.money import Money
-        >>> schedule = CashFlowSchedule.builder().principal(Money(1000, "USD"), "2025-01-01", "2026-01-01").build()
+        >>> schedule = (
+        ...     CashFlowSchedule
+        ...     .builder()
+        ...     .principal(Money(1000, "USD"), "2025-01-01", "2025-01-01", "2026-01-01")
+        ...     .principal_exchange(cfb.PrincipalExchange.INITIAL_AND_FINAL)
+        ...     .amortization(cfb.AmortizationSpec.NONE)
+        ...     .build()
+        ... )
         >>> schedule.plot.outstanding_balance(ax=Figure().subplots()).get_ylabel()
         'Principal (USD)'
         """
@@ -800,19 +835,32 @@ class CashFlowSchedulePlots(_ObjectPlots):
 
         Examples:
         --------
+        >>> import finstack_quant.cashflows.builder as cfb
         >>> from decimal import Decimal
         >>> from matplotlib.figure import Figure
         >>> from finstack_quant.cashflows.builder import CashFlowSchedule, FixedCouponSpec, ScheduleParams
         >>> from finstack_quant.core.dates import Tenor
         >>> from finstack_quant.core.money import Money
         >>> params = ScheduleParams(
+        ...     stub="short_front",
+        ...     grid="natural",
+        ...     adjust_accrual_dates=False,
         ...     frequency=Tenor.parse("6M"),
         ...     day_count="30_360",
         ...     calendar_id="weekends_only",
         ...     business_day_convention="modified_following",
         ... )
-        >>> builder = CashFlowSchedule.builder().principal(Money(1000, "USD"), "2025-01-15", "2026-01-15")
-        >>> schedule = builder.fixed_cf(FixedCouponSpec(rate=Decimal("0.05"), schedule=params)).build()
+        >>> builder = (
+        ...     CashFlowSchedule
+        ...     .builder()
+        ...     .principal(Money(1000, "USD"), "2025-01-15", "2025-01-15", "2026-01-15")
+        ...     .principal_exchange(cfb.PrincipalExchange.INITIAL_AND_FINAL)
+        ...     .amortization(cfb.AmortizationSpec.NONE)
+        ... )
+        >>> from finstack_quant.cashflows.builder import CouponType
+        >>> schedule = builder.fixed_cf(
+        ...     FixedCouponSpec(rate=Decimal("0.05"), schedule=params, coupon_type=CouponType.CASH)
+        ... ).build()
         >>> schedule.plot.coupon_rates(ax=Figure().subplots()).lines[0].get_ydata().tolist()
         [0.05, 0.05]
         """
@@ -831,7 +879,7 @@ class CashFlowSchedulePlots(_ObjectPlots):
     def projected_fixings(
         self,
         *,
-        series_id: str | None = None,
+        index_id: str | None = None,
         rate: bool = False,
         ax: Axes | None = None,
     ) -> Axes:
@@ -841,8 +889,8 @@ class CashFlowSchedulePlots(_ObjectPlots):
 
         Parameters
         ----------
-        series_id : str or None
-            Exact series key, including the FIXING: prefix. Required when several
+        index_id : str or None
+            Exact contractual index identifier without the FIXING: prefix. Required when several
             indices or FX quote orientations are present.
         rate : bool
             False displays native quote units, including quote currency per base
@@ -853,7 +901,7 @@ class CashFlowSchedulePlots(_ObjectPlots):
         Returns:
         -------
         Axes
-            Raw observations in date order. Gaps mark unavailable projections.
+            Successful raw projections in observation date order.
 
         Raises:
         ------
@@ -868,54 +916,54 @@ class CashFlowSchedulePlots(_ObjectPlots):
         >>> from finstack_quant.cashflows.builder import CashFlowMeta, CashFlowSchedule, Notional
         >>> from finstack_quant.cashflows.fixings import ProjectedFixing
         >>> from finstack_quant.core.dates import DayCount
-        >>> fixing = ProjectedFixing("FIXING:USD-SOFR", "2025-01-03", 0.03)
-        >>> meta = CashFlowMeta(projected_fixings=[fixing])
-        >>> schedule = CashFlowSchedule.from_flows([], Notional.par(1000, "USD"), DayCount.ACT_360, meta)
+        >>> fixing = ProjectedFixing("USD-SOFR", "2025-01-03", 0.03, "2025-01-02", "USD-OIS")
+        >>> meta = CashFlowMeta(representation="projected", projected_fixings=[fixing])
+        >>> schedule = CashFlowSchedule.from_flows([], None, meta)
         >>> ax = schedule.plot.projected_fixings(rate=True, ax=Figure().subplots())
         >>> float(ax.lines[0].get_ydata()[0])
         0.03
         """
         observations = self._obj.get_meta().projected_fixings
-        keys = {f.series_id for f in observations}
-        if series_id is None and len(keys) == 1:
-            series_id = next(iter(keys))
-        if series_id is None or series_id not in keys:
+        keys = {f.index_id for f in observations}
+        if index_id is None and len(keys) == 1:
+            index_id = next(iter(keys))
+        if index_id is None or index_id not in keys:
             raise ValueError(f"Choose one fixing series from {sorted(keys)}.")
-        points = sorted((f for f in observations if f.series_id == series_id), key=lambda f: f.date)
-        if not any(f.value is not None for f in points):
-            raise ValueError(f"No projected values for {series_id}.")
+        points = sorted((f for f in observations if f.index_id == index_id), key=lambda f: f.date)
         ax = _axes(
             ax, title="Projected fixings", xlabel="Observation date", ylabel="Annual rate" if rate else "Raw quote"
         )
         ax.plot(
             [f.date for f in points],
-            [f.value if f.value is not None else nan for f in points],
+            [f.value for f in points],
             marker="o",
-            label=series_id,
+            label=index_id,
         )
         ax.margins(y=0.2)
         return _format_path(ax, percent=rate)
 
 
 def _envelope_settlements(envelope: InstrumentCashflowEnvelope) -> list[_Settlement]:
-    """Keep kind labels under the same settlement filter as ``CashFlowSchedule.dated_flows``."""
+    """Keep kind labels under the same settlement filter as ``CashFlowSchedule.get_settlements``."""
+    from decimal import Decimal
+
     from finstack_quant.core.cashflow import CFKind
     from finstack_quant.core.money import Money
 
     return [
-        (date.fromisoformat(r["date"]), r["kind"], Money(r["amount"], r["currency"]))
+        (
+            date.fromisoformat(r["date"]),
+            r["kind"],
+            Money.from_decimal(Decimal(r["native_amount"]["amount"]), r["currency"]),
+        )
         for r in envelope.flows
-        if CFKind.from_name(r["kind"]).is_cash_settlement() and (r["amount"] or not r.get("principal_delta"))
+        if CFKind.from_name(r["kind"]).is_cash_settlement()
     ]
 
 
 def _schedule_settlements(schedule: CashFlowSchedule) -> list[_Settlement]:
-    """Keep kind labels under the same settlement filter as ``CashFlowSchedule.dated_flows``."""
-    return [
-        (f.date, str(f.kind), f.amount)
-        for f in schedule.get_flows()
-        if f.kind.is_cash_settlement() and (f.amount.amount or not f.principal_delta or not f.principal_delta.amount)
-    ]
+    """Keep kind labels under the same settlement filter as ``CashFlowSchedule.get_settlements``."""
+    return [(f.date, str(f.kind), f.amount) for f in schedule.get_flows() if f.kind.is_cash_settlement()]
 
 
 def _currency(codes: set[str], currency: str | None) -> str:
@@ -957,7 +1005,7 @@ def _payments(rows: list[_Settlement], currency: str | None, kind: str | None, a
 
 def _cash_buckets(
     rows: list[_Settlement],
-    periods: Sequence[Period],
+    periods: PeriodPlan,
     currency: str | None,
     kinds: Sequence[str] | None,
     ax: Axes | None,
@@ -973,7 +1021,7 @@ def _cash_buckets(
     for day, key, amount in rows:
         if kinds is None or key in kinds:
             groups.setdefault((key, amount.amount < 0), []).append((day, amount))
-    totals = aggregate_by_period([pair for group in groups.values() for pair in group], grid).to_dict()
+    totals = aggregate_by_period([pair for group in groups.values() for pair in group], grid)
     net = _period_amounts(totals, labels, code)
     ylabel = f"Cash ({code})"
     ax = _axes(ax, title="Receipts and payments", xlabel="Period", ylabel=ylabel)
@@ -982,7 +1030,7 @@ def _cash_buckets(
     offsets: dict[tuple[int, bool], float] = {}
     colors: dict[str, tuple[float, float, float, float]] = {}
     for (key, negative), group in groups.items():
-        amounts = aggregate_by_period(group, grid).to_dict()
+        amounts = aggregate_by_period(group, grid)
         positions = [i for i, label in enumerate(labels) if label in amounts]
         if not positions:
             continue
@@ -1004,13 +1052,13 @@ def _cash_buckets(
 
 
 def _pv_buckets(
-    envelope: InstrumentCashflowEnvelope, periods: Sequence[Period], currency: str | None, ax: Axes | None
+    envelope: InstrumentCashflowEnvelope, periods: PeriodPlan, currency: str | None, ax: Axes | None
 ) -> Axes:
     grid, labels = _period_grid(periods)
-    totals = envelope.native_pv_by_period(grid).to_dict()
+    totals = envelope.native_pv_by_period(grid)
     if not totals:
         raise ValueError("No native PV contributions in the supplied periods.")
-    code = _currency({c for amounts in totals.values() for c in amounts}, currency)
+    code = _currency({c for period in totals.periods for c in totals[period]}, currency)
     net = _period_amounts(totals, labels, code)
     ylabel = f"PV ({code})"
     ax = _axes(ax, title="Native present value", xlabel="Period", ylabel=ylabel)
@@ -1019,16 +1067,19 @@ def _pv_buckets(
     return _format_periods(ax, labels, ylabel, margin=0.18)
 
 
-def _period_grid(periods: Sequence[Period]) -> tuple[list[Period], list[str]]:
-    grid = list(periods)
-    if not grid:
-        raise ValueError("Provide at least one reporting period.")
-    return grid, [str(p.id) for p in grid]
+def _period_grid(periods: PeriodPlan) -> tuple[PeriodPlan, list[str]]:
+    from finstack_quant.core.dates import PeriodPlan
+
+    if not isinstance(periods, PeriodPlan):
+        raise TypeError("Provide a PeriodPlan with its reporting calendar.")
+    return periods, [str(p.id) for p in periods]
 
 
-def _period_amounts(totals: Mapping[str, Mapping[str, Money]], labels: list[str], code: str) -> dict[int, float]:
+def _period_amounts(totals: PeriodAggregation, labels: list[str], code: str) -> dict[int, float]:
     """Return each period's amount in one currency, by position on the axis."""
-    amounts = {i: totals[label][code].amount for i, label in enumerate(labels) if code in totals.get(label, {})}
+    amounts = {
+        i: value.amount for i, label in enumerate(labels) if (value := totals.get_amount(label, code)) is not None
+    }
     if not amounts:
         raise ValueError("No matching cashflows in the supplied periods.")
     return amounts

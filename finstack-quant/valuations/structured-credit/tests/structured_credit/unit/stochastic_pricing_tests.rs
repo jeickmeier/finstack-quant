@@ -51,7 +51,9 @@ fn single_tranche_structure(balance: f64) -> TrancheStructure {
         100.0,
         finstack_quant_valuations_core::results::structured_credit::TrancheSeniority::Senior,
         Money::new(balance, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         legal_maturity(),
     )
     .unwrap();
@@ -507,7 +509,9 @@ fn mc_variance_no_catastrophic_cancellation_on_large_pv_deal() {
         100.0,
         TrancheSeniority::Senior,
         Money::new(50_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         maturity,
     )
     .unwrap();
@@ -624,7 +628,9 @@ fn philox_rng_discipline_determinism_and_stream_sanity() {
         100.0,
         TrancheSeniority::Senior,
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         maturity,
     )
     .unwrap();
@@ -809,10 +815,14 @@ fn hash_tranche(state: &mut u64, tranche: &TranchePricingResult) {
         tranche.expected_shortfall.amount(),
         tranche.attach_pct,
         tranche.detach_pct,
-        tranche.wal,
+    ]
+    .into_iter()
+    .chain(tranche.wal)
+    .chain([
         tranche.paths_with_principal as f64,
+        tranche.principal_path_fraction,
         tranche.credit_duration,
-    ] {
+    ]) {
         *state = state.rotate_left(7);
         *state ^= value.to_bits();
     }
@@ -1033,7 +1043,9 @@ fn stochastic_waterfall_matches_independent_cashflow_vectors() {
                 80.0,
                 TrancheSeniority::Senior,
                 Money::new(80_000_000.0, Currency::USD).unwrap(),
-                RateSpec::Fixed { rate: 0.20 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(20, 2),
+                },
                 end,
             )
             .unwrap(),
@@ -1043,7 +1055,9 @@ fn stochastic_waterfall_matches_independent_cashflow_vectors() {
                 100.0,
                 TrancheSeniority::Equity,
                 Money::new(20_000_000.0, Currency::USD).unwrap(),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 end,
             )
             .unwrap(),
@@ -1068,7 +1082,7 @@ fn stochastic_waterfall_matches_independent_cashflow_vectors() {
         sc.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
         sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
-        sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 0).expect("valid model");
+        sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.4, 0).expect("valid model");
         let modes = [
             StructuredCreditPricingMode::MonteCarlo {
                 num_paths: 4,

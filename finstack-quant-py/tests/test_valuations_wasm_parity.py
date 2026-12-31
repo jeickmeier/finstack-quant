@@ -243,7 +243,7 @@ def _default_risk_case() -> dict[str, Any]:
         "CdsOption": ins.CdsOption.example(),
     }
     specs = {name: json.loads(example.to_json()) for name, example in examples.items()}
-    specs["RevolvingCredit"]["instrument"]["spec"]["rate"] = {"fixed": {"rate": 0.05}}
+    specs["RevolvingCredit"]["instrument"]["spec"]["rate"] = {"fixed": {"rate": "0.05"}}
     # Recovery01 holds the par quotes and recalibrates, so the hazard curve has
     # to carry them: a directly built curve is an error.
     envelope = json.loads(
@@ -485,6 +485,8 @@ def build_cases() -> dict[str, Any]:
     }
 
     # -- structured credit -------------------------------------------------
+    # CASHFLOWS-011's independent recovery ledger documents the posted USD
+    # amounts, including the principal and redemption strings in this fixture.
     deal = sc_cases._clo()
     sc_market = sc_cases._market()
     close = sc_cases.CLOSE.isoformat()
@@ -580,7 +582,7 @@ def build_cases() -> dict[str, Any]:
         .id("A")
         .seniority("senior")
         .balance(Money(72_000_000.0, USD))
-        .coupon({"fixed": {"rate": 0.05}})
+        .coupon({"fixed": {"rate": "0.05"}})
         .maturity(datetime.date(2031, 1, 15))
         .build()
     )
@@ -590,7 +592,7 @@ def build_cases() -> dict[str, Any]:
         .id("E")
         .seniority("equity")
         .balance(Money(8_000_000.0, USD))
-        .coupon({"fixed": {"rate": 0.0}})
+        .coupon({"fixed": {"rate": "0"}})
         .maturity(datetime.date(2031, 1, 15))
         .build()
     )
@@ -889,7 +891,7 @@ def test_unknown_tranche_is_a_lookup_miss() -> None:
 
 def test_tranche_builder_requires_both_points() -> None:
     builder = ins.Tranche.builder().id("A").seniority("senior").attach_pct(10.0)
-    builder = builder.balance(Money(1.0, USD)).coupon({"fixed": {"rate": 0.05}}).maturity(datetime.date(2031, 1, 15))
+    builder = builder.balance(Money(1.0, USD)).coupon({"fixed": {"rate": "0.05"}}).maturity(datetime.date(2031, 1, 15))
     with pytest.raises(ValueError, match="attach_pct and detach_pct must be set together"):
         builder.build()
 

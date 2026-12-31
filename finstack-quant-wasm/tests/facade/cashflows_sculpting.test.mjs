@@ -55,9 +55,10 @@ test('sculptDebt preserves opt-in capitalization when replayed from signed terms
   ]);
   const builder = cashflows.CashFlowSchedule.builder();
   const replay = builder
-    .principal(result.sized_principal, request.issue_date, request.maturity)
+    .principal(result.sized_principal, request.issue_date, request.issue_date, request.maturity)
+    .principalExchange('initial_and_final')
     .amortization(result.amortization)
-    .fixedCf({ ...request.schedule, rate: '0.07', coupon_type: 'cash' })
+    .fixedCf({ schedule: request.schedule, rate: '0.07', coupon_type: 'cash' })
     .build();
   try {
     assert.deepEqual(replay.getFlows(), result.schedule.flows);

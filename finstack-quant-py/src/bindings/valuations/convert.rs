@@ -205,8 +205,12 @@ pub(crate) fn extract_rate_spec(
         Ok(RateSpec::Floating(floating.get().inner.clone()))
     } else if value.is_instance_of::<PyDict>() {
         crate::bindings::json_bridge::py_to_serde(value.py(), value, "rate")
+    } else if value.is_instance_of::<pyo3::types::PyString>() {
+        Err(crate::errors::type_error(
+            "rate: expected a decimal rate, Rate, Bps, FloatingRateSpec or tagged dictionary, got str",
+        ))
     } else {
-        rate_from_py(value, "rate").map(RateSpec::fixed_rate)
+        crate::bindings::extract::decimal_rate_from_any(value).map(|rate| RateSpec::Fixed { rate })
     }
 }
 
@@ -219,7 +223,7 @@ pub(crate) fn rate_spec_to_py<'py>(
     use crate::bindings::cashflows::builder::specs::PyFloatingRateSpec;
     use finstack_quant_cashflows::builder::RateSpec;
     match rate {
-        RateSpec::Fixed { rate } => Ok(pyo3::types::PyFloat::new(py, *rate).into_any()),
+        RateSpec::Fixed { rate } => crate::bindings::core::money::decimal_to_py(py, *rate),
         RateSpec::Floating(spec) => Ok(Bound::new(
             py,
             PyFloatingRateSpec {

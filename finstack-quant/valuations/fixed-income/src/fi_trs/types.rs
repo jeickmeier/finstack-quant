@@ -56,7 +56,7 @@ use rust_decimal::Decimal;
 /// use finstack_quant_core::{
 ///     currency::Currency, dates::DayCount, money::Money, types::InstrumentId,
 /// };
-/// use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
+/// use finstack_quant_cashflows::builder::{ScheduleParams};
 /// use finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive};
 /// use finstack_quant_valuations_fixed_income::IndexUnderlyingParams;
 /// use finstack_quant_core::types::Attributes;
@@ -81,17 +81,16 @@ use rust_decimal::Decimal;
 ///     .schedule(TrsScheduleSpec::from_params(
 ///         date!(2026 - 01 - 02),
 ///         date!(2027 - 01 - 02),
-///         ScheduleParams {
+///         ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
 ///             frequency: Tenor::quarterly(),
 ///             day_count: DayCount::Act360,
 ///             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-///             calendar_id: "weekends_only".into(),
+///             calendar_id: Some("weekends_only".into()),
 ///             stub: StubKind::ShortFront,
-///             end_of_month: false,
+///             grid: finstack_quant_core::dates::GridMode::Natural,
 ///             payment_lag_days: 0,
 ///             adjust_accrual_dates: false,
-///             roll_rule: RollRule::None,
-///         },
+///         }).expect("valid schedule conventions"),
 ///     ))
 ///     .side(PayReceive::Receive)
 ///     .initial_level_opt(None)
@@ -250,17 +249,16 @@ impl FiIndexTotalReturnSwap {
         let sched = TrsScheduleSpec::from_params(
             date!(2024 - 01 - 01),
             date!(2025 - 01 - 01),
-            ScheduleParams {
+            ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                 frequency: Tenor::quarterly(),
                 day_count: DayCount::Act360,
                 business_day_convention: BusinessDayConvention::Following,
-                calendar_id: "weekends_only".into(),
+                calendar_id: Some("weekends_only".into()),
                 stub: StubKind::None,
-                end_of_month: false,
+                grid: finstack_quant_core::dates::GridMode::Natural,
                 payment_lag_days: 0,
                 adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+            })?,
         );
         Self::builder()
             .id(InstrumentId::new("TRS-US-CORP-1Y"))
@@ -462,15 +460,14 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FiIndexTotalReturnSwap
         let schedule = finstack_quant_cashflows::schedule_from_dated_flows(
             flows,
             finstack_quant_core::cashflow::CFKind::Fixed,
-            self.financing_leg.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: self.notional()?,
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                    projected_fixings,
-                    ..Default::default()
-                },
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta {
+                representation:
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                projected_fixings,
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
             },
         )?;
         Ok(schedule)

@@ -1684,10 +1684,7 @@ impl Instrument for CompositeInstrument {
     crate::impl_focused_pricing_overrides!();
 }
 
-crate::impl_empty_cashflow_provider!(
-    CompositeInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for CompositeInstrument {}
 
 #[cfg(test)]
 mod tests {

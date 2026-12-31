@@ -136,7 +136,9 @@ fn standard_family_example(deal_type: DealType) -> finstack_quant_core::Result<S
         100.0,
         TrancheSeniority::Senior,
         balance,
-        RateSpec::Fixed { rate: 0.06 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        },
         maturity,
     )?;
     Ok(StandardDealParams {
@@ -180,7 +182,9 @@ impl StructuredCredit {
             100.0,
             TrancheSeniority::Senior,
             Money::from((100_000_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.06 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(6, 2),
+            },
             legal,
         )?;
         let tranches = TrancheStructure::new(vec![tranche])?;

@@ -86,7 +86,9 @@ fn baseline() -> StructuredCredit {
             60.0,
             TrancheSeniority::Senior,
             usd(60_000_000.0),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             maturity(),
         )
         .expect("A"),
@@ -96,7 +98,9 @@ fn baseline() -> StructuredCredit {
             90.0,
             TrancheSeniority::Mezzanine,
             usd(30_000_000.0),
-            RateSpec::Fixed { rate: 0.07 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(7, 2),
+            },
             maturity(),
         )
         .expect("B"),
@@ -106,7 +110,9 @@ fn baseline() -> StructuredCredit {
             100.0,
             TrancheSeniority::Equity,
             usd(10_000_000.0),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             maturity(),
         )
         .expect("E"),
@@ -133,7 +139,7 @@ fn baseline() -> StructuredCredit {
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.10).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.02).expect("valid model");
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.4, 12).expect("valid model");
     deal
 }
 
@@ -311,7 +317,9 @@ fn floating_first_asset(deal: &mut StructuredCredit) {
 /// the collateral WAC), carryover off.
 fn afc_binding(deal: &mut StructuredCredit) {
     let senior = deal.tranches.tranches[0].id.to_string();
-    deal.tranches.tranches[0].coupon = RateSpec::Fixed { rate: 0.20 };
+    deal.tranches.tranches[0].coupon = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(20, 2),
+    };
     deal.waterfall_rules = Some(WaterfallRules {
         afc: Some(AfcSpec {
             capped_tranches: vec![senior],
@@ -381,7 +389,7 @@ fn advancing_without_recoveries(deal: &mut StructuredCredit) {
         recoverability_cap_pct: 100.0,
         reimburse_from_collections: false,
     };
-    deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
+    deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.0, 0).expect("valid model");
 }
 
 /// First collateral line in special servicing from closing.
@@ -419,7 +427,9 @@ fn clear_deal_tests(deal: &mut StructuredCredit) {
 /// with the baseline's 7% class B the residual never returns the 10M before
 /// legal final, so the hurdle knob starts from a cheaper mezzanine coupon.
 fn cheap_mezzanine(deal: &mut StructuredCredit) {
-    tranche(deal, "B").coupon = RateSpec::Fixed { rate: 0.03 };
+    tranche(deal, "B").coupon = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(3, 2),
+    };
 }
 
 fn knobs() -> Vec<Knob> {
@@ -456,7 +466,7 @@ fn knobs() -> Vec<Knob> {
             common: none,
             change: |d| {
                 d.credit_model.recovery_spec =
-                    RecoveryModelSpec::with_lag(0.7, 3).expect("valid model")
+                    RecoveryModelSpec::constant(0.7, 3).expect("valid model")
             },
         },
         Knob {
@@ -487,6 +497,7 @@ fn knobs() -> Vec<Knob> {
             name: "credit_model.default_spec (cumulative loss curve)",
             common: none,
             change: |d| {
+                d.pool.original_balance = Some(usd(100_000_000.0));
                 d.credit_model.default_spec =
                     DefaultModelSpec::cumulative_loss(vec![0.5, 1.0, 2.0, 3.0, 4.0, 5.0], 0.6)
                         .expect("valid model")
@@ -496,6 +507,7 @@ fn knobs() -> Vec<Knob> {
             name: "credit_model.default_spec (timing curve)",
             common: none,
             change: |d| {
+                d.pool.original_balance = Some(usd(100_000_000.0));
                 d.credit_model.default_spec =
                     DefaultModelSpec::timing(0.08, vec![15.0, 30.0, 30.0, 15.0, 10.0])
                         .expect("valid model")
@@ -640,13 +652,11 @@ fn knobs() -> Vec<Knob> {
             },
         },
         Knob {
-            name: "credit_model.recovery_spec.severity_vector",
+            name: "credit_model.recovery_spec.severity_by_month",
             common: none,
             change: |d| {
-                d.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.4, 12)
-                    .expect("valid model")
-                    .with_severity_vector(vec![0.9, 0.8, 0.7])
-                    .expect("valid model")
+                d.credit_model.recovery_spec =
+                    RecoveryModelSpec::vector(vec![0.9, 0.8, 0.7], 12).expect("valid model")
             },
         },
         Knob {
@@ -660,7 +670,7 @@ fn knobs() -> Vec<Knob> {
             name: "credit_model.default_spec (sda curve)",
             common: none,
             change: |d| {
-                d.credit_model.default_spec = DefaultModelSpec::sda(3.0).expect("valid model")
+                d.credit_model.default_spec = DefaultModelSpec::sda_age(3.0).expect("valid model")
             },
         },
         Knob {
@@ -1041,7 +1051,11 @@ fn knobs() -> Vec<Knob> {
         Knob {
             name: "tranches.A.coupon",
             common: none,
-            change: |d| tranche(d, "A").coupon = RateSpec::Fixed { rate: 0.06 },
+            change: |d| {
+                tranche(d, "A").coupon = RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(6, 2),
+                }
+            },
         },
         Knob {
             name: "tranches.A.day_count",

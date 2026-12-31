@@ -195,7 +195,9 @@ fn revolver_moves_its_own_recovery_and_the_curve_together() {
         .drawn(Money::new(4_000_000.0, Currency::USD).expect("money"))
         .issue_date(AS_OF)
         .maturity(date!(2030 - 01 - 01))
-        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed { rate: 0.05 })
+        .rate(finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        })
         .day_count(finstack_quant_core::dates::DayCount::Act360)
         .yield_basis(finstack_quant_valuations::metrics::returns::YieldBasis::Act360)
         .frequency(finstack_quant_core::dates::Tenor::quarterly())

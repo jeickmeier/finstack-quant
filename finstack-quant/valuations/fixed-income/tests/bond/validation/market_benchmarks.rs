@@ -100,7 +100,7 @@ fn test_bond_ytm_benchmark_1() {
 
     // Verify self-consistency: price from computed YTM should match target
     use finstack_quant_cashflows::CashflowProvider;
-    let flows = bond.dated_cashflows(&market, as_of).unwrap();
+    let flows = bond.get_settlements(&market, as_of, as_of, true).unwrap();
     let recalc_price =
         finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_ytm(
             &bond, &flows, as_of, ytm,

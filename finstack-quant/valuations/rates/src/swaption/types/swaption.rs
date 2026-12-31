@@ -1053,27 +1053,27 @@ fn single_curve_float_leg_pv(
     let mut float_leg = NeumaierAccumulator::new();
     let mut annuity = NeumaierAccumulator::new();
     for period in periods {
-        if period.payment_date <= as_of {
+        if period.get_payment_date() <= as_of {
             continue;
         }
-        let tau = period.accrual_year_fraction;
+        let tau = period.get_accrual_year_fraction();
         if tau.abs() <= f64::EPSILON {
             continue;
         }
         let df_start = finstack_quant_core::market_data::traits::Discounting::df_between_dates(
             disc,
             as_of,
-            period.accrual_start,
+            period.get_accrual_start(),
         )?;
         let df_end = finstack_quant_core::market_data::traits::Discounting::df_between_dates(
             disc,
             as_of,
-            period.accrual_end,
+            period.get_accrual_end(),
         )?;
         let df_pay = finstack_quant_core::market_data::traits::Discounting::df_between_dates(
             disc,
             as_of,
-            period.payment_date,
+            period.get_payment_date(),
         )?;
         float_leg.add(((df_start - df_end) / df_end + spread * tau) * df_pay)?;
         annuity.add(tau * df_pay)?;
@@ -1225,10 +1225,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for Swaption {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    Swaption,
-    finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder
-);
+impl finstack_quant_cashflows::CashflowScheduleSource for Swaption {}
 
 #[cfg(test)]
 mod tests {

@@ -10,6 +10,13 @@ use wasm_bindgen::prelude::*;
 /// Per-flow cashflow envelope for an instrument, as a plain object.
 ///
 /// Returns the Rust `InstrumentCashflowEnvelope` as a structured value.
+/// Tracked events include `opening` with pre-event Money and coverage dates.
+/// A principal instruction carries exact signed Money in `principal_delta`
+/// and its economic date in `principal_date`, including zero movements.
+/// Each source row preserves its signed Money in `native_amount` and its
+/// optional attributed Money in `native_pv`. When principal is tracked,
+/// `closing_outstanding` gives the full closing balance on the principal
+/// date or, for other rows, the covered payment date.
 /// Hazard-rate export rejects bonds with call, put, or
 /// return-floor rights because static rows cannot represent
 /// exercise-contingent value.
@@ -40,22 +47,21 @@ pub fn instrument_cashflows(
 /// Bucket model-priced native cash and default recovery by period and currency.
 ///
 /// @param envelope - Instrument cashflow envelope returned by the selected pricer, as an object or JSON.
-/// @param periods - Ordered, non-overlapping half-open `Period` wire objects with Gregorian ids and their canonical `start`/`end` bounds, containing the payment or recovery interval end date.
-/// @returns A sparse map from period ID to native-currency Money totals before FX conversion and scenario price shocks.
-/// @throws Error - Throws a validation error if the envelope or period grid is malformed, a period has a fiscal id or non-canonical bounds, or a total is out of range.
+/// @param periods - Contiguous Gregorian or fiscal reporting plan of 1 to 100,000 half-open periods. Payments use their cash date and recovery uses its interval end date.
+/// @returns The plan and sparse ordered native-currency Money totals before FX conversion and scenario price shocks.
+/// @throws Error - Throws a validation error if the envelope or period grid is malformed, the plan has a gap or invalid bounds, or a total is out of range.
 #[wasm_bindgen(js_name = nativePvByPeriod, unchecked_return_type = "generated.cashflows.PeriodAggregation")]
 pub fn native_pv_by_period(
     #[wasm_bindgen(
         unchecked_param_type = "generated.valuations.InstrumentCashflowEnvelope | string"
     )]
     envelope: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "readonly generated.core.Period[]")] periods: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.core.PeriodPlan")] periods: JsValue,
 ) -> Result<JsValue, JsValue> {
     let envelope: finstack_quant_valuations::instruments::cashflow_export::InstrumentCashflowEnvelope =
         crate::utils::input::from_js_json(&envelope, "envelope")?;
-    let periods = crate::utils::wire::js_wire::<Vec<finstack_quant_core::dates::Period>>(
-        &periods, "periods",
-    )?;
+    let periods =
+        crate::utils::wire::js_wire::<finstack_quant_core::dates::PeriodPlan>(&periods, "periods")?;
     to_js_value(&envelope.native_pv_by_period(&periods).map_err(to_js_err)?)
 }
 
@@ -63,7 +69,7 @@ pub fn native_pv_by_period(
 ///
 /// Free-function twin of Python `InstrumentCashflowEnvelope.cash_amount` (Rust
 /// `InstrumentCashflowEnvelope::cash_amount`). Amounts are the rows' signed, undiscounted
-/// `amount` from the holder's perspective, before FX and scenario price shocks; model recovery never counts.
+/// `native_amount` from the holder's perspective, before FX and scenario price shocks; model recovery never counts.
 /// @param envelope - `InstrumentCashflowEnvelope` returned by `instrumentCashflows`, as an object or JSON.
 /// @param kinds - Cashflow kind labels to add, at least one, e.g. `["commitment_fee", "facility_fee"]`.
 /// @param start - ISO-8601 exclusive start of the payment window.

@@ -11,19 +11,17 @@ use finstack_quant_cashflows::aggregation::{
 };
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowMeta, CashFlowSchedule, CashflowRepresentation, CouponType, FeeSpec,
-    FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec, Notional,
-    OvernightCoupon, OvernightIndexConstraintApplication, PrepaymentApplicationOrder,
+    FixedCouponSpec, FloatingCouponSpec, FloatingRateSpec, Notional, PrepaymentApplicationOrder,
     PrincipalEventSpec, PrincipalExchange, StepUpCouponSpec, merge_cashflow_schedules,
 };
-use finstack_quant_cashflows::fixings::ProjectedFixing;
+
 use finstack_quant_cashflows::{
     CashflowProvider, CashflowScheduleBuildSpec, CouponLegSpec, DatedFlowJson, MarginStepSpec,
-    PaymentProgramSpec, PaymentStepSpec, ScheduleBuildOpts, schedule_from_classified_flows,
-    schedule_from_dated_flows,
+    PaymentProgramSpec, PaymentStepSpec, schedule_from_dated_flows,
 };
-use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams};
+use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{DayCount, DayCountContextState, Period, PeriodId, Tenor};
+use finstack_quant_core::dates::{Date, DayCount, PeriodId, PeriodPlan};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{
     ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
@@ -31,31 +29,18 @@ use finstack_quant_core::market_data::scalars::{
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::TableColumnData;
 use finstack_quant_core::types::CurveId;
-use indexmap::IndexMap;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 use time::Month;
 
-use std::cmp::Ordering;
-
 use super::super::support::{
     TestScheduleSource, annual_30360, assert_schedule_table_columns_exact,
-    assert_validation_err_contains, cmp_via_public_sort, d, flat_forward_market, money_dec,
-    quarterly_act360, rows_from_schedule_table, usd_dec, usd_i,
+    assert_validation_err_contains, d, flat_forward_market, money_dec, quarterly_act360,
+    rows_from_schedule_table, usd_dec, usd_i,
 };
 
-fn quarterly_periods_2025() -> Vec<Period> {
-    (1..=4)
-        .map(|q| {
-            let id = PeriodId::quarter(2025, q).expect("valid quarter");
-            Period::new(
-                id,
-                finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                false,
-            )
-            .expect("canonical period")
-        })
-        .collect()
+fn quarterly_periods_2025() -> PeriodPlan {
+    finstack_quant_core::dates::build_periods("2025Q1..Q4", None).expect("quarterly plan")
 }
 
 // ---------------------------------------------------------------------------
@@ -92,38 +77,44 @@ fn tier1_aggregate_by_period_multi_currency_and_half_open_boundaries() {
     ];
 
     let agg = aggregate_by_period(&flows, &periods).expect("aggregate_by_period");
-    assert_eq!(agg.len(), 3, "empty Q3 must be omitted");
+    assert_eq!(agg.iter().len(), 3, "empty Q3 must be omitted");
     assert!(
         agg.get_period("2025Q3".parse().expect("period id"))
+            .expect("in plan")
             .is_none()
     );
 
     assert_eq!(
         agg.get_amount("2025Q1".parse().expect("period id"), Currency::USD)
+            .expect("in plan")
             .expect("Q1 USD")
             .amount_decimal(),
         dec!(120.500)
     );
     assert_eq!(
         agg.get_amount("2025Q1".parse().expect("period id"), Currency::EUR)
+            .expect("in plan")
             .expect("Q1 EUR")
             .amount_decimal(),
         dec!(50.5)
     );
     assert_eq!(
         agg.get_amount("2025Q2".parse().expect("period id"), Currency::USD)
+            .expect("in plan")
             .expect("Q2 USD")
             .amount_decimal(),
         dec!(40.00)
     );
     assert_eq!(
         agg.get_amount("2025Q2".parse().expect("period id"), Currency::GBP)
+            .expect("in plan")
             .expect("Q2 GBP")
             .amount_decimal(),
         dec!(12.25)
     );
     assert_eq!(
         agg.get_amount("2025Q4".parse().expect("period id"), Currency::EUR)
+            .expect("in plan")
             .expect("Q4 EUR")
             .amount_decimal(),
         dec!(75.75)
@@ -158,34 +149,32 @@ fn tier1_aggregate_by_period_unsorted_matches_sorted_and_preserves_plan_order() 
     let agg_unsorted = aggregate_by_period(&unsorted_flows, &periods).expect("unsorted agg");
 
     assert_eq!(agg_sorted, agg_unsorted);
-    let keys: Vec<String> = agg_unsorted.keys().map(ToString::to_string).collect();
+    let keys: Vec<String> = agg_unsorted.iter().map(|(id, _)| id.to_string()).collect();
     assert_eq!(keys, vec!["2025Q1", "2025Q2", "2025Q3", "2025Q4"]);
 
-    // Verify inner currency insertion order in rows() and to_table() follows chronological encounter order!
-    // In sorted_flows & unsorted_flows, Jan 10 USD precedes Feb 20 EUR -> [USD, EUR].
+    // Alphabetic code order is independent of the first contributing date.
     let q1_ccys_sorted: Vec<Currency> = agg_sorted
         .rows()
         .into_iter()
         .filter(|(pid, _, _)| pid.to_string() == "2025Q1")
         .map(|(_, ccy, _)| ccy)
         .collect();
-    assert_eq!(q1_ccys_sorted, vec![Currency::USD, Currency::EUR]);
+    assert_eq!(q1_ccys_sorted, vec![Currency::EUR, Currency::USD]);
     let q1_ccys_unsorted: Vec<Currency> = agg_unsorted
         .rows()
         .into_iter()
         .filter(|(pid, _, _)| pid.to_string() == "2025Q1")
         .map(|(_, ccy, _)| ccy)
         .collect();
-    assert_eq!(q1_ccys_unsorted, vec![Currency::USD, Currency::EUR]);
+    assert_eq!(q1_ccys_unsorted, vec![Currency::EUR, Currency::USD]);
 
     let tbl_sorted = agg_sorted.to_table().expect("sorted table");
     let TableColumnData::String(ref ccy_col_s) = tbl_sorted.get_columns()[1].data else {
         panic!("currency col must be String");
     };
-    assert_eq!(&ccy_col_s[0..2], &["USD", "EUR"]);
+    assert_eq!(&ccy_col_s[0..2], &["EUR", "USD"]);
 
-    // When EUR precedes USD chronologically (Jan 5 EUR before Jan 10 USD), inner order MUST be [EUR, USD]
-    // (proving IndexMap insertion order, NOT alphabetical/FxHashMap order)!
+    // An earlier EUR contribution leaves the report order unchanged.
     let eur_first_flows = vec![
         (
             d(2025, Month::January, 5),
@@ -211,42 +200,28 @@ fn tier1_aggregate_by_period_unsorted_matches_sorted_and_preserves_plan_order() 
 fn tier1_period_aggregation_get_period_get_amount_rows_serde_and_to_table() {
     let q1 = PeriodId::quarter(2025, 1).expect("Q1");
     let q2 = PeriodId::quarter(2025, 2).expect("Q2");
-    let mut map: IndexMap<PeriodId, IndexMap<Currency, Money>> = IndexMap::new();
-    let mut q1_map = IndexMap::new();
-    q1_map.insert(Currency::USD, usd_dec(dec!(125.5)));
-    q1_map.insert(Currency::EUR, money_dec(dec!(40.25), Currency::EUR));
-    map.insert(q1, q1_map);
-    // Explicitly preserve an empty-map bucket across JSON round-trip.
-    map.insert(q2, IndexMap::new());
-
-    let agg = PeriodAggregation::try_from(map).expect("valid PeriodAggregation");
+    let flows = [
+        (d(2025, Month::January, 10), usd_dec(dec!(125.5))),
+        (
+            d(2025, Month::January, 11),
+            money_dec(dec!(40.25), Currency::EUR),
+        ),
+    ];
+    let agg =
+        aggregate_by_period(&flows, &quarterly_periods_2025()).expect("valid PeriodAggregation");
+    assert_eq!(agg.get_period(q1).expect("in plan").expect("Q1").len(), 2);
+    assert_eq!(agg.get_period(q2).expect("in plan"), None);
     assert_eq!(
-        agg.get_period("2025Q1".parse().expect("period id"))
-            .expect("Q1 exists")
-            .len(),
-        2
-    );
-    assert_eq!(
-        agg.get_period("2025Q2".parse().expect("period id"))
-            .expect("Q2 exists")
-            .len(),
-        0
-    );
-    assert_eq!(
-        agg.get_amount("2025Q1".parse().expect("period id"), Currency::USD),
+        agg.get_amount(q1, Currency::USD).expect("in plan"),
         Some(usd_dec(dec!(125.5)))
     );
+    assert_eq!(agg.get_amount(q2, Currency::USD).expect("in plan"), None);
     assert_eq!(
-        agg.get_amount("2025Q2".parse().expect("period id"), Currency::USD),
-        None
-    );
-
-    let rows = agg.rows();
-    assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0], (q1, Currency::USD, usd_dec(dec!(125.5))));
-    assert_eq!(
-        rows[1],
-        (q1, Currency::EUR, money_dec(dec!(40.25), Currency::EUR))
+        agg.rows(),
+        vec![
+            (q1, Currency::EUR, money_dec(dec!(40.25), Currency::EUR)),
+            (q1, Currency::USD, usd_dec(dec!(125.5))),
+        ]
     );
 
     let json = serde_json::to_string(&agg).expect("serialize PeriodAggregation");
@@ -268,11 +243,11 @@ fn tier1_period_aggregation_get_period_get_amount_rows_serde_and_to_table() {
     );
     assert_eq!(
         table.get_columns()[1].data,
-        TableColumnData::String(vec!["USD".into(), "EUR".into()])
+        TableColumnData::String(vec!["EUR".into(), "USD".into()])
     );
     assert_eq!(
         table.get_columns()[2].data,
-        TableColumnData::Float64(vec![125.5, 40.25])
+        TableColumnData::String(vec!["40.25".into(), "125.5".into()])
     );
 }
 
@@ -376,11 +351,17 @@ fn tier1_calendar_year_ladder_free_fn_schedule_method_and_table() {
     ];
     let schedule = CashFlowSchedule::from_flows(
         flows,
-        Notional::par(0.0, Currency::USD).expect("zero opening"),
-        DayCount::Act365F,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: issue,
+            balance: finstack_quant_core::money::Money::new(0.0, Currency::USD)
+                .expect("zero opening"),
+            through_date: d(2027, Month::January, 1),
+        }),
         CashFlowMeta {
             issue_date: Some(issue),
-            ..Default::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("schedule");
@@ -391,12 +372,12 @@ fn tier1_calendar_year_ladder_free_fn_schedule_method_and_table() {
         2,
         "2027 has only non-cash DefaultedNotional"
     );
-    assert_eq!(sched_rows[0].year, 2025);
-    assert_eq!(sched_rows[0].principal_cash, usd_i(-1000));
-    assert_eq!(sched_rows[0].other_cash, usd_i(30));
-    assert_eq!(sched_rows[1].year, 2026);
-    assert_eq!(sched_rows[1].principal_cash, usd_i(200));
-    assert_eq!(sched_rows[1].other_cash, usd_i(45));
+    assert_eq!(sched_rows[0].get_year(), 2025);
+    assert_eq!(sched_rows[0].get_principal_cash(), usd_i(-1000));
+    assert_eq!(sched_rows[0].get_other_cash(), usd_i(30));
+    assert_eq!(sched_rows[1].get_year(), 2026);
+    assert_eq!(sched_rows[1].get_principal_cash(), usd_i(200));
+    assert_eq!(sched_rows[1].get_other_cash(), usd_i(45));
 
     // The free function takes the cash rows alone.
     let flows = schedule.get_flows();
@@ -589,7 +570,7 @@ fn tier1_schedule_from_flows_validate_coupons_dates_and_dated_flows() {
         )
         .build()
         .expect("floored zero floating"),
-        // Zero-cash principal balance marker MUST be omitted from dated_flows().
+        // A zero-cash Notional retains its settlement row.
         CashFlowParams::new(
             q2,
             None,
@@ -623,17 +604,22 @@ fn tier1_schedule_from_flows_validate_coupons_dates_and_dated_flows() {
 
     let schedule = CashFlowSchedule::from_flows(
         flows,
-        Notional::par(0.0, Currency::USD).expect("zero initial"),
-        DayCount::Act360,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: issue,
+            balance: finstack_quant_core::money::Money::new(0.0, Currency::USD)
+                .expect("zero initial"),
+            through_date: mat,
+        }),
         CashFlowMeta {
             issue_date: Some(issue),
             maturity: Some(mat),
-            ..Default::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("from_flows");
     schedule.validate().expect("validate");
-    assert_eq!(schedule.get_day_count(), DayCount::Act360);
 
     let coupon_kinds: Vec<CFKind> = schedule.coupons().map(|f| f.get_kind()).collect();
     assert_eq!(
@@ -644,11 +630,18 @@ fn tier1_schedule_from_flows_validate_coupons_dates_and_dated_flows() {
     let dates = schedule.dates();
     assert_eq!(dates.len(), schedule.get_flows().len());
 
-    let dated = schedule.dated_flows().expect("dated_flows");
-    // Expect 6 cash settlement rows: funding(-1000), stub(10), fee(2), floored floating(0), fixed(15), amort(900).
-    // Excludes: Pik, DefaultedNotional, zero-cash Notional balance marker.
-    assert_eq!(dated.len(), 6);
-    assert!(dated.contains(&(q2, Money::zero(Currency::USD))));
+    let dated = schedule
+        .get_settlements(Date::MIN, true)
+        .expect("dated_flows");
+    // A zero-cash Notional is settlement-capable. PIK and default write-downs are excluded.
+    assert_eq!(dated.len(), 7);
+    assert_eq!(
+        dated
+            .iter()
+            .filter(|&&(date, amount)| date == q2 && amount == Money::zero(Currency::USD))
+            .count(),
+        2
+    );
     let total_cash = cash_total(&dated, Currency::USD).expect("sum cash");
     assert_eq!(total_cash.amount_decimal(), dec!(-73));
 
@@ -662,14 +655,20 @@ fn tier1_schedule_parts_rebuild_with_edited_rows_notional_and_metadata() {
     let mat = d(2026, Month::January, 1);
     let mut b = CashFlowSchedule::builder();
     let _ = b
-        .principal(usd_i(1000), issue, mat)
+        .principal(usd_i(1000), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: dec!(0.05),
             schedule: annual_30360(),
-        });
+        })
+        .expect("valid fixed cf");
     let base = b.build(None, None).expect("build");
-    let (mut flows, _, day_count, meta) = base.clone().into_parts();
+    let (mut flows, _, meta) = base.clone().into_parts();
     assert_eq!(flows, base.get_flows());
 
     let fee = CashFlowParams::new(
@@ -686,8 +685,11 @@ fn tier1_schedule_parts_rebuild_with_edited_rows_notional_and_metadata() {
     flows.push(fee.clone());
     let edited = CashFlowSchedule::from_flows(
         flows,
-        Notional::par(2000.0, Currency::USD).expect("2000"),
-        day_count,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: issue,
+            balance: finstack_quant_core::money::Money::new(2000.0, Currency::USD).expect("2000"),
+            through_date: mat,
+        }),
         CashFlowMeta {
             representation: CashflowRepresentation::Projected,
             ..meta
@@ -696,7 +698,10 @@ fn tier1_schedule_parts_rebuild_with_edited_rows_notional_and_metadata() {
     .expect("edited schedule");
     assert_eq!(edited.get_flows().len(), 4);
     assert_eq!(edited.get_flows()[base.get_flows().len() - 2], fee);
-    assert_eq!(edited.get_notional().initial, usd_i(2000));
+    assert_eq!(
+        edited.get_opening().expect("tracked principal").balance,
+        usd_i(2000)
+    );
     assert_eq!(
         edited.get_meta().representation,
         CashflowRepresentation::Projected
@@ -704,7 +709,7 @@ fn tier1_schedule_parts_rebuild_with_edited_rows_notional_and_metadata() {
 }
 
 #[test]
-fn tier1_schedule_balance_views_outstanding_by_date_at_dates_on_and_balances_by_flow() {
+fn tier1_schedule_balance_views_outstanding_by_date_at_dates() {
     let issue = d(2025, Month::January, 1);
     let mid = d(2025, Month::July, 1);
     let lag_pay = d(2025, Month::July, 5);
@@ -741,12 +746,17 @@ fn tier1_schedule_balance_views_outstanding_by_date_at_dates_on_and_balances_by_
     ];
     let sched = CashFlowSchedule::from_flows(
         flows,
-        Notional::par(0.0, Currency::USD).expect("zero"),
-        DayCount::Thirty360,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: time::macros::date!(2024 - 12 - 31),
+            balance: finstack_quant_core::money::Money::new(0.0, Currency::USD).expect("zero"),
+            through_date: time::macros::date!(2026 - 06 - 01),
+        }),
         CashFlowMeta {
             issue_date: Some(issue),
             maturity: Some(mat),
-            ..Default::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("schedule");
@@ -754,7 +764,12 @@ fn tier1_schedule_balance_views_outstanding_by_date_at_dates_on_and_balances_by_
     let path = sched.outstanding_by_date().expect("outstanding_by_date");
     assert_eq!(
         path,
-        vec![(issue, usd_i(1000)), (mid, usd_i(800)), (mat, usd_i(0))]
+        vec![
+            (time::macros::date!(2024 - 12 - 31), usd_i(0)),
+            (issue, usd_i(1000)),
+            (mid, usd_i(800)),
+            (mat, usd_i(0))
+        ]
     );
 
     let queries = [
@@ -777,422 +792,88 @@ fn tier1_schedule_balance_views_outstanding_by_date_at_dates_on_and_balances_by_
         assert_eq!(got.amount_decimal(), Decimal::from(exp), "query {q}");
     }
 
-    let by_flow = sched.balances_by_flow().expect("balances_by_flow");
-    assert_eq!(by_flow.len(), sched.get_flows().len());
-    // Draw at issue: 0 -> 1000
-    assert_eq!(by_flow[0], Some((usd_i(0), usd_i(1000))));
-    // Fee at lag_pay (no principal moves on lag_pay, economic date was mid): 800 -> 800
-    let fee_idx = sched
-        .get_flows()
-        .iter()
-        .position(|f| f.get_kind() == CFKind::Fee)
-        .expect("fee idx");
-    assert_eq!(by_flow[fee_idx], Some((usd_i(800), usd_i(800))));
-    // Redemption at mat: 800 -> 0
-    assert_eq!(*by_flow.last().expect("last"), Some((usd_i(800), usd_i(0))));
+    assert_eq!(sched.get_opening().unwrap().balance, usd_i(0));
 }
 
 #[test]
-fn tier1_schedule_provider_normalize_public_midlife_rebasing() {
-    let issue = d(2025, Month::January, 1);
-    let as_of = d(2025, Month::July, 3);
-    let bal_before_pay_after_bal = d(2025, Month::July, 1);
-    let bal_before_pay_after_pay = d(2025, Month::July, 5);
-    let pay_before_bal_after_pay = d(2025, Month::July, 2);
-    let pay_before_bal_after_bal = d(2025, Month::July, 10);
-    let mat = d(2026, Month::January, 1);
-
-    let flows = vec![
-        CashFlowParams::new(issue, None, usd_i(-1000), CFKind::Notional, 0.0, None)
-            .with_principal(usd_i(1000), issue)
-            .build()
-            .expect("funding"),
-        // Case C: balance_date < as_of <= payment_date -> future cash retained, delta zeroed!
-        CashFlowParams::new(
-            bal_before_pay_after_pay,
-            None,
-            usd_i(200),
-            CFKind::Amortization,
-            0.0,
-            None,
-        )
-        .with_principal(usd_i(-200), bal_before_pay_after_bal)
+fn tier1_schedule_provider_keeps_original_stock_and_pending_cash() {
+    let start = d(2025, Month::January, 1);
+    let movement = d(2025, Month::June, 30);
+    let payment = d(2025, Month::July, 5);
+    let opening = finstack_quant_cashflows::builder::Opening {
+        opening_date: start,
+        through_date: payment,
+        balance: usd_i(1000),
+    };
+    let row = CashFlowParams::new(payment, None, usd_i(200), CFKind::Notional, 0., None)
+        .with_principal(usd_i(-200), movement)
         .build()
-        .expect("lagged past balance"),
-        // Case D: payment_date < as_of <= balance_date -> emits zero-cash Notional balance marker!
-        CashFlowParams::new(
-            pay_before_bal_after_pay,
-            None,
-            usd_i(100),
-            CFKind::PrePayment,
-            0.0,
-            None,
+        .unwrap();
+    let source = TestScheduleSource {
+        raw: CashFlowSchedule::from_flows(
+            vec![row],
+            Some(opening),
+            CashFlowMeta::new(CashflowRepresentation::Contractual),
         )
-        .with_principal(usd_i(-100), pay_before_bal_after_bal)
-        .build()
-        .expect("prepaid early cash"),
-        CashFlowParams::new(mat, None, usd_i(700), CFKind::Notional, 0.0, None)
-            .with_principal(usd_i(-700), mat)
-            .build()
-            .expect("redemption"),
-    ];
-    let raw = CashFlowSchedule::from_flows(
-        flows,
-        Notional {
-            initial: usd_i(0),
-            amort: AmortizationSpec::LinearTo {
-                final_notional: usd_i(0),
-            },
-        },
-        DayCount::Thirty360,
-        CashFlowMeta {
-            issue_date: Some(issue),
-            maturity: Some(mat),
-            ..Default::default()
-        },
-    )
-    .expect("raw schedule");
-
-    let provider = TestScheduleSource { raw };
+        .unwrap(),
+    };
     let market = MarketContext::new();
-    let seasoned = provider
-        .cashflow_schedule(&market, as_of)
-        .expect("normalize_public via CashflowProvider");
-
-    // Must validate cleanly and stay strictly canonically sorted (July 10 marker BEFORE maturity)!
-    seasoned
-        .validate()
-        .expect("normalized schedule must pass validate()");
-    for pair in seasoned.get_flows().windows(2) {
-        assert!(pair[0].get_date() <= pair[1].get_date());
-        assert_ne!(
-            cmp_via_public_sort(&pair[0], &pair[1]),
-            Ordering::Greater,
-            "normalize_public must keep flows in canonical compare_flows order"
-        );
-    }
-    let flow_dates: Vec<_> = seasoned.get_flows().iter().map(|f| f.get_date()).collect();
+    let schedule = source.cashflow_schedule(&market, payment).unwrap();
+    assert_eq!(schedule.get_opening(), Some(&opening));
     assert_eq!(
-        flow_dates,
-        vec![bal_before_pay_after_pay, pay_before_bal_after_bal, mat],
-        "July 10 Case D marker must be sorted chronologically before 2026-01-01 maturity"
+        schedule.outstanding_at_dates(&[movement]).unwrap(),
+        vec![usd_i(800)]
     );
-
-    // (a) Rebased initial balance = closing strictly before as_of = 1000 - 200 = 800.
-    assert_eq!(seasoned.get_notional().initial, usd_i(800));
-    // (b) Amortization cleared to None.
-    assert_eq!(seasoned.get_notional().amort, AmortizationSpec::None);
-    // All remaining flows are dated >= as_of.
-    assert!(seasoned.get_flows().iter().all(|f| f.get_date() >= as_of));
-
-    // (c) Cash flow on July 5 keeps +200 cash, principal_delta is zeroed to 0.
-    let july5 = seasoned
-        .get_flows()
-        .iter()
-        .find(|f| f.get_date() == bal_before_pay_after_pay)
-        .expect("July 5 cash preserved");
-    assert_eq!(july5.get_amount(), usd_i(200));
-    assert_eq!(july5.get_principal_delta(), Some(usd_i(0)));
-
-    // (d) Zero-cash Notional marker on July 10 carries delta -100 so redemption of 700 balances to 0!
-    let marker = seasoned
-        .get_flows()
-        .iter()
-        .find(|f| f.get_date() == pay_before_bal_after_bal && f.get_kind() == CFKind::Notional)
-        .expect("July 10 balance marker inserted");
-    assert_eq!(marker.get_amount(), usd_i(0));
-    assert_eq!(marker.get_principal_delta(), Some(usd_i(-100)));
-
-    // Zeroed-delta July 5 flow keeps balance_date July 1 (zero net movement at 800),
-    // followed by July 10 marker (700) and maturity redemption (0).
     assert_eq!(
-        seasoned.outstanding_by_date().expect("seasoned path"),
-        vec![
-            (bal_before_pay_after_bal, usd_i(800)),
-            (pay_before_bal_after_bal, usd_i(700)),
-            (mat, usd_i(0)),
-        ]
+        source
+            .get_settlements(&market, payment, movement, false)
+            .unwrap(),
+        vec![(payment, usd_i(200))]
     );
-
-    // dated_cashflows omits the zero-cash marker and keeps July 5 (+200) and mat (+700).
-    let cashflows = provider
-        .dated_cashflows(&market, as_of)
-        .expect("dated_cashflows");
-    assert_eq!(
-        cashflows,
-        vec![(bal_before_pay_after_pay, usd_i(200)), (mat, usd_i(700))]
+    assert!(
+        source
+            .get_settlements(&market, payment, payment, false)
+            .unwrap()
+            .is_empty()
     );
-
-    // (e) Exact boundary `as_of == balance_date` (July 1): strictly-before `< as_of` must NOT
-    //     double-count the July 1 (-200) movement into the opening balance!
-    let on_bal_date = provider
-        .cashflow_schedule(&market, bal_before_pay_after_bal)
-        .expect("normalize_public at as_of == balance_date");
-    on_bal_date
-        .validate()
-        .expect("as_of == balance_date schedule valid");
-    assert_eq!(
-        on_bal_date.get_notional().initial,
-        usd_i(1000),
-        "movement ON as_of must NOT be folded into opening balance (guards < as_of vs <= as_of)"
-    );
-    let july5_on_bal = on_bal_date
-        .get_flows()
-        .iter()
-        .find(|f| f.get_date() == bal_before_pay_after_pay)
-        .expect("July 5 flow preserved");
-    assert_eq!(
-        july5_on_bal.get_principal_delta(),
-        Some(usd_i(-200)),
-        "movement ON as_of must keep its -200 principal_delta"
-    );
-
-    // (f) `untracked_principal: true` skips balance rebasing while still filtering past flows and clearing amort.
-    let untracked_raw = CashFlowSchedule::from_flows(
-        vec![
-            CashFlowParams::new(issue, None, usd_i(10), CFKind::Fee, 0.0, None)
-                .build()
-                .expect("past fee"),
-            CashFlowParams::new(mat, None, usd_i(50), CFKind::Fee, 0.0, None)
-                .build()
-                .expect("future fee"),
-        ],
-        Notional {
-            initial: usd_i(1000),
-            amort: AmortizationSpec::LinearTo {
-                final_notional: usd_i(0),
-            },
-        },
-        DayCount::Thirty360,
-        CashFlowMeta {
-            untracked_principal: true,
-            ..Default::default()
-        },
-    )
-    .expect("untracked raw");
-    let untracked_provider = TestScheduleSource { raw: untracked_raw };
-    let untracked_seasoned = untracked_provider
-        .cashflow_schedule(&market, as_of)
-        .expect("normalize_public untracked");
-    assert!(untracked_seasoned.get_meta().untracked_principal);
-    assert_eq!(untracked_seasoned.get_notional().initial, usd_i(1000));
-    assert_eq!(
-        untracked_seasoned.get_notional().amort,
-        AmortizationSpec::None
-    );
-    assert_eq!(untracked_seasoned.get_flows().len(), 1);
-    assert_eq!(untracked_seasoned.get_flows()[0].get_date(), mat);
 }
 
 #[test]
-fn tier1_merge_cashflow_schedules_metadata_precedence_and_sorting() {
-    let issue = d(2025, Month::January, 1);
-    let mat = d(2026, Month::January, 1);
-
-    // Empty merge returns empty default schedule.
-    let empty = merge_cashflow_schedules(
-        Vec::<CashFlowSchedule>::new(),
-        Notional::par(0.0, Currency::USD).expect("zero"),
-        DayCount::Act365F,
-    )
-    .expect("empty merge");
-    assert!(empty.get_flows().is_empty());
-
-    let accrual = CashFlowAccrual::new(
-        issue,
-        mat,
-        DayCount::Act360,
-        Some(0.04),
-        DayCountContextState::default(),
-    )
-    .expect("accrual");
-    let overnight_coupon = OvernightCoupon {
-        accrual,
-        payment_date: mat,
-        currency: Currency::USD,
-        spec: FloatingCouponSpec {
-            rate_spec: FloatingRateSpec {
-                index_id: "USD-SOFR".into(),
-                forward_curve_id: "USD-SOFR".into(),
-                spread_bp: dec!(100),
-                gearing: Decimal::ONE,
-                gearing_includes_spread: true,
-                index_floor_bp: None,
-                all_in_floor_bp: None,
-                all_in_cap_bp: None,
-                index_cap_bp: None,
-                overnight_index_constraints: OvernightIndexConstraintApplication::default(),
-                reset_frequency: Tenor::quarterly(),
-                index_tenor: None,
-                reset_lag_days: 0,
-                fixing_calendar_id: Some("sofr".into()),
-                compounding: Some(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }),
-                overnight_basis: Some(DayCount::Act360),
-                index_day_count: None,
-            },
-            coupon_type: CouponType::Cash,
-            schedule: quarterly_act360(),
-        },
+fn tier1_merge_requires_identical_terms_and_no_principal_account() {
+    let date = d(2025, Month::January, 1);
+    let meta = CashFlowMeta {
+        calendar_ids: vec!["usny".into(), "gblo".into(), "usny".into()],
+        ..CashFlowMeta::new(CashflowRepresentation::Contractual)
     };
-
-    let s1 = CashFlowSchedule::from_flows(
-        vec![
-            CashFlowParams::new(mat, None, usd_i(50), CFKind::Fixed, 1.0, Some(0.05))
-                .build()
-                .expect("s1 flow"),
-        ],
-        Notional::par(1000.0, Currency::USD).expect("n1"),
-        DayCount::Act360,
-        CashFlowMeta {
-            representation: CashflowRepresentation::Contractual,
-            calendar_ids: vec!["usny".into(), "target2".into()],
-            projected_fixings: vec![ProjectedFixing {
-                series_id: "FIXING:USD-SOFR".into(),
-                date: d(2025, Month::January, 2),
-                value: None,
-            }],
-            overnight_coupons: vec![overnight_coupon],
-            commitment: Some(usd_i(1000)),
-            issue_date: Some(issue),
-            maturity: Some(mat),
-            untracked_principal: false,
-        },
+    let a = schedule_from_dated_flows(vec![(date, usd_i(100))], CFKind::Fee, None, meta.clone())
+        .unwrap();
+    let b = schedule_from_dated_flows(vec![(date, usd_i(10))], CFKind::Fee, None, meta).unwrap();
+    let merged = merge_cashflow_schedules([a.clone(), b, a]).unwrap();
+    assert_eq!(merged.get_meta().calendar_ids, vec!["gblo", "usny"]);
+    assert_eq!(
+        merged.get_settlements(date, true).unwrap(),
+        vec![(date, usd_i(10)), (date, usd_i(100)), (date, usd_i(100))]
+    );
+    let projected = CashFlowSchedule::from_flows(
+        vec![],
+        None,
+        CashFlowMeta::new(CashflowRepresentation::Projected),
     )
-    .expect("s1");
-
-    let s2 = CashFlowSchedule::from_flows(
-        vec![
-            CashFlowParams::new(
-                d(2025, Month::July, 1),
-                None,
-                usd_i(20),
-                CFKind::Fee,
-                0.5,
-                None,
-            )
-            .build()
-            .expect("s2 flow"),
-        ],
-        Notional::par(1000.0, Currency::USD).expect("n2"),
-        DayCount::Act360,
-        CashFlowMeta {
-            representation: CashflowRepresentation::Projected,
-            calendar_ids: vec!["gblo".into(), "usny".into()],
-            projected_fixings: vec![ProjectedFixing {
-                series_id: "FIXING:USD-SOFR".into(),
-                date: d(2025, Month::January, 2),
-                value: Some(0.045),
-            }],
-            overnight_coupons: vec![],
-            commitment: Some(usd_i(2000)), // disagrees with s1 -> None
-            issue_date: Some(issue),       // agrees with s1 -> Some(issue)
-            maturity: Some(mat),           // agrees with s1 -> Some(mat)
-            untracked_principal: true,     // any true -> true
-        },
+    .unwrap();
+    assert!(merge_cashflow_schedules([projected]).is_err());
+    let empty = CashFlowSchedule::from_flows(
+        vec![],
+        None,
+        CashFlowMeta::new(CashflowRepresentation::NoResidual),
     )
-    .expect("s2");
-
-    let merged = merge_cashflow_schedules(
-        [s1, s2],
-        Notional::par(1000.0, Currency::USD).expect("merged n"),
-        DayCount::Act360,
-    )
-    .expect("merge");
-
-    assert_eq!(merged.get_flows().len(), 2);
-    assert_eq!(merged.get_flows()[0].get_date(), d(2025, Month::July, 1));
-    assert_eq!(merged.get_flows()[1].get_date(), mat);
-
-    let meta = merged.get_meta();
-    assert_eq!(meta.representation, CashflowRepresentation::Projected);
-    assert_eq!(meta.calendar_ids, vec!["gblo", "target2", "usny"]);
-    assert!(meta.untracked_principal);
-    assert_eq!(meta.overnight_coupons.len(), 1);
-    assert_eq!(meta.commitment, None);
-    assert_eq!(meta.issue_date, Some(issue));
-    assert_eq!(meta.maturity, Some(mat));
-    // Normalized fixings collapsed (None, Some(0.045)) -> single Some(0.045).
-    assert_eq!(meta.projected_fixings.len(), 1);
-    assert_eq!(meta.projected_fixings[0].value, Some(0.045));
-
-    // Verify complete CashflowRepresentation precedence lattice (all 6 unordered pairs):
-    // Projected > Placeholder > Contractual > NoResidual, plus Some(x) vs None -> None!
-    let mk_rep_meta = |rep: CashflowRepresentation,
-                       issue_d: Option<finstack_quant_core::dates::Date>,
-                       mat_d: Option<finstack_quant_core::dates::Date>| {
-        CashFlowSchedule::from_flows(
-            vec![],
-            Notional::par(0.0, Currency::USD).expect("n"),
-            DayCount::Act360,
-            CashFlowMeta {
-                representation: rep,
-                issue_date: issue_d,
-                maturity: mat_d,
-                ..Default::default()
-            },
-        )
-        .expect("rep sched")
-    };
-    let lattice_pairs = [
-        (
-            CashflowRepresentation::Projected,
-            CashflowRepresentation::Placeholder,
-            CashflowRepresentation::Projected,
-        ),
-        (
-            CashflowRepresentation::Projected,
-            CashflowRepresentation::Contractual,
-            CashflowRepresentation::Projected,
-        ),
-        (
-            CashflowRepresentation::Projected,
-            CashflowRepresentation::NoResidual,
-            CashflowRepresentation::Projected,
-        ),
-        (
-            CashflowRepresentation::Placeholder,
-            CashflowRepresentation::Contractual,
-            CashflowRepresentation::Placeholder,
-        ),
-        (
-            CashflowRepresentation::Placeholder,
-            CashflowRepresentation::NoResidual,
-            CashflowRepresentation::Placeholder,
-        ),
-        (
-            CashflowRepresentation::Contractual,
-            CashflowRepresentation::NoResidual,
-            CashflowRepresentation::Contractual,
-        ),
-    ];
-    for (a, b, expected) in lattice_pairs {
-        let fwd = merge_cashflow_schedules(
-            [
-                mk_rep_meta(a, Some(issue), Some(mat)),
-                mk_rep_meta(b, None, Some(mat)),
-            ],
-            Notional::par(0.0, Currency::USD).expect("n"),
-            DayCount::Act360,
-        )
-        .expect("fwd merge");
-        assert_eq!(fwd.get_meta().representation, expected);
-        // Some(issue) vs None disagrees -> None; Some(mat) vs Some(mat) agrees -> Some(mat).
-        assert_eq!(fwd.get_meta().issue_date, None);
-        assert_eq!(fwd.get_meta().maturity, Some(mat));
-
-        let rev = merge_cashflow_schedules(
-            [
-                mk_rep_meta(b, None, None),
-                mk_rep_meta(a, Some(issue), Some(mat)),
-            ],
-            Notional::par(0.0, Currency::USD).expect("n"),
-            DayCount::Act360,
-        )
-        .expect("rev merge");
-        assert_eq!(rev.get_meta().representation, expected);
-        assert_eq!(rev.get_meta().issue_date, None);
-        assert_eq!(rev.get_meta().maturity, None);
-    }
+    .unwrap();
+    assert!(
+        merge_cashflow_schedules([empty.clone(), empty.clone()])
+            .unwrap()
+            .get_flows()
+            .is_empty()
+    );
+    assert!(merge_cashflow_schedules([merged, empty]).is_err());
 }
 
 #[test]
@@ -1203,14 +884,18 @@ fn tier1_schedule_table_roundtrip_to_table_and_from_rows() {
 
     let mut b = CashFlowSchedule::builder();
     let _ = b
-        .principal(usd_i(100_000), issue, mat)
+        .principal(usd_i(100_000), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
         .amortization(AmortizationSpec::LinearTo {
             final_notional: usd_i(0),
         })
+        .expect("valid amortization")
         .floating_cf(FloatingCouponSpec {
             rate_spec: FloatingRateSpec {
                 index_id: "USD-SOFR-3M".into(),
-                forward_curve_id: CurveId::new("USD-SOFR-3M"),
+                forward_curve_id: Some(CurveId::new("USD-SOFR-3M")),
                 spread_bp: dec!(100),
                 gearing: Decimal::ONE,
                 gearing_includes_spread: true,
@@ -1218,18 +903,17 @@ fn tier1_schedule_table_roundtrip_to_table_and_from_rows() {
                 all_in_floor_bp: None,
                 all_in_cap_bp: None,
                 index_cap_bp: None,
-                overnight_index_constraints: Default::default(),
-                reset_frequency: Tenor::quarterly(),
-                index_tenor: Some(Tenor::quarterly()),
+                overnight_index_constraints: None,
                 reset_lag_days: 0,
                 fixing_calendar_id: None,
-                compounding: None,
+                compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
                 overnight_basis: None,
-                index_day_count: None,
+                index_day_count: Some(DayCount::Act360),
             },
             coupon_type: CouponType::Cash,
             schedule: quarterly_act360(),
-        });
+        })
+        .expect("valid floating cf");
     let orig = b.build(Some(&market), Some(issue)).expect("orig schedule");
 
     let table_no_out = orig.to_table(false).expect("to_table(false)");
@@ -1251,13 +935,9 @@ fn tier1_schedule_table_roundtrip_to_table_and_from_rows() {
     }
 
     let rows = rows_from_schedule_table(&table_no_out);
-    let rebuilt = CashFlowSchedule::from_rows(
-        &rows,
-        orig.get_notional().clone(),
-        orig.get_day_count(),
-        orig.get_meta().clone(),
-    )
-    .expect("from_rows roundtrip");
+    let rebuilt =
+        CashFlowSchedule::from_rows(&rows, orig.get_opening().copied(), orig.get_meta().clone())
+            .expect("from_rows roundtrip");
 
     assert_eq!(rebuilt.get_flows().len(), orig.get_flows().len());
     for (r, o) in rebuilt.get_flows().iter().zip(orig.get_flows().iter()) {
@@ -1297,7 +977,7 @@ fn tier1_json_bridge_all_coupon_leg_variants_payment_program_and_dated_flow_json
         coupon_type: CouponType::Cash,
         rate_spec: FloatingRateSpec {
             index_id: "USD-FLOAT".into(),
-            forward_curve_id: CurveId::new("USD-FLOAT"),
+            forward_curve_id: Some(CurveId::new("USD-FLOAT")),
             spread_bp: dec!(100),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -1305,14 +985,12 @@ fn tier1_json_bridge_all_coupon_leg_variants_payment_program_and_dated_flow_json
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::annual(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
-            index_day_count: None,
+            index_day_count: Some(DayCount::Thirty360),
         },
         schedule: annual_30360(),
     };
@@ -1352,7 +1030,7 @@ fn tier1_json_bridge_all_coupon_leg_variants_payment_program_and_dated_flow_json
         }],
         vec![CouponLegSpec::FloatingMarginProgram {
             steps: vec![MarginStepSpec {
-                date: mid,
+                from_date: mid,
                 spread_bp: dec!(250),
             }],
             base: float_spec.clone(),
@@ -1364,48 +1042,55 @@ fn tier1_json_bridge_all_coupon_leg_variants_payment_program_and_dated_flow_json
             vec![PaymentProgramSpec::Window {
                 start: issue,
                 end: mid,
-                split: CouponType::Split {
-                    cash_fraction: dec!(0.5),
-                    pik_fraction: dec!(0.5),
-                },
+                split: CouponType::split(dec!(0.5)).expect("cash share"),
             }]
         } else {
             vec![PaymentProgramSpec::Program {
                 steps: vec![
                     PaymentStepSpec {
-                        date: issue,
+                        until: issue,
                         split: CouponType::Cash,
                     },
                     PaymentStepSpec {
-                        date: mid,
+                        until: mid,
                         split: CouponType::Pik,
                     },
                 ],
             }]
         };
-        let spec = CashflowScheduleBuildSpec {
-            notional: Notional::par(10_000.0, Currency::USD).expect("par"),
-            issue_date: issue,
-            maturity: mat,
-            coupon_program,
-            payment_program,
-            fees: vec![FeeSpec::Fixed {
-                date: issue,
-                amount: usd_i(50),
-            }],
-            principal_events: vec![PrincipalEventSpec {
-                date: mid,
-                payment_date: mid,
-                delta: usd_i(-1000),
-                settlement_cash: None,
-                kind: CFKind::PrePayment,
-                cap_to_outstanding: false,
-                application_order: Some(PrepaymentApplicationOrder::InverseOrder),
-            }],
-            principal_exchange: PrincipalExchange::InitialAndFinal,
-            prepayment_application_order: PrepaymentApplicationOrder::InverseOrder,
-            as_of: None,
-        };
+        let spec =
+            CashflowScheduleBuildSpec::new(finstack_quant_cashflows::CashflowScheduleBuildInput {
+                notional: Notional::new(
+                    usd_i(10_000),
+                    issue,
+                    finstack_quant_cashflows::builder::AmortizationSpec::None,
+                )
+                .expect("dated opening"),
+                issue_date: issue,
+                maturity: mat,
+                coupon_program,
+                payment_program,
+                fees: vec![FeeSpec::Fixed {
+                    date: issue,
+                    amount: usd_i(50),
+                }],
+                principal_events: vec![
+                    PrincipalEventSpec::new(
+                        mid,
+                        mid,
+                        usd_i(-1000),
+                        usd_i(1000),
+                        CFKind::PrePayment,
+                    )
+                    .expect("valid principal event")
+                    .with_application_order(Some(PrepaymentApplicationOrder::InverseOrder))
+                    .expect("prepayment allocation"),
+                ],
+                principal_exchange: PrincipalExchange::InitialAndFinal,
+                prepayment_application_order: PrepaymentApplicationOrder::InverseOrder,
+                as_of: None,
+            })
+            .expect("valid cashflow program");
         let wire = serde_json::to_string(&spec).expect("serialize build spec");
         let parsed: CashflowScheduleBuildSpec =
             serde_json::from_str(&wire).expect("deserialize build spec");
@@ -1430,18 +1115,25 @@ fn tier1_json_bridge_all_coupon_leg_variants_payment_program_and_dated_flow_json
     // Verify `as_of` arg overrides `spec.as_of`:
     // With `as_of = issue + 1d`, `FIXING:USD-FLOAT` on `issue` (0.09) is realized;
     // with `as_of = issue - 1d`, forward (0.04) is projected.
-    let spec_with_as_of = CashflowScheduleBuildSpec {
-        notional: Notional::par(10_000.0, Currency::USD).expect("par"),
-        issue_date: issue,
-        maturity: mid,
-        coupon_program: vec![CouponLegSpec::Floating { spec: float_spec }],
-        payment_program: vec![],
-        fees: vec![],
-        principal_events: vec![],
-        principal_exchange: PrincipalExchange::InitialAndFinal,
-        prepayment_application_order: PrepaymentApplicationOrder::InverseOrder,
-        as_of: Some(d(2024, Month::December, 31)),
-    };
+    let spec_with_as_of =
+        CashflowScheduleBuildSpec::new(finstack_quant_cashflows::CashflowScheduleBuildInput {
+            notional: Notional::new(
+                usd_i(10_000),
+                issue,
+                finstack_quant_cashflows::builder::AmortizationSpec::None,
+            )
+            .expect("dated opening"),
+            issue_date: issue,
+            maturity: mid,
+            coupon_program: vec![CouponLegSpec::Floating { spec: float_spec }],
+            payment_program: vec![],
+            fees: vec![],
+            principal_events: vec![],
+            principal_exchange: PrincipalExchange::InitialAndFinal,
+            prepayment_application_order: PrepaymentApplicationOrder::InverseOrder,
+            as_of: Some(d(2024, Month::December, 31)),
+        })
+        .expect("valid cashflow program");
     let s_projected = spec_with_as_of
         .build(Some(&market), None)
         .expect("uses self.as_of");
@@ -1482,36 +1174,44 @@ fn tier1_schedule_from_dated_and_classified_flows() {
         money_dec(dec!(55), Currency::EUR),
     );
 
-    // Without notional_hint -> untracked, representative notional 0 in first flow's currency (EUR).
+    // Untracked settlements keep their own currencies.
     let untracked = schedule_from_dated_flows(
         vec![f2, f1],
         CFKind::Fixed,
-        DayCount::Act365F,
-        ScheduleBuildOpts::default(),
+        None,
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+        ),
     )
     .expect("schedule_from_dated_flows untracked");
-    assert!(untracked.get_meta().untracked_principal);
-    assert_eq!(untracked.get_notional().initial, Money::zero(Currency::EUR));
-    assert_eq!(untracked.dated_flows().expect("dated"), vec![f1, f2]);
+    assert!(untracked.get_opening().is_none());
 
-    // With notional_hint -> tracked schedule with EUR notional.
+    assert_eq!(
+        untracked.get_settlements(Date::MIN, true).expect("dated"),
+        vec![f1, f2]
+    );
+
+    // The producer explicitly supplies the EUR opening.
     let tracked = schedule_from_dated_flows(
         vec![f1, f2],
         CFKind::Fee,
-        DayCount::Act360,
-        ScheduleBuildOpts {
-            notional_hint: Some(money_dec(dec!(1000), Currency::EUR)),
-            meta: CashFlowMeta::default(),
-        },
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: f1.0,
+            balance: money_dec(dec!(1000), Currency::EUR),
+            through_date: f2.0,
+        }),
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+        ),
     )
     .expect("schedule_from_dated_flows tracked");
-    assert!(!tracked.get_meta().untracked_principal);
+    assert!(tracked.get_opening().is_some());
     assert_eq!(
-        tracked.get_notional().initial,
+        tracked.get_opening().expect("tracked principal").balance,
         money_dec(dec!(1000), Currency::EUR)
     );
 
-    // schedule_from_classified_flows preserves mixed CFKinds and canonical ordering.
+    // from_flows preserves mixed CFKinds and canonical ordering.
     let c1 = CashFlowParams::new(f1.0, None, f1.1, CFKind::Fixed, 0.5, Some(0.05))
         .build()
         .expect("c1");
@@ -1525,10 +1225,12 @@ fn tier1_schedule_from_dated_and_classified_flows() {
     )
     .build()
     .expect("c2");
-    let classified = schedule_from_classified_flows(
+    let classified = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
         vec![c2, c1],
-        DayCount::Act365F,
-        ScheduleBuildOpts::default(),
+        None,
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+        ),
     )
     .expect("classified");
     let kinds: BTreeSet<String> = classified

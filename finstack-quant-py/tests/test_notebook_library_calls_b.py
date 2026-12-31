@@ -86,7 +86,7 @@ def test_structured_credit_assumptions_operation_is_typed_and_validated() -> Non
     from finstack_quant.cashflows.builder import DefaultModelSpec, RecoveryModelSpec
 
     op = OperationSpec.structured_credit_assumptions(
-        default_spec=DefaultModelSpec.constant_cdr(0.05), recovery_spec=RecoveryModelSpec(0.25, 6)
+        default_spec=DefaultModelSpec.constant_cdr(0.05), recovery_spec=RecoveryModelSpec.constant(0.25, 6)
     )
     assert op.kind == "structured_credit_assumptions"
     assert op.mutates_instruments()

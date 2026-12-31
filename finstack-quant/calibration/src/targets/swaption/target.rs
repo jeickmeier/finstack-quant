@@ -584,6 +584,7 @@ pub(crate) fn resolve_quote_leg_conventions(
         fixed_payment_lag_days: index_conv.default_payment_lag_days,
         float_payment_lag_days: index_conv.default_payment_lag_days,
         float_reset_lag_days: index_conv.default_reset_lag_days,
+        fixing_calendar_id: index_conv.fixing_calendar_id.as_str(),
         float_compounding: index_conv
             .ois_compounding
             .unwrap_or(FloatingLegCompounding::Simple),
@@ -657,6 +658,7 @@ pub(super) fn default_leg_conventions<'a>(
         fixed_payment_lag_days: idx_conv.default_payment_lag_days,
         float_payment_lag_days: idx_conv.default_payment_lag_days,
         float_reset_lag_days: idx_conv.default_reset_lag_days,
+        fixing_calendar_id: idx_conv.fixing_calendar_id.as_str(),
         float_compounding: idx_conv
             .ois_compounding
             .unwrap_or(FloatingLegCompounding::Simple),
@@ -719,17 +721,17 @@ fn calculate_forward_swap_rate_dates(
     for period in float_periods {
         let t_pay_disc = disc.day_count().year_fraction(
             disc.base_date(),
-            period.payment_date,
+            period.get_payment_date(),
             DayCountContext::default(),
         )?;
         let coupon = if let Some(fwd) = &forward {
             fwd.as_ref().rate_between_dates(
-                period.accrual_start,
-                period.accrual_end,
-                period.accrual_year_fraction,
-            )? * period.accrual_year_fraction
+                period.get_accrual_start(),
+                period.get_accrual_end(),
+                period.get_accrual_year_fraction(),
+            )? * period.get_accrual_year_fraction()
         } else {
-            if period.accrual_start < disc.base_date() {
+            if period.get_accrual_start() < disc.base_date() {
                 return Err(finstack_quant_core::Error::Input(
                     finstack_quant_core::InputError::InvalidDateRange,
                 ));
@@ -737,7 +739,7 @@ fn calculate_forward_swap_rate_dates(
             // The floating coupon accrues to the period end but pays on
             // its contractual payment date. Telescoping discount factors
             // is valid only when those dates coincide for every coupon.
-            1.0 / disc.df_between_dates(period.accrual_start, period.accrual_end)? - 1.0
+            1.0 / disc.df_between_dates(period.get_accrual_start(), period.get_accrual_end())? - 1.0
         };
         float_pv += coupon * disc.df(t_pay_disc)?;
     }
@@ -756,13 +758,14 @@ pub(crate) fn build_float_leg_periods(
             frequency: leg_conv.float_frequency,
             stub: StubKind::ShortBack,
             business_day_convention: leg_conv.float_business_day_convention,
-            calendar_id: leg_conv.calendar_id,
-            end_of_month: false,
+            calendar_id: Some(leg_conv.calendar_id),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             day_count: leg_conv.float_day_count,
             payment_lag_days: leg_conv.float_payment_lag_days,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: Some(leg_conv.fixing_calendar_id),
             reset_lag_days: Some(leg_conv.float_reset_lag_days),
             adjust_accrual_dates: is_usd_overnight(leg_conv.currency, leg_conv.float_compounding),
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
         },
     )
 }
@@ -779,13 +782,14 @@ pub(crate) fn build_fixed_leg_periods(
             frequency: leg_conv.fixed_frequency,
             stub: StubKind::ShortBack,
             business_day_convention: leg_conv.fixed_business_day_convention,
-            calendar_id: leg_conv.calendar_id,
-            end_of_month: false,
+            calendar_id: Some(leg_conv.calendar_id),
+            grid: finstack_quant_core::dates::GridMode::Natural,
             day_count: leg_conv.fixed_day_count,
             payment_lag_days: leg_conv.fixed_payment_lag_days,
+            end_is_termination_date: Some(true),
+            fixing_calendar_id: None,
             reset_lag_days: None,
             adjust_accrual_dates: is_usd_overnight(leg_conv.currency, leg_conv.float_compounding),
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
         },
     )
 }
@@ -805,10 +809,10 @@ pub(super) fn calculate_pv01_proper(
 
     let mut pv01 = 0.0_f64;
     for period in periods {
-        let dcf = period.accrual_year_fraction;
+        let dcf = period.get_accrual_year_fraction();
         let t = disc.day_count().year_fraction(
             disc.base_date(),
-            period.payment_date,
+            period.get_payment_date(),
             DayCountContext::default(),
         )?;
         pv01 += disc.df(t)? * dcf;
@@ -1011,6 +1015,7 @@ pub(crate) struct SwaptionLegConventions<'a> {
     fixed_payment_lag_days: i32,
     pub(crate) float_payment_lag_days: i32,
     pub(crate) float_reset_lag_days: i32,
+    fixing_calendar_id: &'a str,
     pub(crate) float_compounding: FloatingLegCompounding,
 }
 

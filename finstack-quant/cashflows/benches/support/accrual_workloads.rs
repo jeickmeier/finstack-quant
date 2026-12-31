@@ -29,13 +29,17 @@ pub(super) fn register(c: &mut Criterion) {
                 } = fixture;
                 drop(expected);
                 b.iter(|| {
-                    let index = AccrualIndex::build(black_box(&schedule), black_box(&config))
-                        .expect("timed accrual index");
+                    let index = AccrualIndex::build(
+                        black_box(&schedule),
+                        finstack_quant_core::currency::Currency::USD,
+                        black_box(&config),
+                    )
+                    .expect("timed accrual index");
 
                     for &date in &dates {
                         black_box(
                             index
-                                .accrued_at(black_box(date))
+                                .get_accrued(black_box(date))
                                 .expect("timed query")
                                 .amount(),
                         );

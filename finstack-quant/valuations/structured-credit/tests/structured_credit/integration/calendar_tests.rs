@@ -55,7 +55,9 @@ fn create_test_tranches() -> TrancheStructure {
         100.0,
         TrancheSeniority::Senior,
         Money::new(50_000_000.0, Currency::USD).expect("valid money fixture"),
-        RateSpec::Fixed { rate: 0.05 },
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        },
         maturity_date(),
     )
     .expect("Failed to create senior tranche");
@@ -146,7 +148,7 @@ fn test_missing_calendar_fails_with_helpful_message() {
     let market = create_test_market();
 
     // Act
-    let result = clo.dated_cashflows(&market, test_date());
+    let result = clo.get_settlements(&market, test_date(), test_date(), true);
 
     // Assert: Should fail with a validation error mentioning calendar requirement
     assert!(result.is_err(), "Should fail when calendar is missing");
@@ -181,7 +183,7 @@ fn test_invalid_calendar_id_fails_with_available_options() {
     let market = create_test_market();
 
     // Act
-    let result = clo.dated_cashflows(&market, test_date());
+    let result = clo.get_settlements(&market, test_date(), test_date(), true);
 
     // Assert: Should fail through the shared strict calendar resolver.
     assert!(result.is_err(), "Should fail for invalid calendar");
@@ -218,7 +220,7 @@ fn test_valid_nyse_calendar_succeeds() {
     let market = create_test_market();
 
     // Act
-    let result = clo.dated_cashflows(&market, test_date());
+    let result = clo.get_settlements(&market, test_date(), test_date(), true);
 
     // Assert: Should succeed
     assert!(
@@ -252,7 +254,7 @@ fn test_valid_target2_calendar_succeeds() {
     let market = create_test_market();
 
     // Act
-    let result = clo.dated_cashflows(&market, test_date());
+    let result = clo.get_settlements(&market, test_date(), test_date(), true);
 
     // Assert: Should succeed
     assert!(
@@ -287,7 +289,9 @@ fn test_clo_schedule_avoids_us_holidays() {
     let market = create_test_market();
 
     // Act
-    let flows = clo.dated_cashflows(&market, test_date()).unwrap();
+    let flows = clo
+        .get_settlements(&market, test_date(), test_date(), true)
+        .unwrap();
 
     // Friday July 4 is closed. Following Monday July 7 is open.
     assert!(
@@ -333,7 +337,7 @@ fn test_seasoned_clo_keeps_contractual_coupon_grid() {
     let market = create_test_market();
     let as_of = Date::from_calendar_date(2025, Month::February, 15).unwrap();
     let flows = clo
-        .dated_cashflows(&market, as_of)
+        .get_settlements(&market, as_of, as_of, true)
         .expect("seasoned CLO flows");
 
     let first_future_flow = flows.first().expect("future flow").0;
@@ -380,8 +384,12 @@ fn test_payment_schedule_is_deterministic_with_calendar() {
     let market = create_test_market();
 
     // Act
-    let flows1 = clo1.dated_cashflows(&market, test_date()).unwrap();
-    let flows2 = clo2.dated_cashflows(&market, test_date()).unwrap();
+    let flows1 = clo1
+        .get_settlements(&market, test_date(), test_date(), true)
+        .unwrap();
+    let flows2 = clo2
+        .get_settlements(&market, test_date(), test_date(), true)
+        .unwrap();
 
     // Assert: Payment dates should be identical
     assert_eq!(

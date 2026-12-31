@@ -195,7 +195,10 @@ fn floating_rate_specs_require_an_independent_index_on_the_wire() {
         spec["forward_curve_id"] = serde_json::json!("PROXY");
         let decoded: finstack_quant_cashflows::builder::FloatingRateSpec =
             serde_json::from_value(spec.clone()).expect("distinct projection curve");
-        assert_ne!(decoded.index_id.as_str(), decoded.forward_curve_id.as_str());
+        assert_eq!(
+            decoded.forward_curve_id.expect("proxy curve").as_str(),
+            "PROXY"
+        );
         spec.as_object_mut().expect("object").remove("index_id");
         assert!(
             serde_json::from_value::<finstack_quant_cashflows::builder::FloatingRateSpec>(

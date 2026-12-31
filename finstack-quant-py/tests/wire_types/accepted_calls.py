@@ -19,7 +19,6 @@ from finstack_quant.calibration import CdsQuote, calibrate_bermudan_lmm_base_vol
 from finstack_quant.cashflows.builder import (
     CashFlowMeta,
     DefaultModelSpec,
-    Notional,
     PrepaymentModelSpec,
     RecoveryModelSpec,
 )
@@ -198,7 +197,6 @@ def call_bond_builder_with_typed_accrual_in_a_schedule() -> None:
     builder = Bond.builder()
     assert (
         builder.custom_cashflows({
-            "day_count": DayCount.ACT_360,
             "flows": [
                 {
                     "date": "2025-04-01",
@@ -208,8 +206,8 @@ def call_bond_builder_with_typed_accrual_in_a_schedule() -> None:
                     "accrual": accrual,
                 }
             ],
-            "meta": CashFlowMeta(),
-            "notional": Notional.par(1_000, "USD"),
+            "meta": CashFlowMeta(representation="contractual"),
+            "opening": None,
         })
         is builder
     )
@@ -550,7 +548,7 @@ def call_credit_model_setters_with_wire_values_and_host_values() -> None:
         deal.credit_model({
             "prepayment_spec": PrepaymentModelSpec.constant_cpr(0.12),
             "default_spec": DefaultModelSpec.constant_cdr(0.03),
-            "recovery_spec": RecoveryModelSpec(rate=0.4, recovery_lag=12),
+            "recovery_spec": RecoveryModelSpec.constant(rate=0.4, lag_months=12),
             "card": None,
         })
         is deal
@@ -560,7 +558,7 @@ def call_credit_model_setters_with_wire_values_and_host_values() -> None:
         facility.credit_model({
             "prepayment_spec": {"curve": "constant", "cpr": 0.12},
             "default_spec": {"curve": "constant", "cdr": 0.03},
-            "recovery_spec": {"rate": 0.4, "recovery_lag": 12},
+            "recovery_spec": {"curve": "constant", "rate": 0.4, "lag_months": 12},
         })
         is facility
     )

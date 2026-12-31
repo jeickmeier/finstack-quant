@@ -38,7 +38,7 @@ pub(crate) fn swap_payment_span(swap: &InterestRateSwap) -> Result<(Date, Date)>
         periods
             .first()
             .zip(periods.last())
-            .map(|(first, last)| (first.payment_date, last.payment_date))
+            .map(|(first, last)| (first.get_payment_date(), last.get_payment_date()))
             .ok_or_else(|| Error::Validation(format!("Swap {} generated an empty leg", swap.id)))
     };
     let (fixed_first, fixed_last) = span(fixed)?;
@@ -690,17 +690,22 @@ mod tests {
                 frequency: leg.frequency,
                 stub: leg.stub,
                 business_day_convention: leg.business_day_convention,
-                calendar_id: leg.calendar_id.as_deref().expect("leg calendar"),
-                end_of_month: leg.end_of_month,
+                calendar_id: Some(leg.calendar_id.as_deref().expect("leg calendar")),
+                grid: if leg.end_of_month {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
                 day_count: leg.day_count,
                 payment_lag_days: leg.payment_lag_days,
+                end_is_termination_date: Some(true),
+                fixing_calendar_id: None,
                 reset_lag_days: None,
                 adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
             },
         )?;
         let last = periods.last().expect("one period");
-        assert_eq!(last.unadjusted_end, month_end);
+        assert_eq!(last.get_unadjusted_end(), month_end);
         Ok(())
     }
 }

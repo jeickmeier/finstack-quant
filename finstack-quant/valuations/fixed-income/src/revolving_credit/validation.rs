@@ -465,48 +465,16 @@ impl RevolvingCredit {
     }
 
     fn validate_rate(&self) -> finstack_quant_core::Result<()> {
-        // Validate the complete coupon specification through the same canonical
-        // conversion used by the cashflow engine. This keeps the public
-        // validation/JSON boundary aligned with pricing for gearing, decimal
-        // conversion, and index/all-in floor-cap ordering.
-        match &self.rate {
-            RateSpec::Fixed { rate } => {
-                validation::validate_f64_finite(*rate, "RevolvingCredit fixed base rate")?;
-            }
-            RateSpec::Floating(spec) => {
-                validation::require_with(spec.gearing > Decimal::ZERO, || {
-                    format!(
-                        "RevolvingCredit floating gearing must be positive, got {}",
-                        spec.gearing
-                    )
-                })?;
-                if let (Some(floor), Some(cap)) = (spec.index_floor_bp, spec.index_cap_bp) {
-                    validation::require_with(floor <= cap, || {
-                        format!(
-                            "RevolvingCredit index_floor_bp ({floor}) must not exceed index_cap_bp ({cap})"
-                        )
-                    })?;
-                }
-                if let (Some(floor), Some(cap)) = (spec.all_in_floor_bp, spec.all_in_cap_bp) {
-                    validation::require_with(floor <= cap, || {
-                        format!(
-                            "RevolvingCredit all_in_floor_bp ({floor}) must not exceed all_in_cap_bp ({cap})"
-                        )
-                    })?;
-                }
-                // The revolver projects every reset from the forward curve
-                // and has no fallback path; reject fields it would ignore.
-                validation::require_with(spec.index_tenor.is_none(), || {
-                    "RevolvingCredit does not support index_tenor: resets use the \
-                     forward curve's own tenor"
-                        .to_string()
-                })?;
-                let _ = finstack_quant_cashflows::builder::FloatingRateParams::try_from(spec)?;
-                let _ = crate::revolving_credit::schedule_projection::resolved_overnight_compounding_for_index(
-                    spec.forward_curve_id.as_str(),
-                    spec.compounding.as_ref(),
-                )?;
-            }
+        if self.reset_frequency.is_some()
+            && !matches!(&self.rate, RateSpec::Floating(spec) if !spec.compounding.is_overnight())
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "RevolvingCredit reset_frequency applies only to term-index coupons".into(),
+            ));
+        }
+        if let RateSpec::Floating(spec) = &self.rate {
+            spec.validate()?;
+            spec.validate_currency(self.drawn.currency())?;
         }
         Ok(())
     }

@@ -1,18 +1,21 @@
 # CASHFLOWS-016 — Projected fixing metadata and realized-forward rolls
 
 - Decision status: **Accepted — complete qualified hypothetical fixing-materialization package, 2026-11-09**.
-- Implementation status: **Observed; reconciliation pending**, scoped to `fixings.rs`, producer metadata and actual roll/valuation/host consumers.
-- Validation status: **Production evidence inspected/located, not executed**. Independent bounded date/binary64 examples and read-only financial/source/consumer reviews are reported below; they do not qualify publication data, a complete scenario or product pricing.
+- Implementation status: **Explicit hypothetical materialization and retained model observations implemented**. Product and source qualification boundaries are described below.
+- Validation status: **Five Rust production fixing-roll tests, 110 focused Python scenario, attribution and theta tests, and four WASM historical-roll tests passed on 2026-12-30.** The independent examples below describe the policy. They do not certify publication datasets, scenario outcomes or product pricing.
 - Audit date: **2026-11-05**. Source revision: `7e82fd03ad98346727769e88dd5ac5d84b56e9fc` ([slice audit](README.md)).
 
 ## Choice and domain
 
-The observed implementation selects projected schedule metadata using an inclusive observation-date window and inserts values into a cloned market's FIXING: series. It uses exact presence as precedence, nullable projections, default series policies and a tolerance-sized last-winner conflict rule. The accepted replacement below selects qualified hypothetical observations explicitly, with exact conflicts and persistent model provenance. It is a scenario policy, not a claim that a forecast equals a published fixing. No runtime changes are authorized here.
+A realized-forward roll records a hypothetical path through observations drawn
+from the opening model. The materializer takes an explicit set of index/date
+keys. Each key requires an exact retained observation or a successful model
+projection. The roll owner selects publication phases. Forecasts remain
+distinct from actual publications after materialization and market reload.
 
 ## Accepted decision: qualified hypothetical fixing materialization
 
-Accepted on **2026-11-09** after complete whole-record review. Runtime/caller/host
-reconciliation and independent complete-path qualification remain pending. Inherit accepted
+Accepted on **2026-11-09** after complete whole-record review. The decision builds on
 [market12 observation identity, datasets and exact lookup](../core-market/scalar-series-and-fixings.md#accepted-decision-validated-values-literal-sampling-and-qualified-exact-fixings),
 [006 qualified raw term observations](06-floating-rate-projection.md#accepted-decision-resolved-term-observations-exact-rate-controls-and-strict-failures),
 [007 actual overnight observations](07-overnight-compounding.md#accepted-decision-resolved-overnight-blocks-cumulative-growth-and-parent-allocation)
@@ -204,7 +207,7 @@ publication calendar, vintage database, index registry or scenario engine is add
     observation-date window or a conflict tolerance. Independently qualify raw
     rate/CMS/FX identity, phase/key selection, exact conflicts, retained source
     roles, atomic failure, strict state/hosts, actual consumers and complete
-    product roll behavior. This acceptance changes documentation only.
+    product roll behavior. The implementation evidence is recorded below.
 
 ## Independent bounded reference checks
 
@@ -236,45 +239,62 @@ These checks support the selected semantics and removal of shortcuts; they do
 not execute production materialization, certify live publication schedules or
 prove complete scenario/product valuation invariance.
 
-## Observed algorithm and controls
+## Implementation evidence
 
-1. Store `ProjectedFixing {series_id,date,value}` per needed observation. Rate values are decimal index quotes **before** spread/gearing/caps/floors; FX consumers may use the same structure for quote-currency-per-base-currency rates, with orientation carried by the series identifier. `None` marks an observation whose missing dependency was masked by coupon fallback.
-2. Normalize by series ID, date and optional value; sort None before finite values. Collapse duplicate identical values and let a Some value replace None. Distinct conflicting Some values remain present for later conflict checking rather than being averaged.
-3. `materialize_fixings` requires `new_date>=old_date`. Equal dates return an unchanged market clone and perform no materialization. An advancing window includes observations at **both** old_date and new_date; earlier dates are not invented.
-4. Require nonempty `FIXING:`-prefixed series IDs for crossed observations. If the input market already has an exact value on that date, retain it and skip projected-value validation for that observation.
-5. Group missing observations across all schedules. A finite projected value must exist; None-only observations error. Multiple projections must agree within `1e-12×max(abs(values),1)`. Larger differences or nonfinite values error. Values within tolerance replace the accumulated candidate in iteration order; there is no averaging rule.
-6. Merge additions into existing observations without overwriting existing dates; retain existing currency and interpolation metadata, or default interpolation for a new series. Build all replacement series first, then return a market clone containing them. Input market is immutable; failures do not partially mutate it.
+- [Core observation records](../../../../finstack-quant/core/src/market_data/fixings.rs)
+  validate the unprefixed index, exact date, finite raw quote, opening date and
+  projection source at construction and restoration. The record is immutable.
+  [Scalar series](../../../../finstack-quant/core/src/market_data/scalars/primitives.rs)
+  serialize actual observations and model records separately. Exact lookup
+  includes both. A caller can inspect `model_fixing(date)` to distinguish them.
+  Restoring a series rejects duplicate dates and mismatched model identity.
+- [Materialization](../../../../finstack-quant/cashflows/src/fixings.rs) admits
+  the full batch before precedence, rejects unrequested or conflicting
+  candidates, requires configured destinations, and returns an immutable
+  market extension. Distinct forecasts conflict even when retained actual
+  history satisfies the key. The roll helper selects the observations whose
+  releases fall between the opening and closing information phases.
+- Under point 11 [explicit scenario rolls](../../../../finstack-quant/scenarios/src/adapters/time_roll.rs)
+  reject an unpublished actual quote already present at a crossing key.
+  [Valuation rolls](../../../../finstack-quant/valuations/core/src/metrics/traits.rs)
+  select the opening information set privately for theta, carry and
+  settlement. They exclude that quote at the crossing key, leaving the
+  caller's original data intact. Both paths check exact model-history conflicts.
+- [Instrument dependency discovery](../../../../finstack-quant/valuations/core/src/instruments/traits/instrument.rs)
+  separates terminal settlement and path-dependent payoff observations from
+  rate and FX projections. An unsupported schedule remains an error when
+  requested directly. [CMS options](../../../../finstack-quant/valuations/rates/src/cms_option/types.rs)
+  use contractual payment dates for the horizon and require a benchmark name
+  to realize a crossed fixing. [FX resets](../../../../finstack-quant/valuations/rates/src/xccy_swap/pricing_mtm.rs)
+  retain the raw projected quote.
+  [Specialized facility schedules](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/cashflow_engine/deterministic.rs)
+  retain the exact history used to replay earned interest, with model origin
+  preserved. [Expected stochastic schedules](../../../../finstack-quant/valuations/fixed-income/src/revolving_credit/pricing/stochastic.rs)
+  carry the contractual term forwards shared by the simulation paths.
+  [Structured credit](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows/schedule.rs)
+  selects observations by index and reset date and checks the opening source.
+- [Python](../../../../finstack-quant-py/src/bindings/cashflows/fixings.rs)
+  and [WASM](../../../../finstack-quant-wasm/src/api/cashflows/fixings.rs)
+  supply the explicit key set and candidate records to the same Rust operation.
+  [Regression cases](../../../../finstack-quant/cashflows/tests/cashflows/production_fixing_roll.rs)
+  cover exact conflicts, missing configuration, precedence, retained role,
+  strict restoration, idempotence and release selection.
+  [WASM historical rolls](../../../../finstack-quant-wasm/tests/facade/historical_roll_audit.test.mjs)
+  check unchanged model provenance on repeated rolls and raw benchmark quotes
+  on term, overnight and basis legs.
 
-## Observed selection and limitations
+## Qualification boundary
 
-The method is explicitly called by roll/scenario consumers with schedules projected on the pre-roll market at the old date. It does not rebuild schedules or verify that their metadata truly came from that market/date. Raw fixing generation follows [CASHFLOWS-006](06-floating-rate-projection.md) and [CASHFLOWS-007](07-overnight-compounding.md). SpreadOnly/fixed fallback is not silently promoted to a realized fixing when value is None. An existing exact fixing can satisfy such an observation.
+The source identifier and opening date record the projection claim. They do
+not authenticate the version of an external curve, publication database or
+scenario. Producers establish the financial identity and the roll owner
+chooses the source. In particular, the automatic roll helper selects from the
+instrument's reported observations. It cannot detect a dependency omitted by
+the instrument. An explicit materialization request does detect a required key
+without a candidate or retained exact value. The transaction covers this
+market extension only. Product pricing, report retention, full scenario
+rollback and source qualification require evidence from those owners.
 
-Only observations needed by supplied schedules are materialized. No missing historical gap before old_date is interpolated. SeriesInterpolation is preserved but exact-date lookup still governs precedence. Near-equal conflicting values can produce a tolerance-sized order effect; exact conflicting values are deliberately retained during normalization.
-
-## Alternatives and evidence
-
-Authoritative observations selected under their actual source knowledge remain an alternative to hypothetical model realization. Holding fixings unchanged while rolling curves, stochastic scenarios and unrelated forecasts are different owner policies, not extra modes of this operation. The accepted package removes observation-date selection, nullable fallback repair, tolerance conflicts and unlabelled history insertion rather than importing those choices from the implementation.
-
-- [fixings.rs](../../../../finstack-quant/cashflows/src/fixings.rs), [producer metadata](../../../../finstack-quant/cashflows/src/builder/emission/coupons.rs), [final metadata normalization](../../../../finstack-quant/cashflows/src/builder/pipeline.rs), [merge normalization](../../../../finstack-quant/cashflows/src/builder/schedule.rs).
-- Located invariant/regression evidence in [production_fixing_roll.rs](../../../../finstack-quant/cashflows/tests/cashflows/production_fixing_roll.rs): preservation of existing values/metadata, conflict and missing-projection failures, inclusion of both advancing endpoints and no-op equal dates. [compiler_regressions.rs](../../../../finstack-quant/cashflows/tests/cashflows/builder/compiler_regressions.rs) locates one raw fixing under weekend balance splits.
-- Actual consumers include [time-roll adapter](../../../../finstack-quant/scenarios/src/adapters/time_roll.rs), [horizon preparation](../../../../finstack-quant/scenarios/src/horizon.rs), [engine phase0](../../../../finstack-quant/scenarios/src/engine/runner.rs), [scenario admission](../../../../finstack-quant/scenarios/src/spec/validation.rs), [XCCY raw FX metadata](../../../../finstack-quant/valuations/rates/src/xccy_swap/pricing_mtm.rs) and [structured-credit observation handoff](../../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/instrument_flows/mod.rs). Source inspection distinguishes actual phase0 behavior from an unproven spec-order discrepancy.
-- [Verified publication/quotation examples](../../../REFERENCES.md#fixing-publication-timing) were checked on2026-11-09. Their clock/revision details are source-specific evidence, not adopted generic fixings rules. Read-only independent financial, exact-conflict, date/provenance and consumer reviews challenged the full proposal; no production code was executed.
-- No external standard mandates realized-forward scenario rolls or the conflict tolerance. No tests executed.
-
-## Relationship to the accepted fixing dataset boundary
-
-[CORE-MARKET-12's complete accepted package](../core-market/scalar-series-and-fixings.md#accepted-decision-validated-values-literal-sampling-and-qualified-exact-fixings) binds exact rate/CMS
-observation identities and separates published fixing qualification from date
-matching. Materialized pre-roll model values require explicitly hypothetical
-dataset provenance; namespace insertion or a later valuation date cannot confer
-actual publication authority. Reconcile strict series construction/policies
-without retaining default Step or ordinary generic bumps of fixing history.
-The old conflict/window/realization policy remains observed; the complete
-replacement above was accepted separately as CASHFLOWS-016 on2026-11-09;
-record12 does not independently adopt its realization policy. Record12 was accepted on **2026-11-08**, with
-reconciliation and independent qualification pending.
-
-## Follow-up tracking
-
-Adoption questions, implementation reconciliation and missing validation are tracked in the
-[cashflow follow-ups](../FOLLOW_UPS.md#cashflows).
+[Publication and quotation references](../../../REFERENCES.md#fixing-publication-timing)
+illustrate source-specific timing. Frozen-forward realization and exact
+conflict rejection are house policy.

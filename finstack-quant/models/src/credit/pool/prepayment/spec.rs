@@ -86,9 +86,7 @@ fn default_cpr_volatility() -> f64 {
 
 impl Default for StochasticPrepaySpec {
     fn default() -> Self {
-        StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::Psa {
-            speed_multiplier: 1.0,
-        })
+        StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::PSA_100)
     }
 }
 
@@ -210,18 +208,8 @@ mod tests {
 
     #[test]
     fn factor_correlated_prepayment_rejects_bad_curves_and_preserves_zero() {
-        for base in [
-            PrepaymentModelSpec::Constant { cpr: 1.01 },
-            PrepaymentModelSpec::Vector {
-                monthly_cpr: vec![],
-            },
-        ] {
-            assert!(
-                StochasticPrepaySpec::factor_correlated(base, 0.4, 0.2)
-                    .build()
-                    .is_err()
-            );
-        }
+        assert!(PrepaymentModelSpec::constant_cpr(1.01).is_err());
+        assert!(PrepaymentModelSpec::vector(vec![]).is_err());
         let model = StochasticPrepaySpec::factor_correlated(
             PrepaymentModelSpec::constant_cpr(0.0).expect("valid model"),
             0.4,
@@ -305,11 +293,7 @@ mod tests {
 
         assert!(!spec.is_stochastic());
         assert!(spec.build().unwrap().is_none());
-        assert!(
-            StochasticPrepaySpec::Deterministic(PrepaymentModelSpec::Constant { cpr: 1.1 })
-                .build()
-                .is_err()
-        );
+        assert!(PrepaymentModelSpec::constant_cpr(1.1).is_err());
     }
 
     #[test]

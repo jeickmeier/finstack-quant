@@ -157,18 +157,20 @@ fn test_odd_first_coupon_ytm() {
         .cashflow_spec(CashflowSpec::Fixed(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: rust_decimal::Decimal::try_from(0.05).expect("valid"),
-            schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                frequency: Tenor::semi_annual(),
-                day_count: DayCount::Thirty360,
-                business_day_convention: BusinessDayConvention::Following,
-                calendar_id: "weekends_only".into(),
-                stub: StubKind::ShortFront,
-                // Short stub at front
-                end_of_month: false,
-                payment_lag_days: 0,
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: Tenor::semi_annual(),
+                    day_count: DayCount::Thirty360,
+                    business_day_convention: BusinessDayConvention::Following,
+                    calendar_id: Some("weekends_only".into()),
+                    stub: StubKind::ShortFront,
+                    // Short stub at front
+                    grid: finstack_quant_core::dates::GridMode::Natural,
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )
+            .expect("valid schedule conventions"),
         }))
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .issue_date(issue)
@@ -226,14 +228,14 @@ fn test_eom_february_maturity_ytm() {
         panic!("February EOM YTM fixture should use fixed cashflows");
     };
     assert!(
-        spec.schedule.end_of_month,
+        spec.schedule.get_grid() == finstack_quant_core::dates::GridMode::EndOfMonth,
         "February EOM YTM fixture should enable end-of-month rolling"
     );
 
     let market = create_test_market(issue);
     let leap_coupon = Date::from_calendar_date(2028, Month::February, 29).unwrap();
     let flows = bond
-        .dated_cashflows(&market, issue)
+        .get_settlements(&market, issue, issue, true)
         .expect("February EOM cashflows should generate");
     assert!(
         flows.iter().any(|(date, _)| *date == leap_coupon),
@@ -245,14 +247,33 @@ fn test_eom_february_maturity_ytm() {
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(102.0);
     let bond_with_quote = bond;
 
-    let result = bond_with_quote
+    // The first coupon pays Friday 30 August before its Saturday period
+    // end. CASHFLOWS-013 rejects a clean conversion in that period.
+    let early = bond_with_quote
         .price_with_metrics(
             &market,
             issue,
             &[MetricId::Ytm],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .unwrap();
+        .expect_err("unsupported early coupon at issue");
+    assert!(
+        early
+            .to_string()
+            .contains("ending by payment on 2024-08-30")
+    );
+
+    // The next coupon ends and pays on 28 February 2025. Keep the same
+    // premium quote and full leap-day schedule for the supported YTM.
+    let trade_date = Date::from_calendar_date(2024, Month::September, 3).unwrap();
+    let result = bond_with_quote
+        .price_with_metrics(
+            &create_test_market(trade_date),
+            trade_date,
+            &[MetricId::Ytm],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .expect("supported coupon at settlement");
 
     let ytm = result.get_measures()[MetricId::Ytm.as_str()];
 
@@ -278,18 +299,20 @@ fn test_long_first_coupon_ytm() {
         .cashflow_spec(CashflowSpec::Fixed(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: rust_decimal::Decimal::try_from(0.06).expect("valid"),
-            schedule: finstack_quant_cashflows::builder::ScheduleParams {
-                frequency: Tenor::semi_annual(),
-                day_count: DayCount::Act365F,
-                business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: "weekends_only".into(),
-                stub: StubKind::LongFront,
-                // Long stub at front
-                end_of_month: false,
-                payment_lag_days: 0,
-                adjust_accrual_dates: false,
-                roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-            },
+            schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                finstack_quant_cashflows::builder::ScheduleParamsInput {
+                    frequency: Tenor::semi_annual(),
+                    day_count: DayCount::Act365F,
+                    business_day_convention: BusinessDayConvention::ModifiedFollowing,
+                    calendar_id: Some("weekends_only".into()),
+                    stub: StubKind::LongFront,
+                    // Long stub at front
+                    grid: finstack_quant_core::dates::GridMode::Natural,
+                    payment_lag_days: 0,
+                    adjust_accrual_dates: false,
+                },
+            )
+            .expect("valid schedule conventions"),
         }))
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .issue_date(issue)

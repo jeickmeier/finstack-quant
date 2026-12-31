@@ -143,8 +143,8 @@ pub struct CashflowEngine<'a> {
     /// Valuation date (cashflows before this are excluded)
     pub(super) as_of: Date,
     /// Optional historical fixing series for the floating rate index.
-    /// When present and a reset date falls before `as_of`, the observed
-    /// fixing is used instead of projecting from the forward curve.
+    /// Published resets require an exact fixing in the selected information
+    /// snapshot. A pending observation is projected from the named curve.
     pub(super) fixing_series: Option<&'a ScalarTimeSeries>,
     /// Dynamic schedule adjustments applied on top of contractual terms.
     pub(super) adjustments: crate::loan_terms::LoanScheduleAdjustments<'a>,
@@ -212,17 +212,17 @@ impl<'a> CashflowEngine<'a> {
         if drawn.amount_decimal().is_zero() {
             return Ok(());
         }
-        let (row_date, cash) = if terminal.payment_date > self.as_of {
-            (terminal.payment_date, drawn)
-        } else if terminal.accrual_end >= self.as_of {
+        let (row_date, cash) = if terminal.get_payment_date() > self.as_of {
+            (terminal.get_payment_date(), drawn)
+        } else if terminal.get_accrual_end() >= self.as_of {
             // Preceding settlement can retire cash before contractual principal.
-            (terminal.accrual_end, Money::zero(drawn.currency()))
+            (terminal.get_accrual_end(), Money::zero(drawn.currency()))
         } else {
             return Ok(());
         };
         flows.push(
             CashFlowParams::new(row_date, None, cash, CFKind::Notional, 0.0, None)
-                .with_principal(drawn.checked_neg(), terminal.accrual_end)
+                .with_principal(drawn.checked_neg(), terminal.get_accrual_end())
                 .build()?,
         );
         Ok(())
@@ -230,14 +230,15 @@ impl<'a> CashflowEngine<'a> {
 
     pub(super) fn schedule_meta(&self) -> finstack_quant_cashflows::builder::CashFlowMeta {
         finstack_quant_cashflows::builder::CashFlowMeta {
+            coupon_calculations: Vec::new(),
+            retained_fixings: None,
             overnight_coupons: Vec::new(),
-            untracked_principal: false,
             projected_fixings: Vec::new(),
             representation: finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
             calendar_ids: Vec::new(),
             commitment: Some(self.facility.commitment),
             issue_date: Some(self.facility.issue_date),
-            maturity: None,
+            maturity: Some(self.effective_maturity),
         }
     }
 
@@ -267,6 +268,38 @@ impl<'a> CashflowEngine<'a> {
         Ok(slot.map_or(rate, |slot| *slot.get_or_init(|| rate)))
     }
 
+    /// Export only contractual forwards actually used to anchor the simulation.
+    /// Each reset slot is shared by all paths. Neither simulated short rates nor
+    /// path-averaged coupon cash is a raw projection of the contractual index.
+    pub(crate) fn projected_term_fixings(
+        &self,
+    ) -> Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
+        use finstack_quant_cashflows::builder::RateSpec;
+        use finstack_quant_cashflows::fixings::ProjectedFixing;
+
+        let RateSpec::Floating(spec) = &self.facility.rate else {
+            return Ok(Vec::new());
+        };
+        let mut observations = Vec::new();
+        for (&effective, slot) in self.reset_dates.iter().flatten().zip(&self.term_indices) {
+            if let Some(&rate) = slot.get() {
+                let fixing = super::super::schedule_projection::floating_fixing_date(
+                    spec,
+                    effective,
+                    self.facility,
+                )?;
+                observations.push(ProjectedFixing::new(
+                    spec.index_id.as_str(),
+                    fixing,
+                    rate,
+                    self.as_of,
+                    spec.get_forward_curve_id()?.as_str(),
+                )?);
+            }
+        }
+        Ok(observations)
+    }
+
     pub(super) fn resolve_rate_curves(
         &self,
         has_bank_discounts: bool,
@@ -278,7 +311,7 @@ impl<'a> CashflowEngine<'a> {
                 match (self.market, overnight) {
                     (Some(market), Some(compounding)) => (
                         Some((
-                            market.get_forward(spec.forward_curve_id.as_str())?,
+                            market.get_forward(spec.get_forward_curve_id()?.as_str())?,
                             compounding,
                         )),
                         None,
@@ -286,7 +319,7 @@ impl<'a> CashflowEngine<'a> {
                     (Some(market), None) if has_bank_discounts => (
                         None,
                         Some((
-                            market.get_forward(spec.forward_curve_id.as_str())?,
+                            market.get_forward(spec.get_forward_curve_id()?.as_str())?,
                             market.get_discount(self.facility.discount_curve_id.as_str())?,
                         )),
                     ),
@@ -294,7 +327,7 @@ impl<'a> CashflowEngine<'a> {
                         return Err(finstack_quant_core::Error::Validation(format!(
                             "Market context required to project the '{}' index over a \
                              stochastic short-rate path",
-                            spec.forward_curve_id
+                            spec.index_id
                         )));
                     }
                     _ => (None, None),
@@ -318,7 +351,7 @@ impl<'a> CashflowEngine<'a> {
                             .into(),
                     )
                 })?;
-                Some(market.get_forward(spec.forward_curve_id.as_str())?)
+                Some(market.get_forward(spec.get_forward_curve_id()?.as_str())?)
             }
             _ => None,
         };
@@ -334,16 +367,29 @@ impl<'a> CashflowEngine<'a> {
         spec: &FloatingRateSpec,
         fixing_date: Date,
     ) -> Result<Option<f64>> {
+        let cutoff = self
+            .market
+            .map_or(self.as_of, |market| market.get_information_date(self.as_of));
         let published_today = self
             .market
-            .is_some_and(|market| market.get_fixing_published(spec.index_id.as_str(), self.as_of));
-        finstack_quant_cashflows::builder::observed_index_fixing(
+            .is_some_and(|market| market.get_fixing_published(spec.index_id.as_str(), cutoff));
+        let fixing = finstack_quant_cashflows::builder::observed_index_fixing(
             fixing_date,
             self.fixing_series,
             spec.index_id.as_str(),
-            self.as_of,
+            cutoff,
             published_today,
-        )
+        )?;
+        if fixing.is_some()
+            && let Some(actual) = self.fixing_series.and_then(|series| series.currency())
+            && actual != self.facility.commitment.currency()
+        {
+            return Err(finstack_quant_core::Error::CurrencyMismatch {
+                expected: self.facility.commitment.currency(),
+                actual,
+            });
+        }
+        Ok(fixing)
     }
 
     /// Create a new cashflow engine.
@@ -354,8 +400,8 @@ impl<'a> CashflowEngine<'a> {
     /// * `market` - Optional market context for floating rate projections
     /// * `as_of` - Valuation date
     /// * `fixing_series` - Optional historical fixings for the floating rate index.
-    ///   When provided and a reset date falls before `as_of`, the observed fixing
-    ///   rate is used instead of projecting from the forward curve.
+    ///   The exact fixing is required once the selected market snapshot marks a
+    ///   release as published. The optional curve supplies unpublished resets.
     ///
     /// # Returns
     ///
@@ -483,7 +529,8 @@ impl<'a> CashflowEngine<'a> {
     pub(super) fn check_anchor_capacity(&self, anchor: Date) -> Result<()> {
         let limit = self.facility.effective_limit_at(anchor);
         let lc = self.facility.lc_outstanding_at(anchor);
-        if self.facility.drawn.amount() + lc.amount() > limit.amount() + 1e-9 {
+        let usage = self.facility.drawn.checked_sum_exact([lc])?;
+        if usage.amount_decimal() > limit.amount_decimal() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "RevolvingCredit drawn {} plus letters of credit {} exceeds the \
                  effective limit {} in force on the simulation anchor {anchor}",

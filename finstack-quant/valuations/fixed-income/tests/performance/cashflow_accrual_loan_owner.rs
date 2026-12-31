@@ -47,7 +47,7 @@ fn actual_callable_loan_record() -> Value {
     assert_eq!(query_dates.len(), references.loan_calls.len());
     let queries = support::queries(
         &valuator.schedule,
-        &loan.accrual_config(),
+        &[],
         &query_dates,
         &references.loan_calls,
     );

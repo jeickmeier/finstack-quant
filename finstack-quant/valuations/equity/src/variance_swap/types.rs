@@ -477,6 +477,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for VarianceSwap {
         &self,
         _market: &MarketContext,
         _as_of: Date,
+        _horizon: Date,
     ) -> Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
         Ok(Vec::new())
     }

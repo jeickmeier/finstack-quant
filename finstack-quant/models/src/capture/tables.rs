@@ -692,10 +692,10 @@ mod tests {
     use crate::capture::{
         CapturedCashflow, FactorDescriptor, PathRecorder, PathRequest, PricingEvent, TreeEdge,
     };
-    use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+    use finstack_quant_cashflows::builder::CashFlowSchedule;
     use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::DayCount;
+
     use time::macros::date;
 
     fn data<'a>(table: &'a TableEnvelope, name: &str) -> &'a Data {
@@ -1092,9 +1092,14 @@ mod tests {
         );
         scheduled.schedule = Some(Box::new(CashFlowSchedule::from_flows(
             vec![coupon.build()?],
-            Notional::par(1000., Currency::USD)?,
-            DayCount::Act360,
-            CashFlowMeta::default(),
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: reset,
+                balance: finstack_quant_core::money::Money::new(1000., Currency::USD)?,
+                through_date: payment,
+            }),
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
         )?));
         recorder.push(scheduled);
         let capture = recorder.finish();

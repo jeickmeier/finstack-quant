@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowSchedule, CouponType, FeeAccrualBasis, FeeBase, FeeSpec,
     FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec, IcmaGrid,
-    LevelPaymentResetPolicy, OvernightIndexConstraintApplication, PrincipalEventSpec, RollRule,
+    LevelPaymentResetPolicy, OvernightIndexConstraintApplication, PrincipalEventSpec,
     ScheduleParams, StepUpCouponSpec, icma_coupon_period, icma_year_fraction,
     observed_published_fixing, term_reset_date,
 };
@@ -44,7 +44,7 @@ fn custom_float_spec(
     FloatingCouponSpec {
         rate_spec: FloatingRateSpec {
             index_id: index_id.into(),
-            forward_curve_id: CurveId::new(curve_id),
+            forward_curve_id: Some(CurveId::new(curve_id)),
             spread_bp,
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -52,27 +52,25 @@ fn custom_float_spec(
             all_in_floor_bp: None,
             index_cap_bp: None,
             all_in_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency: Tenor::quarterly(),
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: fixing_calendar_id.map(Into::into),
-            index_tenor: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
-            index_day_count: None,
+            index_day_count: Some(DayCount::Act360),
         },
         coupon_type: CouponType::Cash,
-        schedule: ScheduleParams {
+        schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
             frequency: Tenor::quarterly(),
             day_count: DayCount::Act360,
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: calendar_id.into(),
+            calendar_id: Some(calendar_id.into()),
             stub: StubKind::None,
-            end_of_month: false,
+            grid: finstack_quant_core::dates::GridMode::Natural,
             payment_lag_days: 0,
             adjust_accrual_dates: false,
-            roll_rule: RollRule::None,
-        },
+        })
+        .expect("valid schedule conventions"),
     }
 }
 
@@ -135,39 +133,53 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
 
     let mut builder = CashFlowSchedule::builder();
     let _ = builder
-        .principal(usd_i(1_000_000), y0, y4)
+        .principal(usd_i(1_000_000), y0, y0, y4)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         // The intraperiod draw splits both fees and coupons into balance segments.
-        .add_principal_event(PrincipalEventSpec::new(
-            draw_date,
-            draw_date,
-            usd_i(250_000),
-            CFKind::Notional,
-        ))
+        .add_principal_event(
+            PrincipalEventSpec::new(
+                draw_date,
+                draw_date,
+                usd_i(250_000),
+                usd_i(-250_000),
+                CFKind::Notional,
+            )
+            .expect("valid principal event"),
+        )
+        .expect("add principal event")
         // 4 floating windows exercising FloatInputs::Multi dedup + CalendarCache >=3 eviction:
         .add_floating_window(
             y0,
             y1,
             custom_float_spec(&idx_121, "FWD-A", dec!(50), "usny", Some("usny")),
         )
+        .expect("valid add floating window")
         .add_floating_window(
             y1,
             y2,
             custom_float_spec(&idx_122, "FWD-B", dec!(75), "target2", Some("target2")),
         )
+        .expect("valid add floating window")
         .add_floating_window(
             y2,
             y3,
             custom_float_spec("CUSTOM-C", "FWD-C", dec!(100), "gblo", Some("gblo")),
         )
+        .expect("valid add floating window")
         // Repeats ("FWD-A", idx_121) -> hits `seen.get(&key)` reuse + evicts/re-resolves "usny" & "jpto".
         .add_floating_window(
             y3,
             y4,
             custom_float_spec(&idx_121, "FWD-A", dec!(125), "usny", Some("jpto")),
-        );
+        )
+        .expect("valid add floating window");
 
     // Attach 6 FeeSpec::PeriodicBp legs (> 4 -> PipelineCursors::fee_overflow) across 5 distinct
-    // calendars, Drawn/Undrawn, PointInTime/TimeWeightedAverage, and DayCount::ActActIsma + LongFront.
+    // calendars, Drawn/Undrawn, Opening/Integrated, and DayCount::ActActIsma + LongFront.
     let fee_specs = [
         FeeSpec::PeriodicBp {
             base: FeeBase::Drawn,
@@ -177,7 +189,7 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
             calendar_id: "usny".into(),
             stub: StubKind::None,
-            accrual_basis: FeeAccrualBasis::TimeWeightedAverage,
+            accrual_basis: FeeAccrualBasis::Integrated,
         },
         FeeSpec::PeriodicBp {
             base: FeeBase::Undrawn {
@@ -189,7 +201,7 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
             business_day_convention: BusinessDayConvention::ModifiedFollowing,
             calendar_id: "target2".into(),
             stub: StubKind::None,
-            accrual_basis: FeeAccrualBasis::PointInTime,
+            accrual_basis: FeeAccrualBasis::Opening,
         },
         FeeSpec::PeriodicBp {
             base: FeeBase::Drawn,
@@ -199,7 +211,7 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
             business_day_convention: BusinessDayConvention::Unadjusted,
             calendar_id: "gblo".into(),
             stub: StubKind::LongFront,
-            accrual_basis: FeeAccrualBasis::TimeWeightedAverage,
+            accrual_basis: FeeAccrualBasis::Integrated,
         },
         FeeSpec::PeriodicBp {
             base: FeeBase::Undrawn {
@@ -211,7 +223,7 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
             business_day_convention: BusinessDayConvention::Following,
             calendar_id: "jpto".into(),
             stub: StubKind::None,
-            accrual_basis: FeeAccrualBasis::TimeWeightedAverage,
+            accrual_basis: FeeAccrualBasis::Integrated,
         },
         FeeSpec::PeriodicBp {
             base: FeeBase::Drawn,
@@ -221,7 +233,7 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
             business_day_convention: BusinessDayConvention::Unadjusted,
             calendar_id: "weekends_only".into(),
             stub: StubKind::None,
-            accrual_basis: FeeAccrualBasis::PointInTime,
+            accrual_basis: FeeAccrualBasis::Opening,
         },
         FeeSpec::PeriodicBp {
             base: FeeBase::Drawn,
@@ -231,11 +243,11 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
             business_day_convention: BusinessDayConvention::Unadjusted,
             calendar_id: "usny".into(),
             stub: StubKind::LongFront,
-            accrual_basis: FeeAccrualBasis::TimeWeightedAverage,
+            accrual_basis: FeeAccrualBasis::Integrated,
         },
     ];
     for fs in &fee_specs {
-        let _ = builder.fee(fs.clone());
+        let _ = builder.fee(fs.clone()).expect("valid fee");
     }
 
     let as_of = d(2026, Month::January, 14);
@@ -256,14 +268,13 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
         .iter()
         .filter(|f| f.get_date() == d(2025, Month::April, 15))
         .collect();
-    assert_eq!(
-        q1_2025.len(),
-        2,
-        "Q1 2025 must split into 2 balance segments"
-    );
-    for f in q1_2025 {
-        assert!((f.get_rate().expect("rate") - 0.0375).abs() < 1e-12);
-    }
+    // One cash parent contains both balances. ACT/360, 45 days on USD 1m
+    // followed by 45 days on USD 1.25m at the same 3.75% fixing plus spread.
+    assert_eq!(q1_2025.len(), 1);
+    assert_eq!(q1_2025[0].get_amount(), usd_dec(dec!(10546.875)));
+    let first = &sched.get_meta().coupon_calculations[0];
+    assert_eq!(first.contributions.len(), 2);
+    assert_eq!(first.rate, dec!(0.0375));
     // Q1 2026 uses the second index's fixing, 0.0475 + 0.0075 = 0.0550.
     let q1_2026 = coupons
         .iter()
@@ -301,13 +312,16 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
     );
 
     // Each contractual rate uniquely identifies one of the six legs.
-    // The March draw splits weighted legs. Point-in-time legs retain the opening exposure.
+    // March changes integrated amounts within one parent. Opening legs retain the starting exposure.
     let legs = [
         (
             0.002,
             &[
-                (d(2025, Month::January, 15), d(2025, Month::March, 1), 250.0),
-                (d(2025, Month::March, 1), d(2025, Month::April, 15), 312.5),
+                (
+                    d(2025, Month::January, 15),
+                    d(2025, Month::April, 15),
+                    562.5,
+                ),
                 (
                     d(2025, Month::April, 15),
                     d(2025, Month::July, 15),
@@ -475,13 +489,8 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
             &[
                 (
                     d(2025, Month::January, 15),
-                    d(2025, Month::March, 1),
-                    124.30939226519337,
-                ),
-                (
-                    d(2025, Month::March, 1),
                     d(2025, Month::July, 15),
-                    469.6132596685083,
+                    593.9226519337017,
                 ),
                 (d(2025, Month::July, 15), d(2026, Month::January, 15), 625.0),
                 (d(2026, Month::January, 15), d(2026, Month::July, 15), 625.0),
@@ -497,13 +506,8 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
             &[
                 (
                     d(2025, Month::January, 15),
-                    d(2025, Month::March, 1),
-                    319.44444444444446,
-                ),
-                (
-                    d(2025, Month::March, 1),
                     d(2026, Month::January, 15),
-                    1635.4166666666667,
+                    1954.861111111111,
                 ),
                 (
                     d(2026, Month::January, 15),
@@ -570,8 +574,11 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
         (
             0.0012,
             &[
-                (d(2025, Month::January, 15), d(2025, Month::March, 1), 150.0),
-                (d(2025, Month::March, 1), d(2025, Month::April, 15), 187.5),
+                (
+                    d(2025, Month::January, 15),
+                    d(2025, Month::April, 15),
+                    337.5,
+                ),
                 (d(2025, Month::April, 15), d(2025, Month::July, 15), 375.0),
                 (d(2025, Month::July, 15), d(2025, Month::October, 15), 375.0),
                 (
@@ -623,18 +630,31 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
         .iter()
         .filter(|f| f.get_kind() == CFKind::Fee)
         .collect::<Vec<_>>();
-    assert_eq!(fees.len(), 72);
+    assert_eq!(fees.len(), 68);
     for (spec, (rate, ledger)) in fee_specs.iter().zip(legs) {
         let mut single_b = CashFlowSchedule::builder();
         let _ = single_b
-            .principal(usd_i(1_000_000), y0, y4)
-            .add_principal_event(PrincipalEventSpec::new(
-                draw_date,
-                draw_date,
-                usd_i(250_000),
-                CFKind::Notional,
-            ))
-            .fee(spec.clone());
+            .principal(usd_i(1_000_000), y0, y0, y4)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+            .expect("valid amortization")
+            .add_principal_event(
+                PrincipalEventSpec::new(
+                    draw_date,
+                    draw_date,
+                    usd_i(250_000),
+                    usd_i(-250_000),
+                    CFKind::Notional,
+                )
+                .expect("valid principal event"),
+            )
+            .expect("add principal event")
+            .fee(spec.clone())
+            .expect("valid fee");
         let single = single_b.build(None, None).expect("single fee build");
         for schedule in [&single, &sched] {
             let emitted = schedule
@@ -660,7 +680,12 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
 
     let mut bad_fee_b = CashFlowSchedule::builder();
     let _ = bad_fee_b
-        .principal(usd_i(1_000), y0, y1)
+        .principal(usd_i(1_000), y0, y0, y1)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .fee(FeeSpec::PeriodicBp {
             base: FeeBase::Undrawn {
                 commitment: money_dec(dec!(2000), Currency::EUR),
@@ -671,8 +696,9 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
             business_day_convention: BusinessDayConvention::Unadjusted,
             calendar_id: "weekends_only".into(),
             stub: StubKind::None,
-            accrual_basis: FeeAccrualBasis::PointInTime,
-        });
+            accrual_basis: FeeAccrualBasis::Opening,
+        })
+        .expect("valid fee");
     assert_validation_err_contains(bad_fee_b.build(None, None), "commitment currency");
 }
 
@@ -688,7 +714,8 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
     let y1 = d(2026, Month::January, 15);
     let y2 = d(2027, Month::January, 15);
 
-    // Check posted principal deltas independently of reported interest, including
+    // Independent ledger figures combine both draw intervals offline for
+    // each original coupon. Check posted principal deltas separately, including
     // separate split-coupon and negative-amortization postings on the same day.
     let verify_pik = |schedule: &CashFlowSchedule, ledger: &[(Date, f64)]| {
         let posted = schedule
@@ -793,13 +820,23 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
     ] {
         let mut b = CashFlowSchedule::builder();
         let _ = b
-            .principal(usd_i(100_000), y0, y2)
-            .add_principal_event(PrincipalEventSpec::new(
-                d(2025, Month::March, 1),
-                d(2025, Month::March, 1),
-                usd_i(20_000),
-                CFKind::Notional,
-            ))
+            .principal(usd_i(100_000), y0, y0, y2)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .add_principal_event(
+                PrincipalEventSpec::new(
+                    d(2025, Month::March, 1),
+                    d(2025, Month::March, 1),
+                    usd_i(20_000),
+                    usd_i(-20_000),
+                    CFKind::Notional,
+                )
+                .expect("valid principal event"),
+            )
+            .expect("add principal event")
             .amortization(AmortizationSpec::LevelPayment {
                 start: None,
                 end: None,
@@ -807,13 +844,14 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                 amortization_periods: None,
                 reset_policy: policy,
             })
+            .expect("valid amortization")
             .add_floating_window(
                 y0,
                 y1,
                 FloatingCouponSpec {
                     rate_spec: FloatingRateSpec {
                         index_id: "CUSTOM-STEEP".into(),
-                        forward_curve_id: CurveId::new("USD-STEEP-3M"),
+                        forward_curve_id: Some(CurveId::new("USD-STEEP-3M")),
                         spread_bp: dec!(50),
                         gearing: Decimal::ONE,
                         gearing_includes_spread: true,
@@ -821,19 +859,19 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                         all_in_floor_bp: None,
                         index_cap_bp: None,
                         all_in_cap_bp: None,
-                        overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-                        reset_frequency: Tenor::quarterly(),
+                        overnight_index_constraints: None,
                         reset_lag_days: 0,
                         fixing_calendar_id: None,
-                        index_tenor: None,
-                        compounding: None,
+                        compounding:
+                            finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
                         overnight_basis: None,
-                        index_day_count: None,
+                        index_day_count: Some(DayCount::Act360),
                     },
                     coupon_type: CouponType::Cash,
                     schedule: quarterly_act360(),
                 },
             )
+            .expect("valid add floating window")
             .add_fixed_window(
                 y1,
                 y2,
@@ -842,7 +880,8 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                     rate: dec!(0.35),
                     schedule: quarterly_act360(),
                 },
-            );
+            )
+            .expect("valid add fixed window");
         let sched = b
             .build(Some(&market), Some(y0))
             .unwrap_or_else(|err| panic!("Float-to-Fixed LevelPayment {policy:?} failed: {err}"));
@@ -986,10 +1025,7 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
     //    `Cash` and `Split { 0.6, 0.4 }` and all 3 `LevelPaymentResetPolicy` variants.
     for coupon_type in [
         CouponType::Cash,
-        CouponType::Split {
-            cash_fraction: dec!(0.6),
-            pik_fraction: dec!(0.4),
-        },
+        CouponType::split(dec!(0.6)).expect("cash share"),
     ] {
         for policy in [
             LevelPaymentResetPolicy::ReamortizeOnReset,
@@ -998,19 +1034,34 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
         ] {
             let mut b = CashFlowSchedule::builder();
             let _ = b
-                .principal(usd_i(100_000), y0, y2)
-                .add_principal_event(PrincipalEventSpec::new(
-                    d(2025, Month::March, 1),
-                    d(2025, Month::March, 1),
-                    usd_i(25_000),
-                    CFKind::Notional,
-                ))
-                .add_principal_event(PrincipalEventSpec::new(
-                    d(2026, Month::June, 1),
-                    d(2026, Month::June, 1),
-                    usd_i(15_000),
-                    CFKind::Notional,
-                ))
+                .principal(usd_i(100_000), y0, y0, y2)
+                .expect("valid principal")
+                .principal_exchange(
+                    finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+                )
+                .expect("valid principal exchange")
+                .add_principal_event(
+                    PrincipalEventSpec::new(
+                        d(2025, Month::March, 1),
+                        d(2025, Month::March, 1),
+                        usd_i(25_000),
+                        usd_i(-25_000),
+                        CFKind::Notional,
+                    )
+                    .expect("valid principal event"),
+                )
+                .expect("add principal event")
+                .add_principal_event(
+                    PrincipalEventSpec::new(
+                        d(2026, Month::June, 1),
+                        d(2026, Month::June, 1),
+                        usd_i(15_000),
+                        usd_i(-15_000),
+                        CFKind::Notional,
+                    )
+                    .expect("valid principal event"),
+                )
+                .expect("add principal event")
                 .amortization(AmortizationSpec::LevelPayment {
                     start: None,
                     end: None,
@@ -1018,10 +1069,11 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                     amortization_periods: None,
                     reset_policy: policy,
                 })
+                .expect("valid amortization")
                 .floating_cf(FloatingCouponSpec {
                     rate_spec: FloatingRateSpec {
                         index_id: "USD-SOFR".into(),
-                        forward_curve_id: CurveId::new("USD-SOFR"),
+                        forward_curve_id: Some(CurveId::new("USD-SOFR")),
                         spread_bp: dec!(100),
                         gearing: Decimal::ONE,
                         gearing_includes_spread: true,
@@ -1029,30 +1081,33 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                         all_in_floor_bp: None,
                         index_cap_bp: None,
                         all_in_cap_bp: None,
-                        overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-                        reset_frequency: Tenor::quarterly(),
+                        overnight_index_constraints: Some(
+                            OvernightIndexConstraintApplication::Daily,
+                        ),
                         reset_lag_days: 0,
                         fixing_calendar_id: Some("usny".into()),
-                        index_tenor: None,
-                        compounding: Some(FloatingLegCompounding::CompoundedWithRateCutoff {
+                        compounding: FloatingLegCompounding::CompoundedWithRateCutoff {
                             cutoff_days: 2,
-                        }),
+                        },
                         overnight_basis: Some(DayCount::Act360),
                         index_day_count: None,
                     },
                     coupon_type,
-                    schedule: ScheduleParams {
-                        frequency: Tenor::quarterly(),
-                        day_count: DayCount::Act360,
-                        business_day_convention: BusinessDayConvention::Unadjusted,
-                        calendar_id: "usny".into(),
-                        stub: StubKind::None,
-                        end_of_month: false,
-                        payment_lag_days: 0,
-                        adjust_accrual_dates: false,
-                        roll_rule: RollRule::None,
-                    },
-                });
+                    schedule: ScheduleParams::new(
+                        finstack_quant_cashflows::builder::ScheduleParamsInput {
+                            frequency: Tenor::quarterly(),
+                            day_count: DayCount::Act360,
+                            business_day_convention: BusinessDayConvention::Unadjusted,
+                            calendar_id: Some("usny".into()),
+                            stub: StubKind::None,
+                            grid: finstack_quant_core::dates::GridMode::Natural,
+                            payment_lag_days: 0,
+                            adjust_accrual_dates: false,
+                        },
+                    )
+                    .expect("valid schedule conventions"),
+                })
+                .expect("valid floating cf");
             let sched = b.build(Some(&market), Some(y0)).unwrap_or_else(|err| {
                 panic!("Overnight LevelPayment {coupon_type:?} {policy:?} failed: {err}")
             });
@@ -1080,16 +1135,16 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                 })
                 .count();
             assert_eq!(
-                q1_cash, 2,
-                "Q1 mid-period draw must emit 2 overnight segments"
+                q1_cash, 1,
+                "Q1 mid-period draw must preserve one parent settlement"
             );
             assert_eq!(
                 q2_cash, 1,
                 "Q2 undisturbed period must emit 1 overnight segment"
             );
             assert_eq!(
-                q6_cash, 2,
-                "Q6 mid-period draw must emit 2 overnight segments"
+                q6_cash, 1,
+                "Q6 mid-period draw must preserve one parent settlement"
             );
 
             // Verify NO duplicate `(series_id, date)` entries in `projected_fixings`
@@ -1097,10 +1152,10 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
             let mut seen_fixings = BTreeSet::new();
             for pf in &sched.get_meta().projected_fixings {
                 assert!(
-                    seen_fixings.insert((pf.series_id.as_str(), pf.date)),
+                    seen_fixings.insert((pf.index_id(), pf.date())),
                     "duplicate projected_fixing ({}, {}) in {coupon_type:?} {policy:?}",
-                    pf.series_id,
-                    pf.date
+                    pf.index_id(),
+                    pf.date()
                 );
             }
 
@@ -1218,14 +1273,12 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                         verify_pik(
                             &sched,
                             &[
-                                (d(2025, Month::April, 15), 150.12522799991368),
-                                (d(2025, Month::April, 15), 187.96904272966614),
+                                (d(2025, Month::April, 15), 338.094_270_729_579_8),
                                 (d(2025, Month::July, 15), 333.2971638849582),
                                 (d(2025, Month::October, 15), 386.9967412080613),
                                 (d(2026, Month::January, 15), 466.0697540738141),
                                 (d(2026, Month::April, 15), 2393.791892095959),
-                                (d(2026, Month::July, 15), 957.6349583838622),
-                                (d(2026, Month::July, 15), 1222.5537283803224),
+                                (d(2026, Month::July, 15), 2180.1886867641846),
                                 (d(2026, Month::October, 15), 1767.2047530614443),
                                 (d(2027, Month::January, 15), 925.2163604779213),
                             ],
@@ -1281,14 +1334,12 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                         verify_pik(
                             &sched,
                             &[
-                                (d(2025, Month::April, 15), 150.12522799991368),
-                                (d(2025, Month::April, 15), 187.96904272966614),
+                                (d(2025, Month::April, 15), 338.094_270_729_579_8),
                                 (d(2025, Month::July, 15), 333.2971638849582),
                                 (d(2025, Month::October, 15), 386.9967781458846),
                                 (d(2026, Month::January, 15), 466.91224716870653),
                                 (d(2026, Month::April, 15), 2412.67560011169),
-                                (d(2026, Month::July, 15), 1039.7228085610393),
-                                (d(2026, Month::July, 15), 1303.0972088282733),
+                                (d(2026, Month::July, 15), 2342.8200173893126),
                                 (d(2026, Month::October, 15), 1884.825074427379),
                                 (d(2027, Month::January, 15), 990.6722480876969),
                             ],
@@ -1349,26 +1400,38 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
     //     single- and multi-segment periods (`Cash` and `Split { 0.6, 0.4 }`).
     for coupon_type in [
         CouponType::Cash,
-        CouponType::Split {
-            cash_fraction: dec!(0.6),
-            pik_fraction: dec!(0.4),
-        },
+        CouponType::split(dec!(0.6)).expect("cash share"),
     ] {
         let mut b = CashFlowSchedule::builder();
         let _ = b
-            .principal(usd_i(100_000), y0, y2)
-            .add_principal_event(PrincipalEventSpec::new(
-                d(2025, Month::March, 1),
-                d(2025, Month::March, 1),
-                usd_i(25_000),
-                CFKind::Notional,
-            ))
-            .add_principal_event(PrincipalEventSpec::new(
-                d(2026, Month::June, 1),
-                d(2026, Month::June, 1),
-                usd_i(15_000),
-                CFKind::Notional,
-            ))
+            .principal(usd_i(100_000), y0, y0, y2)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .add_principal_event(
+                PrincipalEventSpec::new(
+                    d(2025, Month::March, 1),
+                    d(2025, Month::March, 1),
+                    usd_i(25_000),
+                    usd_i(-25_000),
+                    CFKind::Notional,
+                )
+                .expect("valid principal event"),
+            )
+            .expect("add principal event")
+            .add_principal_event(
+                PrincipalEventSpec::new(
+                    d(2026, Month::June, 1),
+                    d(2026, Month::June, 1),
+                    usd_i(15_000),
+                    usd_i(-15_000),
+                    CFKind::Notional,
+                )
+                .expect("valid principal event"),
+            )
+            .expect("add principal event")
             .amortization(AmortizationSpec::LevelPayment {
                 start: None,
                 end: None,
@@ -1376,10 +1439,11 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                 amortization_periods: None,
                 reset_policy: LevelPaymentResetPolicy::FixedPaymentNegativeAmort,
             })
+            .expect("valid amortization")
             .floating_cf(FloatingCouponSpec {
                 rate_spec: FloatingRateSpec {
                     index_id: "USD-SOFR".into(),
-                    forward_curve_id: CurveId::new("USD-SOFR"),
+                    forward_curve_id: Some(CurveId::new("USD-SOFR")),
                     spread_bp: dec!(100),
                     gearing: Decimal::ONE,
                     gearing_includes_spread: true,
@@ -1387,30 +1451,31 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                     all_in_floor_bp: None,
                     index_cap_bp: None,
                     all_in_cap_bp: None,
-                    overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-                    reset_frequency: Tenor::quarterly(),
+                    overnight_index_constraints: Some(OvernightIndexConstraintApplication::Daily),
                     reset_lag_days: 0,
                     fixing_calendar_id: Some("usny".into()),
-                    index_tenor: None,
-                    compounding: Some(FloatingLegCompounding::CompoundedWithRateCutoff {
+                    compounding: FloatingLegCompounding::CompoundedWithRateCutoff {
                         cutoff_days: 2,
-                    }),
+                    },
                     overnight_basis: Some(DayCount::Act360),
                     index_day_count: None,
                 },
                 coupon_type,
-                schedule: ScheduleParams {
-                    frequency: Tenor::quarterly(),
-                    day_count: DayCount::Act360,
-                    business_day_convention: BusinessDayConvention::Unadjusted,
-                    calendar_id: "usny".into(),
-                    stub: StubKind::None,
-                    end_of_month: false,
-                    payment_lag_days: 0,
-                    adjust_accrual_dates: false,
-                    roll_rule: RollRule::None,
-                },
-            });
+                schedule: ScheduleParams::new(
+                    finstack_quant_cashflows::builder::ScheduleParamsInput {
+                        frequency: Tenor::quarterly(),
+                        day_count: DayCount::Act360,
+                        business_day_convention: BusinessDayConvention::Unadjusted,
+                        calendar_id: Some("usny".into()),
+                        stub: StubKind::None,
+                        grid: finstack_quant_core::dates::GridMode::Natural,
+                        payment_lag_days: 0,
+                        adjust_accrual_dates: false,
+                    },
+                )
+                .expect("valid schedule conventions"),
+            })
+            .expect("valid floating cf");
         let sched = b
             .build(Some(&market), Some(y0))
             .expect("Overnight balloon neg-amort builds");
@@ -1464,15 +1529,13 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
             verify_pik(
                 &sched,
                 &[
-                    (d(2025, Month::April, 15), 150.12522799991368),
-                    (d(2025, Month::April, 15), 187.96904272966614),
+                    (d(2025, Month::April, 15), 338.094_270_729_579_8),
                     (d(2025, Month::July, 15), 368.42524772408416),
                     (d(2025, Month::October, 15), 482.173829109197),
                     (d(2026, Month::January, 15), 673.3314401092713),
                     (d(2026, Month::April, 15), 4182.081440972753),
                     (d(2026, Month::April, 15), 1682.2273504553766),
-                    (d(2026, Month::July, 15), 2252.20649689178),
-                    (d(2026, Month::July, 15), 2492.769688175018),
+                    (d(2026, Month::July, 15), 4744.976185066798),
                     (d(2026, Month::October, 15), 4761.936738061073),
                     (d(2027, Month::January, 15), 4296.07402996128),
                 ],
@@ -1531,17 +1594,44 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
     }
 
     // 3. Fixed multi-segment `FixedPaymentNegativeAmort` + `step_up_cf` edge cases:
-    //    `Split { 0.8, 0.2 }`, pre-issue step, equal-rate merge step, 2 skipped steps between
+    //    `Split { 0.8, 0.2 }`, issue-date step, equal-rate merge step, 2 skipped steps between
     //    adjacent periods, and Y2 jump to 40% + mid-Q5 DDTL draw.
+    // CASHFLOWS-002 rejects a historical step, even if the first
+    // in-horizon step would otherwise mask it.
+    let mut invalid = CashFlowSchedule::builder();
+    invalid
+        .principal(usd_i(100_000), y0, y0, y2)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(AmortizationSpec::None)
+        .expect("valid amortization")
+        .step_up_cf(StepUpCouponSpec {
+            coupon_type: CouponType::Cash,
+            initial_rate: dec!(0.02),
+            step_schedule: vec![(d(2024, Month::June, 1), dec!(0.03)), (y0, dec!(0.04))],
+            schedule: quarterly_act360(),
+        })
+        .expect("ordered steps");
+    assert_validation_err_contains(invalid.build(None, None), "outside the instrument horizon");
+
     let mut b_step = CashFlowSchedule::builder();
     let _ = b_step
-        .principal(usd_i(100_000), y0, y2)
-        .add_principal_event(PrincipalEventSpec::new(
-            d(2026, Month::March, 1),
-            d(2026, Month::March, 1),
-            usd_i(30_000),
-            CFKind::Notional,
-        ))
+        .principal(usd_i(100_000), y0, y0, y2)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .add_principal_event(
+            PrincipalEventSpec::new(
+                d(2026, Month::March, 1),
+                d(2026, Month::March, 1),
+                usd_i(30_000),
+                usd_i(-30_000),
+                CFKind::Notional,
+            )
+            .expect("valid principal event"),
+        )
+        .expect("add principal event")
         .amortization(AmortizationSpec::LevelPayment {
             start: None,
             end: None,
@@ -1549,21 +1639,20 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
             amortization_periods: None,
             reset_policy: LevelPaymentResetPolicy::FixedPaymentNegativeAmort,
         })
+        .expect("valid amortization")
         .step_up_cf(StepUpCouponSpec {
-            coupon_type: CouponType::Split {
-                cash_fraction: dec!(0.8),
-                pik_fraction: dec!(0.2),
-            },
+            coupon_type: CouponType::split(dec!(0.8)).expect("cash share"),
             initial_rate: dec!(0.02),
             step_schedule: vec![
-                (d(2024, Month::June, 1), dec!(0.03)),
+                (y0, dec!(0.03)),
                 (d(2025, Month::April, 15), dec!(0.03)),
                 (d(2025, Month::May, 1), dec!(0.04)),
                 (d(2025, Month::June, 1), dec!(0.05)),
                 (y1, dec!(0.40)),
             ],
             schedule: quarterly_act360(),
-        });
+        })
+        .expect("valid step up cf");
     let step_sched = b_step
         .build(None, None)
         .expect("step-up multi-seg neg-amort");
@@ -1578,12 +1667,17 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
         .iter()
         .filter(|f| f.get_kind() == CFKind::Pik && f.get_date() == d(2026, Month::April, 15))
         .collect();
-    assert_eq!(q5_fixed.len(), 2, "Q5 must have 2 fixed cash segments");
-    assert!(
-        q5_pik.len() >= 2,
-        "Q5 Split + FixedPaymentNegativeAmort must emit split PIK + neg-amort PIK"
+    // Q5 has one contractual split and no service deferral. Its draw
+    // changes the two contributions, not the payment or PIK count.
+    assert_eq!(
+        step_sched.get_meta().coupon_calculations[4]
+            .contributions
+            .len(),
+        2
     );
-    // Verify exact step-up rates per period (pre-issue 2024-06-01 overrides initial_rate 0.02 -> 0.03;
+    assert_eq!(q5_fixed.len(), 1);
+    assert_eq!(q5_pik.len(), 1);
+    // Verify exact step-up rates per period (issue-date 2025-01-15 overrides initial_rate 0.02 -> 0.03;
     // equal-rate 2025-04-15 merges; May/Jun steps resolve to 0.05 by Q3; Y2 jumps to 0.40).
     for (pd, exp_rate) in [
         (d(2025, Month::April, 15), 0.03),
@@ -1614,8 +1708,7 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
             (d(2025, Month::July, 15), 143.08599524667784),
             (d(2025, Month::October, 15), 226.55066156420918),
             (d(2026, Month::January, 15), 213.07053471889157),
-            (d(2026, Month::April, 15), 780.3319375108496),
-            (d(2026, Month::April, 15), 1080.3319375108495),
+            (d(2026, Month::April, 15), 1860.6638750216991),
             (d(2026, Month::July, 15), 2060.165278986685),
             (d(2026, Month::October, 15), 1977.3237648030922),
             (d(2027, Month::January, 15), 1863.3748280574353),
@@ -1672,11 +1765,11 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
         usd_i(0)
     );
 
-    // 4. `LevelPayment` + quarterly resets + DDTL starting at `initial = 0`:
-    //    semi-annual payment with quarterly `reset_frequency`, mid-P1 and mid-P3 draws.
+    // 4. DDTL from a zero initial balance. One custom term quote per
+    //    semiannual parent, with mid-P1 and mid-P3 draws.
     let ddtl_rate_spec = FloatingRateSpec {
         index_id: "CUSTOM-STEEP".into(),
-        forward_curve_id: CurveId::new("USD-STEEP-3M"),
+        forward_curve_id: Some(CurveId::new("USD-STEEP-3M")),
         spread_bp: dec!(50),
         gearing: Decimal::ONE,
         gearing_includes_spread: true,
@@ -1684,26 +1777,25 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
         all_in_floor_bp: None,
         index_cap_bp: None,
         all_in_cap_bp: None,
-        overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-        reset_frequency: Tenor::quarterly(),
+        overnight_index_constraints: None,
         reset_lag_days: 0,
         fixing_calendar_id: None,
-        index_tenor: None,
-        compounding: None,
+        compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
         overnight_basis: None,
-        index_day_count: None,
+        index_day_count: Some(DayCount::Act360),
     };
-    let ddtl_sched_params = ScheduleParams {
-        frequency: Tenor::semi_annual(),
-        day_count: DayCount::Act360,
-        business_day_convention: BusinessDayConvention::Unadjusted,
-        calendar_id: "weekends_only".into(),
-        stub: StubKind::None,
-        end_of_month: false,
-        payment_lag_days: 0,
-        adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    };
+    let ddtl_sched_params =
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+            frequency: Tenor::semi_annual(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::Unadjusted,
+            calendar_id: Some("weekends_only".into()),
+            stub: StubKind::None,
+            grid: finstack_quant_core::dates::GridMode::Natural,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+        })
+        .expect("valid schedule conventions");
 
     for policy in [
         LevelPaymentResetPolicy::ReamortizeOnReset,
@@ -1711,19 +1803,34 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
     ] {
         let mut b_ddtl = CashFlowSchedule::builder();
         let _ = b_ddtl
-            .principal(usd_i(0), y0, y2)
-            .add_principal_event(PrincipalEventSpec::new(
-                d(2025, Month::March, 1),
-                d(2025, Month::March, 1),
-                usd_i(50_000),
-                CFKind::Notional,
-            ))
-            .add_principal_event(PrincipalEventSpec::new(
-                d(2026, Month::March, 1),
-                d(2026, Month::March, 1),
-                usd_i(50_000),
-                CFKind::Notional,
-            ))
+            .principal(usd_i(0), y0, y0, y2)
+            .expect("valid principal")
+            .principal_exchange(
+                finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal,
+            )
+            .expect("valid principal exchange")
+            .add_principal_event(
+                PrincipalEventSpec::new(
+                    d(2025, Month::March, 1),
+                    d(2025, Month::March, 1),
+                    usd_i(50_000),
+                    usd_i(-50_000),
+                    CFKind::Notional,
+                )
+                .expect("valid principal event"),
+            )
+            .expect("add principal event")
+            .add_principal_event(
+                PrincipalEventSpec::new(
+                    d(2026, Month::March, 1),
+                    d(2026, Month::March, 1),
+                    usd_i(50_000),
+                    usd_i(-50_000),
+                    CFKind::Notional,
+                )
+                .expect("valid principal event"),
+            )
+            .expect("add principal event")
             .amortization(AmortizationSpec::LevelPayment {
                 start: None,
                 end: None,
@@ -1731,47 +1838,28 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                 amortization_periods: None,
                 reset_policy: policy,
             })
+            .expect("valid amortization")
             .floating_cf(FloatingCouponSpec {
                 rate_spec: ddtl_rate_spec.clone(),
                 coupon_type: CouponType::Cash,
                 schedule: ddtl_sched_params.clone(),
-            });
+            })
+            .expect("valid floating cf");
         let sched_ddtl = b_ddtl
             .build(Some(&market), Some(y0))
             .unwrap_or_else(|err| panic!("DDTL {policy:?} failed: {err}"));
         sched_ddtl.validate().expect("DDTL validates");
-        // Verify P1 (2025-07-15) only accrues after the initial 2025-03-01 DDTL draw (zero balance skipped)
-        // and total principal amortization + PIK matches total draws (100_000).
-        let p1_flows: Vec<_> = sched_ddtl
-            .get_flows()
-            .iter()
-            .filter(|f| {
-                f.get_kind() == CFKind::Floating && f.get_date() == d(2025, Month::July, 15)
-            })
-            .collect();
-        assert_eq!(
-            p1_flows.len(),
-            3,
-            "P1 quarterly sub-resets across [Jan 15..Mar 1], [Mar 1..Apr 15], and [Apr 15..Jul 15]"
-        );
-        assert_eq!(
-            p1_flows[0].get_amount().amount_decimal(),
-            Decimal::ZERO,
-            "P1 pre-draw segment [Jan 15..Mar 1] must have zero amount on DDTL with initial=0"
-        );
-        assert_eq!(
-            p1_flows[1]
-                .get_accrual()
-                .as_ref()
-                .expect("p1 second acc")
-                .get_start(),
-            d(2025, Month::March, 1)
-        );
-        assert!(
-            p1_flows[1].get_amount().amount_decimal() > Decimal::ZERO
-                && p1_flows[2].get_amount().amount_decimal() > Decimal::ZERO,
-            "P1 post-draw segments must accrue positive coupons"
-        );
+        // Independent ACT/360 log-linear reference. The first forward
+        // spans 180 days at 2% then one at 3%, plus 50 bp spread.
+        // Only the 136 days after the USD 50,000 draw earn interest.
+        let parent = &sched_ddtl.get_meta().coupon_calculations[0];
+        assert_eq!(parent.contributions.len(), 2);
+        assert_eq!(parent.contributions[0].end, d(2025, Month::March, 1));
+        assert_eq!(parent.contributions[0].balance, usd_i(0));
+        assert_eq!(parent.contributions[1].balance, usd_i(50_000));
+        let first = sched_ddtl.coupons().next().expect("first DDTL coupon");
+        assert_eq!(first.get_date(), d(2025, Month::July, 15));
+        assert!((first.get_amount().amount() - 475.1821338519565).abs() < 1e-8);
         let total_repaid: Decimal = aggregate_usd(
             sched_ddtl
                 .get_flows()
@@ -1811,44 +1899,58 @@ fn tier5_m4_gap3_payoff_to_scale_loss_fallback_to_checked_sum_exact() {
     //    must fall back to `checked_sum_exact` and reject with `InputError::ConversionOverflow`!
     let mut b1 = CashFlowSchedule::builder();
     let _ = b1
-        .principal(usd_dec(one_e20), issue, mat)
+        .principal(usd_dec(one_e20), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
         .amortization(AmortizationSpec::LinearTo {
             final_notional: usd_dec(one_e_neg10),
         })
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: Decimal::ZERO,
             schedule: annual_30360(),
-        });
+        })
+        .expect("valid fixed cf");
     match b1.build(None, None) {
         Err(Error::Input(InputError::ConversionOverflow)) => {}
         other => panic!("expected InputError::ConversionOverflow on d1 scale loss, got: {other:?}"),
     }
 
-    // 2. `target == 0`, same-day `reserved` draw of `1e-10` on maturity with `initial = 1e20` ->
-    //    `d1 = 1e20 - 0` succeeds (`s1 == 0`), then `d2 = d1 - 1e-10` loses scale (`d2.scale() != s2`)
-    //    -> must fall back to `checked_sum_exact` and reject with `InputError::ConversionOverflow`!
+    // The principal batch precedes amortization. The new balance on the
+    // maturity date would require 31 digits, beyond Decimal capacity.
     let mut b2 = CashFlowSchedule::builder();
     let _ = b2
-        .principal(usd_dec(one_e20), issue, mat)
-        .add_principal_event(PrincipalEventSpec::new(
-            mat,
-            mat,
-            usd_dec(one_e_neg10),
-            CFKind::Notional,
-        ))
+        .principal(usd_dec(one_e20), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .add_principal_event(
+            PrincipalEventSpec::new(
+                mat,
+                mat,
+                usd_dec(one_e_neg10),
+                usd_dec(dec!(-0.0000000001)),
+                CFKind::Notional,
+            )
+            .expect("valid principal event"),
+        )
+        .expect("add principal event")
         .amortization(AmortizationSpec::LinearTo {
             final_notional: usd_i(0),
         })
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
             coupon_type: CouponType::Cash,
             rate: Decimal::ZERO,
             schedule: annual_30360(),
-        });
-    match b2.build(None, None) {
-        Err(Error::Input(InputError::ConversionOverflow)) => {}
-        other => panic!("expected InputError::ConversionOverflow on d2 scale loss, got: {other:?}"),
-    }
+        })
+        .expect("valid fixed cf");
+    assert!(matches!(
+        b2.build(None, None),
+        Err(Error::Input(InputError::ConversionOverflow))
+    ));
 }
 
 // ---------------------------------------------------------------------------
@@ -1859,31 +1961,20 @@ fn tier5_m4_gap3_payoff_to_scale_loss_fallback_to_checked_sum_exact() {
 
 #[test]
 fn tier5_m4_gap8_icma_bounds_deferred_seasoned_validation_joint_cal_and_observed_fixing() {
-    // 1. `icma_coupon_period`: forward `k = 2401` falls back cleanly (contrast `k = 2400` Err!),
-    //    and near-`Date::MAX` non-grid preserves date-range overflow Err.
+    // The 15th is the nominal anchor, independent of the requested stub end.
     let anchor = d(2025, Month::January, 15);
-    let k_2400_err = icma_coupon_period(
-        d(2225, Month::January, 15),
-        d(2225, Month::January, 25),
-        Tenor::monthly(),
-        StubKind::None,
-        false,
-        Some(anchor),
-    );
-    assert_validation_err_contains(k_2400_err, "nominal grid traversal");
-
-    let k_2401_ok = icma_coupon_period(
+    let pair = icma_coupon_period(
         d(2225, Month::February, 15),
         d(2225, Month::February, 25),
         Tenor::monthly(),
-        StubKind::None,
-        false,
-        Some(anchor),
+        StubKind::ShortBack,
+        finstack_quant_core::dates::GridMode::Natural,
+        anchor,
     )
-    .expect("forward k=2401 falls back cleanly outside MAX_ICMA_GRID_STEPS");
+    .expect("long forward reference");
     assert_eq!(
-        k_2401_ok,
-        (d(2225, Month::January, 25), d(2225, Month::February, 25))
+        pair,
+        (d(2225, Month::February, 15), d(2225, Month::March, 15))
     );
 
     let max_overflow = icma_coupon_period(
@@ -1891,8 +1982,8 @@ fn tier5_m4_gap8_icma_bounds_deferred_seasoned_validation_joint_cal_and_observed
         d(9999, Month::June, 15),
         Tenor::annual(),
         StubKind::ShortBack,
-        false,
-        Some(d(9999, Month::January, 1)),
+        finstack_quant_core::dates::GridMode::Natural,
+        d(9999, Month::June, 1),
     );
     match max_overflow {
         Err(Error::Input(InputError::InvalidDateRange)) => {}
@@ -1944,26 +2035,18 @@ fn tier5_m4_gap8_icma_bounds_deferred_seasoned_validation_joint_cal_and_observed
         coupon_period: (d(2025, Month::January, 15), d(2025, Month::February, 15)),
         anchor: d(2025, Month::January, 15),
     });
-    assert_validation_err_contains(
-        icma_year_fraction(
+    // Two complete monthly coupons contribute two twelfths regardless of anchor distance.
+    for year in [1820, 2230] {
+        let value = icma_year_fraction(
             DayCount::ActActIsma,
             Some(Tenor::monthly()),
             cp_2025,
-            d(2230, Month::January, 15),
-            d(2230, Month::March, 15),
-        ),
-        "nominal grid traversal exceeded supported range",
-    );
-    assert_validation_err_contains(
-        icma_year_fraction(
-            DayCount::ActActIsma,
-            Some(Tenor::monthly()),
-            cp_2025,
-            d(1820, Month::January, 15),
-            d(1820, Month::March, 15),
-        ),
-        "nominal grid traversal exceeded supported range",
-    );
+            d(year, Month::January, 15),
+            d(year, Month::March, 15),
+        )
+        .expect("two monthly coupons");
+        assert!((value - 0.166_666_666_666_666_66).abs() < 1e-15);
+    }
 
     // 3. `ResolvedTermConventions::compile` deferred projection-only validation for seasoned coupons:
     let issue = d(2025, Month::January, 15);
@@ -1992,11 +2075,16 @@ fn tier5_m4_gap8_icma_bounds_deferred_seasoned_validation_joint_cal_and_observed
         );
     let mut b_seasoned = CashFlowSchedule::builder();
     let _ = b_seasoned
-        .principal(usd_i(100_000), issue, mat)
+        .principal(usd_i(100_000), issue, issue, mat)
+        .expect("valid principal")
+        .principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(finstack_quant_cashflows::builder::AmortizationSpec::None)
+        .expect("valid amortization")
         .floating_cf(FloatingCouponSpec {
             rate_spec: FloatingRateSpec {
                 index_id: "USD-SOFR-3M".into(),
-                forward_curve_id: CurveId::new("USD-SOFR-6M"),
+                forward_curve_id: Some(CurveId::new("USD-SOFR-6M")),
                 spread_bp: dec!(50),
                 gearing: Decimal::ONE,
                 gearing_includes_spread: true,
@@ -2004,18 +2092,17 @@ fn tier5_m4_gap8_icma_bounds_deferred_seasoned_validation_joint_cal_and_observed
                 all_in_floor_bp: None,
                 index_cap_bp: None,
                 all_in_cap_bp: None,
-                overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-                reset_frequency: Tenor::quarterly(),
+                overnight_index_constraints: None,
                 reset_lag_days: 2,
                 fixing_calendar_id: Some("usny".into()),
-                index_tenor: Some(Tenor::semi_annual()),
-                compounding: None,
+                compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
                 overnight_basis: None,
-                index_day_count: Some(DayCount::Act365F),
+                index_day_count: Some(DayCount::Act360),
             },
             coupon_type: CouponType::Cash,
             schedule: quarterly_act360(),
-        });
+        })
+        .expect("valid floating cf");
 
     let seasoned_ok = b_seasoned
         .build(Some(&market_seasoned), Some(d(2025, Month::February, 1)))

@@ -1,6 +1,6 @@
 //! Coupon specification types for fixed and floating rate coupons.
 
-use finstack_quant_core::dates::{Date, DayCount, Tenor};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::types::CurveId;
 use rust_decimal::Decimal;
 
@@ -10,13 +10,11 @@ use super::schedule::ScheduleParams;
 ///
 /// - `Cash`: 100% paid in cash.
 /// - `PIK`: 100% capitalized into principal.
-/// - `Split { cash_fraction, pik_fraction }`: decimal shares (summing to 1) of
-///   the coupon amount paid in cash and capitalized.
+/// - `Split`: pay the quoted cash share and capitalize its exact complement.
 #[derive(
     Debug,
     Clone,
     Copy,
-    Default,
     PartialEq,
     Eq,
     Hash,
@@ -28,25 +26,28 @@ use super::schedule::ScheduleParams;
 #[serde(rename_all = "snake_case")]
 pub enum CouponType {
     /// Entire coupon paid in cash.
-    #[default]
     Cash,
     /// Entire coupon capitalized into principal, rounded once, half-even, to
     /// 12 decimal places.
     Pik,
     /// Coupon split between cash and PIK. The capitalized amount is rounded
     /// once, half-even, to 12 decimal places and cash is the exact remainder.
+    #[non_exhaustive]
     Split {
-        /// Fraction of the coupon paid in cash, expressed as a decimal share in
-        /// `[0, 1]`.
-        #[serde(with = "finstack_quant_core::wire::decimal")]
+        /// Exact fraction of the coupon paid in cash, in [0, 1].
+        #[serde(
+            serialize_with = "finstack_quant_core::wire::decimal::serialize",
+            deserialize_with = "deserialize_cash_fraction"
+        )]
         #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
         cash_fraction: Decimal,
-        /// Fraction of the coupon capitalized as PIK, expressed as a decimal
-        /// share in `[0, 1]`.
-        #[serde(with = "finstack_quant_core::wire::decimal")]
-        #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
-        pik_fraction: Decimal,
     },
+}
+
+fn deserialize_cash_fraction<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Decimal, D::Error> {
+    let quote = finstack_quant_core::wire::decimal::deserialize(d)?;
+    CouponType::split(quote).map_err(serde::de::Error::custom)?;
+    Ok(quote)
 }
 
 impl CouponType {
@@ -54,77 +55,44 @@ impl CouponType {
     ///
     /// # Arguments
     ///
-    /// * `cash_fraction` - Exact decimal share of the coupon paid in cash, in `[0, 1]`.
-    /// * `pik_fraction` - Exact decimal share added to principal, in `[0, 1]`.
-    ///   The two shares must sum to exactly one.
+    /// * `cash_fraction` - Exact decimal share paid in cash in [0, 1].
     ///
     /// # Errors
     ///
-    /// Returns a validation error if a share lies outside `[0, 1]` or the
-    /// shares do not sum to one.
-    pub fn split(
-        cash_fraction: Decimal,
-        pik_fraction: Decimal,
-    ) -> finstack_quant_core::Result<Self> {
-        let coupon = Self::Split {
-            cash_fraction,
-            pik_fraction,
-        };
+    /// Returns a validation error for a share outside this interval.
+    pub fn split(cash_fraction: Decimal) -> finstack_quant_core::Result<Self> {
+        let coupon = Self::Split { cash_fraction };
         coupon.validate()?;
         Ok(coupon)
     }
 
-    /// Check that the cash and PIK shares are fractions summing to one.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation error if a share lies outside `[0, 1]` or the
-    /// shares do not sum to one.
+    /// Check that the exact quoted cash share lies in [0, 1].
     pub fn validate(self) -> finstack_quant_core::Result<()> {
-        self.split_parts().map(|_| ())
+        if !(Decimal::ZERO..=Decimal::ONE).contains(&self.get_cash_fraction()) {
+            return Err(finstack_quant_core::Error::Validation(
+                "cash fraction must lie in [0, 1]".into(),
+            ));
+        }
+        Ok(())
     }
 
-    /// Return the decimal share paid in cash: one for cash, zero for PIK, and
-    /// the quoted cash share for a split. Reading a quote does not validate it.
+    /// Exact share paid in cash, including the Cash and Pik endpoints.
     pub fn get_cash_fraction(self) -> Decimal {
-        self.fractions().0
-    }
-
-    /// Return the decimal share capitalized as principal: zero for cash, one
-    /// for PIK, and the quoted PIK share for a split. Reading a quote does not validate it.
-    pub fn get_pik_fraction(self) -> Decimal {
-        self.fractions().1
-    }
-
-    fn fractions(self) -> (Decimal, Decimal) {
         match self {
-            Self::Cash => (Decimal::ONE, Decimal::ZERO),
-            Self::Pik => (Decimal::ZERO, Decimal::ONE),
-            Self::Split {
-                cash_fraction,
-                pik_fraction,
-            } => (cash_fraction, pik_fraction),
+            Self::Cash => Decimal::ONE,
+            Self::Pik => Decimal::ZERO,
+            Self::Split { cash_fraction } => cash_fraction,
         }
     }
 
-    /// Returns the validated decimal cash and PIK shares for schedule generation.
+    /// Exact complement of the cash share, before rounding posted principal.
+    pub fn get_pik_fraction(self) -> Decimal {
+        Decimal::ONE - self.get_cash_fraction()
+    }
+
     pub(crate) fn split_parts(self) -> finstack_quant_core::Result<(Decimal, Decimal)> {
-        let (cash_fraction, pik_fraction) = self.fractions();
-        if cash_fraction < Decimal::ZERO
-            || cash_fraction > Decimal::ONE
-            || pik_fraction < Decimal::ZERO
-            || pik_fraction > Decimal::ONE
-        {
-            return Err(finstack_quant_core::Error::Validation(
-                "cash and PIK fractions must lie in [0, 1]".to_string(),
-            ));
-        }
-        if cash_fraction + pik_fraction != Decimal::ONE {
-            return Err(finstack_quant_core::Error::Validation(
-                "cash and PIK fractions must sum to one".to_string(),
-            ));
-        }
-        Ok((cash_fraction, pik_fraction))
+        self.validate()?;
+        Ok((self.get_cash_fraction(), self.get_pik_fraction()))
     }
 }
 
@@ -133,48 +101,17 @@ impl CouponType {
 /// This type combines the coupon quote, payment behavior, and schedule
 /// conventions required to emit a fixed-rate leg.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(from = "RawFixedCouponSpec")]
-#[schemars(!from)]
-#[schemars(deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct FixedCouponSpec {
     /// Coupon settlement behavior: cash, PIK, or an explicit split of the
     /// coupon amount.
-    #[serde(default)]
     pub coupon_type: CouponType,
     /// Coupon rate as a decimal (e.g., 0.05 for 5%). Uses Decimal for exact representation.
     #[serde(with = "finstack_quant_core::wire::decimal")]
     #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub rate: Decimal,
     /// Accrual and payment schedule conventions.
-    #[serde(flatten)]
     pub schedule: ScheduleParams,
-}
-
-#[derive(serde::Deserialize)]
-struct RawFixedCouponSpec {
-    #[serde(default)]
-    coupon_type: CouponType,
-    rate: Decimal,
-    #[serde(flatten)]
-    schedule: ScheduleParams,
-    #[serde(flatten)]
-    _unknown_fields: finstack_quant_core::serde_guard::UnknownFieldGuard,
-}
-
-impl From<RawFixedCouponSpec> for FixedCouponSpec {
-    fn from(raw: RawFixedCouponSpec) -> Self {
-        let RawFixedCouponSpec {
-            coupon_type,
-            rate,
-            schedule,
-            _unknown_fields: _,
-        } = raw;
-        Self {
-            coupon_type,
-            rate,
-            schedule,
-        }
-    }
 }
 
 /// How the fixings of one accrual period combine into the period rate.
@@ -229,7 +166,7 @@ pub enum FloatingLegCompounding {
     /// Simple term-rate projection: one fixing or forward over the period.
     ///
     /// `Coupon = Notional × (Forward_Rate + Spread) × DCF`. This is the
-    /// default; a registered overnight RFR index rejects it.
+    /// simple form assumes unit gearing. Registered overnight indices reject it.
     #[default]
     Simple,
 
@@ -247,7 +184,7 @@ pub enum FloatingLegCompounding {
         /// day-count weights stay on the original accrual dates ("lookback
         /// without observation shift", ISDA 2021 / ARRC). `0` is plain
         /// in-arrears, the cleared-OIS convention.
-        #[schemars(range(min = 0, max = 31))]
+        #[schemars(range(min = 0, max = 2147483647))]
         lookback_days: u32,
     },
 
@@ -261,7 +198,7 @@ pub enum FloatingLegCompounding {
     /// two ends count back to one date has no window and is an error.
     CompoundedWithObservationShift {
         /// Business days to count back from each end of the accrual period.
-        #[schemars(range(min = 0, max = 31))]
+        #[schemars(range(min = 0, max = 2147483647))]
         shift_days: u32,
     },
 
@@ -273,7 +210,7 @@ pub enum FloatingLegCompounding {
     /// Reference: ARRC, December 3, 2021 Statement, Appendix A ("Lockout").
     CompoundedWithRateCutoff {
         /// Business days before period end over which the rate is frozen.
-        #[schemars(range(min = 0, max = 31))]
+        #[schemars(range(min = 0, max = 2147483647))]
         cutoff_days: u32,
     },
 }
@@ -295,14 +232,6 @@ impl FloatingLegCompounding {
     pub fn is_overnight(&self) -> bool {
         !matches!(self, Self::Simple)
     }
-}
-
-fn default_gearing() -> Decimal {
-    FloatingRateSpec::DEFAULT_GEARING
-}
-
-fn default_reset_lag() -> i32 {
-    FloatingRateSpec::DEFAULT_RESET_LAG_DAYS
 }
 
 /// Where overnight index floors/caps are applied for daily-compounded rates.
@@ -333,134 +262,40 @@ pub enum OvernightIndexConstraintApplication {
     Period,
 }
 
-impl OvernightIndexConstraintApplication {
-    /// Returns true for the default daily application mode.
-    fn is_default(&self) -> bool {
-        matches!(self, Self::Daily)
-    }
-}
-
-/// Canonical floating rate specification for all instruments.
-///
-/// Used by bonds, swaps, credit facilities, and structured products.
-/// All instruments should compose this type rather than defining their own
-/// floating rate specifications.
-///
-/// # Rate Calculation
-///
-/// The all-in rate is computed as:
-/// 1. Look up forward rate from `forward_curve_id` curve for the accrual period
-/// 2. Apply `index_floor_bp` / `index_cap_bp` to the index rate (if specified),
-///    BEFORE adding spread
-/// 3. Combine with `spread_bp` and `gearing`: `(index + spread) * gearing` by
-///    default, `index * gearing + spread` when `gearing_includes_spread` is false
-/// 4. Apply `all_in_floor_bp` / `all_in_cap_bp` to the result (if specified),
-///    AFTER spread and gearing
-///
-/// Default formula: `all_in_bounds(gearing * (index_bounds(index) + spread))`
-///
-/// # Negative Rate Handling
-///
-/// Negative index rates are supported and will flow through calculations
-/// unless constrained by floors. For markets with negative rates (EUR, JPY, CHF):
-///
-/// - Set `index_floor_bp: Some(0.0)` to floor the index at zero
-/// - Set `all_in_floor_bp: Some(0.0)` to floor the total coupon at zero
-/// - Omit floors to allow negative coupons (rare but valid in some structures)
-///
-/// The implementation does not reject negative rates; the policy is controlled
-/// by the floor configuration.
-///
-/// # Seasoned Instruments (Historical Fixings)
-///
-/// Historical fixings **are supported** via the `MarketContext`: store a
-/// `ScalarTimeSeries` under the canonical id `FIXING:{index_id}` (see
-/// `finstack_quant_core::market_data::fixings`) containing realized index
-/// observations. An observation published before the valuation cutoff then
-/// resolves from that series instead of the curve. The cutoff is the valuation
-/// date given to `build`, or the market's fixings-known-through date when that
-/// is later:
-///
-/// - **Overnight observations** (compounded/averaged paths) use exact-date
-///   lookup on the index's fixing business days. Weekend and holiday carry
-///   comes from each observation's accrual-day weight, so a missing required
-///   business-day fixing is an error rather than reuse of an older fixing.
-///   A partially seasoned compounding window mixes realized fixings and
-///   curve-projected forwards with identical `(rate, days)` weighting.
-/// - **Term-rate resets** use exact-date lookup on the (business-day
-///   adjusted) reset date — a term rate fixes on a specific published date.
-///   The fixing is the index rate only; gearing/spread/floors/caps apply on
-///   top exactly as for projected rates.
-///
-/// An observation published on the cutoff date itself is realized only when the
-/// market marks that index as published for the day
-/// (`MarketContext::with_published_fixings`); otherwise it projects from the
-/// curve, even if the series already holds a value for it.
-///
-/// Published observations must be supplied exactly. Only pending observations
-/// use a projection curve; missing dependencies are reported as errors.
-///
-/// # Example
-///
-/// ```rust
-/// use finstack_quant_core::dates::Tenor;
-/// use finstack_quant_cashflows::builder::{FloatingRateSpec, OvernightIndexConstraintApplication};
-/// use rust_decimal_macros::dec;
-///
-/// // 3M SOFR + 200bps with 0% floor
-/// let spec = FloatingRateSpec {
-///     index_id: "USD-SOFR-3M".into(),
-///     forward_curve_id: "USD-SOFR-3M".into(),
-///     spread_bp: dec!(200.0),
-///     gearing: dec!(1.0),
-///     gearing_includes_spread: true,
-///     index_floor_bp: Some(dec!(0.0)),
-///     all_in_floor_bp: None,
-///     all_in_cap_bp: None,
-///     index_cap_bp: None,
-///     overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-///     reset_frequency: Tenor::quarterly(),
-///     index_tenor: None,
-///     reset_lag_days: 2,
-///     fixing_calendar_id: None,
-///     compounding: None,
-///     overnight_basis: None,
-///     index_day_count: None,
-/// };
-/// ```
+/// Floating coupon benchmark and exact controls. Simple term requests use
+/// the registered benchmark tenor, independently of the payment frequency.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, remote = "Self")]
 pub struct FloatingRateSpec {
-    /// Contractual rate index used for historical observations in FIXING series.
+    /// Contractual index in the selected annual-decimal fixing snapshot.
     pub index_id: finstack_quant_core::types::IndexId,
-    /// Forward curve identifier (e.g., "USD-SOFR-3M", "EUR-EURIBOR-6M").
-    pub forward_curve_id: CurveId,
+    /// Associated projection factor curve, required only for unpublished observations.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forward_curve_id: Option<CurveId>,
 
     /// Spread/margin over index in basis points. Uses Decimal for exact representation.
     #[serde(with = "finstack_quant_core::wire::decimal")]
     #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub spread_bp: Decimal,
 
-    /// Gearing/leverage multiplier (default: 1.0), applied before the all-in
+    /// Gearing/leverage multiplier, applied before the all-in
     /// floor and cap; [`Self::gearing_includes_spread`] sets whether it also
     /// scales the spread.
     ///
-    /// Example: gearing = 2.0 with the default `gearing_includes_spread`
+    /// Example: gearing = 2.0 with `gearing_includes_spread = true`
     /// doubles `index + spread`.
     ///
     /// **Restriction:** gearing must be strictly positive (`gearing > 0`);
     /// projection rejects zero or negative gearing, so inverse floaters
     /// (negative gearing) are not currently expressible with this field.
-    #[serde(default = "default_gearing")]
     #[serde(with = "finstack_quant_core::wire::decimal")]
     #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
     pub gearing: Decimal,
 
-    /// Whether gearing includes the spread (default: true).
+    /// Whether gearing includes the spread.
     ///
     /// - `true`: `rate = (index + spread) * gearing`
     /// - `false`: `rate = (index * gearing) + spread` (Affine model)
-    #[serde(default = "default_gearing_includes_spread")]
     pub gearing_includes_spread: bool,
 
     /// Floor on index rate in basis points (applied to index component).
@@ -499,27 +334,11 @@ pub struct FloatingRateSpec {
     /// increments. Any bound applied to the final period index or all-in
     /// rate contributes a uniform annual-rate adjustment over the coupon's
     /// contractual accrual time; interim cumulative prefixes are not bounded.
-    #[serde(
-        default,
-        skip_serializing_if = "OvernightIndexConstraintApplication::is_default"
-    )]
-    pub overnight_index_constraints: OvernightIndexConstraintApplication,
 
-    /// Contractual reset frequency. A simple coupon uses one observation per
-    /// reset component. A payment containing multiple resets requires its
-    /// instrument owner to supply the component dates. Overnight coupons
-    /// observe every fixing business day.
-    pub reset_frequency: Tenor,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub overnight_index_constraints: Option<OvernightIndexConstraintApplication>,
 
-    /// Contractual term-index tenor. Registered indices derive this from the
-    /// benchmark conventions. An explicit tenor must match both the registry
-    /// and any tenor on the resolved curve. A custom index without a specified
-    /// tenor uses the contractual accrual interval. Ignored for overnight rates.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub index_tenor: Option<Tenor>,
-
-    /// Reset lag in business days (e.g., 2 for T-2 SOFR convention).
-    #[serde(default = "default_reset_lag")]
+    /// Term reset lag in business days before the actual parent start. Overnight methods require zero.
     pub reset_lag_days: i32,
 
     /// Calendar on which the reset lag is counted and overnight rates are
@@ -531,17 +350,8 @@ pub struct FloatingRateSpec {
     #[serde(default)]
     pub fixing_calendar_id: Option<finstack_quant_core::types::CalendarId>,
 
-    /// How each accrual period's fixings combine into the period rate.
-    ///
-    /// An overnight variant (anything but `simple`) computes the period rate
-    /// from daily overnight fixings. `simple` projects one term forward over
-    /// the period. `None` leaves the choice to the instrument: revolving credit
-    /// facilities resolve it from the rate-index convention registry. The
-    /// cashflow builder, and the bonds and term loans that use it, read `None`
-    /// as `simple` and reject both for a registered overnight index such as
-    /// `USD-SOFR`, because one fixing cannot set the rate of a whole period.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub compounding: Option<FloatingLegCompounding>,
+    /// One term fixing (`Simple`) or an explicit overnight aggregation method.
+    pub compounding: FloatingLegCompounding,
 
     /// Day-count basis for the overnight compounding denominator.
     ///
@@ -552,13 +362,13 @@ pub struct FloatingRateSpec {
     /// When `None` and `compounding` is an overnight variant, a registered index
     /// supplies its own day count. An index that is not registered needs an
     /// explicit `Act360` or `Act365F`. A value that contradicts the registered
-    /// index is an error. Ignored when `compounding` is not an overnight variant.
+    /// index is an error. Forbidden for term coupons.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overnight_basis: Option<DayCount>,
 
     /// Annualization convention for a custom term benchmark. Registered indices
-    /// require the registered day count if this is supplied. When the custom
-    /// index value period differs from the coupon period this field is required.
+    /// require the registered day count if this is supplied. Custom variable-term
+    /// observations require an explicit day count for their own index interval.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index_day_count: Option<DayCount>,
 }
@@ -572,8 +382,8 @@ impl FloatingRateSpec {
     /// replay has already applied.
     #[must_use]
     pub fn applies_daily_index_bounds(&self) -> bool {
-        self.compounding.is_some_and(|method| method.is_overnight())
-            && self.overnight_index_constraints == OvernightIndexConstraintApplication::Daily
+        self.compounding.is_overnight()
+            && self.overnight_index_constraints == Some(OvernightIndexConstraintApplication::Daily)
     }
 
     /// Fixing calendar identifier in force: [`Self::fixing_calendar_id`] when
@@ -591,65 +401,117 @@ impl FloatingRateSpec {
         )
     }
 
-    /// Validates the floating rate specification.
+    /// Registered term-market adjustment, available to products whose contracts
+    /// explicitly observe the benchmark on an adjusted publication day.
+    /// Custom indices have no registered adjustment.
+    pub fn get_term_market_convention(
+        &self,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_core::dates::BusinessDayConvention>>
+    {
+        Ok(
+            crate::builder::RatePublication::resolve(self.index_id.as_str())?
+                .get_term_market_convention(),
+        )
+    }
+
+    /// Resolve the associated curve identifier for a required projection.
+    pub fn get_forward_curve_id(&self) -> finstack_quant_core::Result<&CurveId> {
+        self.forward_curve_id
+            .as_ref()
+            .filter(|id| !id.is_empty() && id.trim() == id.as_str())
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "no valid projection source for {}",
+                    self.index_id
+                ))
+            })
+    }
+
+    /// Validate the denomination of a registered index.
     ///
-    /// # Validation Rules
+    /// # Arguments
     ///
-    /// - `reset_lag_days` must be non-negative (fixing before accrual start)
-    /// - Index floor must not exceed index cap (if both specified)
-    /// - All-in floor must not exceed all-in cap (if both specified)
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the reset lag is negative, an index floor exceeds
-    /// its index cap, or an all-in floor exceeds its all-in cap. Rates and
-    /// spreads are quoted in basis points where the field name ends in `_bp`.
+    /// * `currency` - Currency in which principal and interest are denominated.
+    pub fn validate_currency(
+        &self,
+        currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<()> {
+        if let Some(index) = crate::builder::index_conventions::index(self.index_id.as_str())?
+            && index.currency != currency
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "index {} is denominated in {}, not {currency}",
+                self.index_id, index.currency
+            )));
+        }
+        Ok(())
+    }
+
+    /// Validate the selected benchmark method, controls and fixing calendar.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        finstack_quant_core::market_data::fixings::validate_fixing_index_id(
-            self.index_id.as_str(),
-        )?;
+        use crate::builder::index_conventions::{index, overnight_index_day_count};
+        use finstack_quant_core::Error;
+        let id = self.index_id.as_str();
+        finstack_quant_core::market_data::fixings::validate_fixing_index_id(id)?;
+        crate::builder::RateControls::from_spec(self).validate()?;
         if self.reset_lag_days < 0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "reset_lag_days must be non-negative; got {}",
-                self.reset_lag_days
-            )));
+            return Err(Error::Validation(
+                "reset_lag_days must be non-negative".into(),
+            ));
         }
-
-        if let (Some(floor), Some(cap)) = (self.index_floor_bp, self.index_cap_bp)
-            && floor > cap
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "index_floor_bp ({}) must not exceed index_cap_bp ({})",
-                floor, cap
-            )));
+        finstack_quant_core::dates::calendar_by_id_strict(self.get_fixing_calendar_id()?)?;
+        if self.compounding.is_overnight() {
+            if index(id)?.is_some_and(|r| r.tenor.is_some()) {
+                return Err(Error::Validation(format!(
+                    "{id} is a term index and cannot supply overnight observations"
+                )));
+            }
+            if self.reset_lag_days != 0 {
+                return Err(Error::Validation("overnight observations require reset_lag_days = 0; specify offsets in compounding".into()));
+            }
+            if self.index_day_count.is_some() || self.overnight_index_constraints.is_none() {
+                return Err(Error::Validation("overnight coupons require explicit overnight_index_constraints and no term index_day_count".into()));
+            }
+            overnight_index_day_count(id, self.overnight_basis)?;
+            let lag = match self.compounding {
+                FloatingLegCompounding::CompoundedInArrears { lookback_days } => lookback_days,
+                FloatingLegCompounding::CompoundedWithObservationShift { shift_days } => shift_days,
+                FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days } => cutoff_days,
+                _ => 0,
+            };
+            if i32::try_from(lag).is_err() {
+                return Err(Error::Validation(
+                    "overnight offset exceeds i32::MAX".into(),
+                ));
+            }
+        } else {
+            if self.overnight_basis.is_some() || self.overnight_index_constraints.is_some() {
+                return Err(Error::Validation(
+                    "term coupons reject overnight controls".into(),
+                ));
+            }
+            if index(id)?.is_some_and(|r| r.tenor.is_none()) {
+                return Err(Error::Validation(format!(
+                    "{id} is an overnight index that fixes daily"
+                )));
+            }
         }
-
-        if let (Some(floor), Some(cap)) = (self.all_in_floor_bp, self.all_in_cap_bp)
-            && floor > cap
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "all_in_floor_bp ({}) must not exceed all_in_cap_bp ({})",
-                floor, cap
-            )));
-        }
-
         Ok(())
     }
 }
 
-fn default_gearing_includes_spread() -> bool {
-    FloatingRateSpec::DEFAULT_GEARING_INCLUDES_SPREAD
+impl serde::Serialize for FloatingRateSpec {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.validate().map_err(serde::ser::Error::custom)?;
+        Self::serialize(self, serializer)
+    }
 }
-
-impl FloatingRateSpec {
-    /// Gearing applied when a spec omits it: `1` (the index passes through).
-    pub(crate) const DEFAULT_GEARING: Decimal = Decimal::ONE;
-
-    /// Whether gearing scales the spread when a spec omits it: `true`.
-    pub(crate) const DEFAULT_GEARING_INCLUDES_SPREAD: bool = true;
-
-    /// Reset lag in business days when a spec omits it: `2` (T-2).
-    pub(crate) const DEFAULT_RESET_LAG_DAYS: i32 = 2;
+impl<'de> serde::Deserialize<'de> for FloatingRateSpec {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Self::deserialize(deserializer)?;
+        value.validate().map_err(serde::de::Error::custom)?;
+        Ok(value)
+    }
 }
 
 /// Floating coupon specification (composes FloatingRateSpec).
@@ -658,47 +520,16 @@ impl FloatingRateSpec {
 /// Embeds the canonical `FloatingRateSpec` for rate projection and adds
 /// coupon-specific settings like payment frequency and PIK behavior.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(from = "RawFloatingCouponSpec")]
-#[schemars(!from)]
-#[schemars(deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct FloatingCouponSpec {
     /// Floating rate specification (contains index, spread, floor, cap, etc).
     pub rate_spec: FloatingRateSpec,
 
     /// Coupon type (Cash/PIK/Split).
-    #[serde(default)]
     pub coupon_type: CouponType,
 
     /// Accrual and payment schedule conventions.
-    #[serde(flatten)]
     pub schedule: ScheduleParams,
-}
-
-#[derive(serde::Deserialize)]
-struct RawFloatingCouponSpec {
-    rate_spec: FloatingRateSpec,
-    #[serde(default)]
-    coupon_type: CouponType,
-    #[serde(flatten)]
-    schedule: ScheduleParams,
-    #[serde(flatten)]
-    _unknown_fields: finstack_quant_core::serde_guard::UnknownFieldGuard,
-}
-
-impl From<RawFloatingCouponSpec> for FloatingCouponSpec {
-    fn from(raw: RawFloatingCouponSpec) -> Self {
-        let RawFloatingCouponSpec {
-            rate_spec,
-            coupon_type,
-            schedule,
-            _unknown_fields: _,
-        } = raw;
-        Self {
-            rate_spec,
-            coupon_type,
-            schedule,
-        }
-    }
 }
 
 /// Step-up/step-down coupon specification.
@@ -713,7 +544,7 @@ impl From<RawFloatingCouponSpec> for FloatingCouponSpec {
 /// # Examples
 ///
 /// ```rust
-/// use finstack_quant_core::dates::{Date, DayCount, Tenor, BusinessDayConvention, StubKind};
+/// use finstack_quant_core::dates::{Date, DayCount, BusinessDayConvention, StubKind};
 /// use finstack_quant_cashflows::builder::{CouponType, ScheduleParams, StepUpCouponSpec};
 /// use rust_decimal_macros::dec;
 /// use time::Month;
@@ -725,26 +556,22 @@ impl From<RawFloatingCouponSpec> for FloatingCouponSpec {
 ///         (Date::from_calendar_date(2027, Month::January, 1).unwrap(), dec!(0.04)),
 ///         (Date::from_calendar_date(2029, Month::January, 1).unwrap(), dec!(0.05)),
 ///     ],
-///     schedule: ScheduleParams {
+///     schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
 ///         frequency: Tenor::semi_annual(),
 ///         day_count: DayCount::Thirty360,
 ///         business_day_convention: BusinessDayConvention::Following,
-///         calendar_id: "weekends_only".into(),
+///         calendar_id: Some("weekends_only".into()),
 ///         stub: StubKind::None,
-///         end_of_month: false,
+///         grid: finstack_quant_core::dates::GridMode::Natural,
 ///         payment_lag_days: 0,
 ///         adjust_accrual_dates: false,
-///         roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-///     },
+///     }).expect("valid schedule conventions"),
 /// };
 /// ```
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(from = "RawStepUpCouponSpec")]
-#[schemars(!from)]
-#[schemars(deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct StepUpCouponSpec {
     /// Coupon type (Cash/PIK/Split).
-    #[serde(default)]
     pub coupon_type: CouponType,
     /// Initial coupon rate (annual, decimal). Used until the first step date.
     #[serde(with = "finstack_quant_core::wire::decimal")]
@@ -757,43 +584,74 @@ pub struct StepUpCouponSpec {
     /// accrual period's *unadjusted* `accrual_start`. Specify dates as
     /// unadjusted accrual-period boundaries (typically the issue date plus
     /// integer multiples of `frequency`); business-day adjustment is not
-    /// applied here. The rate is set at accrual start (per market
-    /// convention for step-up bonds).
+    /// applied here. An off-cycle change waits for the next raw period start.
     #[schemars(
         with = "Vec<(finstack_quant_core::wire::DateWire, finstack_quant_core::wire::DecimalWire)>"
     )]
+    #[serde(with = "step_wire")]
     pub step_schedule: Vec<(Date, Decimal)>,
     /// Accrual and payment schedule conventions.
-    #[serde(flatten)]
     pub schedule: ScheduleParams,
 }
 
-#[derive(serde::Deserialize)]
-struct RawStepUpCouponSpec {
-    #[serde(default)]
-    coupon_type: CouponType,
-    initial_rate: Decimal,
-    step_schedule: Vec<(Date, Decimal)>,
-    #[serde(flatten)]
-    schedule: ScheduleParams,
-    #[serde(flatten)]
-    _unknown_fields: finstack_quant_core::serde_guard::UnknownFieldGuard,
+impl StepUpCouponSpec {
+    /// Admit a dated rate program before resolving its contractual windows.
+    ///
+    /// # Arguments
+    ///
+    /// * `initial_rate` - Signed annual decimal quote before the first effective date.
+    /// * `step_schedule` - Strictly increasing unadjusted effective dates and signed annual decimal quotes.
+    /// * `schedule` - Guarded accrual, calendar and payment conventions for the full horizon.
+    /// * `coupon_type` - Explicit election applied once to each parent amount.
+    pub fn new(
+        initial_rate: Decimal,
+        step_schedule: Vec<(Date, Decimal)>,
+        schedule: ScheduleParams,
+        coupon_type: CouponType,
+    ) -> finstack_quant_core::Result<Self> {
+        coupon_type.validate()?;
+        crate::builder::coupon_api::valid_step_dates(
+            "StepUp coupon schedule",
+            step_schedule.iter().map(|step| step.0),
+        )?;
+        Ok(Self {
+            initial_rate,
+            step_schedule,
+            schedule,
+            coupon_type,
+        })
+    }
 }
 
-impl From<RawStepUpCouponSpec> for StepUpCouponSpec {
-    fn from(raw: RawStepUpCouponSpec) -> Self {
-        let RawStepUpCouponSpec {
-            coupon_type,
-            initial_rate,
-            step_schedule,
-            schedule,
-            _unknown_fields: _,
-        } = raw;
-        Self {
-            coupon_type,
-            initial_rate,
-            step_schedule,
-            schedule,
-        }
+mod step_wire {
+    use super::{Date, Decimal};
+    use finstack_quant_core::wire::{DateWire, DecimalWire};
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(
+        steps: &[(Date, Decimal)],
+        s: S,
+    ) -> Result<S::Ok, S::Error> {
+        crate::builder::coupon_api::valid_step_dates(
+            "StepUp coupon schedule",
+            steps.iter().map(|step| step.0),
+        )
+        .map_err(serde::ser::Error::custom)?;
+        s.collect_seq(steps.iter().map(|&(d, r)| (DateWire(d), DecimalWire(r))))
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Vec<(Date, Decimal)>, D::Error> {
+        let steps = Vec::<(DateWire, DecimalWire)>::deserialize(d)?;
+        crate::builder::coupon_api::valid_step_dates(
+            "StepUp coupon schedule",
+            steps.iter().map(|(date, _)| date.0),
+        )
+        .map_err(serde::de::Error::custom)?;
+        Ok(steps
+            .into_iter()
+            .map(|(date, rate)| (date.0, rate.0))
+            .collect())
     }
 }

@@ -92,7 +92,7 @@ fn structured_credit_default_claim_inputs_reconcile() {
         );
         assert_eq!(deal.pool.cumulative_defaults, asset.balance);
         assert_eq!(deal.pool.cumulative_recoveries.amount(), 0.0);
-        assert_eq!(deal.credit_model.recovery_spec.recovery_lag, 9);
+        assert_eq!(deal.credit_model.recovery_spec.get_lag_months(), 9);
         // USD 7M of historical loss is already reflected, USD 5M
         // in equity and USD 2M in the senior note.
         assert_eq!(deal.tranches.tranches.len(), 2);
@@ -132,7 +132,9 @@ fn structured_credit_default_claim_is_paid_once_without_repeating_historical_los
     deal.pool.reserve_account = zero;
     deal.pool.excess_spread_account = zero;
     for tranche in &mut deal.tranches.tranches {
-        tranche.coupon = RateSpec::Fixed { rate: 0.0 };
+        tranche.coupon = RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(0, 1),
+        };
     }
     let flows = (deal)
         .tranche_cashflows("SENIOR", &MarketContext::new(), date!(2026 - 04 - 30))

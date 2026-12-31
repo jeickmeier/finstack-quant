@@ -37,7 +37,9 @@ mod coverage_tests {
             100.0,
             TrancheSeniority::Senior,
             Money::from((100_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             Date::from_calendar_date(2030, Month::January, 1).expect("Valid date"),
         )
         .expect("Valid tranche");
@@ -84,7 +86,9 @@ mod coverage_tests {
             100.0,
             TrancheSeniority::Senior,
             Money::from((100_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             Date::from_calendar_date(2030, Month::January, 1).expect("Valid date"),
         )
         .expect("Valid tranche");
@@ -133,7 +137,9 @@ mod coverage_tests {
             100.0,
             TrancheSeniority::Senior,
             Money::from((100_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             Date::from_calendar_date(2030, Month::January, 1).expect("Valid date"),
         )
         .expect("Valid tranche");
@@ -190,7 +196,9 @@ mod coverage_tests {
             100.0,
             TrancheSeniority::Senior,
             Money::from((100_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             Date::from_calendar_date(2030, Month::January, 1).expect("Valid date"),
         )
         .expect("Valid tranche");
@@ -252,7 +260,9 @@ mod coverage_tests {
             100.0,
             TrancheSeniority::Senior,
             Money::from((100_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             Date::from_calendar_date(2030, Month::January, 1).expect("Valid date"),
         )
         .expect("Valid tranche");
@@ -331,7 +341,9 @@ mod coverage_tests {
             100.0,
             TrancheSeniority::Senior,
             Money::from((100_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             Date::from_calendar_date(2030, Month::January, 1).expect("Valid date"),
         )
         .expect("Valid tranche");
@@ -393,7 +405,9 @@ mod coverage_tests {
     fn test_same_seniority_notes_get_distinct_priorities_and_oc_denominator() {
         use finstack_quant_core::dates::Date;
         let mat = Date::from_calendar_date(2034, Month::January, 1).expect("date");
-        let cpn = || RateSpec::Fixed { rate: 0.05 };
+        let cpn = || RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        };
         // Three Senior notes at distinct attachment points + an Equity note.
         // Capital stack (most senior first, lowest attachment): A-1 0-25,
         // A-2 25-50, A-3 50-75, Equity 75-100. Passed in seniority order.
@@ -495,7 +509,9 @@ mod coverage_tests {
             100.0,
             TrancheSeniority::Senior,
             Money::from((100_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            },
             Date::from_calendar_date(2030, Month::January, 1).expect("Valid date"),
         )
         .expect("Valid tranche");
@@ -588,7 +604,9 @@ mod haircut_tests {
                 100.0,
                 TrancheSeniority::Senior,
                 Money::from((500_000_i64, Currency::USD)),
-                RateSpec::Fixed { rate: 0.05 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(5, 2),
+                },
                 maturity(),
             )
             .expect("tranche"),
@@ -736,7 +754,9 @@ mod haircut_tests {
             50.0,
             TrancheSeniority::Senior,
             Money::from((100_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.04 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(4, 2),
+            },
             maturity,
         )
         .expect("senior tranche");
@@ -746,7 +766,9 @@ mod haircut_tests {
             100.0,
             TrancheSeniority::Subordinated,
             Money::from((100_000_i64, Currency::USD)),
-            RateSpec::Fixed { rate: 0.16 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(16, 2),
+            },
             maturity,
         )
         .expect("test tranche");
@@ -823,7 +845,7 @@ mod haircut_tests {
             .expect("April fixing was published");
         let floating_coupon = RateSpec::Floating(FloatingRateSpec {
             index_id: "USD-3M".into(),
-            forward_curve_id,
+            forward_curve_id: Some(forward_curve_id),
             spread_bp: Decimal::from(100),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -831,14 +853,12 @@ mod haircut_tests {
             all_in_cap_bp: None,
             all_in_floor_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 0,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
-            index_day_count: None,
+            index_day_count: Some(finstack_quant_core::dates::DayCount::Act360),
         });
         let tranche = Tranche::new(
             "A",

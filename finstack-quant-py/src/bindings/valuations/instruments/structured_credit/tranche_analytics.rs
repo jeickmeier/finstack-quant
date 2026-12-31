@@ -288,7 +288,7 @@ crate::bindings::macros::py_getters!(PyTrancheMetrics("TrancheMetrics", module =
 
     factor -> f64 = s.inner.factor;
 
-    wal -> f64 = s.inner.wal;
+    wal -> Option<f64> = s.inner.wal;
 
     ytm -> Option<f64> = s.inner.ytm;
 

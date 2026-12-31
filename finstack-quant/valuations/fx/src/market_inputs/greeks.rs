@@ -179,21 +179,14 @@ pub(crate) fn fx_valuation_details(
 }
 
 /// Empty schedule of a contract whose cashflows have all settled.
-pub(crate) fn settled_schedule(
-    notional_hint: Option<finstack_quant_core::money::Money>,
-) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-    finstack_quant_cashflows::schedule_from_classified_flows(
+pub(crate) fn settled_schedule()
+-> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+    finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
         Vec::new(),
-        DayCount::Act365F,
-        finstack_quant_cashflows::ScheduleBuildOpts {
-            notional_hint,
-            meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                untracked_principal: true,
-                representation:
-                    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual,
-                ..Default::default()
-            },
-        },
+        None,
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual,
+        ),
     )
 }
 

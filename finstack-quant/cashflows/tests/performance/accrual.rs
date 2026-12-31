@@ -8,10 +8,8 @@
 mod fixture;
 
 use finstack_quant_cashflows::CashflowScheduleBuildSpec;
-use finstack_quant_cashflows::accrual::{
-    AccrualConfig, AccrualIndex, ExCouponRule, accrued_interest_amount,
-};
-use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+use finstack_quant_cashflows::accrual::{AccrualIndex, accrued_interest};
+use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::Error;
 use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash};
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
@@ -64,19 +62,20 @@ fn row(
     .expect("valid cashflow")
 }
 
-fn hand_schedule(
-    flows: Vec<CashFlow>,
-    issue: &str,
-    principal: f64,
-    day_count: DayCount,
-) -> CashFlowSchedule {
+fn hand_schedule(flows: Vec<CashFlow>, issue: &str, principal: f64) -> CashFlowSchedule {
     let result = CashFlowSchedule::from_flows(
         flows,
-        Notional::par(principal, Currency::USD).expect("fixture principal"),
-        day_count,
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: date(issue),
+            balance: finstack_quant_core::money::Money::new(principal, Currency::USD)
+                .expect("fixture principal"),
+            through_date: date("2099-12-31"),
+        }),
         CashFlowMeta {
             issue_date: Some(date(issue)),
-            ..Default::default()
+            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            )
         },
     )
     .expect("valid schedule fixture");
@@ -99,8 +98,8 @@ fn schedule_record(schedule: &CashFlowSchedule) -> Value {
     }).collect();
     json!({
         "schedule":schedule,"ordered_rows":rows,
-        "initial_notional_decimal_bytes":schedule.get_notional().initial.amount_decimal().serialize(),
-        "initial_notional_bits":schedule.get_notional().initial.amount().to_bits(),
+        "initial_notional_decimal_bytes":schedule.get_opening().expect("tracked principal").balance.amount_decimal().serialize(),
+        "initial_notional_bits":schedule.get_opening().expect("tracked principal").balance.amount().to_bits(),
         "flow_count":schedule.get_flows().len(),"cash_coupon_count":schedule.coupons().count()
     })
 }
@@ -108,20 +107,30 @@ fn schedule_record(schedule: &CashFlowSchedule) -> Value {
 fn success_record(
     id: &str,
     schedule: &CashFlowSchedule,
-    config: &AccrualConfig,
+    config: &[Option<Date>],
     queries: &[(Date, f64)],
     reference_total: f64,
     bound: f64,
 ) -> Value {
-    let index = AccrualIndex::build(schedule, config).expect("semantic index build");
+    let index = AccrualIndex::build(
+        schedule,
+        finstack_quant_core::currency::Currency::USD,
+        config,
+    )
+    .expect("semantic index build");
     let mut values = Vec::with_capacity(queries.len());
     let mut amounts = Vec::with_capacity(queries.len());
     for (order, &(as_of, expected)) in queries.iter().enumerate() {
-        let direct = accrued_interest_amount(schedule, as_of, config)
-            .expect("direct semantic accrual")
-            .amount();
+        let direct = accrued_interest(
+            schedule,
+            as_of,
+            finstack_quant_core::currency::Currency::USD,
+            config,
+        )
+        .expect("direct semantic accrual")
+        .amount();
         let indexed = index
-            .accrued_at(as_of)
+            .get_accrued(as_of)
             .expect("indexed semantic accrual")
             .amount();
         assert_eq!(
@@ -143,7 +152,7 @@ fn success_record(
     let input = json!({"schedule":schedule_record(schedule),"config":config,"query_dates":queries.iter().map(|(d,_)|*d).collect::<Vec<_>>()});
     json!({
         "id":id,"input":input,"input_hash":content_hash(&input).expect("semantic input hash"),
-        "operation":"public AccrualIndex::build/accrued_at and direct accrued_interest_amount","units":"USD",
+        "operation":"public AccrualIndex::build/get_accrued and direct accrued_interest","units":"USD",
         "query_count":queries.len(),"values":values,"ordered_outer_sum":total,"ordered_outer_sum_bits":total.to_bits(),
         "reference_outer_sum":reference_total,"reference_outer_sum_bits":reference_total.to_bits()
     })
@@ -162,17 +171,23 @@ fn error_kind(error: &Error) -> &'static str {
 fn error_record(
     id: &str,
     schedule: &CashFlowSchedule,
-    config: &AccrualConfig,
+    config: &[Option<Date>],
     as_of: Date,
     required_message: &str,
 ) -> Value {
-    // These recipes deliberately keep preparation valid: failure belongs to the query.
-    let index = AccrualIndex::build(schedule, config).expect("query-error fixture builds lazily");
-    let direct =
-        accrued_interest_amount(schedule, as_of, config).expect_err("direct required failure");
-    let indexed = index
-        .accrued_at(as_of)
-        .expect_err("indexed required failure");
+    let direct = accrued_interest(
+        schedule,
+        as_of,
+        finstack_quant_core::currency::Currency::USD,
+        config,
+    )
+    .expect_err("direct required failure");
+    let indexed = AccrualIndex::build(
+        schedule,
+        finstack_quant_core::currency::Currency::USD,
+        config,
+    )
+    .expect_err("invalid entitlement");
     assert_eq!(error_kind(&direct), error_kind(&indexed));
     assert_eq!(direct.to_string(), indexed.to_string());
     assert!(
@@ -182,19 +197,17 @@ fn error_record(
     let input = json!({"schedule":schedule_record(schedule),"config":config,"as_of":as_of});
     json!({
         "id":id,"input":input,"input_hash":content_hash(&input).expect("error input hash"),
-        "operation":"public index/direct query; index build must succeed","required_substring":required_message,"category":error_kind(&indexed),
+        "operation":"public index/direct admission","required_substring":required_message,"category":error_kind(&indexed),
         "message":indexed.to_string(),"debug":format!("{indexed:?}")
     })
 }
 
 fn base_spec(issue: &str, maturity: &str) -> Value {
     json!({
-        "notional":{"initial":{"amount":"1000000","currency":"USD"},"amort":"none"},
-        "issue_date":issue,"maturity":maturity,
+        "notional":{"initial":{"amount":"1000000","currency":"USD"},"amort":"none","opening_date":issue},
+        "principal_exchange":"initial_and_final", "issue_date":issue,"maturity":maturity,
         "coupon_program":[{"kind":"fixed","spec":{
-            "coupon_type":"cash","rate":"0.1","frequency":{"count":3,"unit":"months"},
-            "day_count":"act_360","business_day_convention":"unadjusted",
-            "calendar_id":"weekends_only","stub":"short_back","payment_lag_days":0
+            "coupon_type":"cash","rate":"0.1", "schedule": {   "frequency": {"count":3,"unit":"months"},   "day_count": "act_360",   "business_day_convention": "unadjusted",   "calendar_id": "weekends_only",   "stub": "short_back",   "payment_lag_days": 0,   "grid": "natural",   "adjust_accrual_dates": false }
         }}]
     })
 }
@@ -228,7 +241,6 @@ fn overlap_records() -> Vec<Value> {
         ],
         "2025-01-01",
         1_000_000.0,
-        DayCount::Thirty360,
     );
     let descending = hand_schedule(
         vec![
@@ -251,7 +263,6 @@ fn overlap_records() -> Vec<Value> {
         ],
         "2025-01-01",
         1_000_000.0,
-        DayCount::Act365F,
     );
     let lagged = hand_schedule(
         vec![
@@ -274,13 +285,12 @@ fn overlap_records() -> Vec<Value> {
         ],
         "2025-01-01",
         1_000_000.0,
-        DayCount::Act365F,
     );
     vec![
         success_record(
             "same_payment_distinct_identity",
             &identity,
-            &AccrualConfig::default(),
+            &[],
             &[(date("2025-04-01"), 22866.666666666668)],
             22866.666666666668,
             1e-9,
@@ -288,7 +298,7 @@ fn overlap_records() -> Vec<Value> {
         success_record(
             "descending_accrual_starts",
             &descending,
-            &AccrualConfig::default(),
+            &[],
             &[(date("2025-05-15"), 148_000.0)],
             148_000.0,
             1e-7,
@@ -296,7 +306,7 @@ fn overlap_records() -> Vec<Value> {
         success_record(
             "lag_overlap_and_boundaries",
             &lagged,
-            &AccrualConfig::default(),
+            &[],
             &[
                 (date("2024-12-31"), 0.0),
                 (date("2025-01-01"), 0.0),
@@ -346,16 +356,11 @@ fn pik_records() -> Vec<Value> {
     )
     .build()
     .expect("PIK component");
-    let schedule = hand_schedule(
-        vec![cash, pik],
-        "2025-01-01",
-        1_000_000.0,
-        DayCount::Act365F,
-    );
+    let schedule = hand_schedule(vec![cash, pik], "2025-01-01", 1_000_000.0);
     vec![success_record(
         "pik_excluded",
         &schedule,
-        &AccrualConfig::default(),
+        &[],
         &[(date("2025-04-01"), 14917.127071823204)],
         14917.127071823204,
         1e-7,
@@ -374,14 +379,8 @@ fn ex_coupon_records() -> Vec<Value> {
         )],
         "2025-01-01",
         1_000_000.0,
-        DayCount::Act360,
     );
-    let ex = AccrualConfig {
-        ex_coupon: Some(ExCouponRule {
-            days_before_coupon: 7,
-            calendar_id: None,
-        }),
-    };
+    let ex = [Some(date("2025-06-26"))];
     let mut records = vec![
         success_record(
             "ex_record_and_lag",
@@ -400,7 +399,7 @@ fn ex_coupon_records() -> Vec<Value> {
         success_record(
             "earned_pending_payment",
             &lagged,
-            &AccrualConfig::default(),
+            &[],
             &[
                 (date("2025-07-02"), 50277.77777777778),
                 (date("2025-07-03"), 0.0),
@@ -428,16 +427,16 @@ fn ex_coupon_records() -> Vec<Value> {
         let mut value = base_spec("2025-01-01", "2025-07-01");
         value["notional"]["initial"]["amount"] = json!(initial.to_string());
         value["coupon_program"][0]["spec"]["rate"] = json!("0.12");
-        value["coupon_program"][0]["spec"]["frequency"]["count"] = json!(6);
+        value["coupon_program"][0]["spec"]["schedule"]["frequency"]["count"] = json!(6);
         value["principal_events"] = json!([{
             "date":"2025-06-28","payment_date":"2025-06-28","kind":"notional",
-            "delta":{"amount":"100","currency":"USD"}
+            "cash": {"amount": "-100", "currency": "USD"}, "delta":{"amount":"100","currency":"USD"}
         }]);
         let schedule = build(value);
         records.push(success_record(
             id,
             &schedule,
-            &ex,
+            &[Some(date("2025-06-24"))],
             &[(date("2025-06-25"), june25), (date("2025-06-29"), june29)],
             total,
             1e-8,
@@ -451,12 +450,12 @@ fn day_count_records() -> Vec<Value> {
     let mut value = base_spec("2023-03-01", "2024-03-01");
     value["notional"]["initial"]["amount"] = json!("100");
     value["coupon_program"][0]["spec"]["rate"] = json!("0.12");
-    value["coupon_program"][0]["spec"]["day_count"] = json!("act_365l");
-    value["coupon_program"][0]["spec"]["frequency"]["count"] = json!(12);
+    value["coupon_program"][0]["spec"]["schedule"]["day_count"] = json!("act_365l");
+    value["coupon_program"][0]["spec"]["schedule"]["frequency"]["count"] = json!(12);
     records.push(success_record(
         "act365l_future_leap_denominator",
         &build(value),
-        &AccrualConfig::default(),
+        &[],
         &[(date("2023-04-01"), 1.0163934426229508)],
         1.0163934426229508,
         1e-8,
@@ -466,11 +465,11 @@ fn day_count_records() -> Vec<Value> {
         ("long_front", "2025-04-15", 24725.274725274725),
     ] {
         let mut value = base_spec("2025-01-15", "2025-10-15");
-        value["coupon_program"][0]["spec"]["frequency"]["count"] = json!(6);
-        value["coupon_program"][0]["spec"]["day_count"] = json!("act_act_isma");
-        value["coupon_program"][0]["spec"]["stub"] = json!(stub);
+        value["coupon_program"][0]["spec"]["schedule"]["frequency"]["count"] = json!(6);
+        value["coupon_program"][0]["spec"]["schedule"]["day_count"] = json!("act_act_isma");
+        value["coupon_program"][0]["spec"]["schedule"]["stub"] = json!(stub);
         let schedule = build(value);
-        let config = AccrualConfig::default();
+        let config = [];
         records.push(success_record(
             &format!("icma_{stub}_reference"),
             &schedule,
@@ -481,13 +480,13 @@ fn day_count_records() -> Vec<Value> {
         ));
     }
     let mut value = base_spec("2024-08-31", "2025-02-28");
-    value["coupon_program"][0]["spec"]["frequency"]["count"] = json!(6);
-    value["coupon_program"][0]["spec"]["day_count"] = json!("30e_360_isda");
-    value["coupon_program"][0]["spec"]["payment_lag_days"] = json!(2);
+    value["coupon_program"][0]["spec"]["schedule"]["frequency"]["count"] = json!(6);
+    value["coupon_program"][0]["spec"]["schedule"]["day_count"] = json!("30e_360_isda");
+    value["coupon_program"][0]["spec"]["schedule"]["payment_lag_days"] = json!(2);
     records.push(success_record(
         "february_termination_and_lag",
         &build(value),
-        &AccrualConfig::default(),
+        &[],
         &[
             (date("2025-01-31"), 41666.666666666664),
             (date("2025-02-28"), 49444.444444444445),
@@ -518,7 +517,7 @@ fn day_count_records() -> Vec<Value> {
     records
 }
 
-fn lazy_calendar_records() -> Vec<Value> {
+fn admission_records() -> Vec<Value> {
     let active = row(
         "2025-07-01",
         "2025-01-01",
@@ -550,28 +549,22 @@ fn lazy_calendar_records() -> Vec<Value> {
     )
     .build()
     .expect("future coupon");
-    let schedule = hand_schedule(
-        vec![active, future],
-        "2025-01-01",
-        1_000_000.0,
-        DayCount::Act365F,
-    );
-    let cfg = AccrualConfig::default();
+    let valid = hand_schedule(vec![active.clone()], "2025-01-01", 1_000_000.0);
+    let schedule = hand_schedule(vec![active, future], "2025-01-01", 1_000_000.0);
     vec![
-        success_record(
-            "inactive_calendar_is_lazy",
+        error_record(
+            "inactive_invalid_calendar",
             &schedule,
-            &cfg,
-            &[(date("2025-04-01"), 9_000.0)],
-            9_000.0,
-            1e-7,
+            &[],
+            date("2025-04-01"),
+            "CCM-NO-SUCH-CALENDAR",
         ),
         error_record(
-            "active_calendar_still_errors",
-            &schedule,
-            &cfg,
-            date("2025-10-01"),
-            "CCM-NO-SUCH-CALENDAR",
+            "future_invalid_ex_date",
+            &valid,
+            &[Some(date("2025-07-02"))],
+            date("2024-12-01"),
+            "first ex date",
         ),
     ]
 }
@@ -593,19 +586,9 @@ fn phase_order_records() -> Vec<Value> {
         DayCount::Act360,
         0.008333333333333333,
     );
-    let schedule = hand_schedule(
-        vec![first, second],
-        "2025-01-01",
-        1_000_000.0,
-        DayCount::Act360,
-    );
+    let schedule = hand_schedule(vec![first, second], "2025-01-01", 1_000_000.0);
     assert_eq!(schedule.get_flows()[0].get_amount().amount(), -2_000_000.0);
-    let config = AccrualConfig {
-        ex_coupon: Some(ExCouponRule {
-            days_before_coupon: 7,
-            calendar_id: None,
-        }),
-    };
+    let config = [Some(date("2025-06-24")); 2];
     vec![
         // Ex-date June 24. The negative 181-day coupon rebates 2/181 and the
         // coupon starting June 28 forfeits 2/3 of its 25,000.
@@ -642,7 +625,7 @@ fn semantic_records() -> Vec<Value> {
         .chain(pik_records())
         .chain(ex_coupon_records())
         .chain(day_count_records())
-        .chain(lazy_calendar_records())
+        .chain(admission_records())
         .chain(phase_order_records())
         .collect()
 }
@@ -650,17 +633,27 @@ fn semantic_records() -> Vec<Value> {
 fn scalar_capture(case: fixture::Case) -> Value {
     let fixture = fixture::fixture(case);
     fixture::validate(case, &fixture);
-    let index = AccrualIndex::build(&fixture.schedule, &fixture.config).expect("capture index");
+    let index = AccrualIndex::build(
+        &fixture.schedule,
+        finstack_quant_core::currency::Currency::USD,
+        &fixture.config,
+    )
+    .expect("capture index");
     let mut amounts = Vec::with_capacity(case.periods);
     let mut queries = Vec::with_capacity(case.periods);
     for (order, &(date, active_period, _, expected)) in fixture.expected.queries.iter().enumerate()
     {
         let actual = if case.rebuild {
-            accrued_interest_amount(&fixture.schedule, date, &fixture.config)
-                .expect("direct capture")
-                .amount()
+            accrued_interest(
+                &fixture.schedule,
+                date,
+                finstack_quant_core::currency::Currency::USD,
+                &fixture.config,
+            )
+            .expect("direct capture")
+            .amount()
         } else {
-            index.accrued_at(date).expect("indexed capture").amount()
+            index.get_accrued(date).expect("indexed capture").amount()
         };
         fixture::close(actual, expected, fixture::SCALAR_BOUND);
         amounts.push(actual);
@@ -734,8 +727,8 @@ fn ccm_accrual_day_count_reference_context() {
 }
 
 #[test]
-fn ccm_accrual_inactive_calendar_is_resolved_only_when_active() {
-    assert_eq!(lazy_calendar_records().len(), 2);
+fn ccm_accrual_rejects_inactive_invalid_calendar_and_ex_date() {
+    assert_eq!(admission_records().len(), 2);
 }
 
 #[test]

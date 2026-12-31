@@ -357,7 +357,7 @@ impl<S: PeriodShockSource> PoolFlowSource for InstrumentPathFlowSource<'_, S> {
             }
             self.inputs.push(NamePeriod {
                 pd,
-                recovery_rate,
+                recovery_rate: super::recovery::RecoveryFactor::Rate(recovery_rate),
                 utilization: None,
                 interest_addon: 0.0,
             });
@@ -394,7 +394,8 @@ impl<S: PeriodShockSource> PoolFlowSource for InstrumentPathFlowSource<'_, S> {
                             PeriodDefaultSource::DealModel
                         ) && self.prepared.schedules[i].recovery_rate.is_none()
                         {
-                            self.inputs[i].recovery_rate = recovery;
+                            self.inputs[i].recovery_rate =
+                                super::recovery::RecoveryFactor::Rate(recovery);
                         }
                     }
                 }
@@ -525,7 +526,9 @@ mod tests {
                 10.0,
                 TrancheSeniority::Equity,
                 usd(100_000.0),
-                RateSpec::Fixed { rate: 0.0 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
                 maturity,
             )
             .expect("equity"),
@@ -535,7 +538,9 @@ mod tests {
                 100.0,
                 TrancheSeniority::Senior,
                 usd(900_000.0),
-                RateSpec::Fixed { rate: 0.03 },
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(3, 2),
+                },
                 maturity,
             )
             .expect("senior"),

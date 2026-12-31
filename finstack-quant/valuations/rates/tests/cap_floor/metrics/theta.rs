@@ -284,7 +284,17 @@ fn multi_period_cap_theta_respects_the_opening_publication_cutoff() {
         .unwrap()
         .insert(build_flat_forward_curve(0.05, as_of, "TEST-TERM-3M"))
         .unwrap()
-        .insert_surface(build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL"));
+        .insert_surface(build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL"))
+        .insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:TEST-TERM-3M",
+                vec![],
+                Some(Currency::USD),
+                SeriesInterpolation::Linear,
+                SeriesExtrapolation::Error,
+            )
+            .unwrap(),
+        );
 
     let with_fixing = |rate| {
         market.clone().insert_series(

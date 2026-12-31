@@ -1,11 +1,9 @@
 //! Tier 2 boundary, corner-case, error, and proptest invariant tests for Area 4:
-//! Accrual Engine (`accrued_interest_amount`, `AccrualIndex`, `ExCouponRule`, `AccrualConfig`).
+//! Accrual Engine (`accrued_interest`, `AccrualIndex`).
 
-use finstack_quant_cashflows::accrual::{
-    AccrualConfig, AccrualIndex, ExCouponRule, accrued_interest_amount,
-};
+use finstack_quant_cashflows::accrual::{AccrualIndex, accrued_interest};
 use finstack_quant_cashflows::builder::{
-    CashFlowMeta, CashFlowSchedule, CouponType, FixedCouponSpec, Notional, RollRule, ScheduleParams,
+    CashFlowMeta, CashFlowSchedule, CouponType, FixedCouponSpec, ScheduleParams,
 };
 use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::currency::Currency;
@@ -20,271 +18,9 @@ use rust_decimal_macros::dec;
 use time::{Duration, Month};
 
 use super::super::support::{
-    assert_accrual_bit_exact, assert_accrual_error_exact, assert_currency_mismatch,
-    assert_serde_err_contains, assert_validation_err_contains, d, money_dec, usd_i,
+    assert_accrual_bit_exact, assert_currency_mismatch, assert_validation_err_contains, d,
+    money_dec, usd_i,
 };
-
-#[test]
-fn tier2_accrual_lazy_error_deferral_inactive_vs_active() {
-    let issue = d(2025, Month::January, 1);
-
-    // (a) Unknown calendar_id stored in DayCountContextState on a future Act365F coupon [Sep 1, Dec 1),
-    //     paired with a valid coupon [Jan 1, Jul 1). Build & inactive queries MUST defer calendar resolution.
-    let valid_ctx = DayCountContextState::default();
-    let bad_cal_ctx =
-        DayCountContextState::new(Some("E2E-NO-SUCH-CAL".into()), None, None, None, None)
-            .expect("DayCountContextState stores raw calendar_id");
-    let sched_bad_cal = CashFlowSchedule::from_flows(
-        vec![
-            CashFlowParams::new(
-                d(2025, Month::July, 1),
-                None,
-                usd_i(300),
-                CFKind::Fixed,
-                0.5,
-                Some(0.06),
-            )
-            .with_accrual(
-                CashFlowAccrual::new(
-                    d(2025, Month::January, 1),
-                    d(2025, Month::July, 1),
-                    DayCount::Act365F,
-                    None,
-                    valid_ctx.clone(),
-                )
-                .expect("valid acc"),
-            )
-            .build()
-            .expect("c1"),
-            CashFlowParams::new(
-                d(2025, Month::December, 1),
-                None,
-                usd_i(150),
-                CFKind::Fixed,
-                0.25,
-                Some(0.06),
-            )
-            .with_accrual(
-                CashFlowAccrual::new(
-                    d(2025, Month::September, 1),
-                    d(2025, Month::December, 1),
-                    DayCount::Act365F,
-                    None,
-                    bad_cal_ctx,
-                )
-                .expect("lazy bad cal acc"),
-            )
-            .build()
-            .expect("c2"),
-        ],
-        Notional::par(10_000.0, Currency::USD).expect("par"),
-        DayCount::Act365F,
-        CashFlowMeta {
-            issue_date: Some(issue),
-            ..Default::default()
-        },
-    )
-    .expect("schedule with future bad calendar");
-
-    let default_cfg = AccrualConfig::default();
-    let idx_bad_cal =
-        AccrualIndex::build(&sched_bad_cal, &default_cfg).expect("build MUST defer bad calendar");
-    let active_valid =
-        assert_accrual_bit_exact(&sched_bad_cal, &default_cfg, d(2025, Month::April, 1));
-    assert!(active_valid.amount() > 0.0);
-    let err_cal = assert_accrual_error_exact(
-        &sched_bad_cal,
-        &idx_bad_cal,
-        &default_cfg,
-        d(2025, Month::October, 15),
-    );
-    assert!(
-        err_cal.contains("E2E-NO-SUCH-CAL"),
-        "unexpected error: {err_cal}"
-    );
-
-    // (b) Invalid ExCouponRule: days_before_coupon = 367 (> MAX_EX_COUPON_DAYS = 366).
-    let cfg_367 = AccrualConfig {
-        ex_coupon: Some(ExCouponRule {
-            days_before_coupon: 367,
-            calendar_id: None,
-        }),
-    };
-    let idx_367 = AccrualIndex::build(&sched_bad_cal, &cfg_367)
-        .expect("build MUST defer the 367-day ex-coupon error");
-    // Before the first coupon starts the rule already decides who receives it.
-    for as_of in [d(2024, Month::December, 1), d(2025, Month::April, 1)] {
-        let err_367 = assert_accrual_error_exact(&sched_bad_cal, &idx_367, &cfg_367, as_of);
-        assert!(
-            err_367.contains("366"),
-            "expected 366 limit in error: {err_367}"
-        );
-    }
-
-    // (c) Invalid ExCouponRule: unknown ex_coupon.calendar_id.
-    let cfg_bad_ex_cal = AccrualConfig {
-        ex_coupon: Some(ExCouponRule {
-            days_before_coupon: 7,
-            calendar_id: Some("E2E-BAD-EX-CAL".into()),
-        }),
-    };
-    let idx_bad_ex = AccrualIndex::build(&sched_bad_cal, &cfg_bad_ex_cal)
-        .expect("build MUST succeed for inactive bad ex-coupon calendar");
-    assert_eq!(
-        assert_accrual_bit_exact(&sched_bad_cal, &cfg_bad_ex_cal, d(2026, Month::January, 1))
-            .amount(),
-        0.0
-    );
-    let err_ex_cal = assert_accrual_error_exact(
-        &sched_bad_cal,
-        &idx_bad_ex,
-        &cfg_bad_ex_cal,
-        d(2025, Month::April, 1),
-    );
-    assert!(
-        err_ex_cal.contains("E2E-BAD-EX-CAL"),
-        "expected calendar name in error: {err_ex_cal}"
-    );
-
-    // (d) Short 3-day coupon [Jun 28, Jul 1):
-    //     - days_before_coupon = 7 -> first_ex (Jun 24) < start: the whole 10 is detached from Jun 24
-    //     - days_before_coupon = 3 -> first_ex (Jun 28) == start: detached from the start
-    //     - days_before_coupon = 2 -> first_ex (Jun 29) > start: detached with 2 of 3 days left
-    let sched_short = CashFlowSchedule::from_flows(
-        vec![
-            CashFlowParams::new(
-                d(2025, Month::June, 1),
-                None,
-                usd_i(250),
-                CFKind::Fixed,
-                0.4,
-                Some(0.05),
-            )
-            .with_accrual(
-                CashFlowAccrual::new(
-                    d(2025, Month::January, 1),
-                    d(2025, Month::June, 1),
-                    DayCount::Act365F,
-                    None,
-                    valid_ctx.clone(),
-                )
-                .expect("normal acc"),
-            )
-            .build()
-            .expect("normal coupon"),
-            CashFlowParams::new(
-                d(2025, Month::July, 1),
-                None,
-                usd_i(10),
-                CFKind::Stub,
-                0.00821917808219178,
-                Some(0.05),
-            )
-            .with_accrual(
-                CashFlowAccrual::new(
-                    d(2025, Month::June, 28),
-                    d(2025, Month::July, 1),
-                    DayCount::Act365F,
-                    None,
-                    valid_ctx,
-                )
-                .expect("short acc"),
-            )
-            .build()
-            .expect("short stub"),
-        ],
-        Notional::par(10_000.0, Currency::USD).expect("par"),
-        DayCount::Act365F,
-        CashFlowMeta {
-            issue_date: Some(issue),
-            ..Default::default()
-        },
-    )
-    .expect("short coupon schedule");
-
-    for (days, before_start) in [(7_u32, -10.0), (3_u32, 0.0)] {
-        let cfg = AccrualConfig {
-            ex_coupon: Some(ExCouponRule {
-                days_before_coupon: days,
-                calendar_id: None,
-            }),
-        };
-        assert!(
-            assert_accrual_bit_exact(&sched_short, &cfg, d(2025, Month::April, 1)).amount() > 0.0
-        );
-        // Two of three days remain on June 29 and one on June 30.
-        for (as_of, expected) in [
-            (d(2025, Month::June, 23), 0.0),
-            (d(2025, Month::June, 27), before_start),
-            (d(2025, Month::June, 28), -10.0),
-            (d(2025, Month::June, 29), -6.666666666666667),
-            (d(2025, Month::June, 30), -3.3333333333333335),
-            (d(2025, Month::July, 1), 0.0),
-        ] {
-            let accrued = assert_accrual_bit_exact(&sched_short, &cfg, as_of).amount();
-            assert!(
-                (accrued - expected).abs() < 1e-12,
-                "days={days} on {as_of}: expected {expected}, got {accrued}"
-            );
-        }
-    }
-
-    // days_before_coupon = 2 -> first_ex = Jun 29 > start (Jun 28).
-    let cfg_2d = AccrualConfig {
-        ex_coupon: Some(ExCouponRule {
-            days_before_coupon: 2,
-            calendar_id: None,
-        }),
-    };
-    let ex_ok = assert_accrual_bit_exact(&sched_short, &cfg_2d, d(2025, Month::June, 29));
-    // Jun 29 is ex-coupon (2 days left out of 3): accrued = -10 * (2/3) = -20/3!
-    assert!(
-        (ex_ok.amount() - -6.666666666666667).abs() < 1e-12,
-        "expected -20/3 on first_ex == Jun 29, got {}",
-        ex_ok.amount()
-    );
-}
-
-#[test]
-fn tier2_accrual_ex_coupon_max_days_boundary_366_vs_367() {
-    let pay = d(2025, Month::March, 1);
-
-    // 366 calendar days succeeds (exact leap-year span back to 2024-02-29!).
-    let r366 = ExCouponRule {
-        days_before_coupon: 366,
-        calendar_id: None,
-    };
-    assert_eq!(
-        r366.ex_date(pay).expect("366 ok"),
-        d(2024, Month::February, 29)
-    );
-
-    // 367 calendar days fails mentioning 366.
-    let r367 = ExCouponRule {
-        days_before_coupon: 367,
-        calendar_id: None,
-    };
-    assert_validation_err_contains(r367.ex_date(pay), "366");
-
-    // 0 days: ex_date == payment_date and is_ex_coupon is always false.
-    let r0 = ExCouponRule {
-        days_before_coupon: 0,
-        calendar_id: None,
-    };
-    assert_eq!(r0.ex_date(pay).expect("0 ok"), pay);
-    assert!(
-        !r0.is_ex_coupon(pay, pay - Duration::days(1))
-            .expect("day before")
-    );
-    assert!(!r0.is_ex_coupon(pay, pay).expect("on pay"));
-
-    // Date::MIN subtraction underflow returns Validation error instead of panicking.
-    let r1 = ExCouponRule {
-        days_before_coupon: 1,
-        calendar_id: None,
-    };
-    assert_validation_err_contains(r1.ex_date(Date::MIN), "ex-date");
-}
 
 #[test]
 fn tier2_accrual_eager_build_errors() {
@@ -298,7 +34,7 @@ fn tier2_accrual_eager_build_errors() {
         DayCountContextState::default(),
     )
     .expect("acc");
-    let cfg = AccrualConfig::default();
+    let cfg = [];
 
     // 1. Mixed coupon currencies (including 0 EUR mixed with 100 USD!) fail eagerly at build & direct.
     for eur_amt in [dec!(100), dec!(0)] {
@@ -320,22 +56,20 @@ fn tier2_accrual_eager_build_errors() {
                 .build()
                 .expect("eur"),
             ],
-            Notional::par(0.0, Currency::USD).expect("zero"),
-            DayCount::Act365F,
-            CashFlowMeta {
-                untracked_principal: true,
-                ..Default::default()
-            },
+            None,
+            CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
         )
         .expect("mixed untracked");
         // Canonical schedule order places EUR before USD, so CurrencyMismatch expects EUR and sees USD.
         assert_currency_mismatch(
-            AccrualIndex::build(&mixed, &cfg),
+            AccrualIndex::build(&mixed, Currency::EUR, &cfg),
             Currency::EUR,
             Currency::USD,
         );
         assert_currency_mismatch(
-            accrued_interest_amount(&mixed, d(2025, Month::April, 1), &cfg),
+            accrued_interest(&mixed, d(2025, Month::April, 1), Currency::EUR, &cfg),
             Currency::EUR,
             Currency::USD,
         );
@@ -350,26 +84,37 @@ fn tier2_accrual_eager_build_errors() {
                     .build()
                     .expect("no accrual"),
             ],
-            Notional::par(10_000.0, Currency::USD).expect("par"),
-            DayCount::Act365F,
-            CashFlowMeta::default(),
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: time::macros::date!(2020 - 01 - 01),
+                balance: finstack_quant_core::money::Money::new(10_000.0, Currency::USD)
+                    .expect("par"),
+                through_date: time::macros::date!(2030 - 12 - 31),
+            }),
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
         )
         .expect("sched");
-        assert_validation_err_contains(AccrualIndex::build(&missing_acc, &cfg), "accrual");
         assert_validation_err_contains(
-            accrued_interest_amount(&missing_acc, d(2025, Month::April, 1), &cfg),
+            AccrualIndex::build(
+                &missing_acc,
+                finstack_quant_core::currency::Currency::USD,
+                &cfg,
+            ),
+            "accrual",
+        );
+        assert_validation_err_contains(
+            accrued_interest(
+                &missing_acc,
+                d(2025, Month::April, 1),
+                finstack_quant_core::currency::Currency::USD,
+                &cfg,
+            ),
             "accrual",
         );
     }
 
-    // 3. AccrualConfig rejects unknown JSON fields (deny_unknown_fields).
-    let bad_cfg_json = r#"{"ex_coupon": null, "extra_field": true}"#;
-    assert_serde_err_contains(
-        serde_json::from_str::<AccrualConfig>(bad_cfg_json),
-        "unknown field",
-    );
-
-    // 4. Direct single-query `accrued_interest_amount` MUST NOT skip past or future inactive
+    // 4. Direct single-query `accrued_interest` MUST NOT skip past or future inactive
     //    coupons before validating currency consistency and required accrual metadata!
     let pay1 = d(2025, Month::July, 1);
     let pay2 = d(2026, Month::January, 1);
@@ -412,16 +157,12 @@ fn tier2_accrual_eager_build_errors() {
                 .build()
                 .expect("active usd"),
         ],
-        Notional::par(0.0, Currency::USD).expect("zero"),
-        DayCount::Act365F,
-        CashFlowMeta {
-            untracked_principal: true,
-            ..Default::default()
-        },
+        None,
+        CashFlowMeta::new(finstack_quant_cashflows::builder::CashflowRepresentation::Contractual),
     )
     .expect("past wrong ccy untracked");
-    let idx_past_ccy = AccrualIndex::build(&past_wrong_ccy, &cfg);
-    let dir_past_ccy = accrued_interest_amount(&past_wrong_ccy, as_of_h2, &cfg);
+    let idx_past_ccy = AccrualIndex::build(&past_wrong_ccy, Currency::EUR, &cfg);
+    let dir_past_ccy = accrued_interest(&past_wrong_ccy, as_of_h2, Currency::EUR, &cfg);
     let idx_past_ccy_msg = idx_past_ccy
         .as_ref()
         .expect_err("index past ccy")
@@ -446,13 +187,27 @@ fn tier2_accrual_eager_build_errors() {
                 .build()
                 .expect("active valid acc"),
         ],
-        Notional::par(10_000.0, Currency::USD).expect("par"),
-        DayCount::Act365F,
-        CashFlowMeta::default(),
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: time::macros::date!(2020 - 01 - 01),
+            balance: finstack_quant_core::money::Money::new(10_000.0, Currency::USD).expect("par"),
+            through_date: time::macros::date!(2030 - 12 - 31),
+        }),
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+        ),
     )
     .expect("past missing acc sched");
-    let idx_past_acc = AccrualIndex::build(&past_missing_acc, &cfg);
-    let dir_past_acc = accrued_interest_amount(&past_missing_acc, as_of_h2, &cfg);
+    let idx_past_acc = AccrualIndex::build(
+        &past_missing_acc,
+        finstack_quant_core::currency::Currency::USD,
+        &cfg,
+    );
+    let dir_past_acc = accrued_interest(
+        &past_missing_acc,
+        as_of_h2,
+        finstack_quant_core::currency::Currency::USD,
+        &cfg,
+    );
     assert_eq!(
         idx_past_acc
             .as_ref()
@@ -486,16 +241,21 @@ fn tier2_accrual_eager_build_errors() {
             .build()
             .expect("future eur"),
         ],
-        Notional::par(0.0, Currency::USD).expect("zero"),
-        DayCount::Act365F,
-        CashFlowMeta {
-            untracked_principal: true,
-            ..Default::default()
-        },
+        None,
+        CashFlowMeta::new(finstack_quant_cashflows::builder::CashflowRepresentation::Contractual),
     )
     .expect("future wrong ccy untracked");
-    let idx_fut_ccy = AccrualIndex::build(&future_wrong_ccy, &cfg);
-    let dir_fut_ccy = accrued_interest_amount(&future_wrong_ccy, as_of_h1, &cfg);
+    let idx_fut_ccy = AccrualIndex::build(
+        &future_wrong_ccy,
+        finstack_quant_core::currency::Currency::USD,
+        &cfg,
+    );
+    let dir_fut_ccy = accrued_interest(
+        &future_wrong_ccy,
+        as_of_h1,
+        finstack_quant_core::currency::Currency::USD,
+        &cfg,
+    );
     assert_eq!(
         idx_fut_ccy
             .as_ref()
@@ -521,13 +281,27 @@ fn tier2_accrual_eager_build_errors() {
                 .build()
                 .expect("future missing acc"),
         ],
-        Notional::par(10_000.0, Currency::USD).expect("par"),
-        DayCount::Act365F,
-        CashFlowMeta::default(),
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: time::macros::date!(2020 - 01 - 01),
+            balance: finstack_quant_core::money::Money::new(10_000.0, Currency::USD).expect("par"),
+            through_date: time::macros::date!(2030 - 12 - 31),
+        }),
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+        ),
     )
     .expect("future missing acc sched");
-    let idx_fut_acc = AccrualIndex::build(&future_missing_acc, &cfg);
-    let dir_fut_acc = accrued_interest_amount(&future_missing_acc, as_of_h1, &cfg);
+    let idx_fut_acc = AccrualIndex::build(
+        &future_missing_acc,
+        finstack_quant_core::currency::Currency::USD,
+        &cfg,
+    );
+    let dir_fut_acc = accrued_interest(
+        &future_missing_acc,
+        as_of_h1,
+        finstack_quant_core::currency::Currency::USD,
+        &cfg,
+    );
     assert_eq!(
         idx_fut_acc
             .as_ref()
@@ -558,18 +332,15 @@ fn tier2_accrual_eager_build_errors() {
             .build()
             .expect("eur coupon"),
         ],
-        Notional::par(0.0, Currency::USD).expect("zero usd notional"),
-        DayCount::Act365F,
-        CashFlowMeta {
-            untracked_principal: true,
-            ..Default::default()
-        },
+        None,
+        CashFlowMeta::new(finstack_quant_cashflows::builder::CashflowRepresentation::Contractual),
     )
     .expect("eur coupon on usd notional");
-    let eur_idx = AccrualIndex::build(&eur_coupon_usd_notional, &cfg).expect("eur index");
+    let eur_idx =
+        AccrualIndex::build(&eur_coupon_usd_notional, Currency::EUR, &cfg).expect("eur index");
     assert_eq!(eur_idx.get_currency(), Currency::EUR);
     for q in [d(2024, Month::December, 15), pay1, as_of_h2] {
-        let got = assert_accrual_bit_exact(&eur_coupon_usd_notional, &cfg, q);
+        let got = eur_idx.get_accrued(q).expect("EUR query");
         assert_eq!(
             got,
             Money::zero(Currency::EUR),
@@ -586,7 +357,7 @@ fn tier2_accrual_bus252_calendar_and_bus_basis_plumbing() {
     let end = d(2025, Month::July, 1);
     let usny = calendar_by_id_strict("usny").expect("usny calendar");
     let wknd = calendar_by_id_strict("weekends_only").expect("weekends_only calendar");
-    let cfg = AccrualConfig::default();
+    let cfg = [];
 
     let mk_bus252 = |cal_id: &str, bus_basis: Option<u16>| {
         CashFlowSchedule::from_flows(
@@ -612,9 +383,15 @@ fn tier2_accrual_bus252_calendar_and_bus_basis_plumbing() {
                     .build()
                     .expect("bus252 coupon"),
             ],
-            Notional::par(40_000.0, Currency::USD).expect("par"),
-            DayCount::Bus252,
-            CashFlowMeta::default(),
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: time::macros::date!(2020 - 01 - 01),
+                balance: finstack_quant_core::money::Money::new(40_000.0, Currency::USD)
+                    .expect("par"),
+                through_date: time::macros::date!(2030 - 12 - 31),
+            }),
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
         )
         .expect("bus252 sched")
     };
@@ -659,7 +436,11 @@ fn tier2_accrual_bus252_calendar_and_bus_basis_plumbing() {
             "weekends_only Bus252 accrual must advance across weekday holiday {hol} -> {next_day}"
         );
     }
-    // 181 dated rows from the independent US Federal Reserve business-day ledger.
+    // 181 dates, tabulated offline with QuantLib 1.44.1 FederalReserve
+    // and WeekendsOnly businessDaysBetween (start inclusive). For each
+    // 250/252 basis, admit the shortest decimal prefix and full fractions,
+    // divide with Python Decimal at 100 digits and restore once, ties even.
+    // This pins the exact operator, including the binary64 presentation.
     let rows = include!("../fixtures/bus252.in");
     assert_eq!(rows.len(), 181);
     for (q, ny250, ny252, weekends250) in rows {
@@ -730,21 +511,24 @@ fn tier2_accrual_three_active_coupons_neumaier_and_edge_cases() {
             .build()
             .expect("c3 -2e16"),
         ],
-        Notional::par(10_000.0, Currency::USD).expect("par"),
-        DayCount::Thirty360,
-        CashFlowMeta::default(),
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: time::macros::date!(2020 - 01 - 01),
+            balance: finstack_quant_core::money::Money::new(10_000.0, Currency::USD).expect("par"),
+            through_date: time::macros::date!(2030 - 12 - 31),
+        }),
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+        ),
     )
     .expect("3-coupon neumaier sched");
-    let got_neumaier = assert_accrual_bit_exact(&neumaier_sched, &AccrualConfig::default(), q_mid);
+    let got_neumaier = assert_accrual_bit_exact(&neumaier_sched, &[], q_mid);
     assert_eq!(
         got_neumaier.amount().to_bits(),
         0.5_f64.to_bits(),
         "3-coupon Neumaier sum MUST be exact 0.5 (naive f64 += yields 0.0)"
     );
 
-    // 2. Two segments sharing (payment_date, original_accrual, accrual_factor) whose amounts
-    //    cancel to 0.0 (+100 & -100) paired with an invalid calendar AND invalid 367d ex-coupon:
-    //    Both direct and indexed MUST merge segments BEFORE filtering zero-amount groups -> Ok(0.0)!
+    // Zero net cash cannot mask an invalid calendar on either parent.
     let bad_cal_acc = CashFlowAccrual::new(
         start,
         end,
@@ -765,20 +549,26 @@ fn tier2_accrual_three_active_coupons_neumaier_and_edge_cases() {
                 .build()
                 .expect("-100"),
         ],
-        Notional::par(10_000.0, Currency::USD).expect("par"),
-        DayCount::Act365F,
-        CashFlowMeta::default(),
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: time::macros::date!(2020 - 01 - 01),
+            balance: finstack_quant_core::money::Money::new(10_000.0, Currency::USD).expect("par"),
+            through_date: time::macros::date!(2030 - 12 - 31),
+        }),
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+        ),
     )
     .expect("canceled segments sched");
-    let cfg_367 = AccrualConfig {
-        ex_coupon: Some(ExCouponRule {
-            days_before_coupon: 367,
-            calendar_id: None,
-        }),
-    };
-    for cfg in [&AccrualConfig::default(), &cfg_367] {
-        let got_zero = assert_accrual_bit_exact(&canceled_sched, cfg, q_mid);
-        assert_eq!(got_zero.amount().to_bits(), 0.0_f64.to_bits());
+    for cfg in [&[][..], &[Some(Date::MIN), Some(Date::MIN)]] {
+        let failure =
+            AccrualIndex::build(&canceled_sched, Currency::USD, cfg).expect_err("invalid calendar");
+        assert!(failure.to_string().contains("E2E-CANCELED-BAD-CAL"));
+        assert_eq!(
+            accrued_interest(&canceled_sched, q_mid, Currency::USD, cfg)
+                .unwrap_err()
+                .to_string(),
+            failure.to_string()
+        );
     }
 
     // 3. Act365L uses the coupon end year even with no explicit coupon frequency.
@@ -801,9 +591,15 @@ fn tier2_accrual_three_active_coupons_neumaier_and_edge_cases() {
                     .build()
                     .expect("act365l coupon"),
             ],
-            Notional::par(20_000.0, Currency::USD).expect("par"),
-            DayCount::Act365L,
-            CashFlowMeta::default(),
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: time::macros::date!(2020 - 01 - 01),
+                balance: finstack_quant_core::money::Money::new(20_000.0, Currency::USD)
+                    .expect("par"),
+                through_date: time::macros::date!(2030 - 12 - 31),
+            }),
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
         )
         .expect("act365l sched")
     };
@@ -819,7 +615,7 @@ fn tier2_accrual_three_active_coupons_neumaier_and_edge_cases() {
         "sanity: denom 365 vs 366 differ by 1 ULP at d=1"
     );
     let expected_mid = 497.26775956284155;
-    let cfg = AccrualConfig::default();
+    let cfg = [];
     let d1_2025 = assert_accrual_bit_exact(&sched_end_2025, &cfg, d(2024, Month::February, 2));
     let d1_2024 = assert_accrual_bit_exact(&sched_end_2024, &cfg, d(2023, Month::December, 2));
     assert_eq!(d1_2025.amount().to_bits(), exp_d1_denom365.to_bits());
@@ -859,9 +655,14 @@ fn tier2_accrual_three_active_coupons_neumaier_and_edge_cases() {
                 .build()
                 .expect("isma coupon"),
         ],
-        Notional::par(40_000.0, Currency::USD).expect("par"),
-        DayCount::ActActIsma,
-        CashFlowMeta::default(),
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: time::macros::date!(2020 - 01 - 01),
+            balance: finstack_quant_core::money::Money::new(40_000.0, Currency::USD).expect("par"),
+            through_date: time::macros::date!(2030 - 12 - 31),
+        }),
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+        ),
     )
     .expect("isma sched");
     let accrued = assert_accrual_bit_exact(&isma_semi_sched, &cfg, d(2025, Month::April, 1));
@@ -871,46 +672,6 @@ fn tier2_accrual_three_active_coupons_neumaier_and_edge_cases() {
 #[test]
 fn tier2_accrual_zero_factor_negative_coupon_and_descending_starts() {
     let ctx = DayCountContextState::default();
-
-    // 1. accrual_factor == 0.0 yields literal 0.0 even when amount != 0.
-    let zero_factor = CashFlowSchedule::from_flows(
-        vec![
-            CashFlowParams::new(
-                d(2025, Month::July, 1),
-                None,
-                usd_i(100),
-                CFKind::Fixed,
-                0.0,
-                Some(0.05),
-            )
-            .with_accrual(
-                CashFlowAccrual::new(
-                    d(2025, Month::January, 1),
-                    d(2025, Month::July, 1),
-                    DayCount::Act365F,
-                    None,
-                    ctx.clone(),
-                )
-                .expect("acc"),
-            )
-            .build()
-            .expect("zero factor"),
-        ],
-        Notional::par(10_000.0, Currency::USD).expect("par"),
-        DayCount::Act365F,
-        CashFlowMeta::default(),
-    )
-    .expect("zero factor sched");
-    assert_eq!(
-        assert_accrual_bit_exact(
-            &zero_factor,
-            &AccrualConfig::default(),
-            d(2025, Month::April, 1)
-        )
-        .amount()
-        .to_bits(),
-        0.0_f64.to_bits()
-    );
 
     // 2. Negative cash coupon accrues negatively cum-coupon and positively ex-coupon.
     let neg_coupon = CashFlowSchedule::from_flows(
@@ -936,17 +697,17 @@ fn tier2_accrual_zero_factor_negative_coupon_and_descending_starts() {
             .build()
             .expect("neg coupon"),
         ],
-        Notional::par(10_000.0, Currency::USD).expect("par"),
-        DayCount::Act365F,
-        CashFlowMeta::default(),
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: time::macros::date!(2020 - 01 - 01),
+            balance: finstack_quant_core::money::Money::new(10_000.0, Currency::USD).expect("par"),
+            through_date: time::macros::date!(2030 - 12 - 31),
+        }),
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+        ),
     )
     .expect("neg sched");
-    let ex_cfg = AccrualConfig {
-        ex_coupon: Some(ExCouponRule {
-            days_before_coupon: 7,
-            calendar_id: None,
-        }),
-    };
+    let ex_cfg = [Some(d(2025, Month::June, 24))];
     assert!(
         assert_accrual_bit_exact(&neg_coupon, &ex_cfg, d(2025, Month::April, 1)).amount() < 0.0
     );
@@ -1000,13 +761,18 @@ fn tier2_accrual_zero_factor_negative_coupon_and_descending_starts() {
             .build()
             .expect("c_late_pay"),
         ],
-        Notional::par(10_000.0, Currency::USD).expect("par"),
-        DayCount::Act365F,
-        CashFlowMeta::default(),
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: time::macros::date!(2020 - 01 - 01),
+            balance: finstack_quant_core::money::Money::new(10_000.0, Currency::USD).expect("par"),
+            through_date: time::macros::date!(2030 - 12 - 31),
+        }),
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+        ),
     )
     .expect("descending starts schedule");
 
-    let cfg = AccrualConfig::default();
+    let cfg = [];
     // On Mar 15 (73 days since Jan 1): only c_late_pay is active -> 362 * 73 / 181.
     let mar15 = assert_accrual_bit_exact(&desc_starts, &cfg, d(2025, Month::March, 15));
     let exp_mar15 = 146.0;
@@ -1048,32 +814,32 @@ proptest! {
         let mat = d(2026, Month::January, 1);
         let mut b = CashFlowSchedule::builder();
         let _ = b
-            .principal(usd_i(notional), issue, mat)
+            .principal(usd_i(notional), issue, issue, mat).expect("valid principal").principal_exchange(finstack_quant_cashflows::builder::PrincipalExchange::InitialAndFinal).expect("valid principal exchange").amortization(finstack_quant_cashflows::builder::AmortizationSpec::None).expect("valid amortization")
             .fixed_cf(FixedCouponSpec {
                 coupon_type: CouponType::Cash,
                 rate: Decimal::new(rate_bp, 4),
-                schedule: ScheduleParams {
+                schedule: ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
                     frequency: Tenor::quarterly(),
                     day_count: DayCount::Act365F,
                     business_day_convention: BusinessDayConvention::Unadjusted,
-                    calendar_id: "weekends_only".into(),
+                    calendar_id: Some("weekends_only".into()),
                     stub: StubKind::None,
-                    end_of_month: false,
+                    grid: finstack_quant_core::dates::GridMode::Natural,
                     payment_lag_days: lag_days,
                     adjust_accrual_dates: false,
-                    roll_rule: RollRule::None,
-                },
-            });
+                }).expect("valid schedule conventions"),
+            }).expect("valid fixed cf");
         let sched = b.build(None, None).expect("sched");
-        let cfg = AccrualConfig {
-            ex_coupon: ex_days.map(|days| ExCouponRule { days_before_coupon: days, calendar_id: None }),
-        };
-        let index = AccrualIndex::build(&sched, &cfg).expect("index");
+        let cfg = if ex_days.is_some() {
+            [Some(d(2025,Month::March,27)),Some(d(2025,Month::June,26)),
+             Some(d(2025,Month::September,26)),Some(d(2025,Month::December,27))]
+        } else { [None;4] };
+        let index = AccrualIndex::build(&sched, finstack_quant_core::currency::Currency::USD, &cfg).expect("index");
 
         for off in query_offsets {
             let as_of = issue + Duration::days(off);
-            let direct = accrued_interest_amount(&sched, as_of, &cfg).expect("direct");
-            let indexed = index.accrued_at(as_of).expect("indexed");
+            let direct = accrued_interest(&sched, as_of, finstack_quant_core::currency::Currency::USD, &cfg).expect("direct");
+            let indexed = index.get_accrued(as_of).expect("indexed");
             prop_assert_eq!(direct.amount().to_bits(), indexed.amount().to_bits());
         }
 
@@ -1081,12 +847,12 @@ proptest! {
         if ex_days.is_none() && lag_days == 0 {
             let mut prev = -1.0_f64;
             for day_off in [0i64, 15, 30, 60, 89] {
-                let val = index.accrued_at(issue + Duration::days(day_off)).expect("q1").amount();
+                let val = index.get_accrued(issue + Duration::days(day_off)).expect("q1").amount();
                 prop_assert!(val >= prev - 1e-12);
                 prev = val;
             }
             // Drops to 0 on exact Q1 payment date (Apr 1).
-            prop_assert_eq!(index.accrued_at(d(2025, Month::April, 1)).expect("pay").amount(), 0.0);
+            prop_assert_eq!(index.get_accrued(d(2025, Month::April, 1)).expect("pay").amount(), 0.0);
         }
     }
 }

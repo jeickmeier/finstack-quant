@@ -1,134 +1,24 @@
 //! Python bindings for `finstack_quant_cashflows::accrual`.
 
 use crate::bindings::pydoc::pydoc;
-use finstack_quant_cashflows::accrual::{
-    AccrualConfig, AccrualIndex, ExCouponRule,
-    accrued_interest_amount as rust_accrued_interest_amount,
-};
+use finstack_quant_cashflows::accrual::{AccrualIndex, accrued_interest as rust_accrued_interest};
+use finstack_quant_core::dates::Date;
 use pyo3::prelude::*;
 use pyo3::types::{PyList, PyModule, PyType};
 
 use crate::bindings::cashflows::builder::schedule::PyCashFlowSchedule;
+use crate::bindings::core::currency::extract_currency;
 use crate::bindings::core::money::PyMoney;
-use crate::bindings::dataframe_utils::integer;
-use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::macros::{plot_accessor, py_getters, wire_methods};
+use crate::bindings::date_utils::py_to_date;
+use crate::bindings::macros::plot_accessor;
 use crate::errors::core_to_py;
 
-#[doc = pydoc!("finstack_quant.cashflows.accrual", "ExCouponRule")]
-#[pyclass(
-    name = "ExCouponRule",
-    module = "finstack_quant.cashflows.accrual",
-    frozen
-)]
-#[derive(Clone, Debug)]
-pub struct PyExCouponRule {
-    /// Inner ex-coupon rule.
-    pub(crate) inner: ExCouponRule,
+fn dates(values: Vec<Option<Bound<'_, PyAny>>>) -> PyResult<Vec<Option<Date>>> {
+    values
+        .into_iter()
+        .map(|value| value.as_ref().map(py_to_date).transpose())
+        .collect()
 }
-
-#[pymethods]
-impl PyExCouponRule {
-    #[doc = pydoc!("finstack_quant.cashflows.accrual", "ExCouponRule.__init__")]
-    #[new]
-    #[pyo3(
-        signature = (days_before_coupon, calendar_id=None),
-        text_signature = "(days_before_coupon, calendar_id=None)"
-    )]
-    fn new(
-        #[pyo3(from_py_with = integer)] days_before_coupon: u32,
-        calendar_id: Option<String>,
-    ) -> Self {
-        Self {
-            inner: ExCouponRule {
-                days_before_coupon,
-                calendar_id: calendar_id.map(Into::into),
-            },
-        }
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.accrual", "ExCouponRule.ex_date")]
-    #[pyo3(text_signature = "($self, payment_date)")]
-    fn ex_date<'py>(
-        &self,
-        py: Python<'py>,
-        payment_date: &Bound<'py, PyAny>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        let d = self
-            .inner
-            .ex_date(py_to_date(payment_date)?)
-            .map_err(core_to_py)?;
-        date_to_py(py, d)
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.accrual", "ExCouponRule.is_ex_coupon")]
-    #[pyo3(text_signature = "($self, payment_date, settlement_date)")]
-    fn is_ex_coupon(
-        &self,
-        payment_date: &Bound<'_, PyAny>,
-        settlement_date: &Bound<'_, PyAny>,
-    ) -> PyResult<bool> {
-        self.inner
-            .is_ex_coupon(py_to_date(payment_date)?, py_to_date(settlement_date)?)
-            .map_err(core_to_py)
-    }
-}
-
-crate::bindings::macros::serde_repr!(PyExCouponRule, "ExCouponRule");
-
-wire_methods!(
-    PyExCouponRule,
-    ExCouponRule,
-    "ExCouponRule",
-    module = "finstack_quant.cashflows.accrual"
-);
-py_getters!(PyExCouponRule("ExCouponRule", module = "finstack_quant.cashflows.accrual") |s| {
-    days_before_coupon -> u32 = s.inner.days_before_coupon;
-
-    calendar_id -> Option<String> = s.inner.calendar_id.as_ref().map(ToString::to_string);
-});
-
-#[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualConfig")]
-#[pyclass(
-    name = "AccrualConfig",
-    module = "finstack_quant.cashflows.accrual",
-    frozen
-)]
-#[derive(Clone, Debug)]
-pub struct PyAccrualConfig {
-    /// Inner accrual configuration.
-    pub(crate) inner: AccrualConfig,
-}
-
-#[pymethods]
-impl PyAccrualConfig {
-    #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualConfig.__init__")]
-    #[new]
-    #[pyo3(signature = (ex_coupon=None), text_signature = "(ex_coupon=None)")]
-    fn new(ex_coupon: Option<PyRef<'_, PyExCouponRule>>) -> Self {
-        Self {
-            inner: AccrualConfig {
-                ex_coupon: ex_coupon.map(|r| r.inner.clone()),
-            },
-        }
-    }
-}
-
-crate::bindings::macros::serde_repr!(PyAccrualConfig, "AccrualConfig");
-
-wire_methods!(
-    PyAccrualConfig,
-    AccrualConfig,
-    "AccrualConfig",
-    module = "finstack_quant.cashflows.accrual"
-);
-py_getters!(PyAccrualConfig("AccrualConfig", module = "finstack_quant.cashflows.accrual") |s| {
-    ex_coupon -> Option<PyExCouponRule> = s
-        .inner
-        .ex_coupon
-        .clone()
-        .map(|inner| PyExCouponRule { inner });
-});
 
 #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualIndex")]
 #[pyclass(
@@ -146,16 +36,17 @@ pub struct PyAccrualIndex {
 impl PyAccrualIndex {
     #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualIndex.build")]
     #[classmethod]
-    #[pyo3(signature = (schedule, config=None))]
     fn build(
         _cls: &Bound<'_, PyType>,
         py: Python<'_>,
         schedule: PyRef<'_, PyCashFlowSchedule>,
-        config: Option<PyRef<'_, PyAccrualConfig>>,
+        currency: &Bound<'_, PyAny>,
+        first_ex_dates: Vec<Option<Bound<'_, PyAny>>>,
     ) -> PyResult<Self> {
         let schedule = schedule.inner.clone();
-        let cfg = config.map_or_else(AccrualConfig::default, |c| c.inner.clone());
-        py.detach(move || AccrualIndex::build(&schedule, &cfg))
+        let currency = extract_currency(currency)?;
+        let first_ex_dates = dates(first_ex_dates)?;
+        py.detach(move || AccrualIndex::build(&schedule, currency, &first_ex_dates))
             .map(|inner| Self { inner })
             .map_err(core_to_py)
     }
@@ -166,11 +57,23 @@ impl PyAccrualIndex {
         self.inner.get_currency().to_string()
     }
 
-    #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualIndex.accrued_at")]
+    #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualIndex.get_accrued")]
     #[pyo3(text_signature = "($self, as_of)")]
-    fn accrued_at(&self, as_of: &Bound<'_, PyAny>) -> PyResult<PyMoney> {
+    fn get_accrued(&self, as_of: &Bound<'_, PyAny>) -> PyResult<PyMoney> {
         self.inner
-            .accrued_at(py_to_date(as_of)?)
+            .get_accrued(py_to_date(as_of)?)
+            .map(PyMoney::from_inner)
+            .map_err(core_to_py)
+    }
+
+    #[doc = pydoc!("finstack_quant.cashflows.accrual", "AccrualIndex.get_accrued_after_payments")]
+    fn get_accrued_after_payments(
+        &self,
+        as_of: &Bound<'_, PyAny>,
+        paid_through: &Bound<'_, PyAny>,
+    ) -> PyResult<PyMoney> {
+        self.inner
+            .get_accrued_after_payments(py_to_date(as_of)?, py_to_date(paid_through)?)
             .map(PyMoney::from_inner)
             .map_err(core_to_py)
     }
@@ -186,22 +89,20 @@ plot_accessor!(
     module = "finstack_quant.cashflows.accrual"
 );
 
-#[doc = pydoc!("finstack_quant.cashflows.accrual", "accrued_interest_amount")]
+#[doc = pydoc!("finstack_quant.cashflows.accrual", "accrued_interest")]
 #[pyfunction]
-#[pyo3(
-    signature = (schedule, as_of, config=None),
-    text_signature = "(schedule, as_of, config=None)"
-)]
-fn accrued_interest_amount(
+fn accrued_interest(
     py: Python<'_>,
     schedule: PyRef<'_, PyCashFlowSchedule>,
     as_of: &Bound<'_, PyAny>,
-    config: Option<PyRef<'_, PyAccrualConfig>>,
+    currency: &Bound<'_, PyAny>,
+    first_ex_dates: Vec<Option<Bound<'_, PyAny>>>,
 ) -> PyResult<PyMoney> {
     let as_of = py_to_date(as_of)?;
     let schedule = schedule.inner.clone();
-    let cfg = config.map_or_else(AccrualConfig::default, |c| c.inner.clone());
-    py.detach(move || rust_accrued_interest_amount(&schedule, as_of, &cfg))
+    let currency = extract_currency(currency)?;
+    let first_ex_dates = dates(first_ex_dates)?;
+    py.detach(move || rust_accrued_interest(&schedule, as_of, currency, &first_ex_dates))
         .map(PyMoney::from_inner)
         .map_err(core_to_py)
 }
@@ -213,20 +114,10 @@ pub(crate) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
         "__doc__",
         pydoc!("finstack_quant.cashflows.accrual", "__module__"),
     )?;
-    module.add_class::<PyExCouponRule>()?;
-    module.add_class::<PyAccrualConfig>()?;
     module.add_class::<PyAccrualIndex>()?;
-    module.add_function(wrap_pyfunction!(accrued_interest_amount, &module)?)?;
+    module.add_function(wrap_pyfunction!(accrued_interest, &module)?)?;
 
-    let all = PyList::new(
-        py,
-        [
-            "AccrualConfig",
-            "AccrualIndex",
-            "ExCouponRule",
-            "accrued_interest_amount",
-        ],
-    )?;
+    let all = PyList::new(py, ["AccrualIndex", "accrued_interest"])?;
     module.setattr("__all__", all)?;
 
     crate::bindings::module_utils::attach_submodule(parent, &module)?;

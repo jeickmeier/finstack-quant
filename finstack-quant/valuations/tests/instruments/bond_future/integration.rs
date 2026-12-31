@@ -292,7 +292,7 @@ fn test_realistic_ust_10y_future_full_workflow() {
     // Ten long contracts gain USD 750 each on the official 0.75 point move.
     assert_eq!(future.value(&market, settlement).unwrap().amount(), 7_500.0);
     let err = future
-        .dated_cashflows(&market, settlement)
+        .get_settlements(&market, settlement, settlement, true)
         .expect_err("physical delivery");
     assert!(
         err.to_string()

@@ -331,6 +331,42 @@ fn seasoned_cms_option(fixing: Date, payment: Date) -> CmsOption {
     }
 }
 
+#[test]
+fn cms_roll_requires_a_named_benchmark_only_when_the_fixing_is_released() {
+    use time::macros::date;
+
+    let opening = date!(2025 - 01 - 06);
+    let fixing = date!(2025 - 01 - 07);
+    let after_release = date!(2025 - 01 - 08);
+    let market = standard_market(opening);
+    let mut option = seasoned_cms_option(fixing, date!(2025 - 04 - 07));
+    option.index_id = Some("USD-LIBOR-3M".into());
+    assert_eq!(
+        option.last_payment_date(&market, opening).unwrap(),
+        Some(date!(2025 - 04 - 07))
+    );
+    let projected = option
+        .projected_fixing_observations(&market, opening, after_release)
+        .expect("named reference swap projection");
+    assert_eq!(projected.len(), 1);
+    assert_eq!(projected[0].index_id(), "USD-CMS-10Y");
+    assert_eq!(projected[0].date(), fixing);
+    assert_eq!(projected[0].as_of(), opening);
+    assert_eq!(projected[0].source(), "USD-LIBOR-3M");
+
+    option.cms_fixing_index_id = None;
+    assert!(
+        option
+            .projected_fixing_observations(&market, opening, fixing)
+            .expect("not yet released")
+            .is_empty()
+    );
+    let error = option
+        .projected_fixing_observations(&market, opening, after_release)
+        .expect_err("a benchmark cannot be inferred from the LIBOR curve");
+    assert!(error.to_string().contains("explicit fixing index"));
+}
+
 /// Insert a CMS fixing series (`FIXING:USD-CMS-10Y`) recording
 /// `observed` on `fixing`.
 fn with_cms_fixing(market: MarketContext, fixing: Date, observed: f64) -> MarketContext {

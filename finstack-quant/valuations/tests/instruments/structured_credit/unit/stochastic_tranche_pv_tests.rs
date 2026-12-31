@@ -5,7 +5,7 @@ use finstack_quant_cashflows::builder::{
     DefaultModelSpec, FloatingRateSpec, PrepaymentModelSpec, RecoveryModelSpec,
 };
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, Tenor};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
@@ -72,7 +72,7 @@ fn two_tranches(floating_senior: bool) -> TrancheStructure {
     let senior_coupon = if floating_senior {
         RateSpec::Floating(FloatingRateSpec {
             index_id: "SOFR-3M".into(),
-            forward_curve_id: CurveId::new("SOFR-3M"),
+            forward_curve_id: Some(CurveId::new("SOFR-3M")),
             spread_bp: rust_decimal_macros::dec!(150),
             gearing: rust_decimal_macros::dec!(1),
             gearing_includes_spread: true,
@@ -80,17 +80,17 @@ fn two_tranches(floating_senior: bool) -> TrancheStructure {
             all_in_floor_bp: None,
             all_in_cap_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: Default::default(),
-            reset_frequency: Tenor::quarterly(),
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         })
     } else {
-        RateSpec::Fixed { rate: 0.05 }
+        RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        }
     };
 
     TrancheStructure::new(vec![
@@ -110,7 +110,9 @@ fn two_tranches(floating_senior: bool) -> TrancheStructure {
             100.0,
             TrancheSeniority::Equity,
             Money::new(200_000.0, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.0 },
+            RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(0, 1),
+            },
             legal_maturity(),
         )
         .unwrap(),
@@ -124,7 +126,7 @@ fn structured_credit(floating_senior: bool) -> StructuredCredit {
     .with_calendar_id("nyse");
     sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
     sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
-    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+    sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.40, 0).expect("valid model");
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
         sc.credit_model.prepayment_spec.clone(),
     ));
@@ -207,7 +209,7 @@ fn deterministic_specs_stochastic_pv_matches_deterministic_for_a_dated_psa_sda_p
         Money::new(400_000.0, Currency::USD).expect("valid money fixture");
     sc.tranches.tranches[1].current_balance = sc.tranches.tranches[1].original_balance;
     sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(2.0).expect("valid model");
-    sc.credit_model.default_spec = DefaultModelSpec::sda(2.0).expect("valid model");
+    sc.credit_model.default_spec = DefaultModelSpec::sda_age(2.0).expect("valid model");
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
         sc.credit_model.prepayment_spec.clone(),
     ));
@@ -524,7 +526,9 @@ fn non_pik_deferred_interest_cannot_consume_principal() {
         sc.credit_model.default_spec.clone(),
     ));
 
-    sc.tranches.tranches[0].coupon = RateSpec::Fixed { rate: 0.20 };
+    sc.tranches.tranches[0].coupon = RateSpec::Fixed {
+        rate: rust_decimal::Decimal::new(20, 2),
+    };
     sc.tranches.tranches[0].pik_enabled = false;
     sc.pool.assets[0].rate = 0.01;
 
@@ -565,7 +569,7 @@ fn market_correlated_recovery_moves_equity_pv() {
     let mut constant = structured_credit(false);
     constant.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.20).expect("valid model");
     constant.credit_model.recovery_spec =
-        RecoveryModelSpec::with_lag(0.40, 0).expect("valid model");
+        RecoveryModelSpec::constant(0.40, 0).expect("valid model");
     constant
         .instrument_pricing_overrides
         .model_config
@@ -615,7 +619,7 @@ fn market_correlated_recovery_moves_equity_pv() {
 fn average_life_counts_only_paths_that_return_principal() {
     let mut sc = structured_credit(false);
     sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.95).expect("valid model");
-    sc.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.0, 0).expect("valid model");
+    sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.0, 0).expect("valid model");
     sc.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::Deterministic(
         sc.credit_model.default_spec.clone(),
     ));
@@ -640,10 +644,12 @@ fn average_life_counts_only_paths_that_return_principal() {
     let senior = by_id("SR");
     let equity = by_id("EQ");
     assert_eq!(senior.paths_with_principal, 4);
-    assert!(senior.wal > 0.0);
+    assert_eq!(senior.principal_path_fraction, 1.0);
+    assert!(senior.wal.expect("positive repayments") > 0.0);
     assert_eq!(
         equity.paths_with_principal, 0,
         "the equity is wiped out on every path"
     );
-    assert_eq!(equity.wal, 0.0);
+    assert_eq!(equity.wal, None);
+    assert_eq!(equity.principal_path_fraction, 0.0);
 }

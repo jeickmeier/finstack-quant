@@ -1,7 +1,7 @@
 //! WASM bindings for the portfolio cashflow ladder.
 
 use super::JsPortfolio;
-use crate::utils::input::{from_js_json, invalid_type, js_opt_bool, js_string, json_text};
+use crate::utils::input::{from_js_json, invalid_type, js_bool, js_opt_bool, js_string, json_text};
 
 use crate::api::core::market_context::JsMarketContext;
 use crate::utils::{to_js_err, to_js_value};
@@ -11,14 +11,14 @@ use wasm_bindgen::prelude::*;
 /// Aggregate the full classified cashflow ladder using reusable portfolio and market handles.
 /// @param portfolio - Built portfolio object whose positions and weights are used by the calculation.
 /// @param market - Constructed `core.MarketContext` handle supplying curves, quotes, and FX data.
+/// @param cutoff - First payment date to consider, as an ISO YYYY-MM-DD date. The portfolio's as-of date still controls market observations.
+/// @param includeCutoff - Keep payments on the cutoff date when true. False selects only later payments.
 /// @param allowPartial - Optional; when omitted or `undefined`, uses the Rust
 ///   `CashflowAggregationOptions` default, `false` (fail closed if any
 ///   position fails schedule construction). Pass `true` to keep a partial
 ///   ladder with issues on the result.
 ///
-/// # Errors
-///
-/// Throws a JavaScript exception if any position
+/// @throws If the cutoff is invalid, inclusion is not a boolean, any position
 /// fails schedule construction while `allowPartial` is not `true`, monetary
 /// cash-flow aggregation overflows, or the aggregate cannot be converted to
 /// a JavaScript value.
@@ -27,6 +27,9 @@ use wasm_bindgen::prelude::*;
 pub fn aggregate_full_cashflows(
     portfolio: &JsPortfolio,
     market: &JsMarketContext,
+    #[wasm_bindgen(unchecked_param_type = "generated.core.DateWire")] cutoff: JsValue,
+    #[wasm_bindgen(js_name = "includeCutoff", unchecked_param_type = "boolean")]
+    include_cutoff: JsValue,
     #[wasm_bindgen(js_name = "allowPartial", unchecked_optional_param_type = "boolean")]
     allow_partial: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
@@ -38,6 +41,8 @@ pub fn aggregate_full_cashflows(
     let cashflows = finstack_quant_portfolio::cashflows::aggregate_full_cashflows(
         &portfolio.inner,
         market.inner(),
+        crate::utils::wire::js_date(&cutoff, "cutoff")?,
+        js_bool(&include_cutoff, "includeCutoff")?,
         &options,
     )
     .map_err(to_js_err)?;

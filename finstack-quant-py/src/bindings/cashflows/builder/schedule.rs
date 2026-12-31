@@ -1,30 +1,23 @@
 //! Python bindings for `finstack_quant_cashflows::builder` schedule types.
 
 use crate::bindings::cashflows::aggregation::ladder_table;
+use crate::bindings::core::cashflow::PyCashFlow;
+use crate::bindings::core::money::PyMoney;
+use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::date_utils::{date_to_py, py_to_date};
+use crate::bindings::extract::date_money_to_py;
+use crate::bindings::json_bridge::py_to_serde;
+use crate::bindings::macros::{plot_accessor, py_getters, wire_methods};
 use crate::bindings::pydoc::pydoc;
+use crate::errors::core_to_py;
 use finstack_quant_cashflows::builder::{
-    CashFlowMeta, CashFlowRow, CashFlowSchedule,
+    CashFlowMeta, CashFlowSchedule, Opening,
     merge_cashflow_schedules as rust_merge_cashflow_schedules,
 };
 use pyo3::prelude::*;
-use pyo3::types::PyString;
-
-use crate::bindings::core::cashflow::{PyCashFlow, extract_cf_kind};
-use crate::bindings::core::currency::extract_currency;
-use crate::bindings::core::dates::daycount::PyDayCount;
-use crate::bindings::core::money::PyMoney;
-use crate::bindings::core::table::PyArrowTable;
-use crate::bindings::dataframe_utils::{
-    is_dataframe_like, is_missing_cell, materialize_arrow_input, table_column_to_pylist,
-};
-use crate::bindings::date_utils::{date_to_py, py_to_date};
-use crate::bindings::extract::{date_money_to_py, decimal_from_any};
-use crate::bindings::json_bridge::py_to_serde;
-use crate::bindings::macros::{plot_accessor, py_getters, wire_methods};
-use crate::errors::{core_to_py, serde_json_to_py};
 
 use super::orchestrator::PyCashFlowBuilder;
-use super::specs::PyNotional;
+
 use crate::bindings::cashflows::fixings::PyProjectedFixing;
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta")]
@@ -45,7 +38,7 @@ impl PyCashFlowMeta {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, representation='contractual', calendar_ids=(), commitment=None, issue_date=None, maturity=None, projected_fixings=(), untracked_principal=False, overnight_coupons=())"
+        text_signature = "(*, representation, calendar_ids=(), commitment=None, issue_date=None, maturity=None, projected_fixings=(), retained_fixings=None, overnight_coupons=(), coupon_calculations=())"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let fields = match fields {
@@ -57,10 +50,22 @@ impl PyCashFlowMeta {
         })
     }
 
+    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta.retained_fixings")]
+    #[getter]
+    fn retained_fixings<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.retained_fixings)
+    }
+
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta.overnight_coupons")]
     #[getter]
     fn overnight_coupons<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         crate::bindings::json_bridge::serde_to_py(py, &self.inner.overnight_coupons)
+    }
+
+    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta.coupon_calculations")]
+    #[getter]
+    fn coupon_calculations<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.coupon_calculations)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowMeta.issue_date")]
@@ -79,7 +84,6 @@ impl PyCashFlowMeta {
 crate::bindings::macros::serde_repr!(PyCashFlowMeta, "CashFlowMeta");
 
 py_getters!(PyCashFlowMeta("CashFlowMeta", module = "finstack_quant.cashflows.builder._schedule") |s| {
-    untracked_principal -> bool = s.inner.untracked_principal;
     representation -> PyResult<String> = crate::bindings::extract::tag(&s.inner.representation);
     calendar_ids -> Vec<String> = s.inner.calendar_ids.clone();
     commitment -> Option<PyMoney> = s.inner.commitment.map(PyMoney::from_inner);
@@ -130,92 +134,6 @@ wire_methods!(
     module = "finstack_quant.cashflows.builder._schedule"
 );
 
-/// Decode one optional structured cell of a cash-flow frame.
-///
-/// The frames this module writes (`to_pandas`, `to_polars`, `to_arrow`) hold
-/// the structured columns as JSON text, because a table cell has no nested
-/// type shared by every frame library. A string cell is therefore that wire
-/// text and is decoded as JSON; a mapping cell goes through [`py_to_serde`].
-fn optional_json_field<T: serde::de::DeserializeOwned + Send>(
-    columns: &Option<Vec<Bound<'_, PyAny>>>,
-    index: usize,
-    label: &str,
-) -> PyResult<Option<T>> {
-    match columns.as_ref().map(|rows| &rows[index]) {
-        Some(value) if !is_missing_cell(value)? => {
-            if let Ok(text) = value.cast::<PyString>() {
-                return serde_json::from_str(text.to_str()?)
-                    .map(Some)
-                    .map_err(|err| serde_json_to_py(err, &format!("invalid {label} JSON")));
-            }
-            py_to_serde(value.py(), value, label).map(Some)
-        }
-        _ => Ok(None),
-    }
-}
-
-/// Extract typed [`CashFlowRow`] values from a DataFrame or Arrow table with
-/// required columns ``date, amount, currency, kind, accrual_factor`` and
-/// optional ``reset_date, rate, accrual, principal_delta, principal_date,
-/// settlement_source``.
-fn extract_flow_rows(obj: &Bound<'_, PyAny>) -> PyResult<Vec<CashFlowRow>> {
-    let obj = &materialize_arrow_input(obj)?;
-    let missing = |name: &str| {
-        crate::errors::value_error(format!(
-            "cashflow DataFrame is missing required column '{name}' \
-             (required: date, amount, currency, kind, accrual_factor; optional: reset_date, rate, \
-             accrual, principal_delta, principal_date, settlement_source)"
-        ))
-    };
-    let dates = table_column_to_pylist(obj, "date")?.ok_or_else(|| missing("date"))?;
-    let amounts = table_column_to_pylist(obj, "amount")?.ok_or_else(|| missing("amount"))?;
-    let currencies = table_column_to_pylist(obj, "currency")?.ok_or_else(|| missing("currency"))?;
-    let kinds = table_column_to_pylist(obj, "kind")?.ok_or_else(|| missing("kind"))?;
-    let resets = table_column_to_pylist(obj, "reset_date")?;
-    let factors =
-        table_column_to_pylist(obj, "accrual_factor")?.ok_or_else(|| missing("accrual_factor"))?;
-    let rates = table_column_to_pylist(obj, "rate")?;
-    let accruals = table_column_to_pylist(obj, "accrual")?;
-    let deltas = table_column_to_pylist(obj, "principal_delta")?;
-    let principal_dates = table_column_to_pylist(obj, "principal_date")?;
-    let sources = table_column_to_pylist(obj, "settlement_source")?;
-    let rows = dates.len();
-    let mut out = Vec::with_capacity(rows);
-    for (i, date) in dates.iter().enumerate() {
-        let reset_date = match resets.as_ref().map(|r| &r[i]) {
-            Some(r) if !is_missing_cell(r)? => Some(py_to_date(r)?),
-            _ => None,
-        };
-        let rate = match rates.as_ref().map(|r| &r[i]) {
-            Some(r) if !is_missing_cell(r)? => Some(
-                crate::bindings::dataframe_utils::extract_real_f64(r, "rate")?,
-            ),
-            _ => None,
-        };
-        let principal_date = match principal_dates.as_ref().map(|d| &d[i]) {
-            Some(d) if !is_missing_cell(d)? => Some(py_to_date(d)?),
-            _ => None,
-        };
-        out.push(CashFlowRow {
-            date: py_to_date(date)?,
-            reset_date,
-            amount: decimal_from_any(&amounts[i])?,
-            currency: extract_currency(&currencies[i])?,
-            kind: extract_cf_kind(&kinds[i])?,
-            accrual_factor: crate::bindings::dataframe_utils::extract_real_f64(
-                &factors[i],
-                "accrual_factor",
-            )?,
-            rate,
-            accrual: optional_json_field(&accruals, i, "CashFlowAccrual")?,
-            principal_delta: optional_json_field(&deltas, i, "principal_delta")?,
-            principal_date,
-            settlement_source: optional_json_field(&sources, i, "settlement_source")?,
-        });
-    }
-    Ok(out)
-}
-
 #[pymethods]
 impl PyCashFlowSchedule {
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.builder")]
@@ -229,38 +147,23 @@ impl PyCashFlowSchedule {
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.from_flows")]
     #[staticmethod]
-    #[pyo3(
-        signature = (flows, notional, day_count, meta=None),
-        text_signature = "(flows, notional, day_count, meta=None)"
-    )]
+    #[pyo3(signature = (flows, opening, meta), text_signature = "(flows, opening, meta)")]
     fn from_flows(
-        flows: &Bound<'_, PyAny>,
-        notional: PyRef<'_, PyNotional>,
-        day_count: PyRef<'_, PyDayCount>,
-        meta: Option<PyRef<'_, PyCashFlowMeta>>,
+        py: Python<'_>,
+        flows: Vec<PyRef<'_, PyCashFlow>>,
+        opening: Option<&Bound<'_, PyAny>>,
+        meta: PyRef<'_, PyCashFlowMeta>,
     ) -> PyResult<Self> {
-        let meta = meta.map_or_else(CashFlowMeta::default, |m| m.inner.clone());
-        if let Ok(typed_flows) = flows.extract::<Vec<PyRef<'_, PyCashFlow>>>() {
-            let schedule = CashFlowSchedule::from_flows(
-                typed_flows.iter().map(|f| f.inner.clone()).collect(),
-                notional.inner.clone(),
-                day_count.inner,
-                meta,
-            )
-            .map_err(core_to_py)?;
-            return Ok(Self::from_inner(schedule));
-        }
-        if is_dataframe_like(flows)? {
-            let rows = extract_flow_rows(flows)?;
-            let schedule =
-                CashFlowSchedule::from_rows(&rows, notional.inner.clone(), day_count.inner, meta)
-                    .map_err(core_to_py)?;
-            return Ok(Self::from_inner(schedule));
-        }
-        Err(crate::errors::type_error(
-            "expected list[CashFlow], or a DataFrame or Arrow table with columns date, amount, \
-             currency, kind, accrual_factor",
-        ))
+        let opening: Option<Opening> = opening
+            .map(|value| py_to_serde(py, value, "Opening"))
+            .transpose()?;
+        CashFlowSchedule::from_flows(
+            flows.iter().map(|f| f.inner.clone()).collect(),
+            opening,
+            meta.inner.clone(),
+        )
+        .map(Self::from_inner)
+        .map_err(core_to_py)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.get_flows")]
@@ -292,16 +195,10 @@ impl PyCashFlowSchedule {
             .collect()
     }
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.get_notional")]
+    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.get_opening")]
     #[pyo3(text_signature = "($self)")]
-    fn get_notional(&self) -> PyNotional {
-        PyNotional::from_inner(self.inner.get_notional().clone())
-    }
-
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.get_day_count")]
-    #[pyo3(text_signature = "($self)")]
-    fn get_day_count(&self) -> PyDayCount {
-        PyDayCount::from_inner(self.inner.get_day_count())
+    fn get_opening<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        crate::bindings::json_bridge::serde_to_py(py, &self.inner.get_opening())
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.get_meta")]
@@ -318,10 +215,21 @@ impl PyCashFlowSchedule {
         self.inner.validate().map_err(core_to_py)
     }
 
-    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.dated_flows")]
-    #[pyo3(text_signature = "($self)")]
-    fn dated_flows<'py>(&self, py: Python<'py>) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
-        date_money_to_py(py, &self.inner.dated_flows().map_err(core_to_py)?)
+    #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.get_settlements")]
+    #[pyo3(text_signature = "($self, cutoff, include_cutoff)")]
+    fn get_settlements<'py>(
+        &self,
+        py: Python<'py>,
+        cutoff: &Bound<'_, PyAny>,
+        include_cutoff: bool,
+    ) -> PyResult<Vec<(Bound<'py, PyAny>, PyMoney)>> {
+        date_money_to_py(
+            py,
+            &self
+                .inner
+                .get_settlements(py_to_date(cutoff)?, include_cutoff)
+                .map_err(core_to_py)?,
+        )
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "CashFlowSchedule.outstanding_by_date")]
@@ -340,16 +248,11 @@ impl PyCashFlowSchedule {
     }
 
     fn __repr__(&self) -> String {
-        let notional = self.inner.get_notional();
         format!(
-            "CashFlowSchedule(flows={}, notional={} {}, day_count='{}', representation='{}')",
+            "CashFlowSchedule(flows={}, tracked={}, representation={:?})",
             self.inner.get_flows().len(),
-            notional.initial.amount(),
-            notional.initial.currency(),
-            self.inner.get_day_count(),
-            // Unit-variant tags always serialize; the fallback only keeps repr infallible.
-            finstack_quant_core::wire::serde_tag(&self.inner.get_meta().representation)
-                .unwrap_or_default(),
+            self.inner.get_opening().is_some(),
+            self.inner.get_meta().representation,
         )
     }
 }
@@ -371,17 +274,11 @@ impl PyCashFlowSchedule {
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._schedule", "merge_cashflow_schedules")]
 #[pyfunction]
-#[pyo3(text_signature = "(schedules, notional, day_count)")]
+#[pyo3(text_signature = "(schedules)")]
 pub(crate) fn merge_cashflow_schedules(
     schedules: Vec<PyRef<'_, PyCashFlowSchedule>>,
-    notional: PyRef<'_, PyNotional>,
-    day_count: PyRef<'_, PyDayCount>,
 ) -> PyResult<PyCashFlowSchedule> {
-    let inner = rust_merge_cashflow_schedules(
-        schedules.iter().map(|s| s.inner.clone()),
-        notional.inner.clone(),
-        day_count.inner,
-    )
-    .map_err(core_to_py)?;
-    Ok(PyCashFlowSchedule::from_inner(inner))
+    rust_merge_cashflow_schedules(schedules.iter().map(|s| s.inner.clone()))
+        .map(PyCashFlowSchedule::from_inner)
+        .map_err(core_to_py)
 }

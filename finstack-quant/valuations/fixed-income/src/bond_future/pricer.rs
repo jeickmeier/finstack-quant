@@ -37,7 +37,7 @@ pub(super) fn forward_clean_price(
     delivery_date: Date,
     financing_curve_id: &finstack_quant_core::types::CurveId,
 ) -> Result<f64> {
-    use finstack_quant_cashflows::accrual::accrued_interest_amount;
+    use crate::bond::pricing::settlement::settlement_accrual;
     use finstack_quant_core::math::summation::NeumaierAccumulator;
 
     let spot_dirty = bond.value(market, as_of)?.amount();
@@ -63,8 +63,13 @@ pub(super) fn forward_clean_price(
         )));
     }
     let forward_dirty = (spot_dirty - pv_interim.get_total()?) / df_to_delivery;
-    let accrued_at_delivery =
-        accrued_interest_amount(&schedule, delivery_date, &bond.accrual_config())?.amount();
+    let accrued_at_delivery = settlement_accrual(
+        &schedule,
+        delivery_date,
+        bond.notional.currency(),
+        &bond.first_ex_dates(&schedule)?,
+    )?
+    .amount();
     Ok((forward_dirty - accrued_at_delivery) / bond.notional.amount() * 100.0)
 }
 

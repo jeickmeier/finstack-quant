@@ -35,14 +35,14 @@ fn psa_smm_published_values() {
 #[test]
 fn sda_mdr_published_values() {
     use finstack_quant_cashflows::builder::DefaultModelSpec;
-    let model = DefaultModelSpec::sda(1.0).expect("valid model");
-    assert!(model.mdr(0).is_err());
-    assert!((model.mdr(15).unwrap() - 0.0002503444102988054).abs() < FACTOR_TOLERANCE);
-    assert!((model.mdr(30).unwrap() - 0.0005013802940021463).abs() < FACTOR_TOLERANCE);
-    assert!((model.mdr(60).unwrap() - 0.0005013802940021463).abs() < FACTOR_TOLERANCE);
-    assert!((model.mdr(90).unwrap() - 0.00026287974883722903).abs() < FACTOR_TOLERANCE);
-    assert!((model.mdr(120).unwrap() - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
-    assert!((model.mdr(200).unwrap() - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
+    let model = DefaultModelSpec::sda_age(1.0).expect("valid model");
+    assert!(model.mdr(0, None).is_err());
+    assert!((model.mdr(15, None).unwrap() - 0.0002503444102988054).abs() < FACTOR_TOLERANCE);
+    assert!((model.mdr(30, None).unwrap() - 0.0005013802940021463).abs() < FACTOR_TOLERANCE);
+    assert!((model.mdr(60, None).unwrap() - 0.0005013802940021463).abs() < FACTOR_TOLERANCE);
+    assert!((model.mdr(90, None).unwrap() - 0.00026287974883722903).abs() < FACTOR_TOLERANCE);
+    assert!((model.mdr(120, None).unwrap() - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
+    assert!((model.mdr(200, None).unwrap() - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
 }
 
 #[test]
@@ -147,7 +147,8 @@ fn psa_terminal_rate_is_flat() {
 
 #[test]
 fn sda_matches_industry_standard_curve() {
-    let model = finstack_quant_cashflows::builder::DefaultModelSpec::sda(1.0).expect("valid model");
+    let model =
+        finstack_quant_cashflows::builder::DefaultModelSpec::sda_age(1.0).expect("valid model");
     for (month, mdr) in [
         (1, 1.6668194639688966e-05),
         (2, 3.333944600662849e-05),
@@ -241,38 +242,40 @@ fn sda_matches_industry_standard_curve() {
         (120, 2.5003438158998326e-05),
     ] {
         assert!(
-            (model.mdr(month).unwrap() - mdr).abs() < FACTOR_TOLERANCE,
+            (model.mdr(month, None).unwrap() - mdr).abs() < FACTOR_TOLERANCE,
             "month {month}"
         );
     }
     for month in 31..=60 {
-        assert!((model.mdr(month).unwrap() - 0.0005013802940021463).abs() < FACTOR_TOLERANCE);
+        assert!((model.mdr(month, None).unwrap() - 0.0005013802940021463).abs() < FACTOR_TOLERANCE);
     }
     for month in [121, 200, 360] {
-        assert!((model.mdr(month).unwrap() - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
+        assert!(
+            (model.mdr(month, None).unwrap() - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE
+        );
     }
 }
 
 #[test]
 fn sda_multiplier_scales_correctly() {
     use finstack_quant_cashflows::builder::DefaultModelSpec;
-    let model = DefaultModelSpec::sda(1.0).expect("valid model");
-    assert!((model.mdr(30).unwrap() - 0.0005013802940021463).abs() < FACTOR_TOLERANCE);
-    assert!((model.mdr(150).unwrap() - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
-    let model = DefaultModelSpec::sda(2.0).expect("valid model");
-    assert!((model.mdr(30).unwrap() - 0.001005542539127662).abs() < FACTOR_TOLERANCE);
-    assert!((model.mdr(150).unwrap() - 5.0013755273140406e-05).abs() < FACTOR_TOLERANCE);
+    let model = DefaultModelSpec::sda_age(1.0).expect("valid model");
+    assert!((model.mdr(30, None).unwrap() - 0.0005013802940021463).abs() < FACTOR_TOLERANCE);
+    assert!((model.mdr(150, None).unwrap() - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
+    let model = DefaultModelSpec::sda_age(2.0).expect("valid model");
+    assert!((model.mdr(30, None).unwrap() - 0.001005542539127662).abs() < FACTOR_TOLERANCE);
+    assert!((model.mdr(150, None).unwrap() - 5.0013755273140406e-05).abs() < FACTOR_TOLERANCE);
 }
 
 // CMBS Lockout Boundary Tests
 
 #[test]
-fn cmbs_lockout_boundary_months() {
+fn lockout_boundary_months() {
     // The lockout boundary is inclusive: seasoning == lockout_months is still
     // locked out (SMM = 0); lockout_months + 1 prepays at the configured CPR.
     use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 
-    let spec = PrepaymentModelSpec::cmbs_with_lockout(60, 0.10).expect("valid model");
+    let spec = PrepaymentModelSpec::lockout(60, 0.10).expect("valid model");
 
     let smm_at_lockout = spec.smm(60).unwrap();
     assert!(
@@ -311,10 +314,7 @@ fn sda_over_unity_multiplier_gives_descriptive_error() {
     // 0.60% peak CDR * 200x multiplier = 120% CDR > 100%.
     use finstack_quant_cashflows::builder::DefaultModelSpec;
 
-    let spec = DefaultModelSpec::Sda {
-        speed_multiplier: 200.0,
-    };
-    let err = spec.mdr(30).expect_err("CDR above 1.0 should be rejected");
+    let err = DefaultModelSpec::sda_age(200.0).expect_err("CDR above 1.0 should be rejected");
     let msg = err.to_string();
     assert!(
         msg.contains("CDR") && msg.contains("exceeds 1.0"),
@@ -328,19 +328,11 @@ fn non_finite_speed_multiplier_rejected() {
 
     for mult in [f64::NAN, f64::INFINITY, -1.0] {
         assert!(
-            PrepaymentModelSpec::Psa {
-                speed_multiplier: mult
-            }
-            .smm(15)
-            .is_err(),
+            PrepaymentModelSpec::psa(mult).is_err(),
             "PSA multiplier {mult} should be rejected"
         );
         assert!(
-            DefaultModelSpec::Sda {
-                speed_multiplier: mult
-            }
-            .mdr(15)
-            .is_err(),
+            DefaultModelSpec::sda_age(mult).is_err(),
             "SDA multiplier {mult} should be rejected"
         );
     }
@@ -348,8 +340,6 @@ fn non_finite_speed_multiplier_rejected() {
 
 #[test]
 fn defaulted_notional_is_not_counted_as_positive_npv_cashflow() {
-    use finstack_quant_cashflows::builder::CashFlowMeta;
-    use finstack_quant_cashflows::builder::Notional;
     use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{Date, DayCount};
@@ -389,17 +379,29 @@ fn defaulted_notional_is_not_counted_as_positive_npv_cashflow() {
             .build()
             .expect("valid cashflow"),
         ],
-        Notional::par(1_000.0, Currency::USD).expect("valid notional fixture"),
-        DayCount::Act365F,
-        CashFlowMeta::default(),
+        Some(finstack_quant_cashflows::builder::Opening {
+            opening_date: base,
+            balance: finstack_quant_core::money::Money::new(1_000.0, Currency::USD)
+                .expect("valid notional fixture"),
+            through_date: recovery_date,
+        }),
+        finstack_quant_cashflows::builder::CashFlowMeta::new(
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+        ),
     )
     .expect("valid schedule fixture");
 
     let curve = DiscountCurve::flat("USD-OIS", base, 0.0, DayCount::Act365F).unwrap();
 
-    let pv =
-        finstack_quant_core::cashflow::npv(&curve, base, &schedule.dated_flows().unwrap(), false)
-            .unwrap();
+    let pv = finstack_quant_core::cashflow::npv(
+        &curve,
+        base,
+        &schedule
+            .get_settlements(finstack_quant_core::dates::Date::MIN, true)
+            .unwrap(),
+        false,
+    )
+    .unwrap();
     assert!(
         (pv.amount() - 200.0).abs() < 1e-10,
         "plain npv should include realized recovery but exclude default write-down markers, got {}",
@@ -517,8 +519,8 @@ mod property_tests {
         fn sda_mdr_non_negative(month in 1u32..500, multiplier in 0.0f64..10.0) {
             use finstack_quant_cashflows::builder::DefaultModelSpec;
 
-            let model = DefaultModelSpec::sda(multiplier).expect("valid model");
-            let mdr = model.mdr(month).unwrap();
+            let model = DefaultModelSpec::sda_age(multiplier).expect("valid model");
+            let mdr = model.mdr(month, None).unwrap();
 
             prop_assert!(
                 mdr >= 0.0,
@@ -532,8 +534,8 @@ mod property_tests {
         fn sda_mdr_terminal_after_120(month in 120u32..500) {
             use finstack_quant_cashflows::builder::DefaultModelSpec;
 
-            let model = DefaultModelSpec::sda(1.0).expect("valid model");
-            let mdr = model.mdr(month).unwrap();
+            let model = DefaultModelSpec::sda_age(1.0).expect("valid model");
+            let mdr = model.mdr(month, None).unwrap();
             prop_assert!((mdr - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
         }
 

@@ -33,14 +33,17 @@ impl MetricCalculator for ApproxWeightedAverageCostCalculator {
 
         let base_rate = match &facility.rate {
             finstack_quant_cashflows::builder::RateSpec::Fixed { rate } => {
-                schedule_projection::fixed_rate_at(facility, *rate, context.as_of)
+                schedule_projection::fixed_rate_at(facility, rate.as_f64(), context.as_of)
             }
             finstack_quant_cashflows::builder::RateSpec::Floating(spec) => {
-                let fwd = context.curves.get_forward(spec.forward_curve_id.as_str())?;
+                let fwd = context
+                    .curves
+                    .get_forward(spec.get_forward_curve_id()?.as_str())?;
                 let index_rate = average_forward_rate(&fwd, facility, spec, context.as_of)?;
                 let params =
                     schedule_projection::floating_params_at(facility, spec, context.as_of)?;
-                finstack_quant_cashflows::builder::calculate_floating_rate(index_rate, &params)
+                finstack_quant_cashflows::builder::calculate_floating_rate(index_rate, &params)?
+                    .as_f64()
             }
         };
 
@@ -111,14 +114,17 @@ fn average_forward_rate(
         Ok(())
     };
     if schedule_projection::resolved_overnight_compounding(spec)?.is_some() {
-        for period in periods.iter().filter(|period| period.accrual_end > as_of) {
+        for period in periods
+            .iter()
+            .filter(|period| period.get_accrual_end() > as_of)
+        {
             let rate = finstack_quant_cashflows::builder::project_index_rate(
                 forward,
-                period.accrual_start,
-                period.accrual_end,
-                period.accrual_year_fraction,
+                period.get_accrual_start(),
+                period.get_accrual_end(),
+                period.get_accrual_year_fraction(),
             )?;
-            sample(period.accrual_start, period.accrual_end, rate)?;
+            sample(period.get_accrual_start(), period.get_accrual_end(), rate)?;
         }
     } else {
         let resets = schedule_projection::build_reset_dates(facility)?.unwrap_or_default();
@@ -152,7 +158,7 @@ mod tests {
         let spec: FloatingRateSpec = serde_json::from_value(serde_json::json!({
             "index_id": "TERM",
             "forward_curve_id": "TERM", "spread_bp": "0",
-            "reset_frequency": {"count": 3, "unit": "months"}, "reset_lag_days": 0
+            "gearing": "1", "gearing_includes_spread": true, "compounding": "simple", "reset_lag_days": 0
         }))
         .expect("term specification");
         let facility = RevolvingCredit::builder()
