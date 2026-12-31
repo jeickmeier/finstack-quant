@@ -1570,3 +1570,93 @@ fn partial_catchup_credits_lp_share_toward_subsequent_promote_hurdle() {
         promote.to_gp.amount()
     );
 }
+
+#[test]
+fn american_run_from_frozen_prefix_preserves_historical_rows() {
+    let base_spec = PeFundWaterfallSpec {
+        style: WaterfallStyle::American,
+        tranches: smallvec::smallvec![
+            PeFundWaterfallTranche::ReturnOfCapital,
+            PeFundWaterfallTranche::PromoteTier {
+                hurdle_irr: 0.0,
+                lp_share: 0.80,
+                gp_share: 0.20,
+            },
+        ],
+        ..Default::default()
+    };
+    let bumped_spec = PeFundWaterfallSpec {
+        style: WaterfallStyle::American,
+        tranches: smallvec::smallvec![
+            PeFundWaterfallTranche::ReturnOfCapital,
+            PeFundWaterfallTranche::PromoteTier {
+                hurdle_irr: 0.0,
+                lp_share: 0.70,
+                gp_share: 0.30,
+            },
+        ],
+        ..Default::default()
+    };
+    let events = vec![
+        FundEvent::contribution(
+            test_date(2022, 1, 1),
+            Money::from((1_000_i64, test_currency())),
+        )
+        .with_deal_id("DEAL-A")
+        .with_event_id("c-a1"),
+        FundEvent::distribution(
+            test_date(2023, 1, 1),
+            Money::from((1_500_i64, test_currency())),
+        )
+        .with_deal_id("DEAL-A")
+        .with_event_id("d-a1"),
+        FundEvent::contribution(
+            test_date(2022, 6, 1),
+            Money::from((1_000_i64, test_currency())),
+        )
+        .with_deal_id("DEAL-B")
+        .with_event_id("c-b1"),
+        FundEvent::distribution(
+            test_date(2024, 1, 1),
+            Money::from((1_500_i64, test_currency())),
+        )
+        .with_deal_id("DEAL-B")
+        .with_event_id("d-b1"),
+    ];
+
+    let freeze_through = test_date(2023, 6, 30);
+    let base_ledger = EquityWaterfallEngine::new(&base_spec)
+        .run(&events)
+        .expect("base american ledger");
+    let frozen_ledger = EquityWaterfallEngine::new(&bumped_spec)
+        .run_from_frozen_prefix(&events, &base_ledger, freeze_through)
+        .expect("frozen american ledger");
+
+    let frozen_base: Vec<_> = base_ledger
+        .rows
+        .iter()
+        .filter(|r| r.date <= freeze_through)
+        .collect();
+    let frozen_bumped: Vec<_> = frozen_ledger
+        .rows
+        .iter()
+        .filter(|r| r.date <= freeze_through)
+        .collect();
+    assert_eq!(frozen_base.len(), frozen_bumped.len());
+    for (b, n) in frozen_base.iter().zip(frozen_bumped.iter()) {
+        assert_eq!(b.date, n.date);
+        assert_eq!(b.deal_id, n.deal_id);
+        assert_eq!(b.tranche, n.tranche);
+        assert_eq!(b.to_lp, n.to_lp);
+        assert_eq!(b.to_gp, n.to_gp);
+    }
+
+    // Future deal B profit of 500 uses bumped 70/30 split (GP = 150, LP = 350).
+    let deal_b_promote = frozen_ledger
+        .rows
+        .iter()
+        .find(|r| r.deal_id.as_deref() == Some("DEAL-B") && r.tranche.contains("Promote"))
+        .expect("deal B promote row");
+    assert!((deal_b_promote.to_gp.amount() - 150.0).abs() < 1e-9);
+    assert!((deal_b_promote.to_lp.amount() - 350.0).abs() < 1e-9);
+}

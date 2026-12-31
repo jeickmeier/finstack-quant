@@ -179,7 +179,15 @@ def build_dividend_european_equity_option() -> dict[str, Any]:
                     "discount_curve_id": "USD-OIS",
                     "spot_id": "SPX-SPOT",
                     "vol_surface_id": "SPX-VOL-QL",
-                    "discrete_dividends": [[date, amount] for date, amount in dividends],
+                    "discrete_dividends": [
+                        {
+                            "event_id": f"DIV-{idx}",
+                            "ex_date": date,
+                            "pay_date": date,
+                            "amount": {"amount": str(amount), "currency": "USD"},
+                        }
+                        for idx, (date, amount) in enumerate(dividends, start=1)
+                    ],
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
                 },
             },

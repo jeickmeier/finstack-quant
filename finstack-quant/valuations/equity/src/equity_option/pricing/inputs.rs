@@ -639,29 +639,3 @@ pub(crate) fn adjust_spot_for_discrete_dividends(
     }
     Ok(adjusted)
 }
-
-/// Sensitivity of the escrowed (dividend-adjusted) spot to the risk-free rate.
-///
-/// With the escrowed-dividend model `S* = S − Σ D_i · e^{−r·t_i}`, the adjusted
-/// spot itself depends on `r`:
-///
-/// ```text
-/// ∂S*/∂r = Σ D_i · t_i · e^{−r·t_i}
-/// ```
-///
-/// This term is required to obtain a correct rho: the Black–Scholes `rho`
-/// computed from `S*` holds `S*` fixed and therefore misses the
-/// `∂V/∂S* · ∂S*/∂r` contribution. Total rho is
-/// `rho_total = rho_BS(S*) + delta(S*) · ∂S*/∂r`.
-///
-/// Returns `0.0` when no future dividends are present (the adjusted spot is
-/// then rate-independent). Invalid non-positive adjusted spots are rejected by
-/// [`adjust_spot_for_discrete_dividends`] before this derivative is used.
-#[must_use]
-pub(crate) fn escrowed_spot_drho(rate: f64, dividends: &[(f64, f64)]) -> f64 {
-    dividends
-        .iter()
-        .filter(|(t, _)| *t > 0.0)
-        .map(|(t, d)| d * t * (-rate * t).exp())
-        .sum()
-}

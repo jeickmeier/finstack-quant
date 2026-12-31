@@ -95,12 +95,62 @@ impl MetricCalculator for UnleveredCashOnCashFirst {
             .copied()
             .ok_or_else(|| Error::Validation("UnleveredCashOnCashFirst: missing flows".into()))?;
         let elapsed = pricer::year_fraction(asset, context.as_of, first_date)?;
-        if first_date <= context.as_of || elapsed < 1.0 - 1e-3 {
+        if first_date <= context.as_of || (elapsed - 1.0).abs() > 1.0 / 180.0 {
             return Err(Error::Validation(format!(
                 "UnleveredCashOnCashFirst requires a complete annual initial period (elapsed={elapsed:.6}y)"
             )));
         }
 
         Ok(first / denom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::real_estate::{RealEstateAsset, RealEstateValuationMethod};
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::money::Money;
+    use finstack_quant_valuations_core::metrics::MetricCalculator;
+    use std::sync::Arc;
+    use time::macros::date;
+
+    fn run_coc(
+        as_of: finstack_quant_core::dates::Date,
+        first_noi_date: finstack_quant_core::dates::Date,
+        day_count: DayCount,
+    ) -> finstack_quant_core::Result<f64> {
+        let asset = RealEstateAsset::builder()
+            .id("RE-COC".into())
+            .currency(Currency::USD)
+            .valuation_method(RealEstateValuationMethod::Dcf)
+            .purchase_price_opt(Some(Money::new(1_000_000.0, Currency::USD)?))
+            .discount_rate_opt(Some(0.08))
+            .noi_schedule(vec![(first_noi_date, 80_000.0)])
+            .day_count(day_count)
+            .build()?;
+        let mut ctx = MetricContext::new(
+            Arc::new(asset),
+            Arc::new(MarketContext::new()),
+            as_of,
+            Money::new(0.0, Currency::USD)?,
+            MetricContext::default_config(),
+        );
+        UnleveredCashOnCashFirst.calculate(&mut ctx)
+    }
+
+    #[test]
+    fn cash_on_cash_first_enforces_two_sided_annual_period_and_leap_year() {
+        let as_of = date!(2024 - 01 - 01);
+        // Short stub (0.5y) rejected.
+        assert!(run_coc(as_of, date!(2024 - 07 - 01), DayCount::Act365F).is_err());
+        // Multi-year initial period (2.0y) rejected.
+        assert!(run_coc(as_of, date!(2026 - 01 - 01), DayCount::Act365F).is_err());
+        // 365-day period inside a 366-day leap year under ActAct (0.9973y) accepted.
+        let coc = run_coc(as_of, date!(2024 - 12 - 31), DayCount::ActAct)
+            .expect("365/366 leap-year ActAct period accepted");
+        assert!((coc - 0.08).abs() < 1e-12);
     }
 }

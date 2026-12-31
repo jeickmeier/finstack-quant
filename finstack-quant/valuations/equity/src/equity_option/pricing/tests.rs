@@ -1322,3 +1322,180 @@ fn equity_option_dispatch_enforces_black_scholes_and_tree_with_lattice_method() 
     assert!((lr_pv - 609.0).abs() < 2.0, "lr_pv={lr_pv}");
     assert!((crr_pv - 609.0).abs() < 2.0, "crr_pv={crr_pv}");
 }
+
+#[test]
+fn exercised_physical_delivery_greeks_preserve_both_q_and_discrete_dividends() {
+    let as_of = date(2025, 1, 1);
+    let settle = date(2025, 4, 1);
+    let div_date = date(2025, 2, 15);
+    let r = 0.05;
+    let q = 0.03;
+    let spot = 110.0;
+    let mut opt = option(as_of, OptionType::Call, ExerciseStyle::European);
+    opt.settlement = SettlementType::Physical;
+    opt.quantity = 100.0;
+    opt.exercise = Some(EquityOptionExercise::new(as_of, spot, settle, true));
+    opt.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-phys",
+            div_date,
+            div_date,
+            finstack_quant_core::money::Money::new(
+                2.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
+    let base_mkt = market(as_of, spot, 0.20, r, q);
+    let g = compute_greeks(&opt, &base_mkt, as_of).expect("exercised physical greeks");
+
+    let ds = 0.01;
+    let pv_sp = compute_pv(&opt, &market(as_of, spot + ds, 0.20, r, q), as_of)
+        .expect("pv s+")
+        .amount();
+    let pv_sm = compute_pv(&opt, &market(as_of, spot - ds, 0.20, r, q), as_of)
+        .expect("pv s-")
+        .amount();
+    let fd_delta = (pv_sp - pv_sm) / (2.0 * ds);
+    assert!(
+        (g.delta - fd_delta).abs() < 1e-6,
+        "delta={} fd_delta={fd_delta}",
+        g.delta
+    );
+
+    let dr = 1e-4;
+    let pv_rp = compute_pv(&opt, &market(as_of, spot, 0.20, r + dr, q), as_of)
+        .expect("pv r+")
+        .amount();
+    let pv_rm = compute_pv(&opt, &market(as_of, spot, 0.20, r - dr, q), as_of)
+        .expect("pv r-")
+        .amount();
+    let fd_rho = (pv_rp - pv_rm) / 2.0;
+    assert!(
+        (g.rho - fd_rho).abs() < 1e-6,
+        "rho={} fd_rho={fd_rho}",
+        g.rho
+    );
+
+    let tomorrow = as_of + time::Duration::days(1);
+    let pv0 = compute_pv(&opt, &base_mkt, as_of).expect("pv0").amount();
+    let pv1 = compute_pv(&opt, &market(tomorrow, spot, 0.20, r, q), tomorrow)
+        .expect("pv1")
+        .amount();
+    let fd_theta = pv1 - pv0;
+    assert!(
+        (g.theta - fd_theta).abs() < 1e-2,
+        "theta={} fd_theta={fd_theta}",
+        g.theta
+    );
+}
+
+#[test]
+fn european_payment_date_after_expiry_greeks_and_implied_vol_match_fd() {
+    use finstack_quant_models::closed_form::IvControls;
+    use finstack_quant_valuations_core::instruments::{GreekBumps, OptionGreekKind};
+
+    let as_of = date(2025, 1, 1);
+    let expiry = date(2026, 1, 1);
+    let pay_date = date(2026, 7, 1);
+    let spot = 100.0;
+    let vol = 0.20;
+    let r = 0.05;
+    let q = 0.01;
+
+    let mut opt = option(expiry, OptionType::Call, ExerciseStyle::European);
+    opt.payment_date = Some(pay_date);
+    opt.quantity = 100.0;
+
+    let base_mkt = market(as_of, spot, vol, r, q);
+    let pv = compute_pv(&opt, &base_mkt, as_of).expect("pv");
+    let g = compute_greeks(&opt, &base_mkt, as_of).expect("greeks");
+
+    // Rho must include d(payment_scale)/dr = -(T_pay - T_exp) * payment_scale.
+    let dr = 1e-4;
+    let pv_rp = compute_pv(&opt, &market(as_of, spot, vol, r + dr, q), as_of)
+        .expect("pv r+")
+        .amount();
+    let pv_rm = compute_pv(&opt, &market(as_of, spot, vol, r - dr, q), as_of)
+        .expect("pv r-")
+        .amount();
+    let fd_rho = (pv_rp - pv_rm) / 2.0;
+    assert!(
+        (g.rho - fd_rho).abs() < 1e-4,
+        "rho={} fd_rho={fd_rho}",
+        g.rho
+    );
+
+    // Theta matches one-day roll at flat rate (payment_scale = D(E,P) is time-invariant).
+    let tomorrow = as_of + time::Duration::days(1);
+    let pv1 = compute_pv(&opt, &market(tomorrow, spot, vol, r, q), tomorrow)
+        .expect("pv1")
+        .amount();
+    let fd_theta = pv1 - pv.amount();
+    assert!(
+        (g.theta - fd_theta).abs() < 1e-2,
+        "theta={} fd_theta={fd_theta}",
+        g.theta
+    );
+
+    // Second-order FD Vanna & Volga must include payment_scale.
+    let bumps = GreekBumps::default();
+    let vanna =
+        compute_european_fd_second_order(&opt, &base_mkt, as_of, bumps, OptionGreekKind::Vanna)
+            .expect("vanna")
+            .expect("some vanna");
+    let volga =
+        compute_european_fd_second_order(&opt, &base_mkt, as_of, bumps, OptionGreekKind::Volga)
+            .expect("volga")
+            .expect("some volga");
+
+    let dv = bumps.vol_bump_decimal;
+    let ds = spot * bumps.spot_bump_decimal;
+    let v_pp = compute_pv(&opt, &market(as_of, spot + ds, vol + dv, r, q), as_of)
+        .expect("v_pp")
+        .amount();
+    let v_pm = compute_pv(&opt, &market(as_of, spot + ds, vol - dv, r, q), as_of)
+        .expect("v_pm")
+        .amount();
+    let v_mp = compute_pv(&opt, &market(as_of, spot - ds, vol + dv, r, q), as_of)
+        .expect("v_mp")
+        .amount();
+    let v_mm = compute_pv(&opt, &market(as_of, spot - ds, vol - dv, r, q), as_of)
+        .expect("v_mm")
+        .amount();
+    let fd_vanna = (v_pp - v_pm - v_mp + v_mm) / ((2.0 * ds) * (2.0 * dv * 100.0));
+    assert!(
+        (vanna - fd_vanna).abs() < 1e-6,
+        "vanna={vanna} fd_vanna={fd_vanna}"
+    );
+
+    let v_up = compute_pv(&opt, &market(as_of, spot, vol + dv, r, q), as_of)
+        .expect("v_up")
+        .amount();
+    let v_dn = compute_pv(&opt, &market(as_of, spot, vol - dv, r, q), as_of)
+        .expect("v_dn")
+        .amount();
+    let w = dv * 100.0;
+    let fd_volga = (v_up - 2.0 * pv.amount() + v_dn) / (w * w);
+    assert!(
+        (volga - fd_volga).abs() < 1e-4,
+        "volga={volga} fd_volga={fd_volga}"
+    );
+
+    // Implied vol recovers exact 0.20 even with Act360 curve vs Act365F option clock.
+    let disc_360 = finstack_quant_valuations_test_support::discount_forward_curves::flat_discount(
+        "USD-OIS",
+        as_of,
+        r,
+        DayCount::Act360,
+    );
+    let mkt_360 = base_mkt.insert(disc_360).expect("insert act360");
+    let pv_360 = compute_pv(&opt, &mkt_360, as_of).expect("pv act360");
+    let controls = IvControls::new(5.0, 1e-10, 100, 1e-10, 1e-10).expect("iv controls");
+    let iv = opt
+        .implied_vol(&mkt_360, as_of, pv_360.amount(), &controls)
+        .expect("iv round trip");
+    assert!((iv - vol).abs() < 1e-8, "iv={iv} expected={vol}");
+}

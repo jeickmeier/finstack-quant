@@ -2,7 +2,7 @@
 
 use super::inputs::{
     DetailedEquityInputs, EquityOptionInputs, collect_detailed_inputs, collect_inputs,
-    early_exercise_market_params, escrowed_spot_drho, future_discrete_dividends, future_dividends,
+    early_exercise_market_params, future_discrete_dividends, future_dividends,
     resolve_lifecycle_value,
 };
 use crate::equity_option::types::EquityOption;
@@ -187,23 +187,16 @@ pub(crate) fn compute_greeks(
             (Some(exercise), SettlementType::Physical)
                 if exercise.exercised && as_of <= exercise.settlement_date =>
             {
-                let has_discrete_dividend = inst.discrete_dividends.iter().any(|event| {
-                    event.get_ex_date() > as_of && event.get_ex_date() <= exercise.settlement_date
-                });
-                let carry = if has_discrete_dividend {
-                    1.0
-                } else {
-                    let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
-                        curves,
-                        inst.div_yield_id.as_ref(),
-                    )?;
-                    let t = inst.day_count.year_fraction(
-                        as_of,
-                        exercise.settlement_date,
-                        DayCountContext::default(),
-                    )?;
-                    (-q * t).exp()
-                };
+                let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
+                    curves,
+                    inst.div_yield_id.as_ref(),
+                )?;
+                let t = inst.day_count.year_fraction(
+                    as_of,
+                    exercise.settlement_date,
+                    DayCountContext::default(),
+                )?;
+                let carry = (-q * t).exp();
                 let direction = match inst.option_type {
                     OptionType::Call => 1.0,
                     OptionType::Put => -1.0,
@@ -241,38 +234,30 @@ pub(crate) fn compute_greeks(
                         };
                         let strike_pv = inst.strike * df;
                         let mut rate_exposure = t * strike_pv;
-                        let mut time_exposure = -r * strike_pv;
-                        let dividends: Vec<_> = inst
-                            .discrete_dividends
-                            .iter()
-                            .filter(|event| {
-                                event.get_ex_date() > as_of
-                                    && event.get_ex_date() <= exercise.settlement_date
-                            })
-                            .collect();
-                        if dividends.is_empty() {
-                            let spot = finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-                                curves.get_price(&inst.spot_id)?,
-                                inst.currency,
+                        let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
+                            curves,
+                            inst.div_yield_id.as_ref(),
+                        )?;
+                        let spot = finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+                            curves.get_price(&inst.spot_id)?,
+                            inst.currency,
+                        )?;
+                        let mut time_exposure = -r * strike_pv + q * spot * (-q * t).exp();
+                        for event in inst.discrete_dividends.iter().filter(|event| {
+                            event.get_ex_date() > as_of
+                                && event.get_ex_date() <= exercise.settlement_date
+                        }) {
+                            let pay_date = event.get_pay_date();
+                            let dt = inst.day_count.year_fraction(
+                                as_of,
+                                pay_date,
+                                DayCountContext::default(),
                             )?;
-                            let prepaid =
-                                lifecycle_value.amount() / (inst.quantity * direction) + strike_pv;
-                            let q = -(prepaid / spot).ln() / t;
-                            time_exposure += q * prepaid;
-                        } else {
-                            for event in dividends {
-                                let pay_date = event.get_pay_date();
-                                let dt = inst.day_count.year_fraction(
-                                    as_of,
-                                    pay_date,
-                                    DayCountContext::default(),
-                                )?;
-                                if dt.is_finite() && dt > 0.0 {
-                                    let dividend_df = disc.df_between_dates(as_of, pay_date)?;
-                                    let pv = event.get_amount().amount() * dividend_df;
-                                    rate_exposure += dt * pv;
-                                    time_exposure += dividend_df.ln() / dt * pv;
-                                }
+                            if dt.is_finite() && dt > 0.0 {
+                                let dividend_df = disc.df_between_dates(as_of, pay_date)?;
+                                let pv = event.get_amount().amount() * dividend_df;
+                                rate_exposure += dt * pv;
+                                time_exposure += dividend_df.ln() / dt * pv;
                             }
                         }
                         rho = direction * inst.quantity * rate_exposure * 1e-4;
@@ -297,12 +282,15 @@ pub(crate) fn compute_greeks(
             finstack_quant_models::capture::without_capture(|| {
                 let state = TreeValuation::new(inst, curves, as_of)?;
                 let bumps = &inst.metric_pricing_overrides.bump_config;
-                let spot_bump = bumps.spot_bump_decimal.unwrap_or(1e-4);
-                let vol_bump = bumps.vol_bump_decimal.unwrap_or(1e-4);
-                let rate_bump = bumps.rate_bump_bp.unwrap_or(1.0) * 1e-4;
+                let spot_bump = bumps.spot_bump_decimal.unwrap_or(0.01);
+                let gamma_bump = bumps
+                    .spot_bump_decimal
+                    .unwrap_or_else(|| state.default_gamma_spot_bump());
+                let vol_bump = bumps.vol_bump_decimal.unwrap_or(0.01);
+                let rate_bump = bumps.rate_bump_bp.unwrap_or(100.0) * 1e-4;
                 Ok(EquityOptionGreeks {
                     delta: state.delta(spot_bump)? * inst.quantity,
-                    gamma: state.gamma(spot_bump)? * inst.quantity,
+                    gamma: state.gamma(gamma_bump)? * inst.quantity,
                     vega: state.vega(inst, as_of, vol_bump)? * inst.quantity,
                     theta: state.theta(inst, as_of)? * inst.quantity,
                     rho: state.rho(rate_bump)? * inst.quantity,
@@ -337,23 +325,34 @@ pub(crate) fn compute_european_greeks_from_inputs(
         )
     })?;
 
-    let (rho, theta) = if inst.discrete_dividends.is_empty() {
-        (greeks_unit.get_rho_r(), greeks_unit.get_theta())
-    } else {
-        let owned_curve;
-        let curve = match disc_curve {
+    let needs_curve = !inst.discrete_dividends.is_empty() || inputs.payment_date != inst.expiry;
+    let owned_curve;
+    let curve_opt = if needs_curve {
+        Some(match disc_curve {
             Some(c) => c,
             None => {
                 owned_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
                 owned_curve.as_ref()
             }
-        };
+        })
+    } else {
+        None
+    };
+
+    let (rho, theta) = if inst.discrete_dividends.is_empty() {
+        (greeks_unit.get_rho_r(), greeks_unit.get_theta())
+    } else {
+        let curve = curve_opt.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "missing discount curve for discrete-dividend Greeks".into(),
+            )
+        })?;
         let future_divs = future_dividends(inst, curve, as_of)?;
         if future_divs.is_empty() {
             (greeks_unit.get_rho_r(), greeks_unit.get_theta())
         } else {
-            let ds_star_dr = escrowed_spot_drho(0.0, &future_divs);
-            let rho = greeks_unit.get_rho_r() + greeks_unit.get_delta() * ds_star_dr;
+            let curve_dc = curve.day_count();
+            let mut ds_star_dr = 0.0;
             let mut dividend_carry = 0.0;
             for event in future_discrete_dividends(inst, as_of) {
                 let ex_date = event.get_ex_date();
@@ -364,6 +363,12 @@ pub(crate) fn compute_european_greeks_from_inputs(
                         .year_fraction(as_of, ex_date, DayCountContext::default())?;
                 if t_div > 0.0 {
                     let df = curve.df_between_dates(as_of, pay_date)?;
+                    let pv = amount * df;
+                    let t_pay_curve =
+                        curve_dc.year_fraction(as_of, pay_date, DayCountContext::default())?;
+                    if t_pay_curve > 0.0 {
+                        ds_star_dr += t_pay_curve * pv;
+                    }
                     let t_pay = inst.day_count.year_fraction(
                         as_of,
                         pay_date,
@@ -371,10 +376,11 @@ pub(crate) fn compute_european_greeks_from_inputs(
                     )?;
                     if t_pay > 0.0 {
                         let zero_yield = -df.ln() / t_pay;
-                        dividend_carry += zero_yield * amount * df;
+                        dividend_carry += zero_yield * pv;
                     }
                 }
             }
+            let rho = greeks_unit.get_rho_r() + greeks_unit.get_delta() * ds_star_dr;
             let theta = greeks_unit.get_theta() - greeks_unit.get_delta() * dividend_carry;
             (rho, theta)
         }
@@ -382,6 +388,31 @@ pub(crate) fn compute_european_greeks_from_inputs(
 
     let scale = inst.quantity;
     let payment_scale = inputs.payment_scale();
+    // Product rule for payment_scale = D(V, P) / D(V, E) under a parallel curve shift:
+    // d(payment_scale)/dr = -(T_pay - T_exp) * payment_scale.
+    let rho = if inputs.payment_date != inst.expiry {
+        let curve = curve_opt.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "missing discount curve for payment-date rho adjustment".into(),
+            )
+        })?;
+        let curve_dc = curve.day_count();
+        let t_pay_curve =
+            curve_dc.year_fraction(as_of, inputs.payment_date, DayCountContext::default())?;
+        let t_exp_curve = curve_dc.year_fraction(as_of, inst.expiry, DayCountContext::default())?;
+        let unit_expiry = bs_price(&OptionMarketParams {
+            spot,
+            strike: inst.strike,
+            rate: r,
+            dividend_yield: q,
+            volatility: sigma,
+            time_to_expiry: t,
+            option_type: inst.option_type,
+        })?;
+        rho - unit_expiry * (t_pay_curve - t_exp_curve)
+    } else {
+        rho
+    };
     Ok(EquityOptionGreeks {
         delta: greeks_unit.get_delta() * payment_scale * scale,
         gamma: greeks_unit.get_gamma() * payment_scale * scale,
@@ -409,6 +440,7 @@ struct EuropeanFdInputs {
     t_vol: f64,
     source_sigma: f64,
     scale: f64,
+    payment_scale: f64,
     min_vol: f64,
     unit_base_pv: Option<f64>,
 }
@@ -431,6 +463,7 @@ fn eval_european_fd_second_order(
         t_vol,
         source_sigma,
         scale,
+        payment_scale,
         min_vol,
         unit_base_pv,
     } = inputs;
@@ -485,7 +518,7 @@ fn eval_european_fd_second_order(
                     })?,
                     "equity option unit price",
                 )?;
-                Ok(unit * inst.quantity)
+                Ok(unit * payment_scale * inst.quantity)
             };
             let v_pp = price_at(spot_up, sigma_up)?;
             let v_pm = price_at(spot_up, sigma_down)?;
@@ -514,7 +547,7 @@ fn eval_european_fd_second_order(
                     })?,
                     "equity option unit price",
                 )?;
-                Ok(unit * inst.quantity)
+                Ok(unit * payment_scale * inst.quantity)
             };
             let base_pv = match unit_base_pv {
                 Some(unit) => unit * inst.quantity,
@@ -603,6 +636,7 @@ pub(crate) fn compute_european_fd_second_order_ctx(
             t_vol: seed.inputs.t_vol,
             source_sigma: seed.source_sigma,
             scale: seed.inputs.quote_to_model_scale,
+            payment_scale: seed.inputs.payment_scale(),
             min_vol,
             unit_base_pv: Some(seed.unit_price),
         })
@@ -693,6 +727,7 @@ pub(crate) fn compute_european_fd_second_order(
             t_vol: detailed.inputs.t_vol,
             source_sigma: detailed.source_sigma,
             scale: detailed.inputs.quote_to_model_scale,
+            payment_scale: detailed.inputs.payment_scale(),
             min_vol,
             unit_base_pv: None,
         },
@@ -873,20 +908,22 @@ impl TreeValuation {
         let bumps = &inst.metric_pricing_overrides.bump_config;
         match kind {
             OptionGreekKind::Delta => {
-                let frac = bumps.spot_bump_decimal.unwrap_or(1e-4);
+                let frac = bumps.spot_bump_decimal.unwrap_or(0.01);
                 result.delta = Some(self.delta(frac)? * inst.quantity);
             }
             OptionGreekKind::Gamma => {
-                let frac = bumps.spot_bump_decimal.unwrap_or(1e-4);
+                let frac = bumps
+                    .spot_bump_decimal
+                    .unwrap_or_else(|| self.default_gamma_spot_bump());
                 result.gamma = Some(self.gamma(frac)? * inst.quantity);
             }
             OptionGreekKind::Vega => {
-                let dv = bumps.vol_bump_decimal.unwrap_or(1e-4);
+                let dv = bumps.vol_bump_decimal.unwrap_or(0.01);
                 result.vega = Some(self.vega(inst, as_of, dv)? * inst.quantity);
             }
             OptionGreekKind::Theta => result.theta = Some(self.theta(inst, as_of)? * inst.quantity),
             OptionGreekKind::Rho => {
-                let dr = bumps.rate_bump_bp.unwrap_or(1.0) * 1e-4;
+                let dr = bumps.rate_bump_bp.unwrap_or(100.0) * 1e-4;
                 result.rho_bp = Some(self.rho(dr)? * inst.quantity);
             }
             _ => {
@@ -897,6 +934,11 @@ impl TreeValuation {
             }
         }
         Ok(result)
+    }
+
+    fn default_gamma_spot_bump(&self) -> f64 {
+        let vol_t = self.params.volatility * self.params.time_to_expiry.sqrt();
+        (0.1 * vol_t).clamp(0.02, 0.05)
     }
 
     fn spot_pair(&self, h: f64) -> Result<(f64, f64)> {

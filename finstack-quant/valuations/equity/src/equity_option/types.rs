@@ -531,15 +531,15 @@ impl EquityOption {
             ));
         }
         let inputs = super::pricing::collect_base_inputs_for_iv(self, market, as_of)?;
-        let df_expiry = (-inputs.r * inputs.t_vol).exp();
-        if !inputs.payment_df.is_finite() || inputs.payment_df <= 0.0 || df_expiry <= 0.0 {
+        let payment_scale = inputs.payment_scale();
+        if !payment_scale.is_finite() || payment_scale <= 0.0 {
             return Err(Error::Validation(
-                "equity implied vol requires positive finite expiry and payment discount factors"
+                "equity implied vol requires positive finite payment_scale (D(V,P) / D(V,E))"
                     .into(),
             ));
         }
-        // Convert observed payment-date premium back to fixing-date Black-Scholes premium.
-        let target_fixing = target_unit * (df_expiry / inputs.payment_df);
+        // Convert observed payment-date premium back to expiry-date Black-Scholes premium.
+        let target_fixing = target_unit / payment_scale;
         let model = OptionModel::BlackScholes {
             spot: inputs.spot,
             strike: self.strike,

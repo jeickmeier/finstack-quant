@@ -189,9 +189,113 @@ impl<'a> EquityWaterfallEngine<'a> {
                 unreturned
             }
             WaterfallStyle::American => {
-                // American style tracks per-deal state independently; preserve
-                // frozen rows and rerun only deals with future events.
-                return self.run(events);
+                #[derive(Default)]
+                struct DealState {
+                    lp_unreturned: f64,
+                    gp_carry_cum: f64,
+                    lp_distributed_acc: finstack_quant_core::math::summation::NeumaierAccumulator,
+                    rows: Vec<AllocationRow>,
+                }
+
+                let mut events_by_deal: IndexMap<String, Vec<FundEvent>> = IndexMap::new();
+                for event in &sorted_events {
+                    let deal_id = event
+                        .deal_id
+                        .as_deref()
+                        .filter(|id| !id.trim().is_empty())
+                        .ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(format!(
+                                "American waterfall requires a non-empty deal_id on every event; \
+                                 missing on {:?} event dated {}",
+                                event.kind, event.date
+                            ))
+                        })?;
+                    events_by_deal
+                        .entry(deal_id.to_owned())
+                        .or_default()
+                        .push(event.clone());
+                }
+
+                let mut states: IndexMap<String, DealState> = IndexMap::new();
+                for deal_id in events_by_deal.keys() {
+                    states.entry(deal_id.clone()).or_default();
+                }
+                for event in sorted_events
+                    .iter()
+                    .filter(|e| e.kind == FundEventKind::Contribution && e.date <= freeze_through)
+                {
+                    let deal_id = event.deal_id.as_deref().ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "American waterfall event lost its validated deal_id".to_string(),
+                        )
+                    })?;
+                    states.entry(deal_id.to_owned()).or_default().lp_unreturned +=
+                        event.amount.amount();
+                }
+                for row in &ledger_rows {
+                    let deal_id = row
+                        .deal_id
+                        .as_deref()
+                        .filter(|id| !id.trim().is_empty())
+                        .ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(format!(
+                                "American waterfall frozen row dated {} is missing deal_id",
+                                row.date
+                            ))
+                        })?;
+                    let state = states.entry(deal_id.to_owned()).or_default();
+                    if row.tranche.as_ref() == "Return of Capital" {
+                        state.lp_unreturned -= row.to_lp.amount();
+                    }
+                    state.gp_carry_cum = row.gp_carry_cum.amount();
+                    state.lp_distributed_acc.add(row.to_lp.amount())?;
+                    state.rows.push(row.clone());
+                }
+                for state in states.values_mut() {
+                    state.lp_unreturned = state.lp_unreturned.max(0.0);
+                }
+
+                for event in sorted_events.iter().filter(|e| e.date > freeze_through) {
+                    let deal_id = event.deal_id.as_deref().ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "American waterfall event lost its validated deal_id".to_string(),
+                        )
+                    })?;
+                    let deal_events = events_by_deal.get(deal_id).ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "American waterfall has no event ledger for deal '{deal_id}'"
+                        ))
+                    })?;
+                    let state = states.entry(deal_id.to_owned()).or_default();
+
+                    if event.kind == FundEventKind::Contribution {
+                        state.lp_unreturned += event.amount.amount();
+                        continue;
+                    }
+
+                    let allocations = self.allocate_distribution(AllocationParams {
+                        total_amount: event.amount,
+                        initial_lp_unreturned: state.lp_unreturned,
+                        initial_gp_carry: state.gp_carry_cum,
+                        initial_escrow: escrow_balance,
+                        lp_distributed_cum_before: state.lp_distributed_acc.get_total()?,
+                        all_events: deal_events,
+                        prior_rows: &state.rows,
+                        allocation_date: event.date,
+                        event_id: event.event_id.as_deref().map(Arc::from),
+                        currency,
+                    })?;
+                    for mut allocation in allocations {
+                        allocation.deal_id = Some(Arc::from(deal_id));
+                        state.lp_unreturned = allocation.lp_unreturned.amount();
+                        state.gp_carry_cum = allocation.gp_carry_cum.amount();
+                        escrow_balance = allocation.escrow_balance.amount();
+                        state.lp_distributed_acc.add(allocation.to_lp.amount())?;
+                        state.rows.push(allocation.clone());
+                        ledger_rows.push(allocation);
+                    }
+                }
+                states.values().map(|state| state.lp_unreturned).sum()
             }
         };
         if let Some(clawback) = &self.spec.clawback
