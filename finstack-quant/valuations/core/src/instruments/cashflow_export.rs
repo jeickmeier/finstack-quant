@@ -1831,17 +1831,241 @@ mod tests {
             "reconciles_with_base_value": false,
         }));
         assert!(non_recon.is_err());
+
+        let money = |amt: &str, ccy: &str| serde_json::json!({"amount": amt, "currency": ccy});
+        let valid_recon = serde_json::json!({
+            "reference": money("9", "USD"),
+            "total": money("9", "USD"),
+            "signed_residual": money("0", "USD"),
+            "applied_bound": money("0.000009", "USD"),
+        });
+        let build_with = |unadj: serde_json::Value, adj: serde_json::Value| {
+            serde_json::from_value::<InstrumentCashflowEnvelope>(serde_json::json!({
+                "instrument_id": "X",
+                "currency": "USD",
+                "model": "discounting",
+                "as_of": "2025-01-15",
+                "discount_curve_id": "USD-OIS",
+                "flows": [valid_flow],
+                "total_pv": 9.0,
+                "unadjusted_reconciliation": unadj,
+                "adjusted_reconciliation": adj,
+                "reconciles_with_base_value": true,
+            }))
+        };
+        assert!(build_with(valid_recon.clone(), valid_recon.clone()).is_ok());
+
+        // signed_residual != total - reference
+        assert!(
+            build_with(
+                serde_json::json!({
+                    "reference": money("9", "USD"),
+                    "total": money("10", "USD"),
+                    "signed_residual": money("0", "USD"),
+                    "applied_bound": money("2", "USD"),
+                }),
+                valid_recon.clone(),
+            )
+            .is_err()
+        );
+        // |signed_residual| > applied_bound
+        assert!(
+            build_with(
+                serde_json::json!({
+                    "reference": money("9", "USD"),
+                    "total": money("10", "USD"),
+                    "signed_residual": money("1", "USD"),
+                    "applied_bound": money("0.5", "USD"),
+                }),
+                valid_recon.clone(),
+            )
+            .is_err()
+        );
+        // currency mismatch
+        assert!(
+            build_with(
+                serde_json::json!({
+                    "reference": money("9", "EUR"),
+                    "total": money("9", "EUR"),
+                    "signed_residual": money("0", "EUR"),
+                    "applied_bound": money("0.000009", "EUR"),
+                }),
+                valid_recon.clone(),
+            )
+            .is_err()
+        );
+        // negative applied_bound
+        assert!(
+            build_with(
+                serde_json::json!({
+                    "reference": money("9", "USD"),
+                    "total": money("9", "USD"),
+                    "signed_residual": money("0", "USD"),
+                    "applied_bound": money("-0.01", "USD"),
+                }),
+                valid_recon.clone(),
+            )
+            .is_err()
+        );
+        // adjusted_reconciliation.total != total_pv
+        assert!(
+            build_with(
+                valid_recon,
+                serde_json::json!({
+                    "reference": money("10", "USD"),
+                    "total": money("10", "USD"),
+                    "signed_residual": money("0", "USD"),
+                    "applied_bound": money("0.00001", "USD"),
+                }),
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn shock_minus_one_still_rejects_unadjusted_decomposition_error() {
-        use super::{CashflowReconciliation, reconciliation_bound};
+        use super::envelope_for_priced;
+        use crate::instruments::pricing_overrides::ScenarioPricingOverrides;
+        use crate::instruments::{Instrument, MarketDependencies};
+        use crate::pricer::{InstrumentType, ModelKey};
+        use crate::results::{ValuationProvenance, ValuationResult};
+        use finstack_quant_cashflows::CashflowScheduleSource;
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+        };
+        use finstack_quant_core::cashflow::CFKind;
+        use finstack_quant_core::dates::{Date, DayCount};
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_core::math::interp::InterpStyle;
         use finstack_quant_core::money::Money;
+        use finstack_quant_core::types::{Attributes, CurveId};
+        use time::macros::date;
 
-        let unshocked_base = Money::from((100_i64, Currency::USD));
-        let broken_unadjusted = Money::from((50_i64, Currency::USD));
-        let bound = reconciliation_bound(unshocked_base).expect("bound");
-        assert!(CashflowReconciliation::checked(unshocked_base, broken_unadjusted, bound).is_err());
+        #[derive(Clone)]
+        struct ShockedBond {
+            attrs: Attributes,
+            scenario: ScenarioPricingOverrides,
+            pay_date: Date,
+        }
+        impl CashflowScheduleSource for ShockedBond {
+            fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
+                Ok(Some(Money::from((100_i64, Currency::USD))))
+            }
+            fn raw_cashflow_schedule(
+                &self,
+                _market: &MarketContext,
+                _as_of: Date,
+            ) -> finstack_quant_core::Result<CashFlowSchedule> {
+                finstack_quant_cashflows::schedule_from_dated_flows(
+                    vec![(self.pay_date, Money::from((100_i64, Currency::USD)))],
+                    CFKind::Fixed,
+                    None,
+                    CashFlowMeta::new(CashflowRepresentation::Contractual),
+                )
+            }
+        }
+        impl Instrument for ShockedBond {
+            fn id(&self) -> &str {
+                "SHOCKED-MINUS-ONE"
+            }
+            fn key(&self) -> InstrumentType {
+                InstrumentType::Bond
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+            fn attributes(&self) -> &Attributes {
+                &self.attrs
+            }
+            fn attributes_mut(&mut self) -> &mut Attributes {
+                &mut self.attrs
+            }
+            fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
+                Ok(MarketDependencies::new())
+            }
+            fn base_value(
+                &self,
+                _market: &MarketContext,
+                _as_of: Date,
+            ) -> finstack_quant_core::Result<Money> {
+                Ok(Money::from((90_i64, Currency::USD)))
+            }
+            fn clone_box(&self) -> Box<dyn Instrument> {
+                Box::new(self.clone())
+            }
+            fn includes_valuation_date_cashflows(&self) -> bool {
+                false
+            }
+            fn cashflow_discount_curve(&self) -> Option<&CurveId> {
+                static ID: std::sync::OnceLock<CurveId> = std::sync::OnceLock::new();
+                Some(ID.get_or_init(|| CurveId::new("USD-OIS")))
+            }
+            fn get_scenario_pricing_overrides(&self) -> Option<&ScenarioPricingOverrides> {
+                Some(&self.scenario)
+            }
+        }
+
+        let as_of = date!(2025 - 01 - 15);
+        let pay_date = date!(2026 - 01 - 15);
+        let curve = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (1.0, 0.9)])
+            .interp(InterpStyle::Linear)
+            .day_count(DayCount::Act365F)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("discount curve");
+        let market = MarketContext::new().insert(curve).expect("insert curve");
+        let inst = ShockedBond {
+            attrs: Attributes::default(),
+            scenario: ScenarioPricingOverrides::default().with_scenario_price_shock_decimal(-1.0),
+            pay_date,
+        };
+        let make_priced = |unshocked: Money| {
+            let mut priced = ValuationResult::stamped(inst.id(), as_of, Money::zero(Currency::USD));
+            priced.provenance = Some(ValuationProvenance {
+                model: ModelKey::Discounting,
+                requested_as_of: as_of,
+                market_dependencies: MarketDependencies::new(),
+                scenario_price_shock_decimal: Some(-1.0),
+                unshocked_value: Some(unshocked),
+                sensitivity_bumps: None,
+            });
+            priced
+        };
+
+        // Reconciling unshocked base PV (90 USD) succeeds and emits zero adjusted PV.
+        let ok = envelope_for_priced(
+            &inst,
+            &market,
+            ModelKey::Discounting,
+            &make_priced(Money::from((90_i64, Currency::USD))),
+        )
+        .expect("reconciling -1.0 shock export succeeds");
+        assert_eq!(ok.total_pv, 0.0);
+        assert_eq!(
+            ok.unadjusted_reconciliation.as_ref().expect("unadj").total,
+            Money::from((90_i64, Currency::USD))
+        );
+        assert_eq!(
+            ok.adjusted_reconciliation.as_ref().expect("adj").total,
+            Money::zero(Currency::USD)
+        );
+
+        // Mismatched unshocked base PV (100 USD vs 90 USD flows) must fail even
+        // though both scale to 0 USD under s == -1.0.
+        let err = envelope_for_priced(
+            &inst,
+            &market,
+            ModelKey::Discounting,
+            &make_priced(Money::from((100_i64, Currency::USD))),
+        )
+        .expect_err("s == -1.0 must still reject unadjusted decomposition mismatch");
+        assert!(err.to_string().contains("reconciliation failed"));
     }
 
     #[test]

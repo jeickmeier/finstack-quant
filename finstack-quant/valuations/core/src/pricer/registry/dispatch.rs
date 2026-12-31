@@ -135,6 +135,28 @@ pub trait Pricer: Send + Sync {
     ) -> std::result::Result<f64, PricingError> {
         Ok(self.price_dyn(instrument, market, as_of)?.value.amount())
     }
+
+    /// Price an instrument as an unrounded scalar together with its native currency.
+    ///
+    /// Returns both values in one pricing call. The default delegates to
+    /// [`Self::price_dyn`]; pricers with an unrounded raw kernel override this
+    /// so callers such as composite leg aggregation neither double-price nor
+    /// round through `Money`.
+    ///
+    /// # Arguments
+    ///
+    /// * `instrument` - Validated instrument matching the registered model.
+    /// * `market` - Immutable market snapshot for this valuation.
+    /// * `as_of` - Effective valuation date after lifecycle date resolution.
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let value = self.price_dyn(instrument, market, as_of)?.value;
+        Ok((value.amount(), value.currency()))
+    }
 }
 
 /// Registry mapping (instrument type, model) pairs to pricer implementations.
@@ -1192,6 +1214,37 @@ impl PricerRegistry {
         lifecycle
             .apply_raw_value(base_value)
             .map_err(|error| PricingError::from_core(error, err_ctx()))
+    }
+
+    /// Price an instrument as an unrounded scalar together with its native currency
+    /// in a single registry-dispatched call.
+    ///
+    /// # Arguments
+    ///
+    /// * `instrument` - Instrument to validate and price.
+    /// * `model` - Selected registered model key.
+    /// * `market` - Immutable market snapshot.
+    /// * `as_of` - Requested valuation date before lifecycle resolution.
+    #[doc(hidden)]
+    pub fn price_raw_with_currency(
+        &self,
+        instrument: &dyn Instrument,
+        model: ModelKey,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let lifecycle = Self::validate_instrument(instrument, model)?;
+        let pricer = self.pricer(PricerKey::new(instrument.key(), model))?;
+        let effective_as_of = lifecycle.effective_as_of(market, as_of);
+        let err_ctx = || PricingErrorContext::from_instrument(instrument).model(model);
+        let (base_value, currency) = without_capture(|| {
+            pricer.price_raw_with_currency_dyn(instrument, market, effective_as_of)
+        })
+        .map_err(|error| error.with_fallback_context(err_ctx()))?;
+        let adjusted = lifecycle
+            .apply_raw_value(base_value)
+            .map_err(|error| PricingError::from_core(error, err_ctx()))?;
+        Ok((adjusted, currency))
     }
 }
 

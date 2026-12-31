@@ -584,6 +584,7 @@ impl MetricContext {
         let orig_cashflows = self.cashflows.take();
         let orig_tagged_cashflows = self.tagged_cashflows.take();
         let orig_internal_schedule = self.internal_schedule.take();
+        let orig_extensions = std::mem::take(&mut self.extensions);
         let orig_discount_curve_id = self.discount_curve_id.take();
         let orig_day_count = self.day_count.take();
         let orig_notional = self.notional.take();
@@ -592,7 +593,6 @@ impl MetricContext {
         let orig_prefetched_cs01 = self.prefetched_cs01.take();
 
         self.inputs.instrument = instrument;
-        self.extensions.clear();
         let result = f(self);
 
         self.inputs.instrument = orig_instrument;
@@ -601,7 +601,7 @@ impl MetricContext {
         self.cashflows = orig_cashflows;
         self.tagged_cashflows = orig_tagged_cashflows;
         self.internal_schedule = orig_internal_schedule;
-        self.extensions.clear();
+        self.extensions = orig_extensions;
         self.discount_curve_id = orig_discount_curve_id;
         self.day_count = orig_day_count;
         self.notional = orig_notional;

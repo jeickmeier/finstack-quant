@@ -1344,30 +1344,10 @@ impl CompositeInstrument {
         let registry = self.family().pricers();
         let mut total = NeumaierAccumulator::new();
         for (leg, resolved) in self.spec.legs.iter().zip(&self.state.resolved_legs) {
-            let (amount, currency) = match leg.instrument.as_ref() {
-                InstrumentJson::Composite(nested) => (
-                    nested.base_value_raw_impl(market, as_of).and_then(|raw| {
-                        crate::instruments::lifecycle::apply_scenario_raw_value(
-                            nested.as_ref(),
-                            raw,
-                        )
-                    })?,
-                    nested.spec.reporting_currency,
-                ),
-                other => {
-                    // Route every child through the registry so custom models and
-                    // scenario checks match `composite_valuation`.
-                    let instrument = other.as_dyn_instrument();
-                    let effective = instrument.resolve_pricing_as_of(market, as_of);
-                    let currency = instrument
-                        .base_value_raw_with_currency(market, effective)?
-                        .1;
-                    let raw = registry
-                        .price_raw(instrument, instrument.default_model(), market, as_of)
-                        .map_err(|e| Error::Validation(e.to_string()))?;
-                    (raw, currency)
-                }
-            };
+            let instrument = leg.instrument.as_dyn_instrument();
+            let (amount, currency) = registry
+                .price_raw_with_currency(instrument, instrument.default_model(), market, as_of)
+                .map_err(Error::from)?;
             let converted = convert_amount(
                 market,
                 amount,

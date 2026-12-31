@@ -599,6 +599,28 @@ mod tests {
     }
 
     #[test]
+    fn with_instrument_preserves_original_extensions_and_computed() {
+        let mut context = MetricContext::new(
+            Arc::new(Probe::default()),
+            Arc::new(MarketContext::new()),
+            date!(2026 - 01 - 01),
+            Money::new(100.0, Currency::USD).expect("money"),
+            MetricContext::default_config(),
+        );
+        context.set_ext(NativeSeed);
+        context.computed.insert(MetricId::Dv01, 42.0);
+        context
+            .with_instrument(Arc::new(Probe::default()), |ctx| {
+                assert!(ctx.ext::<NativeSeed>().is_none());
+                assert_eq!(ctx.computed.get(&MetricId::Dv01), Some(&42.0));
+                Ok(())
+            })
+            .expect("scoped view");
+        assert!(context.ext::<NativeSeed>().is_some());
+        assert_eq!(context.computed.get(&MetricId::Dv01), Some(&42.0));
+    }
+
+    #[test]
     fn metric_registry_rejects_missing_required_dependency_and_skips_optional() {
         struct DependentCalc {
             deps: Vec<MetricId>,
