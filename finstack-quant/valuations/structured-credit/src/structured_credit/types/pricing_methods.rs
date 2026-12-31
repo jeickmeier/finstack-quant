@@ -370,7 +370,8 @@ impl StructuredCredit {
     }
 
     /// Explicit scalar for the revolver's spread process, independent of the
-    /// copula coefficient. A missing scalar fails only when that process runs.
+    /// copula coefficient. Rejects `Sectored` and `Matrix` structures via
+    /// [`CorrelationStructure::asset_correlation`].
     pub(crate) fn revolver_asset_correlation(&self) -> Result<Option<f64>> {
         self.credit_model
             .correlation_structure

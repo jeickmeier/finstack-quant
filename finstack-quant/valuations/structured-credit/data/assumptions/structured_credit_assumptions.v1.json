@@ -1,23 +1,11 @@
 {
   "schema": "finstack_quant.structured_credit_assumptions/1",
-  "market_conditions": {
-    "refi_rate": 0.04
-  },
-  "credit_model_defaults": {
-    "prepayment_cpr": 0.2,
-    "default_cdr": 0.02,
-    "recovery_rate": 0.6,
-    "recovery_lag_months": 12
-  },
   "cmo_collateral_defaults": {
     "wac": 0.045,
     "wam_months": 360,
     "servicing_fee_bp": 25.0,
     "guarantee_fee_bp": 25.0,
     "speed_multiplier": 1.0
-  },
-  "simulation": {
-    "pool_balance_cleanup_threshold": 100.0
   },
   "stochastic_calibrations": {
     "rmbs_profiles": [

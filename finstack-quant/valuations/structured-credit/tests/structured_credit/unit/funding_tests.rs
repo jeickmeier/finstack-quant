@@ -142,10 +142,12 @@ fn simulate(deal: &StructuredCredit, as_of: Date) -> FxHashMap<String, TrancheCa
 }
 
 fn context(market: &MarketContext) -> WaterfallContext<'_> {
+    let interest = usd(606_666.666_666_666_6);
+    let principal = usd(5_000_000.0);
     WaterfallContext {
-        available_cash: usd(5_606_666.666_666_667),
-        interest_collections: usd(606_666.666_666_666_6),
-        principal_collections: usd(5_000_000.0),
+        available_cash: interest.checked_add(principal).expect("valid sum"),
+        interest_collections: interest,
+        principal_collections: principal,
         payment_date: d(2024, 4, 1),
         accrual_end: d(2024, 4, 1),
         period_start: d(2024, 1, 1),
@@ -153,6 +155,7 @@ fn context(market: &MarketContext) -> WaterfallContext<'_> {
         pool_balance: usd(100_000_000.0),
         market,
         tranche_balances: None,
+        opening_tranche_balances: None,
         asset_balances: None,
         live_collateral: None,
         special_serviced: None,

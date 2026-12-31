@@ -377,20 +377,14 @@ pub struct StructuredCredit {
 
     /// How collateral losses reach the note balances.
     ///
-    /// `None` (the default) selects the market convention for the deal type
-    /// via [`LossAllocationPolicy::default_for`]: realized-loss write-downs
-    /// for RMBS and CMBS, par-preserving balances for CLO/CBO/ABS/cards. Set
-    /// explicitly to override; see [`Self::effective_loss_allocation`].
+    /// Required for pricing (Record 14 removed implicit family defaults).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loss_allocation: Option<LossAllocationPolicy>,
 
     /// When a collateral loss is booked: at default or when the defaulted
     /// loan liquidates after the recovery lag.
     ///
-    /// `None` (the default) selects the market convention for the deal type
-    /// via [`LossRecognition::default_for`]: at liquidation for RMBS and
-    /// CMBS, at default for CLO/CBO/ABS/cards. Set explicitly to override;
-    /// see [`Self::effective_loss_recognition`].
+    /// Required for pricing (Record 14 removed implicit family defaults).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loss_recognition: Option<LossRecognition>,
 

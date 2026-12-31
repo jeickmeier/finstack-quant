@@ -184,9 +184,9 @@ pub(crate) fn collateral_asset_rate_for_period(
         return Ok(coupon.fallback_all_in_rate);
     }
 
-    // Shift the PROJECTED forward, so a floating asset's coupon follows
-    // the simulated rate path. Floored at zero — a deeply negative shift must
-    // not manufacture a negative all-in coupon.
+    // Shift the PROJECTED forward so a floating asset's coupon follows the
+    // simulated rate path. Floored at zero — a deeply negative shift must not
+    // manufacture a negative all-in coupon.
     let index = project_term_index(fwd, fixing_date, accrual_start, coupon.day_count)?;
     Ok((floored(index + rate_shift) + spread).max(0.0))
 }

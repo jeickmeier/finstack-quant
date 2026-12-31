@@ -45,7 +45,14 @@ fn window(amortizing: &[&str], assumptions: Option<ReinvestmentAssumptions>) -> 
         is_active: true,
         criteria: ReinvestmentCriteria::default(),
         amortizing_tranches: amortizing.iter().map(|id| (*id).to_string()).collect(),
-        assumptions,
+        assumptions: assumptions.or(Some(ReinvestmentAssumptions {
+            spread_bp: 800.0,
+            price_pct: 100.0,
+            maturity_months: 96,
+            forward_curve_id: None,
+            reset_lag_days: None,
+            all_in_floor_bp: None,
+        })),
     }
 }
 

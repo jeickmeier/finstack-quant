@@ -379,6 +379,8 @@ fn abs_instrument() -> StructuredCredit {
 fn test_abs_deal_specific_calculators_return_expected_values() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut abs = abs_instrument();
+    abs.pool.original_balance =
+        Some(Money::new(100_000_000.0, Currency::USD).expect("valid money fixture"));
     abs.pool.cumulative_defaults =
         Money::new(5_000_000.0, Currency::USD).expect("valid money fixture");
 
@@ -426,15 +428,19 @@ fn test_abs_charge_off_and_credit_enhancement_handle_zero_balances() {
     )
     .expect("valid structured-credit dates");
 
-    let charge_off = AbsChargeOffCalculator
-        .calculate(&mut empty_metric_context(empty_abs.clone(), as_of))
-        .unwrap();
-    let credit_enhancement = AbsCreditEnhancementCalculator
-        .calculate(&mut empty_metric_context(empty_abs, as_of))
-        .unwrap();
+    let charge_off =
+        AbsChargeOffCalculator.calculate(&mut empty_metric_context(empty_abs.clone(), as_of));
+    let credit_enhancement =
+        AbsCreditEnhancementCalculator.calculate(&mut empty_metric_context(empty_abs, as_of));
 
-    assert_eq!(charge_off, 0.0);
-    assert_eq!(credit_enhancement, 0.0);
+    assert!(
+        charge_off.is_err(),
+        "abs_charge_off must be unavailable when original_balance is missing/zero"
+    );
+    assert!(
+        credit_enhancement.is_err(),
+        "abs_credit_enhancement must be unavailable when collateral is zero"
+    );
 }
 
 #[test]
@@ -539,7 +545,14 @@ fn card_trust(spec: CardPortfolioSpec, revolving_end: Date) -> StructuredCredit 
         is_active: true,
         criteria: ReinvestmentCriteria::default(),
         amortizing_tranches: Vec::new(),
-        assumptions: None,
+        assumptions: Some(crate::structured_credit::ReinvestmentAssumptions {
+            spread_bp: 0.0,
+            price_pct: 100.0,
+            maturity_months: 120,
+            forward_curve_id: None,
+            reset_lag_days: None,
+            all_in_floor_bp: None,
+        }),
     });
     let tranches = TrancheStructure::new(vec![
         Tranche::new(

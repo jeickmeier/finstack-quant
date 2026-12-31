@@ -292,23 +292,6 @@ pub enum LossAllocationPolicy {
     ParPreserving,
 }
 
-impl LossAllocationPolicy {
-    /// Market-standard policy for a deal type: `WriteDown` for RMBS and CMBS,
-    /// `ParPreserving` for every other family.
-    ///
-    /// # Arguments
-    ///
-    /// * `deal_type` - Deal family whose indenture convention selects the policy.
-    pub fn default_for(deal_type: DealType) -> Self {
-        match deal_type {
-            DealType::Rmbs | DealType::Cmbs => Self::WriteDown,
-            DealType::Clo | DealType::Cbo | DealType::Abs | DealType::Auto | DealType::Card => {
-                Self::ParPreserving
-            }
-        }
-    }
-}
-
 /// When a collateral loss is booked: at default (expected net loss, the
 /// INTEX/Moody's Analytics convention for corporate collateral) or when the
 /// defaulted loan liquidates and its recovery settles (mortgage servicing
@@ -328,23 +311,6 @@ pub enum LossRecognition {
     /// Book `defaulted par − recovery` when the claim settles after the
     /// recovery lag (or at the simulation's end for claims still pending).
     AtLiquidation,
-}
-
-impl LossRecognition {
-    /// Market-standard timing for a deal type: `AtLiquidation` for RMBS and
-    /// CMBS, `AtDefault` for every other family.
-    ///
-    /// # Arguments
-    ///
-    /// * `deal_type` - Deal family whose servicing convention selects the timing.
-    pub fn default_for(deal_type: DealType) -> Self {
-        match deal_type {
-            DealType::Rmbs | DealType::Cmbs => Self::AtLiquidation,
-            DealType::Clo | DealType::Cbo | DealType::Abs | DealType::Auto | DealType::Card => {
-                Self::AtDefault
-            }
-        }
-    }
 }
 
 #[cfg(test)]

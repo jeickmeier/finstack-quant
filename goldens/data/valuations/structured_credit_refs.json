@@ -1,0 +1,114 @@
+{
+  "source": "58-digit Python Decimal independent reference, from goldens/data/valuations/generate_structured_credit_refs.py.",
+  "cmo_pac_support_3m_deal": {
+    "description": "3-month explicit-collateral Agency CMO PAC/Support deal (100k pool @ 4.5% WAC / 4.0% net, 0% PSA, flat 4% Act/365F).",
+    "as_of": "2024-01-01",
+    "flat_rate": 0.04,
+    "pac_targets": [
+      {
+        "date": "2024-02-26",
+        "principal": 25000.0
+      },
+      {
+        "date": "2024-03-25",
+        "principal": 25000.0
+      },
+      {
+        "date": "2024-04-25",
+        "principal": 10000.0
+      }
+    ],
+    "pac_pv": 59796.60624604025,
+    "support_pv": 39894.36920935926,
+    "pac_flows": [
+      {
+        "date": "2024-02-26",
+        "interest": 175.0,
+        "principal": 25000.0,
+        "ending_balance": 35000.0
+      },
+      {
+        "date": "2024-03-25",
+        "interest": 102.08333333333333,
+        "principal": 25000.0,
+        "ending_balance": 10000.0
+      },
+      {
+        "date": "2024-04-25",
+        "interest": 29.166666666666668,
+        "principal": 10000.0,
+        "ending_balance": 0.0
+      }
+    ],
+    "support_flows": [
+      {
+        "date": "2024-02-26",
+        "interest": 133.33333333333334,
+        "principal": 8208.645248128252,
+        "ending_balance": 31791.35475187175
+      },
+      {
+        "date": "2024-03-25",
+        "interest": 105.97118250623916,
+        "principal": 8333.177667808734,
+        "ending_balance": 23458.177084063016
+      },
+      {
+        "date": "2024-04-25",
+        "interest": 78.19392361354339,
+        "principal": 23458.177084063016,
+        "ending_balance": 0.0
+      }
+    ]
+  },
+  "cmo_semiannual_zspread_act365f": {
+    "description": "3-flow cash stream on flat 4% continuous ACT/365F curve, semiannual Z-spread (Decision #17 Option A).",
+    "as_of": "2024-01-15",
+    "flows": [
+      {
+        "date": "2024-07-15",
+        "amount": 25.0,
+        "df": 0.9802523842946214
+      },
+      {
+        "date": "2025-01-15",
+        "amount": 25.0,
+        "df": 0.960684152928205
+      },
+      {
+        "date": "2025-07-15",
+        "amount": 1025.0,
+        "df": 0.9418161385341568
+      }
+    ],
+    "par_pv": 1013.8849554280814,
+    "spread_at_par_pv": 9.99882979770339e-58,
+    "target_95pct_pv": 963.1907076566773,
+    "spread_at_95pct_pv": 0.03610378271847272
+  },
+  "clo_writedown_opening_entitlement": {
+    "description": "Decision #15 Option A: post-writedown balance reduces B from 200k to 150k, while B coupon entitlement accrues on opening 200k over 91/360.",
+    "tau_act360_91d": 0.25277777777777777,
+    "coupon_a": 10111.111111111111,
+    "coupon_b_opening_balance": 4044.4444444444443,
+    "coupon_b_post_writedown_difference": 1011.1111111111111
+  },
+  "abs_cmbs_metrics": {
+    "description": "ABS charge-off uses fixed original_balance (40k / 1m = 4.0%, NOT 40k / 600k = 6.67%). CMBS DSCR = 150k / 60k = 2.5.",
+    "abs": {
+      "original_balance": 1000000.0,
+      "current_balance": 600000.0,
+      "cumulative_defaults": 40000.0,
+      "delinquent_balance": 30000.0,
+      "charge_off_pct": 4.0,
+      "delinquency_pct": 5.0
+    },
+    "cmbs": {
+      "loan_balance": 1000000.0,
+      "coupon": 0.06,
+      "noi": 150000.0,
+      "debt_service_per_year": 60000.0,
+      "dscr": 2.5
+    }
+  }
+}

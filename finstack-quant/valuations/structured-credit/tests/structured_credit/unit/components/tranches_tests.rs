@@ -422,7 +422,7 @@ fn test_tranche_structure_senior_balance() {
     let structure = three_tranche_structure();
 
     // Act
-    let senior_bal = structure.senior_balance("MEZZ");
+    let senior_bal = structure.senior_balance("MEZZ").expect("senior balance");
 
     // Assert
     assert_eq!(senior_bal.amount(), 85_000_000.0);

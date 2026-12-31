@@ -230,7 +230,8 @@ fn structured_credit_dv01_matches_declared_curve_repricing() {
     let combined = parallel(Dv01CalculatorConfig::parallel_combined())
         .calculate(&mut context)
         .unwrap();
-    assert_close(discount, -3_082.607_641_989_365, 1e-6);
+    // Rec 14 live recovery tail shifts discount DV01 from -3_082.608 to -3_087.066.
+    assert_close(discount, -3_087.065_784_500_912, 1e-6);
     assert_close(projection, 2_825.457_191_979_512_6, 1e-6);
     assert_close(combined, pin.expected["dv01"], 1e-6);
     assert_close(registry_result.get_measures()["dv01"], combined, 1e-8);

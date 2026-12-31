@@ -45,6 +45,10 @@ pub struct WaterfallContext<'a> {
     /// This ensures the waterfall uses up-to-date balances after principal payments
     /// and PIK accretion rather than stale original balances.
     pub tranche_balances: Option<&'a FxHashMap<String, Money>>,
+    /// Opening pre-writedown tranche balances for period coupon entitlement
+    /// (matching `metrics::pricing::accrued`). When `None`, coupon claims fall
+    /// back to `tranche_balances`.
+    pub opening_tranche_balances: Option<&'a FxHashMap<String, Money>>,
     /// Current per-asset balances, aligned by index with `pool.assets`.
     pub asset_balances: Option<&'a [f64]>,
     /// Live delinquency buckets and NPL flags for the borrowing-base
@@ -150,10 +154,9 @@ pub fn execute_waterfall(
     let mut interest_remaining = context.interest_collections;
     let mut principal_remaining = context.principal_collections;
     let classified_cash = interest_remaining.checked_add(principal_remaining)?;
-    if interest_remaining.amount() < 0.0
-        || principal_remaining.amount() < 0.0
-        || (classified_cash.amount() - context.available_cash.amount()).abs()
-            > (context.available_cash.amount().abs() * f64::EPSILON * 8.0).max(1e-8)
+    if interest_remaining.amount_decimal() < rust_decimal::Decimal::ZERO
+        || principal_remaining.amount_decimal() < rust_decimal::Decimal::ZERO
+        || classified_cash.amount_decimal() != context.available_cash.amount_decimal()
         || classified_cash.currency() != waterfall.currency
     {
         return Err(Error::Validation(format!(
@@ -187,6 +190,7 @@ pub fn execute_waterfall(
         valuation_date: context.valuation_date,
         market: context.market,
         tranche_balances: context.tranche_balances,
+        opening_tranche_balances: context.opening_tranche_balances,
         deferred_interest: context.deferred_interest,
         reserve_balance: context.reserve_balance,
         floating_rate_shift: context.floating_rate_shift,

@@ -249,9 +249,19 @@ impl StructuredCredit {
             // Hedge swaps default to empty
             hedge_swaps: Vec::new(),
             cleanup_call_decimal: None,
-            // Deal-type market convention; see `LossAllocationPolicy::default_for`.
-            loss_allocation: None,
-            loss_recognition: None,
+            // Explicit loss elections populated by the starter constructor.
+            loss_allocation: Some(match deal_type {
+                DealType::Rmbs | DealType::Cmbs => super::LossAllocationPolicy::WriteDown,
+                DealType::Clo | DealType::Cbo | DealType::Abs | DealType::Auto | DealType::Card => {
+                    super::LossAllocationPolicy::ParPreserving
+                }
+            }),
+            loss_recognition: Some(match deal_type {
+                DealType::Rmbs | DealType::Cmbs => super::LossRecognition::AtLiquidation,
+                DealType::Clo | DealType::Cbo | DealType::Abs | DealType::Auto | DealType::Card => {
+                    super::LossRecognition::AtDefault
+                }
+            }),
             // Deal-type convention; see `effective_principal_covers_senior_interest`.
             principal_covers_senior_interest: None,
             // Par-OC unless rules are attached; see `CoverageRules::clo_standard`.

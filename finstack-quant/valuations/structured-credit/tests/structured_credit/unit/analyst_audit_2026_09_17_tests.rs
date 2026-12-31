@@ -420,6 +420,7 @@ fn p5_oc_cure_is_sized_for_an_interest_funded_paydown() {
             pool_balance: usd(118_000_000.0),
             market: &market,
             tranche_balances: None,
+            opening_tranche_balances: None,
             asset_balances: None,
             live_collateral: None,
             special_serviced: None,
@@ -722,7 +723,16 @@ fn card_accumulation_uses_a_fixed_investor_allocation() {
         is_active: true,
         criteria: ReinvestmentCriteria::default(),
         amortizing_tranches: Vec::new(),
-        assumptions: None,
+        assumptions: Some(
+            finstack_quant_valuations_structured_credit::structured_credit::ReinvestmentAssumptions {
+                spread_bp: 0.0,
+                price_pct: 100.0,
+                maturity_months: 120,
+                forward_curve_id: None,
+                reset_lag_days: None,
+                all_in_floor_bp: None,
+            },
+        ),
     });
     let tranches = TrancheStructure::new(vec![
         tranche(
@@ -1222,7 +1232,7 @@ fn unquoted_cs01_is_signed_and_reconciles_across_notes_and_tenors() {
     let close = deal.closing_date;
     let mkt = market(close);
     // The same offline ledger with a +1 bp quarterly spread change,
-    // split linearly across the standard tenors by ACT/365F payment time.
+    // assigned to covering upper-bound standard tenor cash bands (Rec 21).
     let check = |instrument: &dyn Instrument, expected: f64, reference: [f64; 11]| {
         let result = instrument
             .price_with_metrics(
@@ -1270,13 +1280,13 @@ fn unquoted_cs01_is_signed_and_reconciles_across_notes_and_tenors() {
         &senior,
         -46_452.411_927_35,
         [
-            -27.959_014_23,
-            -95.277_272_76,
-            -370.758_726_14,
-            -812.272_588_70,
-            -1_893.630_533_96,
-            -22_707.078_818_47,
-            -20_545.434_973_11,
+            -27.659_653_58,
+            -54.633_318_11,
+            -82.111_593_85,
+            -577.305_084_49,
+            -949.212_353_15,
+            -2_872.622_832_30,
+            -41_888.867_091_87,
             0.0,
             0.0,
             0.0,
@@ -1287,13 +1297,13 @@ fn unquoted_cs01_is_signed_and_reconciles_across_notes_and_tenors() {
         &equity,
         -9_774.393_085_00,
         [
-            -21.745_899_96,
-            -74.104_545_48,
-            -288.367_898_11,
-            -631.767_568_99,
-            -1_472.823_748_63,
-            -4_591.740_275_40,
-            -2_693.843_148_44,
+            -21.513_063_90,
+            -42.492_580_75,
+            -63.864_572_99,
+            -449.015_065_71,
+            -738.276_274_67,
+            -2_234.262_202_90,
+            -6_224.969_324_06,
             0.0,
             0.0,
             0.0,
@@ -1304,13 +1314,13 @@ fn unquoted_cs01_is_signed_and_reconciles_across_notes_and_tenors() {
         &deal,
         -56_226.805_012_35,
         [
-            -49.704_914_19,
-            -169.381_818_23,
-            -659.126_624_24,
-            -1_444.040_157_68,
-            -3_366.454_282_59,
-            -27_298.819_093_87,
-            -23_239.278_121_55,
+            -49.172_717_48,
+            -97.125_898_86,
+            -145.976_166_84,
+            -1_026.320_150_20,
+            -1_687.488_627_82,
+            -5_106.885_035_20,
+            -48_113.836_415_93,
             0.0,
             0.0,
             0.0,

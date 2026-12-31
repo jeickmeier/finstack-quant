@@ -16,7 +16,9 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsDelinquenc
             crate::structured_credit::metrics::metric_deal(context)?.resolved_for_pricing()?;
         let total_balance = abs.pool.total_balance()?;
         if total_balance.amount() <= 0.0 {
-            return Ok(0.0);
+            return Err(finstack_quant_core::Error::Validation(
+                "abs_delinquency requires a positive total pool balance".to_string(),
+            ));
         }
         let delinquent: f64 = abs
             .pool
@@ -47,7 +49,9 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsExcessSpre
         };
         let pool = abs.pool.total_balance()?.amount();
         if pool <= 0.0 {
-            return Ok(0.0);
+            return Err(finstack_quant_core::Error::Validation(
+                "abs_excess_spread requires a positive total pool balance".to_string(),
+            ));
         }
         let mut weighted_coupon = 0.0;
         for tranche in &abs.tranches.tranches {
@@ -99,7 +103,8 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsPaymentRat
     }
 }
 
-/// ABS Charge-Off Rate calculator
+/// ABS Charge-Off Rate calculator: cumulative defaults divided by fixed
+/// original investor par (`pool.original_balance`), in percent.
 pub(crate) struct AbsChargeOffCalculator;
 
 impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsChargeOffCalculator {
@@ -107,12 +112,17 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsChargeOffC
         let abs =
             crate::structured_credit::metrics::metric_deal(context)?.resolved_for_pricing()?;
 
-        let total_balance = abs.pool.total_balance()?;
-        if total_balance.amount() > 0.0 {
-            Ok(abs.pool.cumulative_defaults.amount() / total_balance.amount() * DECIMAL_TO_PERCENT)
-        } else {
-            Ok(0.0)
+        let original_par = abs.pool.original_balance.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "abs_charge_off requires explicit fixed pool.original_balance".to_string(),
+            )
+        })?;
+        if original_par.amount() <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "abs_charge_off requires positive pool.original_balance".to_string(),
+            ));
         }
+        Ok(abs.pool.cumulative_defaults.amount() / original_par.amount() * DECIMAL_TO_PERCENT)
     }
 }
 
@@ -148,7 +158,10 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsCreditEnha
                 - tranche.current_balance.amount())
                 / collateral.amount()
                 * DECIMAL_TO_PERCENT),
-            _ => Ok(0.0),
+            _ => Err(finstack_quant_core::Error::Validation(
+                "abs_credit_enhancement requires a senior tranche and positive collateral value"
+                    .to_string(),
+            )),
         }
     }
 }

@@ -6,7 +6,7 @@
     "description": "Synthetic CLO mezzanine structured credit base-case fixture. Two-step calibration: USD-SOFR-DISC bootstrapped from synthetic SOFR OIS quotes, SOFR-3M bootstrapped from synthetic 3M-Term-SOFR IRS quotes against the calibrated discount curve. SOFR-1M auxiliary forward curve preserved in prior_market. Self-test contract: re-running calibration + waterfall pricing must reproduce the recorded values within solver tolerance.",
     "valuation_date": "2026-04-30",
     "source": "formula",
-    "source_detail": "2026-12-30: Omit the unsupported sector structure for this deterministic waterfall. The constant prepayment, default and recovery assumptions have no sector shocks or revolver spread process. 2026-12-22: loan index periods run from the coupon date for three months on US business days (they started on the fixing date); values recomputed outside the engine from the loan's own cash flows. 2026-12-22: z_spread and cs01 moved to the deal's quarterly quote compounding, solved outside the engine from the projected cash and discount factors; the same solve on a continuous spread reproduces the previous pins. 2026-12-18: regression pin with market dirty price quote of USD 11,250,000.0 (z_spread = 0.08901874759593878, forward-difference cs01 = -2286.4704675376415 alongside npv, expected_loss, and central dv01). 2026-09-09 input reconciliation: BOND1 defaulted on 2026-04-01 with USD 8m defaulted par and USD 1m unreceived recovery claim due 2027-01-01; USD 7m historical loss is already reflected in tranche balances (equity 0, senior USD 43m).",
+    "source_detail": "2026-12-31: Rec 14 live recovery tail (removed $100 pool cleanup threshold; live waterfall runs until pending_par == 0 through 2030-10-01). Updated npv, dv01, cs01, z_spread, and expected_loss (CLO principal_covers_senior_interest routes tail recoveries to senior coupon) with tolerances unchanged. 2026-12-30: Omit the unsupported sector structure for this deterministic waterfall. The constant prepayment, default and recovery assumptions have no sector shocks or revolver spread process. 2026-12-22: loan index periods run from the coupon date for three months on US business days (they started on the fixing date); values recomputed outside the engine from the loan's own cash flows. 2026-12-22: z_spread and cs01 moved to the deal's quarterly quote compounding, solved outside the engine from the projected cash and discount factors; the same solve on a continuous spread reproduces the previous pins. 2026-12-18: regression pin with market dirty price quote of USD 11,250,000.0 (z_spread = 0.08901874759593878, forward-difference cs01 = -2286.4704675376415 alongside npv, expected_loss, and central dv01). 2026-09-09 input reconciliation: BOND1 defaulted on 2026-04-01 with USD 8m defaulted par and USD 1m unreceived recovery claim due 2027-01-01; USD 7m historical loss is already reflected in tranche balances (equity 0, senior USD 43m).",
     "captured_by": "jeickmeier",
     "captured_on": "2026-05-01",
     "last_reviewed_by": "jeickmeier",
@@ -896,6 +896,8 @@
       "spec": {
         "id": "CLO-MEZZANINE-BASE-CASE-GOLDEN",
         "deal_type": "clo",
+        "loss_allocation": "par_preserving",
+        "loss_recognition": "at_default",
         "pool": {
           "id": "POOL-FULL",
           "deal_type": "clo",
@@ -1156,11 +1158,11 @@
     }
   },
   "expected": {
-    "npv": 13606714.02402289,
-    "expected_loss": 37114835.63152879,
-    "dv01": -257.1504019116983,
-    "cs01": -2286.4704675376415,
-    "z_spread": 0.08901874759593878
+    "npv": 13604301.353261787,
+    "expected_loss": 37288057.34106531,
+    "dv01": -261.608544426039,
+    "cs01": -2289.762182722587,
+    "z_spread": 0.088799942073
   },
   "tolerances": {
     "z_spread": {

@@ -90,6 +90,9 @@ pub(crate) struct AllocationContext<'a> {
     pub(crate) market: &'a MarketContext,
     /// Current tranche balances (overrides tranche.current_balance when present)
     pub(crate) tranche_balances: Option<&'a FxHashMap<String, Money>>,
+    /// Opening pre-writedown tranche balances used for coupon entitlement.
+    /// When `None`, falls back to `tranche_balances` (e.g. standalone calls).
+    pub(crate) opening_tranche_balances: Option<&'a FxHashMap<String, Money>>,
     /// Deferred interest claims carried from prior periods.
     pub(crate) deferred_interest: Option<&'a FxHashMap<String, Money>>,
     /// Current reserve account balance (passed dynamically each period)
@@ -268,7 +271,25 @@ pub(super) fn allocate_pro_rata(
         .map(|(_, requested)| to_currency_units(requested.amount(), scale))
         .collect::<Result<Vec<_>>>()?;
 
-    let final_units = water_fill_allocation(tier_available_units, &weights, &caps);
+    // Recipients explicitly assigned weight 0 (e.g. residual/equity during a
+    // shifting-interest lockout in `resolve.rs`) are excluded from the pro-rata
+    // pool. When every remaining open recipient is explicitly zero-weighted,
+    // the tier allocates zero cash and leaves the remainder for lower tiers.
+    let final_units = if recipient_requests
+        .iter()
+        .enumerate()
+        .any(|(i, (r, _))| caps[i] > 0 && r.weight.is_none())
+    {
+        water_fill_allocation(tier_available_units, &weights, &caps)?
+    } else if recipient_requests
+        .iter()
+        .enumerate()
+        .all(|(i, _)| caps[i] <= 0 || weights[i] == 0.0)
+    {
+        vec![0i64; recipient_requests.len()]
+    } else {
+        water_fill_allocation(tier_available_units, &weights, &caps)?
+    };
 
     let mut tier_total = Money::from((0_i64, currency));
 
@@ -311,121 +332,141 @@ pub(super) fn allocate_pro_rata(
 /// capped at `caps[i]` (its request in currency units), in proportion to
 /// `weights[i]`.
 ///
-/// A recipient whose proportional share exceeds its cap is filled to the cap and
-/// the freed units are redistributed across the recipients still below their
-/// caps, iterating until either all units are placed or every recipient is at
-/// its cap. The integer remainder left by flooring is handed out one unit at a
-/// time to the still-open recipients with the largest fractional shares (each
-/// such recipient has at least one unit of headroom, so a cap is never
-/// exceeded).
+/// A recipient whose *exact* unrounded proportional share reaches or exceeds
+/// its cap is locked at its cap and removed from the open set, and the freed
+/// units are redistributed across the still-open recipients. Flooring and
+/// largest-remainder rounding happen **once**, only after no remaining open
+/// recipient exceeds its cap, preventing intermediate floor rounding from
+/// distorting the final allocation (e.g. `1/1/3` rather than `0/2/3`).
 ///
-/// The returned allocation sums to `min(total_units, Σ caps)` (up to currency
-/// rounding); any shortfall means every recipient is already at its request, so
-/// the unplaced cash correctly remains for the next tier. This is the fix for
-/// the subordination inversion where weight-capped excess used to leak straight
-/// to the residual tier.
-pub(super) fn water_fill_allocation(total_units: i64, weights: &[f64], caps: &[i64]) -> Vec<i64> {
+/// # Errors
+///
+/// Returns `Error::Validation` when `weights` and `caps` differ in length, any
+/// open weight is non-finite or negative, or the total weight across open
+/// recipients is zero (degenerate weights are rejected rather than mapped to
+/// equal weights).
+pub(super) fn water_fill_allocation(
+    total_units: i64,
+    weights: &[f64],
+    caps: &[i64],
+) -> Result<Vec<i64>> {
+    if weights.len() != caps.len() {
+        return Err(Error::Validation(format!(
+            "water-fill allocation length mismatch: {} weights vs {} caps",
+            weights.len(),
+            caps.len()
+        )));
+    }
     let n = weights.len();
     let mut alloc = vec![0i64; n];
     if n == 0 || total_units <= 0 {
-        return alloc;
+        return Ok(alloc);
     }
 
     let mut open: Vec<usize> = (0..n).filter(|&i| caps[i] > 0).collect();
+    if open.is_empty() {
+        return Ok(alloc);
+    }
+    for &i in &open {
+        let w = weights[i];
+        if !w.is_finite() || w < 0.0 {
+            return Err(Error::Validation(format!(
+                "water-fill allocation weight for recipient {i} must be finite and non-negative, got {w}"
+            )));
+        }
+    }
+
+    // Reject genuinely degenerate weight vectors (all-zero weights on the
+    // initial open set) rather than mapping them to equal weights (Rec 11),
+    // and exclude explicitly zero-weighted recipients BEFORE the fast-path so
+    // they can never receive cash even when total remaining exceeds all caps.
+    let initial_weight: f64 = open.iter().map(|&i| weights[i]).sum();
+    if !initial_weight.is_finite() || initial_weight <= 0.0 {
+        return Err(Error::Validation(
+            "water-fill allocation requires positive total weight across open recipients"
+                .to_string(),
+        ));
+    }
+    open.retain(|&i| weights[i] > 0.0);
+
     let mut remaining = total_units;
+    let total_open_cap: i128 = open.iter().map(|&i| i128::from(caps[i])).sum();
+    if total_open_cap <= i128::from(remaining) {
+        for i in open {
+            alloc[i] = caps[i];
+        }
+        return Ok(alloc);
+    }
 
     loop {
         if remaining <= 0 || open.is_empty() {
             break;
         }
 
-        let active_weight: f64 = open.iter().map(|&i| weights[i].max(0.0)).sum();
-
-        // Degenerate weights (all zero/negative on the open set): spread the
-        // remaining units as evenly as possible across the open recipients,
-        // respecting caps. Bulk-allocate the even base first (capping iterates),
-        // then hand out the sub-`open.len()` remainder one unit each.
-        if active_weight <= 0.0 {
-            let m = open.len() as i64;
-            let base = remaining / m;
-            let mut progressed = false;
-            if base > 0 {
-                for &i in &open {
-                    let add = base.min(caps[i] - alloc[i]);
-                    if add > 0 {
-                        alloc[i] += add;
-                        remaining -= add;
-                        progressed = true;
-                    }
-                }
-            }
-            for &i in &open {
-                if remaining <= 0 {
-                    break;
-                }
-                if alloc[i] < caps[i] {
-                    alloc[i] += 1;
-                    remaining -= 1;
-                    progressed = true;
-                }
-            }
-            open.retain(|&i| alloc[i] < caps[i]);
-            if !progressed {
-                break;
-            }
-            continue;
+        let active_weight: f64 = open.iter().map(|&i| weights[i]).sum();
+        if !active_weight.is_finite() || active_weight <= 0.0 {
+            // Every positive-weight recipient has been filled to its cap; any
+            // remaining open recipients carry explicit zero weight (e.g.
+            // residual/locked-out tranches) and receive zero allocation, so
+            // the unplaced cash stays for the next tier.
+            break;
         }
 
         let remaining_f = remaining as f64;
-        // Provisional floor allocation proportional to weight, tracking the
-        // fractional part for the largest-remainder tie-break below.
-        let mut provisional: Vec<(usize, i64, f64)> = open
+        // Exact unrounded proportional shares for the current open set. No
+        // flooring is committed until every remaining open recipient sits
+        // strictly below its cap.
+        let exact_shares: Vec<(usize, f64)> = open
             .iter()
             .map(|&i| {
-                let raw_want = remaining_f * (weights[i].max(0.0) / active_weight);
-                let want = if raw_want.is_finite() {
-                    raw_want.clamp(0.0, remaining_f)
-                } else {
-                    0.0
-                };
-                let floor = want.floor() as i64;
-                (i, floor, want - floor as f64)
+                let share = remaining_f * (weights[i] / active_weight);
+                (i, share)
             })
             .collect();
 
-        let mut any_capped = false;
-        let mut placed = 0i64;
-        for &(i, floor, _) in &provisional {
-            let headroom = caps[i] - alloc[i];
-            let add = floor.min(headroom);
-            alloc[i] += add;
-            placed += add;
-            if floor >= headroom {
-                any_capped = true;
+        let capped: Vec<usize> = exact_shares
+            .iter()
+            .filter_map(|&(i, share)| (share >= caps[i] as f64).then_some(i))
+            .collect();
+
+        if !capped.is_empty() {
+            for i in capped {
+                alloc[i] = caps[i];
+                remaining -= caps[i];
             }
+            open.retain(|&i| alloc[i] == 0);
+            continue;
+        }
+
+        // No open recipient exceeds its cap: floor once and assign the integer
+        // remainder to the largest fractional parts (deterministic index tie-break).
+        let mut remainders: Vec<(usize, f64)> = Vec::with_capacity(exact_shares.len());
+        let mut placed = 0i64;
+        for (i, share) in exact_shares {
+            let floored = (share.floor() as i64).min(caps[i]);
+            alloc[i] = floored;
+            placed += floored;
+            remainders.push((i, share - floored as f64));
         }
         remaining -= placed;
-        open.retain(|&i| alloc[i] < caps[i]);
-
-        if !any_capped {
-            // No recipient hit its cap this round, so the leftover (< open.len()
-            // units, lost only to flooring) goes one unit at a time to the
-            // largest fractional shares. Each still-open recipient has >= 1 unit
-            // of headroom, so caps continue to hold.
-            provisional.retain(|&(i, _, _)| alloc[i] < caps[i]);
-            provisional.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal));
-            for &(i, _, _) in &provisional {
-                if remaining <= 0 {
-                    break;
-                }
+        remainders.sort_by(|a, b| {
+            b.1.partial_cmp(&a.1)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.0.cmp(&b.0))
+        });
+        for (i, _) in remainders {
+            if remaining <= 0 {
+                break;
+            }
+            if alloc[i] < caps[i] {
                 alloc[i] += 1;
                 remaining -= 1;
             }
-            break;
         }
+        break;
     }
 
-    alloc
+    Ok(alloc)
 }
 
 /// Whether a payment calculation pays PRINCIPAL rather than interest.

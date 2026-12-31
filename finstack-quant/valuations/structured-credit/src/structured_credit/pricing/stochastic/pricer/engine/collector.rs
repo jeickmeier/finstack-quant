@@ -2,7 +2,7 @@
 
 use crate::structured_credit::types::{StructuredCredit, Tranche, TrancheSeniority};
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::money::Money;
@@ -35,7 +35,6 @@ pub(super) struct PathTrancheMetrics {
     pub(super) loss: f64,
     /// Payment-date life in years when this path receives future principal.
     pub(super) wal: Option<f64>,
-    pub(super) duration: f64,
     /// Present value less the counterfactual (fair draw interest) present value.
     pub(super) option_cost: f64,
 }
@@ -59,8 +58,6 @@ impl PathTrancheMetrics {
         tranche_draws: Option<&[(String, Date, Money)]>,
     ) -> Result<Self> {
         let mut pv = 0.0;
-        let mut positive_pv = 0.0;
-        let mut weighted_duration = 0.0;
         for (index, (date, amount)) in cashflows.cashflows.iter().enumerate() {
             if *date <= as_of {
                 continue;
@@ -69,14 +66,7 @@ impl PathTrancheMetrics {
             if let Some(scenario) = &mut selected {
                 scenario.record_payment(&cashflows.tranche_id, Some(index), *date, *amount, df);
             }
-            let flow_pv = amount.amount() * df;
-            pv += flow_pv;
-            if flow_pv > 0.0 {
-                let t =
-                    DayCount::Act365F.year_fraction(as_of, *date, DayCountContext::default())?;
-                positive_pv += flow_pv;
-                weighted_duration += flow_pv * t;
-            }
+            pv += amount.amount() * df;
         }
         if let Some(draws) = tranche_draws {
             for (draw_tranche_id, date, amount) in draws {
@@ -118,11 +108,6 @@ impl PathTrancheMetrics {
             pv,
             loss: cashflows.total_writedown.amount(),
             wal,
-            duration: if positive_pv > f64::EPSILON {
-                weighted_duration / positive_pv
-            } else {
-                0.0
-            },
             option_cost: 0.0,
         })
     }
@@ -144,7 +129,6 @@ struct TrancheScenarioStats {
     /// Paths on which the tranche received any principal: a wiped-out path
     /// has no WAL and must not pull the average toward zero.
     paths_with_principal: usize,
-    duration_sum: f64,
     option_cost_stats: OnlineStats,
 }
 
@@ -161,7 +145,6 @@ impl TrancheScenarioStats {
             losses: Vec::with_capacity(num_paths),
             wal_sum: 0.0,
             paths_with_principal: 0,
-            duration_sum: 0.0,
             option_cost_stats: OnlineStats::new(),
         }
     }
@@ -174,7 +157,6 @@ impl TrancheScenarioStats {
             self.wal_sum += wal;
             self.paths_with_principal += 1;
         }
-        self.duration_sum += metrics.duration;
         self.option_cost_stats.update(metrics.option_cost)?;
         Ok(())
     }
@@ -184,7 +166,6 @@ impl TrancheScenarioStats {
         currency: finstack_quant_core::currency::Currency,
         num_paths: usize,
     ) -> Result<TranchePricingResult> {
-        let paths = num_paths.max(1) as f64;
         let mean_pv = self.pv_stats.get_mean()?.unwrap_or(0.0);
         let mean_loss = self.loss_stats.get_mean()?.unwrap_or(0.0);
         // Use population variance (n denominator), the established convention
@@ -212,7 +193,6 @@ impl TrancheScenarioStats {
             wal,
             paths_with_principal: self.paths_with_principal,
             total_paths: num_paths,
-            credit_duration: self.duration_sum / paths,
             draw_option_cost: self.option_cost_stats.get_mean()?.unwrap_or(0.0),
         })
     }
@@ -455,7 +435,6 @@ impl ScenarioCollector {
                     wal,
                     paths_with_principal,
                     total_paths,
-                    credit_duration: metrics.duration,
                     draw_option_cost: metrics.option_cost,
                 })
             })
@@ -479,7 +458,6 @@ struct TranchePricingBuildArgs {
     wal: Option<f64>,
     paths_with_principal: usize,
     total_paths: usize,
-    credit_duration: f64,
     draw_option_cost: f64,
 }
 
@@ -499,7 +477,7 @@ fn build_tranche_pricing_result(args: TranchePricingBuildArgs) -> Result<Tranche
         Money::new(args.es, args.currency)?,
     )
     .with_wal(args.wal, args.paths_with_principal, args.total_paths)?
-    .with_credit_duration(Some(args.credit_duration))
+    .with_credit_duration(None)
     .with_draw_option_cost(Money::new(args.draw_option_cost, args.currency)?))
 }
 

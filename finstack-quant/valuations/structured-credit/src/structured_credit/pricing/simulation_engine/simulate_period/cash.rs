@@ -145,6 +145,7 @@ pub(super) fn debt_interest_due(
     inputs: &PeriodInputs<'_>,
     pool_interest: Money,
     special_serviced_open: &[bool],
+    opening_tranche_balances: &finstack_quant_core::FxHashMap<String, Money>,
 ) -> Result<f64> {
     let (instrument, waterfall, context, claim_caps) = (
         inputs.instrument,
@@ -232,8 +233,7 @@ pub(super) fn debt_interest_due(
             let Some(cap) = claim_caps.get(tranche.id.as_str()) else {
                 continue;
             };
-            let bal = state
-                .tranche_balances
+            let bal = opening_tranche_balances
                 .get(tranche.id.as_str())
                 .map_or(0.0, Money::amount);
             debt_interest_due += tranche_period_interest_due(
@@ -295,20 +295,15 @@ pub(super) fn apply_excess_spread(
             // Capture surplus interest into the account, up to the target.
             let room = (es.target_balance.amount() - state.spread_account.amount()).max(0.0);
             let capture = (interest_avail - debt_interest_due).min(room).max(0.0);
-            // `capture <= interest_avail <= cash.total`, so the
-            // withdrawal is non-negative; assert the floor is a no-op so a future
-            // divergence between this surplus check and the waterfall cash cannot
-            // silently leak cash into (or out of) the account.
-            let net_after = cash.total.amount() - capture;
+            let capture_money = Money::from_model_value(capture, state.currency)?;
             debug_assert!(
-                net_after >= -WRITEDOWN_DE_MINIMIS,
-                "excess-spread capture {capture} overdrew waterfall cash {}",
-                cash.total.amount()
+                cash.interest.amount_decimal() >= capture_money.amount_decimal(),
+                "excess-spread capture {capture} overdrew waterfall interest {}",
+                cash.interest.amount()
             );
-            state.spread_account = state
-                .spread_account
-                .checked_add(Money::from_model_value(capture, state.currency)?)?;
-            cash.total = Money::from_model_value(net_after.max(0.0), state.currency)?;
+            state.spread_account = state.spread_account.checked_add(capture_money)?;
+            cash.interest = cash.interest.checked_sub(capture_money)?;
+            cash.total = cash.interest.checked_add(cash.principal)?;
             spread_net_capture = capture;
         } else {
             // Draw from the account to cover the interest shortfall (bounded by
@@ -318,12 +313,10 @@ pub(super) fn apply_excess_spread(
                 .max(0.0);
             let draw_money = Money::from_model_value(draw, state.currency)?;
             state.spread_account = state.spread_account.checked_sub(draw_money)?;
-            cash.total = cash.total.checked_add(draw_money)?;
+            cash.interest = cash.interest.checked_add(draw_money)?;
+            cash.total = cash.interest.checked_add(cash.principal)?;
             spread_net_capture = -draw;
         }
-        cash.interest = cash
-            .interest
-            .checked_sub(Money::from_model_value(spread_net_capture, state.currency)?)?;
 
         // Independent reconciliation: the account balance actually moved by
         // exactly the recorded net capture (catches a future edit that updates
@@ -378,8 +371,8 @@ pub(super) fn apply_reserve(
         if spec.release_excess && excess > WRITEDOWN_DE_MINIMIS {
             let release = Money::from_model_value(excess, state.currency)?;
             state.reserve_balance = state.reserve_balance.checked_sub(release)?;
-            cash.total = cash.total.checked_add(release)?;
             cash.interest = cash.interest.checked_add(release)?;
+            cash.total = cash.interest.checked_add(cash.principal)?;
             reserve_net_capture -= excess;
         }
     }
@@ -395,8 +388,8 @@ pub(super) fn apply_reserve(
         if draw > 0.0 {
             let draw_money = Money::from_model_value(draw, state.currency)?;
             state.reserve_balance = state.reserve_balance.checked_sub(draw_money)?;
-            cash.total = cash.total.checked_add(draw_money)?;
             cash.interest = cash.interest.checked_add(draw_money)?;
+            cash.total = cash.interest.checked_add(cash.principal)?;
             reserve_net_capture -= draw;
         }
     }
@@ -459,7 +452,7 @@ pub(super) fn apply_funding_account(
             state.principal_funding_account = Money::from((0_i64, state.currency));
             let release = Money::from_model_value(funding_net_release, state.currency)?;
             cash.principal = cash.principal.checked_add(release)?;
-            cash.total = cash.total.checked_add(release)?;
+            cash.total = cash.interest.checked_add(cash.principal)?;
         }
     }
     Ok(funding_net_release)

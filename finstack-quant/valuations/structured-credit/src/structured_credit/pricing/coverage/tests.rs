@@ -468,7 +468,7 @@ mod coverage_tests {
 
         // The OC denominator for a junior tranche (A-3) = its own balance plus
         // ALL senior notes (A-1 + A-2). All three senior notes must contribute.
-        let oc_denominator = tranches.senior_balance("A-3").amount() + 25_000.0;
+        let oc_denominator = tranches.senior_balance("A-3").unwrap().amount() + 25_000.0;
         assert_eq!(
             oc_denominator, 75_000.0,
             "A-3 OC denominator must include A-1 + A-2 + A-3 balances"
@@ -476,7 +476,7 @@ mod coverage_tests {
 
         // A-2's OC denominator reflects A-1's balance (senior_balance non-zero).
         assert_eq!(
-            tranches.senior_balance("A-2").amount(),
+            tranches.senior_balance("A-2").unwrap().amount(),
             25_000.0,
             "A-2 senior_balance must equal A-1's balance"
         );

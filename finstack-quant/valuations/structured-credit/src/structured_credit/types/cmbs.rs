@@ -260,7 +260,11 @@ impl PrepaymentPenalty {
                     return Ok(0.0);
                 }
                 let floor = prepaid * floor_pct.unwrap_or(0.0) / 100.0;
-                let years = (maturity - date).whole_days() as f64 / 365.25;
+                let years = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
+                    date,
+                    maturity,
+                    finstack_quant_core::dates::DayCountContext::default(),
+                )?;
                 let curve = match (discount_curve_id, curve) {
                     (Some(id), None) => {
                         return Err(finstack_quant_core::Error::Validation(format!(

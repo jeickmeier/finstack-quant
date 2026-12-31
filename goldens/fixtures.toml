@@ -457,6 +457,12 @@ files = [
     "goldens/data/valuations/mortgage_pool.json",
 ]
 
+[external_generator.structured_credit_refs]
+script = "goldens/data/valuations/generate_structured_credit_refs.py"
+files = [
+    "goldens/data/valuations/structured_credit_refs.json",
+]
+
 [external_generator.quantlib]
 script = "goldens/generators/quantlib/generate.py"
 files = [

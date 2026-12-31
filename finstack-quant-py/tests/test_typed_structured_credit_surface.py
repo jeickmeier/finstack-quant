@@ -1056,14 +1056,21 @@ def test_stochastic_capture_keeps_the_enabled_deal_order_and_every_path_pv() -> 
 
 
 def test_structured_credit_reports_the_effective_policies() -> None:
-    """VALB-006: the policy applied for a ``None`` override is queryable."""
+    """Explicit loss policies are populated by standard constructors and required."""
     clo = StructuredCredit.example()
-    assert clo.loss_allocation is None
-    assert clo.loss_recognition is None
+    assert clo.loss_allocation == "par_preserving"
+    assert clo.loss_recognition == "at_default"
     assert clo.effective_loss_recognition == "at_default"
     assert clo.effective_principal_covers_senior_interest is True
-    assert clo.effective_loss_allocation in {"write_down", "par_preserving"}
+    assert clo.effective_loss_allocation == "par_preserving"
     assert _clo().effective_loss_allocation == "par_preserving"
+
+    missing_alloc = clo.to_builder().loss_allocation(None).build()
+    with pytest.raises(ValueError, match="loss_allocation"):
+        _ = missing_alloc.effective_loss_allocation
+    missing_rec = clo.to_builder().loss_recognition(None).build()
+    with pytest.raises(ValueError, match="loss_recognition"):
+        _ = missing_rec.effective_loss_recognition
 
     assert not clo.is_stochastic
     stochastic = _with_clo_stochastic(clo)

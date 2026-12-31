@@ -57,6 +57,7 @@ fn run_waterfall(waterfall: &Waterfall, interest: i64) -> WaterfallDistribution 
         pool_balance: usd(100_000_000),
         market: &market,
         tranche_balances: None,
+        opening_tranche_balances: None,
         asset_balances: None,
         live_collateral: None,
         special_serviced: None,

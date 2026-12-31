@@ -169,7 +169,14 @@ mod cases {
             end: deal.maturity,
             is_active: true,
             amortizing_tranches: Vec::new(),
-            assumptions: None,
+            assumptions: Some(crate::structured_credit::ReinvestmentAssumptions {
+                spread_bp: 700.0,
+                price_pct: 100.0,
+                maturity_months: 120,
+                forward_curve_id: None,
+                reset_lag_days: None,
+                all_in_floor_bp: None,
+            }),
             criteria: ReinvestmentCriteria::default(),
         });
         let mut state = SimulationState::new(
@@ -251,7 +258,14 @@ mod cases {
             end: first,
             is_active: true,
             amortizing_tranches: Vec::new(),
-            assumptions: None,
+            assumptions: Some(crate::structured_credit::ReinvestmentAssumptions {
+                spread_bp: 700.0,
+                price_pct: 100.0,
+                maturity_months: 120,
+                forward_curve_id: None,
+                reset_lag_days: None,
+                all_in_floor_bp: None,
+            }),
             criteria: ReinvestmentCriteria {
                 max_price_pct: 99.0,
                 ..Default::default()
@@ -509,7 +523,14 @@ mod cases {
             end: deal.maturity,
             is_active: false,
             amortizing_tranches: Vec::new(),
-            assumptions: None,
+            assumptions: Some(crate::structured_credit::ReinvestmentAssumptions {
+                spread_bp: 700.0,
+                price_pct: 100.0,
+                maturity_months: 120,
+                forward_curve_id: None,
+                reset_lag_days: None,
+                all_in_floor_bp: None,
+            }),
             criteria: ReinvestmentCriteria::default(),
         });
         let waterfall = deal.create_waterfall().expect("production waterfall");
@@ -1156,7 +1177,14 @@ mod cases {
                     end: reinvest_end,
                     is_active: true,
                     amortizing_tranches: Vec::new(),
-                    assumptions: None,
+                    assumptions: Some(crate::structured_credit::ReinvestmentAssumptions {
+                        spread_bp: 700.0,
+                        price_pct: 100.0,
+                        maturity_months: 120,
+                        forward_curve_id: None,
+                        reset_lag_days: None,
+                        all_in_floor_bp: None,
+                    }),
                     criteria: ReinvestmentCriteria::default(),
                 });
             }
@@ -2332,6 +2360,7 @@ mod cases {
                 pool_balance: Money::from((10_000_000_i64, ccy)),
                 market: &market,
                 tranche_balances: None,
+                opening_tranche_balances: None,
                 asset_balances: None,
                 live_collateral: None,
                 special_serviced: None,
@@ -2391,6 +2420,7 @@ mod cases {
                 pool_balance: Money::from((10_000_000_i64, ccy)),
                 market: &market,
                 tranche_balances: None,
+                opening_tranche_balances: None,
                 asset_balances: None,
                 live_collateral: None,
                 special_serviced: None,

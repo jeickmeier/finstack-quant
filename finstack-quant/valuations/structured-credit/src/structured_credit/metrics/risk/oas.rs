@@ -97,6 +97,53 @@ impl Default for OasConfig {
     }
 }
 
+impl OasConfig {
+    /// Validate numerical bounds and path count before running OAS pricing.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` when any parameter is non-finite, out of
+    /// domain, or `num_paths` is zero.
+    pub fn validate(&self) -> Result<()> {
+        if self.num_paths == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "OAS num_paths must be at least 1".into(),
+            ));
+        }
+        if !self.hw1f_mean_reversion.is_finite() || self.hw1f_mean_reversion < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "OAS hw1f_mean_reversion must be finite and non-negative, got {}",
+                self.hw1f_mean_reversion
+            )));
+        }
+        if !self.hw1f_sigma.is_finite() || self.hw1f_sigma < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "OAS hw1f_sigma must be finite and non-negative, got {}",
+                self.hw1f_sigma
+            )));
+        }
+        if !self.prepay_beta.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "OAS prepay_beta must be finite, got {}",
+                self.prepay_beta
+            )));
+        }
+        if !self.credit_loading.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "OAS credit_loading must be finite, got {}",
+                self.credit_loading
+            )));
+        }
+        if !self.tolerance.is_finite() || self.tolerance <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "OAS tolerance must be finite and positive, got {}",
+                self.tolerance
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// Result of an OAS calculation.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct OasResult {
@@ -178,6 +225,7 @@ pub fn tranche_oas(
     config: &OasConfig,
 ) -> Result<OasResult> {
     deal.validate_for_pricing()?;
+    config.validate()?;
     let compounding = deal
         .instrument_pricing_overrides
         .model_config
@@ -196,11 +244,11 @@ pub fn tranche_oas(
     let target_pv = quote.clean_target(market_price_pct)?;
 
     let day_count = crate::structured_credit::metrics::METRIC_TIME_BASIS;
-    let settle_month = usize::try_from(as_of.months_until(quote.settlement)?).map_err(|_| {
-        finstack_quant_core::Error::Validation(
+    if quote.settlement < as_of {
+        return Err(finstack_quant_core::Error::Validation(
             "OAS quote settlement cannot precede valuation date".into(),
-        )
-    })?;
+        ));
+    }
     let maturity = deal
         .tranches
         .tranches
@@ -224,20 +272,16 @@ pub fn tranche_oas(
             config.num_paths
         )));
     }
-    let num_paths = if stochastic {
-        config.num_paths.max(1)
-    } else {
-        1
-    };
+    let num_paths = if stochastic { config.num_paths } else { 1 };
 
-    // Correct `curve_df · exp(-∫_{settle}^{t} x)` by `exp(-½ Var(∫_{settle}^{t} x))`,
-    // ensuring `E[stochastic DF] = curve DF`. The correction is path-independent
-    // and accounts for `Var(x_{settle_month})` when settling forward of `as_of`.
+    // Correct `curve_df · exp(-∫_{V}^{t} x)` by `exp(-½ Var(∫_{V}^{t} x))`,
+    // anchored at the valuation origin `V = as_of` so future settlement uses
+    // the exact buyer bridge `D_path(V, t) / D(V, S) = D(S, t) · exp(-∫_V^t x) · adj_V(t)`.
     let rate_convexity_adj = if config.stochastic_rates {
         Some(ou_integral_convexity_adjustments(
             config.hw1f_mean_reversion,
             config.hw1f_sigma,
-            settle_month,
+            0,
             num_months,
         )?)
     } else {
@@ -263,12 +307,10 @@ pub fn tranche_oas(
                         "OAS cashflow date cannot precede valuation date".into(),
                     )
                 })?;
-                let rel_month = month.saturating_sub(settle_month);
-                let dev_start = settle_month.min(dev.len());
-                stochastic_factor *= ou_discount_factor(&dev[dev_start..], rel_month);
+                stochastic_factor *= ou_discount_factor(dev, month);
                 if let Some(adj) = &rate_convexity_adj {
                     stochastic_factor *= adj
-                        .get(rel_month)
+                        .get(month)
                         .copied()
                         .or_else(|| adj.last().copied())
                         .unwrap_or(1.0);
@@ -288,20 +330,21 @@ pub fn tranche_oas(
     } else {
         let rng = PhiloxRng::with_stream(config.seed, 0);
 
-        // Hull-White path: deterministic forwards plus mean-zero OU deviation x.
-        // Compute `monthly_forwards` once and take its first one-month forward as
-        // the prepayment reference rate so `exp(-beta * (r - base_rate)) == 1`
-        // at t = 0 (no spurious level shift equal to the first forward).
+        // Hull-White path: deterministic forwards anchored at `as_of` plus
+        // mean-zero OU deviation x.
         let forwards = if config.stochastic_rates {
-            Some(monthly_forwards(disc.as_ref(), num_months)?)
+            Some(monthly_forwards_from(disc.as_ref(), as_of, num_months)?)
         } else {
             None
         };
-        let base_rate = forwards
-            .as_deref()
-            .and_then(<[f64]>::first)
-            .copied()
-            .unwrap_or(0.0);
+        let base_rate = match forwards.as_deref() {
+            Some(fwd) => *fwd.first().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "OAS stochastic_rates requires a non-empty forward curve horizon".into(),
+                )
+            })?,
+            None => 0.0,
+        };
 
         // Resolve and prepare the deal once; every scenario reuses the schedule,
         // waterfall and (for instrument collateral) the bucketed instrument
@@ -417,15 +460,17 @@ pub fn tranche_oas(
         for entries in &scenarios {
             total.add(path_pv(entries, oas)?)?;
         }
-        Ok((total.get_total()? / path_count) / target_pv - 1.0)
+        Ok(total.get_total()? / path_count - target_pv)
     };
 
     let solver = BrentSolver::new(config.tolerance, 100)?;
-    let oas = solver.solve(objective, 0.0, -0.50, 2.0, 0.05, 20)?;
+    let oas = solver.solve(objective, 0.0, -0.95, 10.0, 0.05, 40)?;
     let residual = objective(oas)?;
-    if !residual.is_finite() || residual.abs() > 1e-6 {
+    let currency_unit = 10_f64.powi(-i32::from(tranche.current_balance.currency().decimals()));
+    let residual_tol = (target_pv.abs() * config.tolerance.max(1e-6)).max(currency_unit * 0.01);
+    if !residual.is_finite() || residual.abs() > residual_tol {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "structured-credit OAS residual {residual} exceeds acceptance tolerance"
+            "structured-credit OAS native-currency residual {residual} exceeds tolerance {residual_tol}"
         )));
     }
 
@@ -456,16 +501,40 @@ pub fn tranche_oas(
     Ok(result)
 }
 
-/// Monthly continuously-compounded forward rates from the discount curve over
-/// `[m/12, (m+1)/12]` for `m` in `0..num_months`. These are the deterministic
-/// term-structure anchor for the Hull-White short rate `r(t) = forward(t) + x(t)`.
-fn monthly_forwards(curve: &DiscountCurve, num_months: usize) -> Result<Vec<f64>> {
-    let dt = 1.0 / 12.0;
+/// Monthly continuously-compounded forward rates from the discount curve
+/// anchored at `as_of`, over `[as_of + m months, as_of + (m+1) months]` for
+/// `m` in `0..num_months`.
+fn monthly_forwards_from(
+    curve: &DiscountCurve,
+    as_of: Date,
+    num_months: usize,
+) -> Result<Vec<f64>> {
+    let day_count = curve.day_count();
+    let ctx = DayCountContext::default();
     (0..num_months)
         .map(|m| {
-            let t1 = m as f64 * dt;
-            let t2 = (m + 1) as f64 * dt;
-            curve.forward(t1, t2)
+            let m0 = i32::try_from(m).map_err(|_| {
+                finstack_quant_core::Error::Validation("OAS horizon overflows i32 months".into())
+            })?;
+            let m1 = m0.checked_add(1).ok_or_else(|| {
+                finstack_quant_core::Error::Validation("OAS horizon overflows i32 months".into())
+            })?;
+            let d1 = as_of.add_months(m0)?;
+            let d2 = as_of.add_months(m1)?;
+            let tau = day_count.year_fraction(d1, d2, ctx)?;
+            if tau <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(
+                    "OAS forward interval must have positive year fraction".into(),
+                ));
+            }
+            let df1 = curve.df_between_dates(as_of, d1)?;
+            let df2 = curve.df_between_dates(as_of, d2)?;
+            if df1 <= 0.0 || df2 <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(
+                    "OAS forward discount factors must be positive".into(),
+                ));
+            }
+            Ok((df1 / df2).ln() / tau)
         })
         .collect()
 }
@@ -610,7 +679,8 @@ mod tests {
     #[test]
     fn rate_path_starts_at_the_reference_rate() {
         let curve = steep_curve();
-        let forwards = monthly_forwards(&curve, 12).expect("monthly forwards");
+        let as_of = Date::from_calendar_date(2024, Month::January, 1).expect("date");
+        let forwards = monthly_forwards_from(&curve, as_of, 12).expect("monthly forwards");
         // Zero vol: the path is the forward curve plus a zero drift.
         let path = absolute_rate_path(&forwards, &[0.0; 12], 0.05, 0.0).unwrap();
         // First segment is log-linear with a one-year discount factor of 0.97.
@@ -622,6 +692,86 @@ mod tests {
              so the prepayment multiplier is exactly 1",
             path[0]
         );
+    }
+
+    #[test]
+    fn monthly_forwards_from_anchors_at_as_of_not_curve_base() {
+        let curve = steep_curve(); // base_date = 2024-01-01, knots 1y=0.97, 5y=0.80
+        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
+        let forwards = monthly_forwards_from(&curve, as_of, 1).expect("monthly forwards");
+        let end = as_of.add_months(1).expect("add month");
+        let tau = curve
+            .day_count()
+            .year_fraction(as_of, end, DayCountContext::default())
+            .expect("tau");
+        let df_end = curve.df_between_dates(as_of, end).expect("df");
+        let expected = (-df_end.ln()) / tau;
+        assert!(
+            (forwards[0] - expected).abs() < 1e-12,
+            "forward {0} must anchor at as_of ({expected}), not curve base",
+            forwards[0]
+        );
+        // Curve's 0..1m forward is ~3.05%, whereas 1y..13m forward is ~4.82%.
+        assert!(
+            (forwards[0] - 0.030_459_207_484_708_574).abs() > 0.01,
+            "anchored forward must differ from curve t=0 forward, got {}",
+            forwards[0]
+        );
+    }
+
+    #[test]
+    fn oas_config_rejects_zero_paths_and_invalid_parameters() {
+        let zero_paths = OasConfig {
+            num_paths: 0,
+            ..OasConfig::default()
+        };
+        assert!(zero_paths.validate().is_err());
+
+        let neg_tol = OasConfig {
+            tolerance: 0.0,
+            ..OasConfig::default()
+        };
+        assert!(neg_tol.validate().is_err());
+
+        let neg_vol = OasConfig {
+            hw1f_sigma: -0.01,
+            ..OasConfig::default()
+        };
+        assert!(neg_vol.validate().is_err());
+    }
+
+    #[test]
+    fn oas_future_settlement_uses_valuation_origin_bridge() {
+        let mut deal = crate::structured_credit::StructuredCredit::example().expect("deal");
+        let as_of = deal.closing_date;
+        let settlement = as_of.add_months(1).expect("settlement");
+        deal.quote_settlement_date = Some(settlement);
+        let curve = DiscountCurve::flat(
+            deal.discount_curve_id.as_str(),
+            as_of,
+            0.04,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("curve");
+        let market = MarketContext::new().insert(curve).expect("market");
+        let cfg = OasConfig {
+            num_paths: 4,
+            stochastic_rates: false,
+            stochastic_credit: false,
+            ..OasConfig::default()
+        };
+        let res = super::tranche_oas(
+            &deal,
+            deal.tranches.tranches[0].id.as_str(),
+            &market,
+            as_of,
+            100.0,
+            &cfg,
+        )
+        .expect("future-settlement deterministic OAS");
+        assert!((res.model_price - 100.0).abs() < 1e-4);
+        assert!(res.oas.is_finite());
+        assert_eq!(res.price_std_error, 0.0);
     }
 
     /// The rate path includes the Hull-White drift in closed form.

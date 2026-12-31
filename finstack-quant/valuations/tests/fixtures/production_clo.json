@@ -486,6 +486,7 @@
         },
         "liquidation_price_pct": 99.0,
         "loss_allocation": "par_preserving",
+        "loss_recognition": "at_default",
         "principal_covers_senior_interest": true,
         "coverage_rules": {
           "rating_haircuts": {},

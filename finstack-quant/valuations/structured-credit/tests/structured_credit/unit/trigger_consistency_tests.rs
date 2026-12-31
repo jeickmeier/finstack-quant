@@ -74,7 +74,16 @@ fn clo(tests: Vec<CoverageTestSpec>) -> StructuredCredit {
         end: MATURITY,
         is_active: true,
         amortizing_tranches: Vec::new(),
-        assumptions: None,
+        assumptions: Some(
+            finstack_quant_valuations_structured_credit::structured_credit::ReinvestmentAssumptions {
+                spread_bp: 800.0,
+                price_pct: 100.0,
+                maturity_months: 120,
+                forward_curve_id: None,
+                reset_lag_days: None,
+                all_in_floor_bp: None,
+            },
+        ),
         criteria: ReinvestmentCriteria::default(),
     });
     let tranches = TrancheStructure::new(vec![
@@ -242,6 +251,7 @@ fn diverted_and_equity(deal: &StructuredCredit, waterfall: &Waterfall) -> (f64, 
         pool_balance: usd(100_000_000.0),
         market: &market,
         tranche_balances: None,
+        opening_tranche_balances: None,
         asset_balances: None,
         live_collateral: None,
         special_serviced: None,

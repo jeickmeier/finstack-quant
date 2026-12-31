@@ -108,6 +108,7 @@ mod to_currency_units_tests {
                 pool_balance: Money::zero(Currency::USD),
                 market: &market,
                 tranche_balances: None,
+                opening_tranche_balances: None,
                 asset_balances: None,
                 live_collateral: None,
                 special_serviced: None,
@@ -239,6 +240,7 @@ mod coverage_position_tests {
             pool_balance: usd(pool_balance),
             market,
             tranche_balances: None,
+            opening_tranche_balances: None,
             asset_balances: None,
             live_collateral: None,
             special_serviced: None,
@@ -878,6 +880,7 @@ mod water_fill_tests {
                 pool_balance: Money::from((1_000_000_i64, ccy)),
                 market: &market,
                 tranche_balances: None,
+                opening_tranche_balances: None,
                 asset_balances: None,
                 live_collateral: None,
                 special_serviced: None,
@@ -928,7 +931,7 @@ mod water_fill_tests {
     fn capped_senior_excess_redistributes_to_junior() {
         // available = 100 units; senior weight 0.8 but cap 10; junior weight 0.2
         // cap 1000. Senior takes 10, junior absorbs the remaining 90.
-        let alloc = water_fill_allocation(100, &[0.8, 0.2], &[10, 1000]);
+        let alloc = water_fill_allocation(100, &[0.8, 0.2], &[10, 1000]).unwrap();
         assert_eq!(alloc, vec![10, 90]);
     }
 
@@ -936,7 +939,7 @@ mod water_fill_tests {
     /// capped and the large recipient takes the rest — nothing leaks.
     #[test]
     fn equal_weight_unequal_caps_no_leak() {
-        let alloc = water_fill_allocation(100, &[1.0, 1.0], &[10, 1000]);
+        let alloc = water_fill_allocation(100, &[1.0, 1.0], &[10, 1000]).unwrap();
         assert_eq!(alloc, vec![10, 90]);
     }
 
@@ -945,7 +948,7 @@ mod water_fill_tests {
     /// (to flow to the next tier).
     #[test]
     fn all_requests_covered_leaves_residual() {
-        let alloc = water_fill_allocation(100, &[1.0, 1.0], &[30, 40]);
+        let alloc = water_fill_allocation(100, &[1.0, 1.0], &[30, 40]).unwrap();
         assert_eq!(alloc, vec![30, 40]);
     }
 
@@ -954,15 +957,28 @@ mod water_fill_tests {
     #[test]
     fn conserves_and_respects_caps() {
         let caps = [13, 27, 5, 200];
-        let alloc = water_fill_allocation(101, &[0.4, 0.3, 0.2, 0.1], &caps);
+        let alloc = water_fill_allocation(101, &[0.4, 0.3, 0.2, 0.1], &caps).unwrap();
         assert_eq!(alloc, [13, 27, 5, 56]);
     }
 
-    /// Zero-weight recipients still receive an even split (degenerate fallback).
+    /// All-zero weights on open recipients are rejected instead of mapped to
+    /// equal weights (Rec 11).
     #[test]
-    fn zero_weights_split_evenly() {
-        let alloc = water_fill_allocation(10, &[0.0, 0.0], &[100, 100]);
-        assert_eq!(alloc, [5, 5]);
+    fn zero_weights_are_rejected() {
+        let err = water_fill_allocation(10, &[0.0, 0.0], &[100, 100])
+            .expect_err("all-zero weights must be rejected");
+        assert!(err.to_string().contains("positive total weight"));
+    }
+
+    /// Regression test: exact water-filling locks only capped recipients and
+    /// floors once at the end, avoiding the in-loop flooring defect.
+    #[test]
+    fn water_fill_floors_only_after_locking_capped_recipients() {
+        // Exact unconstrained shares: 5 * [1/9, 2/9, 6/9] = [0.556, 1.111, 3.333].
+        // Index 2 hits cap 3 -> remaining 2 split [1, 2] = [0.667, 1.333] -> [1, 1, 3].
+        // (Flooring inside the loop gave [0, 1, 3] leaving 1 -> [0, 2, 3].)
+        let alloc = water_fill_allocation(5, &[1.0, 2.0, 6.0], &[10, 10, 3]).unwrap();
+        assert_eq!(alloc, vec![1, 1, 3]);
     }
 
     /// Cash conservation across an interest-only period (no tranche receives
@@ -1037,6 +1053,7 @@ mod water_fill_tests {
                 pool_balance: Money::from((1_250_000_i64, ccy)),
                 market: &market,
                 tranche_balances: None,
+                opening_tranche_balances: None,
                 asset_balances: None,
                 live_collateral: None,
                 special_serviced: None,
@@ -1084,6 +1101,7 @@ mod water_fill_tests {
                 pool_balance: Money::from((1_250_000_i64, ccy)),
                 market: &market,
                 tranche_balances: None,
+                opening_tranche_balances: None,
                 asset_balances: None,
                 live_collateral: None,
                 special_serviced: None,
@@ -1116,5 +1134,20 @@ mod water_fill_tests {
             (b_total - 5_500.0).abs() < 1e-6,
             "B total interest with deferred carry should be 5,500, got {b_total}"
         );
+    }
+
+    #[test]
+    fn water_fill_rejects_all_zero_weights_even_when_cash_exceeds_caps() {
+        let err = super::super::allocation::water_fill_allocation(25, &[0.0, 0.0], &[10, 10])
+            .expect_err("all-zero weights must fail even when total_units >= sum(caps)");
+        assert!(err.to_string().contains("positive total weight"), "{err}");
+    }
+
+    #[test]
+    fn water_fill_excludes_zero_weight_recipients_in_fast_path() {
+        let alloc =
+            super::super::allocation::water_fill_allocation(35, &[1.0, 1.0, 0.0], &[10, 10, 10])
+                .expect("positive weights fill caps while zero-weight stays locked out");
+        assert_eq!(alloc, vec![10, 10, 0]);
     }
 }

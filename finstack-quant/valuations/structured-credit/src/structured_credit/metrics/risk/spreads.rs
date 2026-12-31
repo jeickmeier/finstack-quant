@@ -25,11 +25,6 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, M
 use finstack_quant_valuations_core::pricer::ModelKey;
 use std::borrow::Cow;
 
-// Z-spread bounds in decimal (not basis points)
-// -500 bp to allow for premium bonds at tight spreads
-const Z_SPREAD_MIN: f64 = -0.05;
-// 5000 bp (50%) for distressed credits
-const Z_SPREAD_MAX: f64 = 0.50;
 const RELATIVE_BASE_PV_EPSILON: f64 = 1e-12;
 
 fn quoted_target_value(context: &mut MetricContext) -> Result<(f64, f64)> {
@@ -96,9 +91,9 @@ impl MetricCalculator for ZSpreadCalculator {
             settlement,
             deal.quote_compounding,
         )? * ONE_BASIS_POINT;
-        if !(Z_SPREAD_MIN..=Z_SPREAD_MAX).contains(&spread) {
+        if !spread.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "structured-credit z-spread {spread} is outside [{Z_SPREAD_MIN}, {Z_SPREAD_MAX}]"
+                "structured-credit z-spread must be finite, got {spread}"
             )));
         }
         Ok(spread)
@@ -280,22 +275,28 @@ pub fn calculate_tranche_z_spread(
         ));
     }
     let cached_flows = discounted_flows(cashflows, discount_curve, as_of)?;
+    if cached_flows.is_empty() || cached_flows.iter().any(|&(_, _, amt)| amt < 0.0) {
+        return Err(finstack_quant_core::Error::Validation(
+            "Z-spread requires non-empty nonnegative future cashflows".into(),
+        ));
+    }
 
     let objective = |z: f64| -> Result<f64> {
         let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
         for &(t, df, amount) in &cached_flows {
             pv.add(amount * compounding.spread_discount_factor(df, t, z)?)?;
         }
-        Ok(pv.get_total()? / target_pv.amount() - 1.0)
+        Ok(pv.get_total()? - target_pv.amount())
     };
 
-    // Solve the relative-price objective with a scale-independent tolerance.
+    // Solve the native-currency price objective with a checked residual gate.
     let solver = BrentSolver::new(Z_SPREAD_SOLVER_TOLERANCE, 100)?;
-    let z_spread = solver.solve(objective, 0.0, -0.50, 2.0, Z_SPREAD_INITIAL_BRACKET, 20)?;
+    let z_spread = solver.solve(objective, 0.0, -0.95, 10.0, Z_SPREAD_INITIAL_BRACKET, 40)?;
     let residual = objective(z_spread)?;
-    if !residual.is_finite() || residual.abs() > 1e-6 {
+    let residual_tol = (target_pv.amount().abs() * 1e-6).max(1e-6);
+    if !residual.is_finite() || residual.abs() > residual_tol {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "structured-credit Z-spread residual {residual} exceeds acceptance tolerance"
+            "structured-credit Z-spread native-currency residual {residual} exceeds tolerance {residual_tol}"
         )));
     }
 
@@ -344,13 +345,13 @@ pub fn calculate_tranche_cs01(
     change.get_total()
 }
 
-/// Spread convexity of a tranche's cashflows at `z_spread` (years²).
+/// Analytic spread convexity of a tranche's cashflows at `z_spread` (years²).
 ///
-/// Central second difference of the spread-discounted PV,
-/// `(PV(z + 1bp) + PV(z − 1bp) − 2·PV(z)) / (PV(z) · 1bp²)`, with the same
-/// quote compounding as the z-spread solver and CS01, so the spread duration
-/// and this convexity form one consistent second-order price expansion in the
-/// spread.
+/// Exact second derivative `(1 / PV) · Σ CF_i · ∂²D_i(s)/∂s²` evaluated at
+/// `s = z_spread` under the deal's quote compounding:
+/// - `Periodic(m)`: `∂²D/∂s² = t · (t + 1/m) · D(s) / (1 + (z₀ + s)/m)²`
+/// - `Continuous`: `∂²D/∂s² = t² · D(s)`
+/// - `Simple`: `∂²D/∂s² = 2 · t² · D(s) / (1/df + s·t)²`
 ///
 /// # Arguments
 ///
@@ -358,16 +359,12 @@ pub fn calculate_tranche_cs01(
 /// * `discount_curve` - The discount curve for PV calculation
 /// * `z_spread` - The Z-spread in decimal (not basis points)
 /// * `as_of` - The settlement date; flows on or before it are excluded
-/// * `compounding` - Quote compounding of the spread and of its shifts
-///
-/// # Returns
-///
-/// Spread convexity in years²; `0.0` when the spread-discounted PV is not
-/// positive.
+/// * `compounding` - Quote compounding of the spread
 ///
 /// # Errors
 ///
-/// Returns an error if a year fraction or discount factor cannot be computed.
+/// Returns an error if a year fraction or discount factor cannot be computed,
+/// or if the spread-discounted PV is not positive.
 pub(crate) fn calculate_tranche_spread_convexity(
     cashflows: &[(Date, Money)],
     discount_curve: &DiscountCurve,
@@ -375,22 +372,46 @@ pub(crate) fn calculate_tranche_spread_convexity(
     as_of: Date,
     compounding: Compounding,
 ) -> Result<f64> {
-    let mut base = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-    let mut up = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-    let mut down = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    let mut pv_acc = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    let mut d2_acc = finstack_quant_core::math::summation::NeumaierAccumulator::new();
     for (t, df, amount) in discounted_flows(cashflows, discount_curve, as_of)? {
-        let value = |spread| -> Result<f64> {
-            Ok(amount * compounding.spread_discount_factor(df, t, spread)?)
+        let d = compounding.spread_discount_factor(df, t, z_spread)?;
+        let cf_pv = amount * d;
+        pv_acc.add(cf_pv)?;
+        if t <= 0.0 {
+            continue;
+        }
+        let d2_weight = match compounding {
+            Compounding::Periodic(m) => {
+                let m_f = f64::from(m.get());
+                let g = df.powf(-1.0 / (m_f * t)) + z_spread / m_f;
+                if !g.is_finite() || g <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "spread convexity requires a positive compounding base".into(),
+                    ));
+                }
+                t * (t + 1.0 / m_f) / (g * g)
+            }
+            Compounding::Continuous => t * t,
+            Compounding::Simple => {
+                let denom = z_spread.mul_add(t, df.recip());
+                if !denom.is_finite() || denom <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "spread convexity requires a positive simple base".into(),
+                    ));
+                }
+                2.0 * t * t / (denom * denom)
+            }
         };
-        base.add(value(z_spread)?)?;
-        up.add(value(z_spread + ONE_BASIS_POINT)?)?;
-        down.add(value(z_spread - ONE_BASIS_POINT)?)?;
+        d2_acc.add(cf_pv * d2_weight)?;
     }
-    let pv = base.get_total()?;
-    if pv <= 0.0 {
-        return Ok(0.0);
+    let pv = pv_acc.get_total()?;
+    if !pv.is_finite() || pv <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "spread convexity requires positive spread-discounted PV, got {pv}"
+        )));
     }
-    Ok((up.get_total()? + down.get_total()? - 2.0 * pv) / (pv * ONE_BASIS_POINT * ONE_BASIS_POINT))
+    Ok(d2_acc.get_total()? / pv)
 }
 
 /// Calculate the discount margin (curve DM) for a floating-rate tranche.
@@ -482,10 +503,7 @@ pub fn tranche_discount_margin(
     Ok(checked_discount_margin_bp(z_spread_bp)? * ONE_BASIS_POINT)
 }
 
-/// Discount margin in basis points from a floater's solved z-spread.
-///
-/// The discount margin of a floating-rate tranche is the z-spread of its
-/// projected flows; this applies the ±5000 bp plausibility bound.
+/// Validate that a floater's solved discount margin (in bp) is finite.
 ///
 /// # Arguments
 ///
@@ -494,52 +512,32 @@ pub fn tranche_discount_margin(
 ///
 /// # Errors
 ///
-/// Returns `Error::Validation` when the spread is non-finite or its magnitude
-/// exceeds 5000 bp.
+/// Returns `Error::Validation` when the spread is non-finite.
 pub(crate) fn checked_discount_margin_bp(z_spread_bp: f64) -> Result<f64> {
-    if !z_spread_bp.is_finite() || z_spread_bp.abs() > 5000.0 {
+    if !z_spread_bp.is_finite() {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "Discount margin {z_spread_bp} bp exceeds reasonable bounds (±5000 bp)"
+            "Discount margin must be finite, got {z_spread_bp} bp"
         )));
     }
     Ok(z_spread_bp)
 }
 
-/// Locate the tenor bucket(s) for year fraction `t`, with a triangular weight.
-///
-/// Returns `(lo, hi, w_hi)`: `t`'s sensitivity is split `(1 - w_hi)` to
-/// `buckets[lo]` and `w_hi` to `buckets[hi]`. At or beyond the grid ends,
-/// `lo == hi` and the whole weight lands in one bucket. The two weights always
-/// sum to 1, so a per-cashflow split reconciles exactly to the parallel total.
-fn locate_bucket(t: f64, buckets: &[f64]) -> (usize, usize, f64) {
-    let last = buckets.len() - 1;
-    if t <= buckets[0] {
-        return (0, 0, 0.0);
-    }
-    if t >= buckets[last] {
-        return (last, last, 0.0);
-    }
-    for i in 0..last {
-        if t < buckets[i + 1] {
-            let w = (t - buckets[i]) / (buckets[i + 1] - buckets[i]);
-            return (i, i + 1, w);
-        }
-    }
-    (last, last, 0.0)
+/// Assign year fraction `t` to its covering upper-bound cash band index:
+/// the smallest bucket `i` with `t <= buckets[i]`, or the last bucket when
+/// `t` exceeds the final grid point.
+fn locate_cash_band(t: f64, buckets: &[f64]) -> usize {
+    buckets
+        .iter()
+        .position(|&upper| t <= upper)
+        .unwrap_or(buckets.len() - 1)
 }
 
 /// Key-rate (bucketed) CS01 calculator for structured credit.
 ///
-/// Mirrors [`Cs01Calculator`] — a 1 bp z-spread shock — but attributes each
-/// cashflow's spread sensitivity to standard tenor buckets via triangular
-/// (linear) allocation by the cashflow's year fraction. Because each
-/// cashflow's two triangular weights sum to 1, the per-bucket CS01s sum
-/// **exactly** to the parallel z-spread CS01.
-///
-/// There is no credit *curve* here — the z-spread is a scalar — so "key-rate"
-/// means *where in time* the spread sensitivity sits, not a per-tenor curve
-/// bump. The per-tenor series is stored under
-/// `bucketed_cs01::{instrument_id}::{tenor}`.
+/// Attributes each cashflow's 1 bp Z-spread CS01 contribution to the covering
+/// upper-bound standard tenor cash band (replaces triangular linear splitting
+/// so each cashflow resides in a single band and the sum reconciles exactly to
+/// parallel CS01).
 pub struct BucketedCs01Calculator;
 
 impl MetricCalculator for BucketedCs01Calculator {
@@ -556,17 +554,14 @@ impl MetricCalculator for BucketedCs01Calculator {
             .get_discount(deal.discount_curve_id.as_str())?;
         let cached = discounted_flows(context.require_cashflows()?, &disc, settlement)?;
 
-        // Each cashflow's z-spread CS01 contribution, triangular-allocated to
-        // the surrounding standard tenor buckets.
+        // Assign each cashflow's z-spread CS01 contribution to its covering
+        // upper-bound tenor band.
         let buckets = STANDARD_BUCKETS_YEARS;
         let mut bucket_pnl = vec![0.0_f64; buckets.len()];
         for flow in cached {
             let sens = spread_change(flow, base_spread, deal.quote_compounding)?;
-            let (lo, hi, w_hi) = locate_bucket(flow.0, &buckets);
-            bucket_pnl[lo] += sens * (1.0 - w_hi);
-            if hi != lo {
-                bucket_pnl[hi] += sens * w_hi;
-            }
+            let idx = locate_cash_band(flow.0, &buckets);
+            bucket_pnl[idx] += sens;
         }
 
         let series: Vec<(std::borrow::Cow<'static, str>, f64)> = buckets
@@ -808,5 +803,72 @@ mod zspread_quote_tests {
             !empty_json.contains("quoted_clean_price_pct"),
             "an unset quote must be skipped on the wire; got {empty_json}"
         );
+    }
+
+    #[test]
+    fn analytic_spread_convexity_matches_independent_decimal_references() {
+        let as_of = Date::from_calendar_date(2024, Month::January, 1).expect("date");
+        let pay = as_of + time::Duration::days(730); // exact t = 2.0 on Act/365F
+        let curve = DiscountCurve::flat(
+            "USD-OIS",
+            as_of,
+            0.04,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("curve");
+        let flows = vec![(pay, Money::from((100_i64, Currency::USD)))];
+        let z = 0.02;
+
+        // 58-digit Python Decimal closed forms at t = 2.0, df = exp(-0.08), z = 0.02.
+        for (comp, expected) in [
+            (Compounding::SEMI_ANNUAL, 4.711_137_539_325_939),
+            (Compounding::Continuous, 4.0),
+            (Compounding::Simple, 6.340_280_460_076_896),
+        ] {
+            let actual =
+                calculate_tranche_spread_convexity(&flows, &curve, z, as_of, comp).expect("conv");
+            assert!(
+                (actual - expected).abs() < 1e-12,
+                "{comp:?}: {actual} vs {expected}"
+            );
+        }
+
+        let err =
+            calculate_tranche_spread_convexity(&[], &curve, z, as_of, Compounding::SEMI_ANNUAL)
+                .expect_err("zero PV must error");
+        assert!(err.to_string().contains("positive"), "{err}");
+    }
+
+    #[test]
+    fn z_spread_rejects_negative_cashflows_and_accepts_wide_spreads() {
+        let as_of = Date::from_calendar_date(2024, Month::January, 1).expect("date");
+        let pay = as_of + time::Duration::days(365); // exact t = 1.0 on Act/365F
+        let curve = DiscountCurve::flat(
+            "USD-OIS",
+            as_of,
+            0.04,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("curve");
+
+        let neg = vec![(pay, Money::new(-10.0, Currency::USD).expect("money"))];
+        assert!(
+            calculate_tranche_z_spread(
+                &neg,
+                &curve,
+                Money::from((50_i64, Currency::USD)),
+                as_of,
+                Compounding::SEMI_ANNUAL,
+            )
+            .is_err()
+        );
+
+        // 58-digit Python Decimal PV at z = 10_000 bp (1.0 decimal), Periodic(2), t = 1.0.
+        let pos = vec![(pay, Money::from((100_i64, Currency::USD)))];
+        let target = Money::new(43.271_084_294_505_52, Currency::USD).expect("money");
+        let z_bp =
+            calculate_tranche_z_spread(&pos, &curve, target, as_of, Compounding::SEMI_ANNUAL)
+                .expect("wide spread must not be capped at 5000bp");
+        assert!((z_bp - 10_000.0).abs() < 1e-4, "z_bp={z_bp}");
     }
 }

@@ -1017,14 +1017,21 @@ impl TrancheStructure {
         }
     }
 
-    /// Get total balance of senior tranches
-    pub fn senior_balance(&self, tranche_id: &str) -> Money {
+    /// Get total balance of senior tranches, propagating currency or overflow errors.
+    ///
+    /// # Arguments
+    ///
+    /// * `tranche_id` - Identifier of the target tranche whose senior notes are summed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if adding senior balances overflows or mixes currencies.
+    pub fn senior_balance(&self, tranche_id: &str) -> finstack_quant_core::Result<Money> {
         self.senior_to(tranche_id)
             .iter()
             .try_fold(Money::from((0_i64, self.currency)), |acc, t| {
                 acc.checked_add(t.current_balance)
             })
-            .unwrap_or_else(|_| Money::from((0_i64, self.currency)))
     }
 }
 

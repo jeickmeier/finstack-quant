@@ -285,20 +285,34 @@ impl StructuredCredit {
         Ok(())
     }
 
-    /// Loss-allocation policy in force for pricing: the explicit
-    /// [`Self::loss_allocation`] when set, else the deal-type market
-    /// convention from [`LossAllocationPolicy::default_for`].
-    pub fn effective_loss_allocation(&self) -> LossAllocationPolicy {
-        self.loss_allocation
-            .unwrap_or_else(|| LossAllocationPolicy::default_for(self.deal_type))
+    /// Explicit loss-allocation policy in force for pricing.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` when `loss_allocation` is not set (family
+    /// defaults were removed per Record 14).
+    pub fn effective_loss_allocation(&self) -> finstack_quant_core::Result<LossAllocationPolicy> {
+        self.loss_allocation.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "explicit loss_allocation is required (family defaults removed)".into(),
+            )
+        })
     }
 
-    /// Loss-recognition timing in force: [`Self::loss_recognition`] when
-    /// set, else the deal-type market convention
-    /// ([`super::LossRecognition::default_for`]).
-    pub fn effective_loss_recognition(&self) -> super::LossRecognition {
-        self.loss_recognition
-            .unwrap_or_else(|| super::LossRecognition::default_for(self.deal_type))
+    /// Explicit loss-recognition timing in force for pricing.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` when `loss_recognition` is not set (family
+    /// defaults were removed per Record 14).
+    pub fn effective_loss_recognition(
+        &self,
+    ) -> finstack_quant_core::Result<super::LossRecognition> {
+        self.loss_recognition.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "explicit loss_recognition is required (family defaults removed)".into(),
+            )
+        })
     }
 
     /// Whether the template waterfall pays senior fees and senior note
