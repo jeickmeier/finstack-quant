@@ -133,13 +133,13 @@ impl CmsSwapPricer {
 }
 
 impl crate::cms_common::CmsConvexityPricing for CmsSwap {
-    fn pv_with_convexity_scale(
+    fn pv_with_convexity_scale_raw(
         &self,
         market: &MarketContext,
         as_of: Date,
         convexity_scale: f64,
-    ) -> Result<Money> {
-        CmsSwapPricer.price_internal_with_convexity(self, market, as_of, convexity_scale)
+    ) -> Result<f64> {
+        CmsSwapPricer.price_internal_with_convexity_raw(self, market, as_of, convexity_scale)
     }
 }
 
@@ -178,46 +178,63 @@ impl Pricer for CmsSwapPricer {
     }
 }
 
-/// CMS swap pricer using exact static replication (Andersen-Piterbarg §16.2).
+/// CMS swap pricer using finite-support piecewise-linear call-price chord
+/// replication with normalized dated payment-measure weighting.
 ///
-/// Prices each CMS coupon's payment-measure expectation from the same
-/// replication engine the [`CmsOption`] `StaticReplication` model uses, via
-/// the model-free cap-floor parity at the forward:
-///
-/// ```text
-/// E^{T_pay}[S] = F + (Caplet(F) − Floorlet(F)) / DF(T_pay)
-/// ```
-///
-/// where `Caplet`/`Floorlet` use the shared normalized payment-to-annuity
-/// mapping and smile-aware replication. Embedded
-/// caps and floors on the coupon are priced with the same replicated
-/// optionlets (smile-consistent), instead of the Hagan path's Black-76 on the
-/// adjusted forward:
-///
-/// ```text
-/// E[min(max(S + spread, floor), cap)]
-/// = E[S] + spread − Caplet(cap − spread)/DF + Floorlet(floor − spread)/DF
-/// ```
-///
-/// Seasoned (fixed-but-unpaid) coupons are valued off recorded fixings,
-/// identically to the Hagan pricer. Registered under
-/// `ModelKey::StaticReplication`; the first-order Hagan pricer remains the
-/// `Black76` default. Prefer this model for CMS tenors > 10Y or high-vol
-/// regimes, where first-order Hagan understates the coupon by 5–10 bp (see
-/// the module-level "Accuracy Limitation" note in
-/// [`cms_swap`](crate::cms_swap)).
-///
-/// # Errors
-///
-/// Like the [`CmsOption`] replication pricer, a non-positive forward swap
-/// rate is a hard error (the lognormal replication integrand is undefined);
-/// use the Hagan/Bachelier path for negative-rate regimes.
-///
-/// [`CmsOption`]: crate::cms_option::CmsOption
+/// Prices each live CMS coupon directly under the normalized payment-measure
+/// atom distribution shared with [`CmsOption`](crate::cms_option::CmsOption)
+/// `StaticReplication`. Seasoned (published-fixing) coupons are valued off
+/// recorded fixings without requiring volatility or support inputs.
 pub struct CmsSwapReplicationPricer;
 
 impl CmsSwapReplicationPricer {
-    /// Core pricing: replicated CMS leg minus/plus funding leg by side.
+    /// Core pricing with explicit authored finite support `[L, U]`.
+    ///
+    /// # Arguments
+    ///
+    /// * `inst` - CMS swap instrument.
+    /// * `market` - Market context supplying curves, vol surface, and fixings.
+    /// * `as_of` - Valuation date.
+    /// * `support` - Authored finite support endpoints `0 < L < F < U`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if any live coupon fails chord-law validation
+    /// or a required fixing is missing.
+    pub fn price_with_support(
+        &self,
+        inst: &CmsSwap,
+        market: &MarketContext,
+        as_of: Date,
+        support: crate::cms_option::replication_pricer::ReplicationSupport,
+    ) -> Result<Money> {
+        let npv = self.price_with_support_raw(inst, market, as_of, Some(support))?;
+        Money::from_model_value(npv, inst.notional.currency())
+    }
+
+    /// Raw signed PV with optional explicit finite support (required if any
+    /// CMS period remains live).
+    pub(crate) fn price_with_support_raw(
+        &self,
+        inst: &CmsSwap,
+        market: &MarketContext,
+        as_of: Date,
+        support: Option<crate::cms_option::replication_pricer::ReplicationSupport>,
+    ) -> Result<f64> {
+        inst.validate()?;
+        let pv_cms = self.pv_cms_leg_replication(inst, market, as_of, support)?;
+        let pv_funding = CmsSwapPricer.pv_funding_leg(inst, market, as_of)?;
+
+        Ok(match inst.side {
+            finstack_quant_valuations_core::instruments::PayReceive::Pay => pv_funding - pv_cms,
+            finstack_quant_valuations_core::instruments::PayReceive::Receive => pv_cms - pv_funding,
+        })
+    }
+
+    /// Core pricing without supplied support (succeeds when all remaining
+    /// periods are seasoned/settled; errors on live coupons requiring authored
+    /// finite support).
+    #[cfg(test)]
     pub(crate) fn price_internal(
         &self,
         inst: &CmsSwap,
@@ -234,107 +251,146 @@ impl CmsSwapReplicationPricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<f64> {
-        inst.validate()?;
-        let pv_cms = self.pv_cms_leg_replication(inst, market, as_of)?;
-        let pv_funding = CmsSwapPricer.pv_funding_leg(inst, market, as_of)?;
-
-        Ok(match inst.side {
-            finstack_quant_valuations_core::instruments::PayReceive::Pay => pv_funding - pv_cms,
-            finstack_quant_valuations_core::instruments::PayReceive::Receive => pv_cms - pv_funding,
-        })
+        self.price_with_support_raw(inst, market, as_of, None)
     }
 
-    /// PV of the CMS leg with each coupon's expected rate from static
-    /// replication (cap-floor parity at the forward; embedded cap/floor via
-    /// replicated optionlets at their contractual strikes).
+    /// Compute the replicated expected CMS coupon rate for one period using
+    /// the finite-support chord law.
+    pub(crate) fn replicated_coupon_rate(
+        inst: &CmsSwap,
+        market: &MarketContext,
+        as_of: Date,
+        fixing_date: Date,
+        payment_date: Date,
+        support: Option<crate::cms_option::replication_pricer::ReplicationSupport>,
+    ) -> Result<f64> {
+        use crate::cms_option::replication_pricer::{
+            CmsOptionletInputs, evaluate_cms_optionlet_report,
+        };
+        let cms_spread = inst.cms_spread_rate()?;
+        if crate::cms_common::cms_fixing_published(
+            market,
+            as_of,
+            fixing_date,
+            inst.cms_fixing_index_id.as_ref(),
+        ) {
+            let observed = crate::cms_common::historical_cms_fixing(
+                market,
+                inst.cms_fixing_index_id.as_ref(),
+                &inst.forward_curve_id,
+                inst.index_id.as_ref(),
+                fixing_date,
+            )?;
+            let mut coupon = observed + cms_spread;
+            if let Some(cap) = inst.cms_cap {
+                coupon = coupon.min(cap);
+            }
+            if let Some(floor) = inst.cms_floor {
+                coupon = coupon.max(floor);
+            }
+            return Ok(coupon);
+        }
+
+        if let (Some(floor), Some(cap)) = (inst.cms_floor, inst.cms_cap)
+            && floor >= cap
+        {
+            if floor > cap {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "CMS coupon floor ({floor}) must not exceed cap ({cap})"
+                )));
+            }
+            return Ok(floor);
+        }
+
+        let vol_surface = market.get_surface(inst.vol_surface_id.as_str())?;
+        vol_surface.require_secondary_axis(
+            finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
+        )?;
+        vol_surface.require_quote_type(
+            finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal,
+        )?;
+
+        let authored_support = support.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "CMS swap static replication requires explicit finite support endpoints \
+                 0 < L < F < U for live coupons"
+                    .into(),
+            )
+        })?;
+
+        let discount_curve = market.get_discount(inst.discount_curve_id.as_ref())?;
+        let df_pay = discount_curve
+            .as_ref()
+            .df_between_dates(as_of, payment_date)?;
+
+        let (forward_rate, time_to_fixing) = cms_forward_and_ttf(inst, market, as_of, fixing_date)?;
+        if !forward_rate.is_finite() || forward_rate <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Forward swap rate {forward_rate:.6} is non-positive for fixing date \
+                 {fixing_date}; CMS finite-support replication requires positive forwards"
+            )));
+        }
+        if time_to_fixing <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Unpublished CMS fixing on {fixing_date} has non-positive time to fixing \
+                 {time_to_fixing}; live replication requires a strictly positive remaining interval"
+            )));
+        }
+
+        let reference_swap = inst.reference_swap();
+        let tenor_months =
+            crate::cms_common::cms_tenor_months(inst.cms_tenor, "CmsSwap cms_tenor")?;
+        let (swap_start, fixed_schedule) =
+            reference_swap.fixed_schedule_times(fixing_date, tenor_months)?;
+        let payments_per_year = reference_swap.payments_per_year()?;
+        let payment_delay =
+            crate::cms_common::signed_act365f_year_fraction(swap_start, payment_date)?;
+
+        let report = evaluate_cms_optionlet_report(&CmsOptionletInputs {
+            forward_rate,
+            time_to_fixing,
+            df_pay,
+            vol_surface: vol_surface.as_ref(),
+            cms_tenor: inst.cms_tenor.to_years_approx(),
+            payments_per_year,
+            payment_delay,
+            fixed_schedule: Some(&fixed_schedule),
+            support: authored_support,
+        })?;
+        report.coupon_rate(cms_spread, inst.cms_cap, inst.cms_floor)
+    }
+
+    /// PV of the CMS leg with each coupon's expected rate from finite-support
+    /// chord replication.
     fn pv_cms_leg_replication(
         &self,
         inst: &CmsSwap,
         market: &MarketContext,
         as_of: Date,
+        support: Option<crate::cms_option::replication_pricer::ReplicationSupport>,
     ) -> Result<f64> {
-        use crate::cms_option::replication_pricer::{CmsOptionletInputs, replicated_cms_optionlet};
-        use finstack_quant_models::types::OptionType;
-
         let discount_curve = market.get_discount(inst.discount_curve_id.as_ref())?;
-        let vol_surface = market.get_surface(inst.vol_surface_id.as_str())?;
-        vol_surface.require_secondary_axis(
-            finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike,
-        )?;
-        // Fixed-leg payments per year of the reference swap, matching the
-        // Hagan path's frequency argument.
-        let payments_per_year = inst.reference_swap().payments_per_year()?;
-
-        let mut total_pv = 0.0;
+        let mut total_pv = NeumaierAccumulator::new();
         for (i, &fixing_date) in inst.fixing_dates.iter().enumerate() {
             let payment_date = inst.payment_dates[i];
             let accrual_fraction = inst.accrual_fractions[i];
-
             if payment_date <= as_of {
                 continue;
             }
             let df_pay = discount_curve
                 .as_ref()
                 .df_between_dates(as_of, payment_date)?;
-
-            // Seasoned coupon: known rate off the recorded fixing — identical
-            // to the Hagan pricer's seasoned branch (convexity scale is
-            // irrelevant on a known rate).
-            if crate::cms_common::cms_fixing_published(
+            let coupon_rate = Self::replicated_coupon_rate(
+                inst,
                 market,
                 as_of,
                 fixing_date,
-                inst.cms_fixing_index_id.as_ref(),
-            ) {
-                let coupon_rate =
-                    cms_coupon_rate(inst, market, as_of, fixing_date, payment_date, 0.0)?;
-                total_pv += coupon_rate * accrual_fraction * df_pay * inst.notional.amount();
-                continue;
-            }
-
-            let (forward_rate, time_to_fixing) =
-                cms_forward_and_ttf(inst, market, as_of, fixing_date)?;
-            if forward_rate <= 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Forward swap rate {forward_rate:.6} is non-positive for fixing date \
-                     {fixing_date}; static replication requires positive forwards — use the \
-                     Black76 (Hagan/Bachelier) model for negative-rate regimes"
-                )));
-            }
-
-            let inputs = CmsOptionletInputs {
-                forward_rate,
-                time_to_fixing,
-                df_pay,
-                vol_surface: vol_surface.as_ref(),
-                cms_tenor: inst.cms_tenor.to_years_approx(),
-                payments_per_year,
-                payment_delay: crate::cms_common::signed_act365f_year_fraction(
-                    inst.reference_swap().reference_swap_start(fixing_date)?,
-                    payment_date,
-                )?,
-            };
-            let caplet = |k: f64| replicated_cms_optionlet(&inputs, k, OptionType::Call);
-            let floorlet = |k: f64| replicated_cms_optionlet(&inputs, k, OptionType::Put);
-
-            // Payment-measure expected CMS rate via parity at K = F.
-            let expected_cms =
-                forward_rate + (caplet(forward_rate)? - floorlet(forward_rate)?) / df_pay;
-
-            // Coupon rate with spread and smile-consistent embedded cap/floor.
-            let cms_spread = inst.cms_spread_rate()?;
-            let mut coupon_rate = expected_cms + cms_spread;
-            if let Some(cap) = inst.cms_cap {
-                coupon_rate -= caplet(cap - cms_spread)? / df_pay;
-            }
-            if let Some(floor) = inst.cms_floor {
-                coupon_rate += floorlet(floor - cms_spread)? / df_pay;
-            }
-
-            total_pv += coupon_rate * accrual_fraction * df_pay * inst.notional.amount();
+                payment_date,
+                support,
+            )?;
+            total_pv.add(coupon_rate * accrual_fraction * df_pay * inst.notional.amount())?;
         }
-
-        Ok(total_pv)
+        total_pv.get_total()
     }
 }
 
@@ -354,7 +410,8 @@ impl Pricer for CmsSwapReplicationPricer {
             InstrumentType::CmsSwap,
         )?;
 
-        let pv = self.price_internal(cms, market, as_of)?;
+        let npv = self.price_internal_raw(cms, market, as_of)?;
+        let pv = Money::from_model_value(npv, cms.notional.currency())?;
 
         Ok(ValuationResult::stamped(cms.id(), as_of, pv))
     }
@@ -433,21 +490,30 @@ pub(super) fn cms_coupon_rate(
         }
     }
     let adj = if time_to_fixing > 0.0 {
-        crate::cms_option::pricer::convexity_adjustment(
-            finstack_quant_models::volatility::get_surface_vol_clamped(
-                &vol_surface,
-                time_to_fixing.max(0.0),
-                forward_swap_rate,
-            )?,
-            time_to_fixing,
-            inst.cms_tenor.to_years_approx(),
+        let reference_swap = inst.reference_swap();
+        let tenor_months =
+            crate::cms_common::cms_tenor_months(inst.cms_tenor, "CmsSwap cms_tenor")?;
+        let (swap_start, fixed_schedule) =
+            reference_swap.fixed_schedule_times(fixing_date, tenor_months)?;
+        let delay = crate::cms_common::signed_act365f_year_fraction(swap_start, payment_date)?;
+        let atm_vol = finstack_quant_models::volatility::get_surface_vol_clamped(
+            &vol_surface,
+            time_to_fixing.max(0.0),
             forward_swap_rate,
-            inst.reference_swap().payments_per_year()?,
-            crate::cms_common::signed_act365f_year_fraction(
-                inst.reference_swap().reference_swap_start(fixing_date)?,
-                payment_date,
-            )?,
-        ) * convexity_scale
+        )?;
+        let dated = crate::cms_common::dated_flat_annuity(
+            forward_swap_rate,
+            reference_swap.payments_per_year()?,
+            &fixed_schedule,
+            delay,
+        )?;
+        dated.log_deriv
+            * forward_swap_rate
+            * forward_swap_rate
+            * atm_vol
+            * atm_vol
+            * time_to_fixing
+            * convexity_scale
     } else {
         0.0
     };
@@ -516,6 +582,17 @@ pub(super) fn apply_cms_cap_floor(
 ) -> Result<f64> {
     let mut coupon_rate = adjusted_forward + cms_spread;
 
+    if let (Some(fl), Some(c)) = (floor, cap) {
+        if fl > c {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CMS coupon floor ({fl}) must not exceed cap ({c})"
+            )));
+        }
+        if fl >= c {
+            return Ok(fl);
+        }
+    }
+
     if let Some(cap) = cap {
         // E[min(R, cap)] = E[R] − E[(R − cap)⁺]; the CMS caplet pays
         // (cms_rate − (cap − spread))⁺.
@@ -541,6 +618,30 @@ pub(super) fn apply_cms_cap_floor(
             finstack_quant_models::types::OptionType::Put,
         )?;
         coupon_rate += floorlet;
+    }
+
+    // Reject incoherent smile results that leave contractual collar bounds
+    // instead of reporting or clipping the coupon (Rec 11 clause 7).
+    let scale = 1.0_f64
+        .max(adjusted_forward.abs())
+        .max(cms_spread.abs())
+        .max(coupon_rate.abs());
+    let tol = 64.0 * f64::EPSILON * scale;
+    if let Some(c) = cap
+        && coupon_rate > c + tol
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "CMS adjusted-forward coupon {coupon_rate} exceeds contractual cap {c}; \
+             check smile coherence"
+        )));
+    }
+    if let Some(fl) = floor
+        && coupon_rate < fl - tol
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "CMS adjusted-forward coupon {coupon_rate} falls below contractual floor {fl}; \
+             check smile coherence"
+        )));
     }
 
     Ok(coupon_rate)
