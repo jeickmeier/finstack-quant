@@ -3,14 +3,14 @@
   "metadata": {
     "name": "usd_10y_cms_floorlet_atm_hagan_ref",
     "domain": "rates.cms_option",
-    "description": "Single-period ATM CMS-10Y floorlet priced by static replication against an independent replication integral. Locks the replication's put branch (the Task-8 sign fix) at the JSON-framework level.",
+    "description": "Single-period ATM CMS-10Y floorlet priced by finite-support [0.0005, 0.5] piecewise-linear call-price chord-law static replication (Rates Rec 12, Decision #18 Option A) against an independent Python reference.",
     "valuation_date": "2026-05-16",
     "source": "formula",
-    "source_detail": "Replication integral of Hagan's (2003) standard annuity mapping, h(s) = (1+s/2)^(-2*delay)/A(s), normalized by E[h(S)], over a lognormal 10Y swap rate (flat 20% vol, flat 4% continuous Act/365F curve, forward rebuilt on the adjusted semiannual Act/365F schedule from 2027-05-20), by 400-point Gauss-Legendre quadrature split at the strike; DV01 by a central +/-1bp parallel move of the rate, vol fixed. Cross-check: QuantLib 1.43 NumericHaganPricer, which normalizes by h(F), gives 2970.9845. The former reference, 3076.90 from a hand-derived first-order formula, used a 0.52bp convexity adjustment where this contract's is 3.2bp.",
+    "source_detail": "Discrete finite-support [0.0005, 0.5] piecewise-linear call-price chord law (VALUATIONS-RATES-12-CMS-REPLICATION, Decision #18 Option A) over the fixture's 11 quoted strikes [0.001..0.2] (flat 20% Black vol, flat 4% continuous Act/365F curve, forward rebuilt on the adjusted semiannual Act/365F schedule from 2027-05-20), with exact atom masses p_i = s_right - s_left and dated flat-yield payment weights h_i = w(r_i)/w(F) normalized by sum(p_i * h_i); DV01 by a central +/-1bp parallel move of the rate, vol and support fixed. Cross-checks: continuous 400-point Gauss-Legendre integral over the lognormal density gives 2969.691860, and QuantLib 1.44.1 NumericHaganPricer (normalized by h(F)) gives 2970.9845.",
     "captured_by": "finstack-quant",
-    "captured_on": "2026-12-05",
+    "captured_on": "2026-12-31",
     "last_reviewed_by": "finstack-quant",
-    "last_reviewed_on": "2026-12-05",
+    "last_reviewed_on": "2026-12-31",
     "review_interval_months": 6,
     "regen_command": "uv run --no-sync python goldens/generators/academic/cms_floorlet_reference.py --write",
     "screenshots": []
@@ -282,17 +282,17 @@
     }
   },
   "expected": {
-    "dv01": -44.47952165147376,
-    "npv": 2969.691860183299
+    "dv01": -43.72290712007748,
+    "npv": 3005.0412461170354
   },
   "tolerances": {
     "dv01": {
       "rel": 1e-07,
-      "tolerance_reason": "Same model computed independently: Gauss-Legendre quadrature of the replication integral against the pricer's adaptive Simpson in log strike, with the forward rebuilt in closed form. The band covers both integration budgets."
+      "tolerance_reason": "Same accepted finite-support piecewise-linear call-price chord law (Rates Rec 12, Decision #18 Option A) computed independently in Python over the fixture's 11 quoted strikes with exact discrete atom masses and dated flat-yield payment weights; tight 1e-7 relative tolerance covers rounding only."
     },
     "npv": {
       "rel": 1e-07,
-      "tolerance_reason": "Same model computed independently: Gauss-Legendre quadrature of the replication integral against the pricer's adaptive Simpson in log strike, with the forward rebuilt in closed form. The band covers both integration budgets."
+      "tolerance_reason": "Same accepted finite-support piecewise-linear call-price chord law (Rates Rec 12, Decision #18 Option A) computed independently in Python over the fixture's 11 quoted strikes with exact discrete atom masses and dated flat-yield payment weights; tight 1e-7 relative tolerance covers rounding only."
     }
   }
 }

@@ -3,21 +3,18 @@
 Run with ``uv run --no-sync python goldens/generators/academic/cms_floorlet_reference.py``;
 add ``--write`` to refresh this internal formula fixture's reference values.
 
-The model is the one ``static_replication`` documents: the 10Y swap rate is
-lognormal under the annuity measure, the payment is mapped to the annuity
-with Hagan's (2003) standard function ``h(s) = (1 + s/m)^(-m * delay) / A(s)``,
-and the replication is normalized by ``E[h(S)]``. Here the expectation is a
-Gauss-Legendre integral over the lognormal density, with the forward swap rate
-built in closed form from the flat curve on the adjusted reference-swap
-schedule. QuantLib supplies only business-day adjustment of schedule dates,
-and its ``NumericHaganPricer`` (which normalizes by ``h(F)``) is reported as a
-cross-check. DV01 is the central difference of the same integral under a
-+/-1bp parallel move of the continuous rate, volatility fixed.
+The accepted model (VALUATIONS-RATES-12-CMS-REPLICATION, Decision #18 Option A)
+uses the finite-support ``[L, U]`` piecewise-linear call-price chord law over
+the fixture's authored quoted strike strip (Davis and Hobson, 2007), with
+discrete annuity-measure atom masses ``p_i = s_right - s_left`` and dated
+flat-yield Hagan (2003) payment weights ``h_i = w(r_i) / w(F)`` normalized by
+``Z = sum(p_i * h_i)``. DV01 is the central difference of the same discrete
+chord law under a +/-1bp parallel move of the continuous flat rate, volatility
+and authored support ``[L, U]`` fixed.
 
-The fixture's former reference, 3076.90, came from a hand-derived Hagan
-first-order formula whose convexity adjustment was 0.52bp; the adjustment for
-this contract is 3.2bp, and the 3.5% gap that formula left was attributed to
-replication error and absorbed by a 10% band.
+For cross-check provenance, the continuous 400-point Gauss-Legendre integral
+over the lognormal density (2969.6919) and QuantLib's ``NumericHaganPricer``
+(which normalizes by ``h(F)``) are both reported in ``metadata.source_detail``.
 """
 
 import argparse
@@ -67,8 +64,21 @@ def check(fixture: dict) -> dict:
     return spec
 
 
-def value(spec: dict, valuation: ql.Date, shift: float) -> float:
-    """Floorlet PV under a parallel shift of the flat continuous rate."""
+def norm_cdf(x: float) -> float:
+    """Standard normal cumulative distribution function."""
+    return 0.5 * math.erfc(-x / math.sqrt(2.0))
+
+
+def black_call(forward: float, strike: float, time: float, vol: float) -> float:
+    """Undiscounted Black-76 unit call price."""
+    stddev = vol * math.sqrt(time)
+    d1 = (math.log(forward / strike) + 0.5 * stddev * stddev) / stddev
+    d2 = d1 - stddev
+    return forward * norm_cdf(d1) - strike * norm_cdf(d2)
+
+
+def reference_swap(spec: dict, valuation: ql.Date, shift: float) -> tuple[float, ql.Date, ql.Date, list[tuple[float, float]], float]:
+    """Return ``(forward, fixing, pay, dated_fixed_periods, discount_pay)``."""
     rate = RATE + shift
 
     def discount(date: ql.Date) -> float:
@@ -90,9 +100,63 @@ def value(spec: dict, valuation: ql.Date, shift: float) -> float:
             False,
         )
     )
+    periods = [(DAY_COUNT.yearFraction(a, b), DAY_COUNT.yearFraction(start, b)) for a, b in pairwise(schedule)]
     annuity = sum(DAY_COUNT.yearFraction(a, b) * discount(b) for a, b in pairwise(schedule))
-    # Single curve: the floating leg telescopes on the adjusted dates.
     forward = (discount(schedule[0]) - discount(schedule[-1])) / annuity
+    return forward, fixing, pay, periods, discount(pay)
+
+
+def chord_law_value(fixture: dict, spec: dict, valuation: ql.Date, shift: float) -> float:
+    """Floorlet PV under the Rec 12 finite-support piecewise-linear call-price chord law."""
+    forward, fixing, pay, periods, discount_pay = reference_swap(spec, valuation, shift)
+    start = CALENDAR.advance(fixing, 2, ql.Days)
+    time = DAY_COUNT.yearFraction(valuation, fixing)
+    delta = DAY_COUNT.yearFraction(start, pay)
+    support = spec["replication_support"]
+    lower = float(support["lower"])
+    upper = float(support["upper"])
+    vol_surface = next(item for item in fixture["market"]["envelope"]["prior_market"] if item["kind"] == "vol_surface")
+    strikes = [float(k) for k in vol_surface["secondary_values"]]
+    if not (lower < forward < upper):
+        raise ValueError(f"forward {forward} outside support ({lower}, {upper})")
+    if any(not (lower < k < upper) for k in strikes):
+        raise ValueError("quoted strikes must lie strictly inside (lower, upper)")
+
+    nodes = [(lower, forward - lower)]
+    nodes.extend((k, black_call(forward, k, time, VOLATILITY)) for k in strikes)
+    nodes.append((upper, 0.0))
+
+    slopes = [(c1 - c0) / (k1 - k0) for (k0, c0), (k1, c1) in pairwise(nodes)]
+    if any(s < -1.0 - 1e-12 or s > 1e-12 for s in slopes):
+        raise ValueError("secant slope violates [-1, 0]")
+    if any(b < a - 1e-12 for a, b in pairwise(slopes)):
+        raise ValueError("secant slopes are not nondecreasing")
+
+    left_slopes = [-1.0, *slopes]
+    right_slopes = [*slopes, 0.0]
+    atoms = [(nodes[i][0], right_slopes[i] - left_slopes[i]) for i in range(len(nodes))]
+    mass_sum = sum(p for _, p in atoms)
+    mean_check = sum(r * p for r, p in atoms)
+    if abs(mass_sum - 1.0) > 1e-12 or abs(mean_check - forward) > 1e-12:
+        raise ValueError(f"atom moments failed: mass={mass_sum}, mean={mean_check} vs F={forward}")
+
+    def weight(r: float) -> float:
+        q = 1.0 + r / PAYMENTS_PER_YEAR
+        a_flat = sum(alpha * q ** (-PAYMENTS_PER_YEAR * u) for alpha, u in periods)
+        return (q ** (-PAYMENTS_PER_YEAR * delta)) / a_flat
+
+    w_fwd = weight(forward)
+    strike = float(spec["strike"])
+    norm = sum(p * (weight(r) / w_fwd) for r, p in atoms)
+    payoff = sum(p * (weight(r) / w_fwd) * max(strike - r, 0.0) for r, p in atoms)
+    notional = float(spec["notional"]["amount"])
+    return notional * spec["accrual_fractions"][0] * discount_pay * (payoff / norm)
+
+
+def value(spec: dict, valuation: ql.Date, shift: float) -> float:
+    """Continuous 400-point Gauss-Legendre cross-check over the lognormal density."""
+    forward, fixing, pay, _, discount_pay = reference_swap(spec, valuation, shift)
+    start = CALENDAR.advance(fixing, 2, ql.Days)
     time = DAY_COUNT.yearFraction(valuation, fixing)
     exponent = PAYMENTS_PER_YEAR * DAY_COUNT.yearFraction(start, pay)
     strike = float(spec["strike"])
@@ -113,7 +177,7 @@ def value(spec: dict, valuation: ql.Date, shift: float) -> float:
     kink = (math.log(strike / forward) - drift) / deviation
     expectation = integral(-12.0, kink, put=True) / (integral(-12.0, kink, put=False) + integral(kink, 12.0, put=False))
     notional = float(spec["notional"]["amount"])
-    return notional * spec["accrual_fractions"][0] * discount(pay) * expectation
+    return notional * spec["accrual_fractions"][0] * discount_pay * expectation
 
 
 def quantlib_cross_check(spec: dict, valuation: ql.Date) -> float:
@@ -157,17 +221,21 @@ def main() -> None:
     fixture = json.loads(FIXTURE.read_text())
     spec = check(fixture)
     valuation = iso(fixture["metadata"]["valuation_date"])
-    npv = value(spec, valuation, 0.0)
-    dv01 = (value(spec, valuation, 1e-4) - value(spec, valuation, -1e-4)) / 2.0
+    npv = chord_law_value(fixture, spec, valuation, 0.0)
+    dv01 = (chord_law_value(fixture, spec, valuation, 1e-4) - chord_law_value(fixture, spec, valuation, -1e-4)) / 2.0
+    gl_npv = value(spec, valuation, 0.0)
     cross_check = quantlib_cross_check(spec, valuation)
-    print(f"npv {npv!r} dv01 {dv01!r} quantlib h(F)-normalized npv {cross_check!r}")
+    print(
+        f"chord npv {npv!r} dv01 {dv01!r} "
+        f"| continuous 400pt GL npv {gl_npv!r} | quantlib h(F)-normalized npv {cross_check!r}"
+    )
     if not parser.parse_args().write:
         return
     fixture["expected"] = {"dv01": dv01, "npv": npv}
     reason = (
-        "Same model computed independently: Gauss-Legendre quadrature of the replication integral against the "
-        "pricer's adaptive Simpson in log strike, with the forward rebuilt in closed form. The band covers "
-        "both integration budgets."
+        "Same accepted finite-support piecewise-linear call-price chord law (Rates Rec 12, Decision #18 Option A) "
+        "computed independently in Python over the fixture's 11 quoted strikes with exact discrete atom masses and "
+        "dated flat-yield payment weights; tight 1e-7 relative tolerance covers rounding only."
     )
     fixture["tolerances"] = {
         "dv01": {"rel": 1e-7, "tolerance_reason": reason},
@@ -175,21 +243,22 @@ def main() -> None:
     }
     meta = fixture["metadata"]
     meta["description"] = (
-        "Single-period ATM CMS-10Y floorlet priced by static replication against an independent replication "
-        "integral. Locks the replication's put branch (the Task-8 sign fix) at the JSON-framework level."
+        "Single-period ATM CMS-10Y floorlet priced by finite-support [0.0005, 0.5] piecewise-linear call-price "
+        "chord-law static replication (Rates Rec 12, Decision #18 Option A) against an independent Python reference."
     )
     meta["source_detail"] = (
-        "Replication integral of Hagan's (2003) standard annuity mapping, h(s) = (1+s/2)^(-2*delay)/A(s), "
-        "normalized by E[h(S)], over a lognormal 10Y swap rate (flat 20% vol, flat 4% continuous Act/365F "
-        "curve, forward rebuilt on the adjusted semiannual Act/365F schedule from 2027-05-20), by 400-point "
-        "Gauss-Legendre quadrature split at the strike; DV01 by a central +/-1bp parallel move of the rate, vol fixed. "
-        f"Cross-check: QuantLib {ql.__version__} NumericHaganPricer, which normalizes by h(F), gives "
-        f"{cross_check:.4f}. The former reference, 3076.90 from a hand-derived first-order formula, used a "
-        "0.52bp convexity adjustment where this contract's is 3.2bp."
+        "Discrete finite-support [0.0005, 0.5] piecewise-linear call-price chord law (VALUATIONS-RATES-12-CMS-"
+        "REPLICATION, Decision #18 Option A) over the fixture's 11 quoted strikes [0.001..0.2] (flat 20% Black "
+        "vol, flat 4% continuous Act/365F curve, forward rebuilt on the adjusted semiannual Act/365F schedule "
+        "from 2027-05-20), with exact atom masses p_i = s_right - s_left and dated flat-yield payment weights "
+        "h_i = w(r_i)/w(F) normalized by sum(p_i * h_i); DV01 by a central +/-1bp parallel move of the rate, "
+        "vol and support fixed. "
+        f"Cross-checks: continuous 400-point Gauss-Legendre integral over the lognormal density gives {gl_npv:.6f}, "
+        f"and QuantLib {ql.__version__} NumericHaganPricer (normalized by h(F)) gives {cross_check:.4f}."
     )
     meta["regen_command"] = "uv run --no-sync python goldens/generators/academic/cms_floorlet_reference.py --write"
     meta["captured_by"] = meta["last_reviewed_by"] = "finstack-quant"
-    meta["captured_on"] = meta["last_reviewed_on"] = "2026-12-05"
+    meta["captured_on"] = meta["last_reviewed_on"] = "2026-12-31"
     FIXTURE.write_text(json.dumps(fixture, indent=2, ensure_ascii=False) + "\n")
     print(f"wrote {FIXTURE}")
 
