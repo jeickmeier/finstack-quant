@@ -398,9 +398,10 @@ fn test_fi_index_trs_sensitivity_to_interest_rates() {
 
     // Assert
     approx_eq(npv_base.amount(), RECEIVE_PV, TOLERANCE_CENTS, "base rates");
+    // Shifted-curve ACT/365F carry delta vs ACT/360: -7,514.77 (134,765.06 -> 127,250.29).
     approx_eq(
         npv_shifted.amount(),
-        127_249.36,
+        127_250.29,
         TOLERANCE_CENTS,
         "shifted rates",
     );

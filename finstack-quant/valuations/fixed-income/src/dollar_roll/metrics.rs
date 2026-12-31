@@ -207,15 +207,16 @@ mod rate_risk_rebuild_tests {
         let mut tba = AgencyTba::example().expect("tba");
         tba.metric_pricing_overrides.bump_config.rate_bump_bp = Some(1.0);
         // Offline annuity-ratio projection, SIFMA 11 Mar 2027, USD per bp;
+        // SMM-space rate scaling matching mc_oas::rate_adjusted_smm;
         // the settlement month is PSA month 1.
-        assert_prepayment_aware(dv01(&tba), -7_856.225_325_545_296, -7_838.396_457_175_724);
+        assert_prepayment_aware(dv01(&tba), -7_855.757_374_754_328, -7_838.396_457_175_724);
     }
 
     #[test]
     fn dollar_roll_dv01_shifts_both_legs_pool_speed() {
         let mut roll = DollarRoll::example().expect("roll");
         roll.metric_pricing_overrides.bump_config.rate_bump_bp = Some(1.0);
-        // Same projection on SIFMA 12 Mar and 13 Apr 2026 settlement legs.
-        assert_prepayment_aware(dv01(&roll), 29.228_881_766_088_307, 29.161_789_302_714_17);
+        // Same projection (SMM-space rate scaling) on SIFMA 12 Mar and 13 Apr 2026 settlement legs.
+        assert_prepayment_aware(dv01(&roll), 29.227_094_996_087_544, 29.161_789_302_714_17);
     }
 }

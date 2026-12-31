@@ -178,16 +178,29 @@ pub fn solve_discount_margin(
             "Discount margin target dirty price must be finite, got {target}"
         )));
     }
-    let search_bound = (guess.abs() * 2.0).max(2.0);
-    // The first repricing error aborts the solve and is reported as-is.
-    let dm = BrentSolver::new(1e-10, 100)?.solve(
-        |dm| Ok(pv(dm)? - target),
-        guess,
-        -search_bound,
-        search_bound,
-        0.05,
-        20,
-    )?;
+    let f_guess = pv(guess)? - target;
+    let dm = if f_guess == 0.0 {
+        guess
+    } else {
+        // PV is strictly decreasing in the discount margin: bracket on the
+        // monotone half-line so widening never probes invalid negative spreads
+        // when the solution lies above `guess` (or vice versa).
+        let span = (guess.abs() * 2.0).max(2.0);
+        let (min_bound, max_bound) = if f_guess > 0.0 {
+            (guess, guess + span)
+        } else {
+            (guess - span, guess)
+        };
+        // The first repricing error aborts the solve and is reported as-is.
+        BrentSolver::new(1e-10, 100)?.solve(
+            |dm| Ok(pv(dm)? - target),
+            guess,
+            min_bound,
+            max_bound,
+            0.05,
+            20,
+        )?
+    };
     if !dm.is_finite() {
         return Err(finstack_quant_core::Error::Validation(format!(
             "Solved discount margin must be finite, got {dm}"
@@ -852,6 +865,8 @@ mod tests {
         let disc = finstack_quant_core::market_data::term_structures::DiscountCurve::builder("D")
             .base_date(base)
             .day_count(DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .knots([(0.0, 1.0), (1.0, 0.96)])
             .build()
             .expect("disc");
@@ -875,15 +890,19 @@ mod tests {
         .expect("must solve above 5000 bp");
         assert!((dm - 0.65).abs() < 1e-9, "{dm}");
 
-        let empty = CashFlowSchedule::from_flows(
+        let zero_balance = CashFlowSchedule::from_flows(
             Vec::new(),
-            None,
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: base,
+                balance: Money::from((0_i64, finstack_quant_core::currency::Currency::USD)),
+                through_date: mat,
+            }),
             finstack_quant_cashflows::builder::CashFlowMeta::new(
                 finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
             ),
         )
-        .expect("empty schedule");
-        let err = all_in_rate_from_schedule(&empty, base, DayCount::Act360, mat)
+        .expect("zero-balance schedule");
+        let err = all_in_rate_from_schedule(&zero_balance, base, DayCount::Act360, mat)
             .expect_err("zero balance-time must fail");
         assert!(err.to_string().contains("positive"), "{err}");
     }

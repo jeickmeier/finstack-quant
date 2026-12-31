@@ -292,7 +292,7 @@ fn ddtl_commitment_fee_splits_across_off_grid_repayment() {
     loan.ddtl = Some(DdtlSpec {
         commitment: usd(10_000_000),
         availability_start: ISSUE,
-        availability_end: date!(2025 - 12 - 31),
+        availability_end: date!(2026 - 01 - 01),
         draws: vec![DrawEvent {
             date: ISSUE,
             amount: usd(10_000_000),
@@ -300,7 +300,7 @@ fn ddtl_commitment_fee_splits_across_off_grid_repayment() {
         commitment_steps: Vec::new(),
         usage_fee_bp: Decimal::ZERO,
         commitment_fee_bp: dec!(100),
-        fee_base: CommitmentFeeBase::Undrawn,
+        fee_base: CommitmentFeeBase::CommitmentMinusOutstanding,
         oid_policy: None,
     });
     // Mid-year off-grid sweep of 5,000,000 frees 5,000,000 undrawn for H2.

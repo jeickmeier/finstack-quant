@@ -80,65 +80,130 @@ fn default_oid_eir_excludes_upfront_fee_from_oid_schedule() {
 }
 
 #[test]
-fn overdrawn_capacity_is_negative_and_zero_commitment_errors() {
+fn overadvance_errors_or_auto_cures_and_zero_commitment_errors() {
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
     use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_fixed_income::revolving_credit::OveradvancePolicy;
 
+    let step_date = date!(2025 - 07 - 01);
     let market = MarketContext::new()
         .insert(
             DiscountCurve::builder("USD-OIS")
-                .base_date(ISSUE)
+                .base_date(step_date)
                 .day_count(DayCount::Act365F)
+                .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .knots([(0.0, 1.0), (2.0, 0.923_116_346_386_635_8)])
                 .build()
                 .expect("disc"),
         )
         .expect("insert disc");
 
+    // Originated within limit (1.25M <= 1.50M), then commitment steps down to 1.00M.
     let mut overdrawn = RevolvingCredit::example().expect("example");
     overdrawn.issue_date = ISSUE;
     overdrawn.maturity = MATURITY;
-    overdrawn.commitment = usd(1_000_000);
+    overdrawn.rate = finstack_quant_cashflows::builder::RateSpec::Fixed {
+        rate: rust_decimal_macros::dec!(0.05),
+    };
+    overdrawn.draw_repay_spec =
+        finstack_quant_valuations_fixed_income::revolving_credit::DrawRepaySpec::Deterministic(
+            Vec::new(),
+        );
+    overdrawn.commitment = usd(1_500_000);
     overdrawn.drawn = usd(1_250_000);
-    let cap = overdrawn
+    overdrawn.commitment_steps = vec![
+        finstack_quant_valuations_fixed_income::loan_terms::CommitmentStep {
+            date: step_date,
+            amount: usd(1_000_000),
+            reduction_fee_bp: rust_decimal::Decimal::ZERO,
+        },
+    ];
+    // Under OveradvancePolicy::Error, pricing at step_date fails loudly because
+    // drawn (1.25M) exceeds the stepped-down effective limit (1.00M).
+    let err_over = overdrawn
         .price_with_metrics(
             &market,
+            step_date,
+            &[MetricId::custom("available_capacity")],
+            PricingOptions::default(),
+        )
+        .expect_err("overadvance must error under OveradvancePolicy::Error");
+    assert!(
+        err_over.to_string().contains("below the drawn balance"),
+        "unexpected overadvance error: {err_over}"
+    );
+
+    // At ISSUE (1.25M <= 1.50M), the future step-down to 1.00M auto-cures under AutoPaydown.
+    overdrawn.overadvance_policy = OveradvancePolicy::AutoPaydown;
+    let issue_market = MarketContext::new()
+        .insert(
+            DiscountCurve::builder("USD-OIS")
+                .base_date(ISSUE)
+                .day_count(DayCount::Act365F)
+                .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                .knots([(0.0, 1.0), (2.0, 0.923_116_346_386_635_8)])
+                .build()
+                .expect("disc"),
+        )
+        .expect("insert disc");
+    let cap = overdrawn
+        .price_with_metrics(
+            &issue_market,
             ISSUE,
             &[MetricId::custom("available_capacity")],
             PricingOptions::default(),
         )
-        .expect("available_capacity")
+        .expect("auto-paydown available_capacity at issue")
         .get_measures()["available_capacity"];
-    assert!((cap - (-250_000.0)).abs() < 1e-6, "got {cap}");
+    assert!((cap - 250_000.0).abs() < 1e-6, "got {cap}");
 
+    // Valid origination with positive commitment, stepping down to zero on step_date.
     let mut zero_comm = RevolvingCredit::example().expect("example");
     zero_comm.issue_date = ISSUE;
     zero_comm.maturity = MATURITY;
-    zero_comm.commitment = usd(0);
+    zero_comm.rate = finstack_quant_cashflows::builder::RateSpec::Fixed {
+        rate: rust_decimal_macros::dec!(0.05),
+    };
+    zero_comm.draw_repay_spec =
+        finstack_quant_valuations_fixed_income::revolving_credit::DrawRepaySpec::Deterministic(
+            Vec::new(),
+        );
+    zero_comm.commitment = usd(1_000_000);
     zero_comm.drawn = usd(0);
+    zero_comm.commitment_steps = vec![
+        finstack_quant_valuations_fixed_income::loan_terms::CommitmentStep {
+            date: step_date,
+            amount: usd(0),
+            reduction_fee_bp: rust_decimal::Decimal::ZERO,
+        },
+    ];
+    let err_util = zero_comm
+        .price_with_metrics(
+            &market,
+            step_date,
+            &[MetricId::custom("utilization_rate")],
+            PricingOptions::default(),
+        )
+        .expect_err("utilization_rate must error at zero commitment");
     assert!(
-        zero_comm
-            .price_with_metrics(
-                &market,
-                ISSUE,
-                &[MetricId::custom("utilization_rate")],
-                PricingOptions::default(),
-            )
-            .is_err(),
-        "utilization_rate must error at zero commitment"
+        err_util.to_string().contains("positive commitment"),
+        "unexpected utilization_rate error: {err_util}"
     );
+    let err_wac = zero_comm
+        .price_with_metrics(
+            &market,
+            step_date,
+            &[MetricId::custom("weighted_average_cost")],
+            PricingOptions::default(),
+        )
+        .expect_err("weighted_average_cost must error at zero commitment");
     assert!(
-        zero_comm
-            .price_with_metrics(
-                &market,
-                ISSUE,
-                &[MetricId::custom("weighted_average_cost")],
-                PricingOptions::default(),
-            )
-            .is_err(),
-        "weighted_average_cost must error at zero commitment"
+        err_wac.to_string().contains("positive commitment"),
+        "unexpected weighted_average_cost error: {err_wac}"
     );
 }
