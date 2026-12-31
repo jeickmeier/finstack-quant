@@ -20,7 +20,7 @@ def calculate_var(
     market: MarketContext,
     history: MarketHistory | dict[str, Any],
     as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
-    config: VarConfig | None = None,
+    config: VarConfig,
     model: str | None = None,
 ) -> VarResult:
     """
@@ -50,12 +50,13 @@ def calculate_var(
         one scenario.
     as_of : datetime.date | datetime.datetime | pd.Timestamp | str
         Valuation date for the base and every scenario revaluation.
-    config : VarConfig | None, default None
-        Rust ``VarConfig``: ``confidence_level`` (decimal strictly in ``(0.5, 1)``),
-        ``method`` (``"full_revaluation"`` or ``"taylor_approximation"``) and
-        ``reporting_currency`` (required for mixed-currency or empty portfolios).
-        ``None`` uses Rust ``VarConfig::default()``: 95%, full revaluation,
-        natural currency.
+    config : VarConfig
+        Required Rust ``VarConfig`` mapping with explicit ``confidence_level``
+        (decimal strictly in ``(0.5, 1)``), explicit ``method``
+        (``"full_revaluation"`` or ``"taylor_approximation"``), optional
+        ``reporting_currency`` (required for mixed-currency or empty
+        portfolios), required ``taylor_step`` in ``(0, 1]`` when ``method`` is
+        ``"taylor_approximation"``, and optional ``allow_vol_edge_stencil``.
     model : str | None, default None
         ``None`` or ``"default"`` (each instrument's canonical pricing path) or
         one model key from :func:`list_models` applied to every instrument.
@@ -72,8 +73,10 @@ def calculate_var(
         If an ``instruments`` entry is not a typed instrument or an envelope dict.
     ValueError
         If an instrument, ``config``, ``history`` or ``model`` is invalid, the
-        confidence level is outside ``(0.5, 1)``, a non-empty portfolio has no
-        scenarios, or a mixed-currency or empty portfolio has no ``reporting_currency``.
+        confidence level is outside ``(0.5, 1)``, a required ``config`` field
+        or ``taylor_step`` is missing, a scenario violates cutoffs or duplicates
+        a coordinate or FX pair, a non-empty portfolio has no scenarios, or a
+        mixed-currency or empty portfolio has no ``reporting_currency``.
     KeyError
         If a curve, surface or price an instrument needs is missing.
     RuntimeError
@@ -110,8 +113,9 @@ def calculate_var(
     ...     as_of,
     ...     [{"date": "2023-12-29", "shifts": shift(0.0010)}, {"date": "2023-12-28", "shifts": shift(-0.0005)}],
     ... )
-    >>> one = calculate_var([bond("A")], market, history, as_of)
-    >>> two = calculate_var([bond("A"), bond("B")], market, history, as_of)
+    >>> config = {"confidence_level": 0.95, "method": "full_revaluation"}
+    >>> one = calculate_var([bond("A")], market, history, as_of, config)
+    >>> two = calculate_var([bond("A"), bond("B")], market, history, as_of, config)
     >>> (two.num_scenarios, one.var < 0, abs(two.var - 2 * one.var) < 1e-6)
     (2, True, True)
     """
@@ -247,6 +251,42 @@ class VarResult(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
+    def scenario_pnls(self) -> list[dict[str, Any]]:
+        """
+        Scenario P&Ls in original chronological input order.
+
+        Returns
+        -------
+        list[dict[str, Any]]
+            Plain wire dicts with ``index``, optional ``id``, ISO ``date``,
+            and signed reporting-currency ``pnl``. Empty when constructed from
+            a distribution without scenario rows.
+
+        Raises
+        ------
+        ValueError
+            If the stored scenario rows cannot be converted to Python objects.
+        """
+        ...
+    @property
+    def provenance(self) -> dict[str, Any] | None:
+        """
+        Request provenance recorded when this result was computed.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Plain wire dict with ``as_of``, ``reporting_currency``, ``method``,
+            optional ``taylor_step``, and ``allow_vol_edge_stencil``, or
+            ``None`` when constructed from a bare distribution.
+
+        Raises
+        ------
+        ValueError
+            If the stored provenance cannot be converted to Python objects.
         """
         ...
     def to_arrow(self) -> ArrowTable:

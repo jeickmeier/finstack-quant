@@ -6,7 +6,6 @@
 
 use std::sync::Arc;
 
-use super::VarConfig;
 use super::var_calculator::{VarResult, calculate_var_with_dispatch};
 use crate::metrics::{
     DuplicateMetricRegistration, MetricCalculator, MetricContext, MetricId, MetricRegistry,
@@ -23,7 +22,11 @@ fn calculate_var_result(
     let config = context
         .get_metric_pricing_overrides()
         .and_then(|overrides| overrides.var_config.clone())
-        .unwrap_or_else(VarConfig::var_95);
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "Explicit VarConfig (confidence_level and method) is required for historical VaR/ES calculation; provide it via metric_pricing_overrides.var_config".to_string(),
+            )
+        })?;
     let dispatch = context.clone_pricer_dispatch();
     calculate_var_with_dispatch(
         &[context.instrument.as_ref()],
@@ -36,17 +39,19 @@ fn calculate_var_result(
     )
 }
 
-fn cache_var_diagnostics(context: &mut MetricContext, result: &VarResult) {
-    context.computed.insert(
-        MetricId::custom("hvar_num_scenarios"),
-        result.num_scenarios as f64,
-    );
+#[derive(Debug, Clone, Copy)]
+struct CachedHistoricalRisk {
+    var: f64,
+    es: f64,
 }
 
 fn compute_var_and_es(
     context: &mut MetricContext,
     missing_history_message: &str,
-) -> Result<(f64, f64)> {
+) -> Result<CachedHistoricalRisk> {
+    if let Some(&cached) = context.ext::<CachedHistoricalRisk>() {
+        return Ok(cached);
+    }
     let result = calculate_var_result(context, missing_history_message)?;
     let var = result.var.ok_or_else(|| {
         finstack_quant_core::Error::Internal(
@@ -58,8 +63,9 @@ fn compute_var_and_es(
             "Expected Shortfall unavailable for nonempty scenario distribution".to_string(),
         )
     })?;
-    cache_var_diagnostics(context, &result);
-    Ok((var, es))
+    let cached = CachedHistoricalRisk { var, es };
+    context.set_ext(cached);
+    Ok(cached)
 }
 
 /// Generic Historical VaR calculator that works with any instrument.
@@ -72,17 +78,11 @@ pub(crate) struct GenericHVar;
 
 impl MetricCalculator for GenericHVar {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        // If ES already computed (it populates HVar), return the cached value.
-        if let Some(&var) = context.computed.get(&MetricId::HVar) {
-            return Ok(var);
-        }
-
-        let (var, es) = compute_var_and_es(
+        let cached = compute_var_and_es(
             context,
             "Market history required for VaR calculation. Provide it via Instrument::price_with_metrics(...) with PricingOptions::with_market_history(...)",
         )?;
-        context.computed.insert(MetricId::ExpectedShortfall, es);
-        Ok(var)
+        Ok(cached.var)
     }
 }
 
@@ -91,29 +91,23 @@ impl MetricCalculator for GenericHVar {
 /// This is the companion to [`GenericHVar`]. It computes the same historical simulation
 /// distribution but returns **Expected Shortfall** as the primary metric value.
 ///
-/// Configuration is resolved once from the pricing request; without an override
-/// both metrics use the same 95% configuration.
+/// Configuration is resolved once from the pricing request; explicit
+/// `metric_pricing_overrides.var_config` is required with no silent defaults.
 ///
 /// Notes:
 /// - If both `MetricId::HVar` and `MetricId::ExpectedShortfall` are requested, whichever is
-///   computed first will populate the other in `context.computed` so the second computation
-///   will be skipped by the registry (deterministic and avoids duplicated repricing).
+///   computed first caches the shared distribution result in `MetricContext` extensions
+///   so the second avoids duplicated repricing without publishing unrequested metrics.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct GenericExpectedShortfall;
 
 impl MetricCalculator for GenericExpectedShortfall {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        // If HVar already computed (it populates ES), return the cached value.
-        if let Some(&es) = context.computed.get(&MetricId::ExpectedShortfall) {
-            return Ok(es);
-        }
-
-        let (var, es) = compute_var_and_es(
+        let cached = compute_var_and_es(
             context,
             "Market history required for VaR/ES calculation. Provide it via Instrument::price_with_metrics(...) with PricingOptions::with_market_history(...)",
         )?;
-        context.computed.insert(MetricId::HVar, var);
-        Ok(es)
+        Ok(cached.es)
     }
 }
 

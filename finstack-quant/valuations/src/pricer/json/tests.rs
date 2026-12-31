@@ -1210,8 +1210,17 @@ fn price_instrument_from_json_accepts_market_history_for_hvar() {
             ),
         ],
     );
-    let instrument = parse_boxed_instrument_from_json(&bond_instrument_json(), None, None)
-        .expect("valid instrument");
+    let mut overrides = Map::new();
+    overrides.insert(
+        "var_config".to_string(),
+        serde_json::json!({
+            "confidence_level": 0.95,
+            "method": "full_revaluation"
+        }),
+    );
+    let instrument =
+        parse_boxed_instrument_from_json(&bond_instrument_json(), Some(&overrides), None)
+            .expect("valid instrument");
     let result = price_instrument(
         &instrument,
         &market_context(),

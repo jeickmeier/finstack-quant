@@ -4,18 +4,20 @@ use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::instruments::Instrument;
+use finstack_quant_valuations::instruments::PricingOptions;
+use finstack_quant_valuations::instruments::equity::spot::Equity;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::metrics::risk::var_calculator::calculate_var_with_dispatch;
 use finstack_quant_valuations::metrics::risk::{
-    MarketHistory, MarketScenario, RiskFactorShift, RiskFactorType, VarConfig,
-    apply_market_scenario,
+    MarketHistory, MarketScenario, RiskFactorShift, RiskFactorType, UnshiftedHazardPolicy,
+    VarConfig, VarMethod, apply_market_scenario,
 };
-use finstack_quant_valuations::pricer::{PricingDispatch, STANDARD};
+use finstack_quant_valuations::pricer::STANDARD;
 use std::sync::Arc;
 use time::Duration;
 use time::macros::date;
@@ -40,21 +42,6 @@ fn usd_ois_market(as_of: Date) -> Result<MarketContext> {
         .expect("insert market curve"))
 }
 
-/// Fixed-rate USD bond used by the VaR tests.
-fn standard_bond(id: &str, as_of: Date, maturity: Date) -> Bond {
-    Bond::fixed(
-        id,
-        Money::new(100_000.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        as_of,
-        maturity,
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .expect("standard_bond should build successfully")
-}
-
-/// Single-factor USD-OIS rate scenario.
 fn usd_ois_rate_scenario(date: Date, shift: f64) -> MarketScenario {
     MarketScenario::new(
         date,
@@ -69,172 +56,200 @@ fn usd_ois_rate_scenario(date: Date, shift: f64) -> MarketScenario {
     )
 }
 
-/// Market history from `(date, shift)` pairs on the USD-OIS 5y node.
-fn history_from_rate_shifts(as_of: Date, shifts: &[(Date, f64)]) -> MarketHistory {
-    let scenarios = shifts
-        .iter()
-        .map(|(date, shift)| usd_ois_rate_scenario(*date, *shift))
-        .collect();
+fn equity_loss_history(as_of: Date) -> MarketHistory {
+    // 30 scenarios: [-20%, -10%, and 28 unchanged 0% days] on 10 shares at $100 ($1000 notional).
+    // P&Ls: -200, -100, and 28 zeros.
+    // At 95% confidence (p = 0.05, m = 30 * 0.05 = 1.5):
+    //   R-7 rank = 29 * 0.05 = 1.45 -> VaR = -100 + 0.45 * (0 - (-100)) = -55.0
+    //   Empirical fractional ES = (-200 + 0.5 * (-100)) / 1.5 = -500 / 3
+    let mut scenarios = Vec::with_capacity(30);
+    for i in 0..28_i64 {
+        scenarios.push(
+            MarketScenario::new(
+                as_of - Duration::days(30 - i),
+                vec![RiskFactorShift {
+                    factor: RiskFactorType::EquitySpot {
+                        ticker: "EQ-SPOT".to_string(),
+                    },
+                    shift: 0.0,
+                }],
+            )
+            .with_id(format!("s-{i:02}")),
+        );
+    }
+    scenarios.push(
+        MarketScenario::new(
+            as_of - Duration::days(2),
+            vec![RiskFactorShift {
+                factor: RiskFactorType::EquitySpot {
+                    ticker: "EQ-SPOT".to_string(),
+                },
+                shift: -0.10,
+            }],
+        )
+        .with_id("s-28"),
+    );
+    scenarios.push(
+        MarketScenario::new(
+            as_of - Duration::days(1),
+            vec![RiskFactorShift {
+                factor: RiskFactorType::EquitySpot {
+                    ticker: "EQ-SPOT".to_string(),
+                },
+                shift: -0.20,
+            }],
+        )
+        .with_id("s-29"),
+    );
     MarketHistory::new(as_of, scenarios)
 }
 
 #[test]
-fn test_hvar_via_metrics_framework() -> Result<()> {
+fn hvar_requires_explicit_var_config() -> Result<()> {
     let as_of = sample_as_of();
-    let maturity = as_of + Duration::days(365 * 5);
-    let bond = standard_bond("TEST-BOND", as_of, maturity);
-
-    // Use enough scenarios so ES != VaR at 95% (tail size >= 2).
-    let mut shifts: Vec<(finstack_quant_core::dates::Date, f64)> = Vec::new();
-    for i in 1..=25_i64 {
-        let d = as_of - Duration::days(i);
-        // Mix signs and magnitudes to ensure a non-degenerate tail.
-        let shift = if i % 2 == 0 {
-            0.0004 * (i as f64)
-        } else {
-            -0.0003 * (i as f64)
-        };
-        shifts.push((d, shift));
-    }
-    let history = Arc::new(history_from_rate_shifts(as_of, &shifts));
-
-    let market = Arc::new(usd_ois_market(as_of)?);
-
-    // Compute a reference result directly from the VaR engine.
-    let expected = calculate_var_with_dispatch(
-        &[&bond as &dyn Instrument],
-        market.as_ref(),
-        history.as_ref(),
+    let bond = Bond::fixed(
+        "NO-CFG",
+        Money::new(100_000.0, Currency::USD)?,
+        finstack_quant_core::types::Rate::from_decimal(0.05)?,
         as_of,
-        &VarConfig::var_95(),
-        PricingDispatch::InstrumentDefault,
-        None,
+        as_of + Duration::days(365 * 5),
+        finstack_quant_core::dates::StubKind::ShortFront,
+        "USD-OIS",
     )?;
-
-    // Calculate VaR + ES via metrics framework
-    use finstack_quant_valuations::instruments::PricingOptions;
-    let opts = PricingOptions::default()
-        .with_metric_registry(STANDARD.shared_metrics())
-        .with_market_history(history);
-    let result_ordered = bond.price_with_metrics(
-        market.as_ref(),
+    let market = usd_ois_market(as_of)?;
+    let history = Arc::new(MarketHistory::new(
         as_of,
-        &[MetricId::HVar, MetricId::ExpectedShortfall],
-        opts,
-    )?;
-
-    let var = *result_ordered
-        .get_measures()
-        .get("hvar")
-        .expect("VaR should be computed");
-    let es = *result_ordered
-        .get_measures()
-        .get("expected_shortfall")
-        .expect("ES should be computed");
+        vec![usd_ois_rate_scenario(as_of - Duration::days(1), 0.001)],
+    ));
+    let err = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::HVar],
+            PricingOptions::default()
+                .with_metric_registry(STANDARD.shared_metrics())
+                .with_market_history(history),
+        )
+        .expect_err("missing var_config must fail under Decision #6");
     assert!(
-        var < 0.0,
-        "VaR should be negative (losses-negative convention)"
+        err.to_string().contains("VarConfig"),
+        "unexpected error: {err}"
     );
-    assert!(es <= var, "ES should lie at or beyond VaR in the loss tail");
-    let expected_var = expected.var.expect("expected var");
-    let expected_es = expected.expected_shortfall.expect("expected es");
-    assert!(
-        (var - expected_var).abs() < 1e-10,
-        "VaR mismatch: got {var}, expected {expected_var}",
-    );
-    assert!(
-        (es - expected_es).abs() < 1e-10,
-        "ES mismatch: got {es}, expected {expected_es}",
-    );
-    let n = *result_ordered
-        .get_measures()
-        .get("hvar_num_scenarios")
-        .expect("scenario count should be exposed");
-    assert_eq!(n as usize, expected.num_scenarios);
-
-    // Also verify reversed ordering doesn't break ES vs VaR wiring.
-    let history2 = Arc::new(history_from_rate_shifts(as_of, &shifts));
-    let opts2 = PricingOptions::default()
-        .with_metric_registry(STANDARD.shared_metrics())
-        .with_market_history(history2);
-    let result_reversed = bond.price_with_metrics(
-        market.as_ref(),
-        as_of,
-        &[MetricId::ExpectedShortfall, MetricId::HVar],
-        opts2,
-    )?;
-    let var2 = *result_reversed
-        .get_measures()
-        .get("hvar")
-        .expect("VaR should be computed");
-    let es2 = *result_reversed
-        .get_measures()
-        .get("expected_shortfall")
-        .expect("ES should be computed");
-    assert!((var2 - expected_var).abs() < 1e-10);
-    assert!((es2 - expected_es).abs() < 1e-10);
-
     Ok(())
 }
 
 #[test]
-fn request_config_applies_to_both_historical_risk_metrics_in_either_order() -> Result<()> {
+fn hvar_and_es_match_independent_reference_without_leaking_unrequested_metrics() -> Result<()> {
     let as_of = sample_as_of();
-    let mut bond = standard_bond("RISK-CONFIG", as_of, as_of + Duration::days(365 * 5));
-    let config = VarConfig::var_99();
-    bond.metric_pricing_overrides.var_config = Some(config.clone());
-    let shifts: Vec<_> = (1..=101)
-        .map(|i| (as_of - Duration::days(i), i as f64 * 0.0001))
-        .collect();
-    let history = Arc::new(history_from_rate_shifts(as_of, &shifts));
-    let market = usd_ois_market(as_of)?;
-    let expected = calculate_var_with_dispatch(
-        &[&bond as &dyn Instrument],
+    let mut equity = Equity::new("EQ", "EQ", Currency::USD, "USD-OIS")
+        .with_quantity(10.0)
+        .with_spot_id("EQ-SPOT");
+    equity.metric_pricing_overrides.var_config =
+        Some(VarConfig::new(0.95, VarMethod::FullRevaluation));
+    let market = usd_ois_market(as_of)?.insert_price(
+        "EQ-SPOT",
+        MarketScalar::price(Money::from((100_i64, Currency::USD))),
+    );
+    let history = Arc::new(equity_loss_history(as_of));
+
+    // Request HVar alone: must NOT leak expected_shortfall or hvar_num_scenarios.
+    let only_var = equity.price_with_metrics(
         &market,
-        &history,
         as_of,
-        &config,
-        PricingDispatch::InstrumentDefault,
-        None,
+        &[MetricId::HVar],
+        PricingOptions::default()
+            .with_metric_registry(STANDARD.shared_metrics())
+            .with_market_history(Arc::clone(&history)),
     )?;
-    let default = calculate_var_with_dispatch(
-        &[&bond as &dyn Instrument],
+    assert!((only_var.get_measures()["hvar"] - (-55.0)).abs() < 1e-12);
+    assert!(!only_var.get_measures().contains_key("expected_shortfall"));
+    assert!(!only_var.get_measures().contains_key("hvar_num_scenarios"));
+
+    // Request ES alone: must NOT leak hvar or hvar_num_scenarios.
+    let only_es = equity.price_with_metrics(
         &market,
-        &history,
         as_of,
-        &VarConfig::var_95(),
-        PricingDispatch::InstrumentDefault,
-        None,
+        &[MetricId::ExpectedShortfall],
+        PricingOptions::default()
+            .with_metric_registry(STANDARD.shared_metrics())
+            .with_market_history(Arc::clone(&history)),
     )?;
-    assert_ne!(expected.var, default.var);
+    assert!((only_es.get_measures()["expected_shortfall"] - (-500.0 / 3.0)).abs() < 1e-12);
+    assert!(!only_es.get_measures().contains_key("hvar"));
+    assert!(!only_es.get_measures().contains_key("hvar_num_scenarios"));
+
+    // Request both in either order: exact independent values, no leaked diagnostic metric.
     for metrics in [
         [MetricId::HVar, MetricId::ExpectedShortfall],
         [MetricId::ExpectedShortfall, MetricId::HVar],
     ] {
-        let result = bond.price_with_metrics(
+        let result = equity.price_with_metrics(
             &market,
             as_of,
             &metrics,
-            finstack_quant_valuations::instruments::PricingOptions::default()
+            PricingOptions::default()
                 .with_metric_registry(STANDARD.shared_metrics())
                 .with_market_history(Arc::clone(&history)),
         )?;
-        assert!(
-            (result.get_measures()["hvar"] - expected.var.expect("expected var")).abs() < 1e-10
-        );
-        assert!(
-            (result.get_measures()["expected_shortfall"]
-                - expected.expected_shortfall.expect("expected es"))
-            .abs()
-                < 1e-10
-        );
+        assert!((result.get_measures()["hvar"] - (-55.0)).abs() < 1e-12);
+        assert!((result.get_measures()["expected_shortfall"] - (-500.0 / 3.0)).abs() < 1e-12);
+        assert!(!result.get_measures().contains_key("hvar_num_scenarios"));
+    }
+    Ok(())
+}
+
+#[test]
+fn request_config_confidence_applies_to_both_metrics_in_either_order() -> Result<()> {
+    // 4 scenarios on 10 shares at $100: losses [-400, -300, -200, -100].
+    // At 75% confidence (p = 0.25, m = 1.0):
+    //   R-7 rank = 3 * 0.25 = 0.75 -> VaR = -400 + 0.75 * 100 = -325.0
+    //   Empirical ES = -400.0
+    let as_of = sample_as_of();
+    let mut equity = Equity::new("EQ-75", "EQ-75", Currency::USD, "USD-OIS")
+        .with_quantity(10.0)
+        .with_spot_id("EQ-SPOT");
+    equity.metric_pricing_overrides.var_config =
+        Some(VarConfig::new(0.75, VarMethod::FullRevaluation));
+    let market = usd_ois_market(as_of)?.insert_price(
+        "EQ-SPOT",
+        MarketScalar::price(Money::from((100_i64, Currency::USD))),
+    );
+    let scenarios = [-0.10, -0.40, -0.20, -0.30]
+        .into_iter()
+        .enumerate()
+        .map(|(i, shift)| {
+            MarketScenario::new(
+                as_of - Duration::days(4 - i as i64),
+                vec![RiskFactorShift {
+                    factor: RiskFactorType::EquitySpot {
+                        ticker: "EQ-SPOT".to_string(),
+                    },
+                    shift,
+                }],
+            )
+        })
+        .collect();
+    let history = Arc::new(MarketHistory::new(as_of, scenarios));
+    for metrics in [
+        [MetricId::HVar, MetricId::ExpectedShortfall],
+        [MetricId::ExpectedShortfall, MetricId::HVar],
+    ] {
+        let result = equity.price_with_metrics(
+            &market,
+            as_of,
+            &metrics,
+            PricingOptions::default()
+                .with_metric_registry(STANDARD.shared_metrics())
+                .with_market_history(Arc::clone(&history)),
+        )?;
+        assert!((result.get_measures()["hvar"] - (-325.0)).abs() < 1e-12);
+        assert!((result.get_measures()["expected_shortfall"] - (-400.0)).abs() < 1e-12);
     }
     Ok(())
 }
 
 #[test]
 fn historical_discount_shock_requires_a_policy_for_unchanged_credit_quotes() -> Result<()> {
-    use finstack_quant_valuations::metrics::risk::UnshiftedHazardPolicy;
     let as_of = sample_as_of();
     let market = usd_ois_market(as_of)?;
     let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(

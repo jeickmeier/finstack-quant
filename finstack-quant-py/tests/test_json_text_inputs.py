@@ -1013,7 +1013,9 @@ CASES = [
     ),
     Case(
         "market_history",
-        lambda history: calculate_var([_bond()], _market(), history, AS_OF),
+        lambda history: calculate_var(
+            [_bond()], _market(), history, AS_OF, {"confidence_level": 0.95, "method": "full_revaluation"}
+        ),
         MarketHistory.from_json,
         _market_history_text,
         rejects_text=ValueError,

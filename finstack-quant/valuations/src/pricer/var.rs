@@ -18,8 +18,8 @@ use std::sync::Arc;
 /// * `base_market` - Opening market supplying benchmark prices and scenario inputs.
 /// * `history` - Ordered market scenarios to apply to the opening market.
 /// * `as_of` - Valuation date for the opening prices and all scenario prices.
-/// * `config` - Optional risk method, decimal confidence level and reporting currency.
-///   Omit for 95% full revaluation in the portfolio's natural currency.
+/// * `config` - Explicit risk method, decimal confidence level strictly in
+///   `(0.5, 1)`, optional reporting currency, and Taylor controls.
 /// * `model` - Optional canonical pricing model key. Omission and `"default"`
 ///   use each instrument's own pricing dispatch.
 /// * `provider` - Quote recalibration service for historical credit shocks and
@@ -35,7 +35,7 @@ pub fn calculate_var(
     base_market: &MarketContext,
     history: &MarketHistory,
     as_of: Date,
-    config: Option<VarConfig>,
+    config: &VarConfig,
     model: Option<&str>,
     provider: Option<Arc<dyn RecalibrationProvider>>,
 ) -> Result<VarResult> {
@@ -46,7 +46,7 @@ pub fn calculate_var(
         base_market,
         history,
         as_of,
-        &config.unwrap_or_default(),
+        config,
         dispatch,
         provider,
     )

@@ -108,6 +108,11 @@ fn credit_spread_history_reuses_the_pricing_boundary_recalibration_provider() {
     )
     .expect("credit bond");
     bond.credit_curve_id = Some("ISSUER-A-CDS".into());
+    bond.metric_pricing_overrides.var_config =
+        Some(finstack_quant_valuations::metrics::risk::VarConfig::new(
+            0.95,
+            finstack_quant_valuations::metrics::risk::VarMethod::FullRevaluation,
+        ));
     let history = MarketHistory::new(origin, vec![shift]);
     let result = bond
         .price_with_metrics(

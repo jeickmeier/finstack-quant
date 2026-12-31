@@ -10,7 +10,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxQuery};
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::metrics::risk::{VarConfig, VarMethod};
 use std::sync::Arc;
@@ -33,15 +32,63 @@ fn usd_ois_market(as_of: finstack_quant_core::dates::Date) -> Result<MarketConte
         .expect("insert market curve"))
 }
 
+fn position(id: &str, spot_id: &str, currency: Currency) -> Equity {
+    Equity::new(id, id, currency, currency.to_string()).with_spot_id(spot_id)
+}
+
 #[test]
 fn var_result_round_trips_through_strict_json() -> Result<()> {
-    let result = VarResult::from_distribution(vec![-3.0, 1.0, -1.0, 2.0], 0.95)?;
+    let rows = vec![
+        VarScenarioPnl {
+            index: 0,
+            id: Some("s1".into()),
+            date: date!(2023 - 12 - 28),
+            pnl: -3.0,
+        },
+        VarScenarioPnl {
+            index: 1,
+            id: Some("s2".into()),
+            date: date!(2023 - 12 - 29),
+            pnl: 1.0,
+        },
+        VarScenarioPnl {
+            index: 2,
+            id: Some("s3".into()),
+            date: date!(2023 - 12 - 30),
+            pnl: -1.0,
+        },
+        VarScenarioPnl {
+            index: 3,
+            id: Some("s4".into()),
+            date: date!(2023 - 12 - 31),
+            pnl: 2.0,
+        },
+    ];
+    let prov = VarRequestProvenance {
+        as_of: sample_as_of(),
+        reporting_currency: Currency::USD,
+        method: VarMethod::FullRevaluation,
+        taylor_step: None,
+        allow_vol_edge_stencil: false,
+    };
+    let result = VarResult::from_scenario_pnls(rows, 0.95, Some(prov))?;
     let json = serde_json::to_string(&result)
         .map_err(|e| finstack_quant_core::Error::Internal(e.to_string()))?;
     let back: VarResult = serde_json::from_str(&json)
         .map_err(|e| finstack_quant_core::Error::Internal(e.to_string()))?;
     assert_eq!(back, result);
     assert!(serde_json::from_str::<VarResult>(&json.replace("\"var\"", "\"vaR\"")).is_err());
+
+    let tampered_order = json.replace("\"pnl\":-3.0", "\"pnl\":-9.0");
+    assert!(serde_json::from_str::<VarResult>(&tampered_order).is_err());
+
+    let tampered_date = json.replace("2023-12-28", "2024-01-02");
+    assert!(
+        serde_json::from_str::<VarResult>(&tampered_date)
+            .expect_err("scenario date after provenance as_of must fail restore")
+            .to_string()
+            .contains("provenance as_of")
+    );
     Ok(())
 }
 
@@ -81,7 +128,7 @@ fn several_invalid_scenarios_report_the_first_scenario_in_history_order() {
         .collect();
     let history = MarketHistory::new(as_of, scenarios);
     for _ in 0..20 {
-        let error = aggregate_scenario_pnls_par(&history, &market, as_of, |_| Ok(0.0), None)
+        let error = aggregate_scenario_pnls_par(&history, &market, as_of, |_, _| Ok(0.0), None)
             .expect_err("every scenario is invalid")
             .to_string();
         assert!(
@@ -89,10 +136,6 @@ fn several_invalid_scenarios_report_the_first_scenario_in_history_order() {
             "expected the first scenario, got {error}"
         );
     }
-}
-
-fn position(id: &str, spot_id: &str, currency: Currency) -> Equity {
-    Equity::new(id, id, currency, currency.to_string()).with_spot_id(spot_id)
 }
 
 #[test]
@@ -104,113 +147,10 @@ fn var_result_reports_losses_as_negative() -> Result<()> {
     let es = result
         .expected_shortfall
         .expect("nonempty distribution has ES");
-    assert!(
-        var < 0.0,
-        "VaR must be negative (losses-negative convention), got {var}",
-    );
-    assert!(
-        es <= var,
-        "ES ({es}) must lie at or beyond VaR ({var}) in the loss tail",
-    );
+    assert!(var < 0.0);
+    assert!(es <= var);
     assert!((var - (-49.01)).abs() < 1e-9);
     assert!((es - (-50.0)).abs() < 1e-12);
-    Ok(())
-}
-
-#[test]
-fn taylor_keeps_fx_shocks_to_a_reporting_cross_leg() -> Result<()> {
-    use finstack_quant_core::money::fx::FxMatrix;
-
-    let as_of = sample_as_of();
-    let matrix = FxMatrix::new(
-        Arc::new(finstack_quant_core::money::fx::SimpleFxProvider::new()),
-        Some(Currency::USD),
-    );
-    matrix.set_quotes(&[
-        (Currency::EUR, Currency::USD, 1.1),
-        (Currency::USD, Currency::JPY, 140.0),
-    ])?;
-    let cross = FxQuery::new(
-        Currency::EUR,
-        Currency::JPY,
-        as_of,
-        FxConversionPolicy::CashflowDate,
-    );
-    let leg = FxQuery::new(
-        Currency::EUR,
-        Currency::USD,
-        as_of,
-        FxConversionPolicy::CashflowDate,
-    );
-    let base = matrix.rate(cross)?;
-    assert!(base.triangulated);
-    let bumped = matrix.with_bumped_rate(leg, 0.01)?.rate(cross)?;
-    assert!((base.rate - 154.0).abs() < 1e-12);
-    assert!((bumped.rate - 155.54).abs() < 1e-12);
-
-    let market = MarketContext::new().insert_fx(matrix);
-    let instrument = position("EUR", "EUR-PX", Currency::EUR);
-    let scenario = MarketScenario::new(
-        as_of,
-        vec![RiskFactorShift {
-            factor: RiskFactorType::FxSpot {
-                base: Currency::EUR,
-                quote: Currency::USD,
-            },
-            shift: 0.01,
-        }],
-    );
-    let relevant = relevant_taylor_scenario(
-        &instrument,
-        Currency::EUR,
-        Currency::JPY,
-        &scenario,
-        &market,
-        as_of,
-    )?;
-    assert_eq!(relevant.shifts.len(), 1);
-    Ok(())
-}
-
-#[test]
-fn relevant_taylor_scenario_keeps_only_instrument_dependencies() -> Result<()> {
-    let as_of = sample_as_of();
-    let mut instrument = position("USD", "USD-PX", Currency::USD);
-    instrument.discount_curve_id = "USD-OIS".into();
-    let scenario = MarketScenario::new(
-        as_of,
-        vec![
-            RiskFactorShift {
-                factor: RiskFactorType::DiscountRate {
-                    curve_id: "USD-OIS".into(),
-                    tenor_years: 1.4,
-                    grid_years: vec![1.4],
-                },
-                shift: 0.0005,
-            },
-            RiskFactorShift {
-                factor: RiskFactorType::DiscountRate {
-                    curve_id: "EUR-OIS".into(),
-                    tenor_years: 2.3,
-                    grid_years: vec![2.3],
-                },
-                shift: -0.0004,
-            },
-        ],
-    );
-    let relevant = relevant_taylor_scenario(
-        &instrument,
-        Currency::USD,
-        Currency::USD,
-        &scenario,
-        &MarketContext::new(),
-        as_of,
-    )?;
-    assert_eq!(relevant.shifts.len(), 1);
-    assert!(matches!(
-        &relevant.shifts[0].factor,
-        RiskFactorType::DiscountRate { curve_id, .. } if curve_id == "USD-OIS"
-    ));
     Ok(())
 }
 
@@ -229,14 +169,40 @@ fn var_result_preserves_signed_all_gain_distribution() -> Result<()> {
 }
 
 #[test]
-fn test_var_config_creation() {
-    let config = VarConfig::var_95();
-    assert_eq!(config.confidence_level, 0.95);
-    assert_eq!(config.method, VarMethod::FullRevaluation);
+fn test_var_config_creation_and_explicit_validation() {
+    let full = VarConfig::new(0.95, VarMethod::FullRevaluation);
+    assert_eq!(full.confidence_level, 0.95);
+    assert_eq!(full.method, VarMethod::FullRevaluation);
+    assert!(full.validate().is_ok());
 
-    let config = VarConfig::var_99().with_method(VarMethod::TaylorApproximation);
-    assert_eq!(config.confidence_level, 0.99);
-    assert_eq!(config.method, VarMethod::TaylorApproximation);
+    let missing_step = VarConfig::new(0.99, VarMethod::TaylorApproximation);
+    assert!(
+        missing_step.validate().is_err(),
+        "TaylorApproximation must require an explicit taylor_step"
+    );
+
+    let taylor = VarConfig::new(0.99, VarMethod::TaylorApproximation).with_taylor_step(0.25);
+    assert_eq!(taylor.taylor_step, Some(0.25));
+    assert!(taylor.validate().is_ok());
+
+    assert!(
+        VarConfig::new(0.95, VarMethod::TaylorApproximation)
+            .with_taylor_step(0.0)
+            .validate()
+            .is_err()
+    );
+    assert!(
+        VarConfig::new(0.95, VarMethod::TaylorApproximation)
+            .with_taylor_step(1.5)
+            .validate()
+            .is_err()
+    );
+    assert!(
+        VarConfig::new(0.95, VarMethod::FullRevaluation)
+            .with_vol_edge_stencil(true)
+            .validate()
+            .is_err()
+    );
 }
 
 #[test]
@@ -279,17 +245,14 @@ fn mixed_currency_var_requires_explicit_reporting_currency() {
         &base_market,
         &history,
         as_of,
-        &VarConfig::var_95(),
+        &VarConfig::new(0.95, VarMethod::FullRevaluation),
         PricingDispatch::InstrumentDefault,
         None,
     )
     .expect_err(
         "mixed-currency VaR must not aggregate native-currency P&L without a reporting currency",
     );
-    assert!(
-        err.to_string().contains("reporting currency"),
-        "expected reporting currency validation error, got: {err}"
-    );
+    assert!(err.to_string().contains("reporting currency"));
 }
 
 #[test]
@@ -339,7 +302,7 @@ fn mixed_currency_var_converts_pnl_into_reporting_currency() -> Result<()> {
         &base_market,
         &history,
         as_of,
-        &VarConfig::var_95().with_reporting_currency(Currency::USD),
+        &VarConfig::new(0.95, VarMethod::FullRevaluation).with_reporting_currency(Currency::USD),
         PricingDispatch::InstrumentDefault,
         None,
     )?;
@@ -379,10 +342,7 @@ fn test_taylor_var_converts_pnl_at_scenario_fx() -> Result<()> {
         as_of,
         "Historical VaR",
     )?;
-    assert!(
-        (base_converted - 20.0).abs() < 1e-9,
-        "base-market conversion should use the base rate (2.0), got {base_converted}"
-    );
+    assert!((base_converted - 20.0).abs() < 1e-9);
 
     let scenario_market = apply_market_scenario(&scenario, &base_market, None)?;
     let scenario_converted = convert_amount_to_reporting(
@@ -393,13 +353,99 @@ fn test_taylor_var_converts_pnl_at_scenario_fx() -> Result<()> {
         as_of,
         "Historical VaR",
     )?;
-    assert!(
-        (scenario_converted - 30.0).abs() < 1e-9,
-        "Taylor P&L must be converted at scenario FX (expected 30 USD), got {scenario_converted}"
+    assert!((scenario_converted - 30.0).abs() < 1e-9);
+    Ok(())
+}
+
+#[test]
+fn directional_taylor_stencils_match_independent_record14_controls() -> Result<()> {
+    // Record 14 independent review: f(x) = 100 * (1 + 0.1x) * (1 + 0.2x)
+    // Exact full, unequal central, and forward Taylor all equal 32.0 (30 + 2).
+    let bilinear = |x: f64| 100.0 * (1.0 + 0.1 * x) * (1.0 + 0.2 * x);
+    let a = 0.35;
+    let c = 0.15;
+    let central = unequal_central_taylor(bilinear(0.0), bilinear(a), bilinear(-c), a, c)?;
+    assert!((central - 32.0).abs() < 1e-12, "central={central}");
+
+    // Record 14 independent review: f(x) = 100 + 30x + 2x^2 + 7x^3
+    // Irregular cubic Newton forward stencil at 1/9, 2/7, 5/12 gives exact 32.0
+    // (full revaluation gives 39.0).
+    let cubic = |x: f64| 100.0 + 30.0 * x + 2.0 * x * x + 7.0 * x * x * x;
+    let (e1, e2, e3) = (1.0 / 9.0, 2.0 / 7.0, 5.0 / 12.0);
+    let forward =
+        irregular_forward_taylor(cubic(0.0), cubic(e1), cubic(e2), cubic(e3), e1, e2, e3)?;
+    assert!((forward - 32.0).abs() < 1e-11, "forward={forward}");
+    Ok(())
+}
+
+#[test]
+fn history_rejects_future_date_bad_interval_and_duplicate_ids() -> Result<()> {
+    let as_of = sample_as_of();
+    let market = usd_ois_market(as_of)?;
+    let cfg =
+        VarConfig::new(0.95, VarMethod::FullRevaluation).with_reporting_currency(Currency::USD);
+
+    let future = MarketHistory::new(
+        as_of,
+        vec![MarketScenario::new(date!(2024 - 01 - 02), vec![])],
     );
     assert!(
-        (scenario_converted - base_converted).abs() > 1.0,
-        "scenario FX conversion must differ from base FX conversion"
+        calculate_var_with_dispatch(
+            &[],
+            &market,
+            &future,
+            as_of,
+            &cfg,
+            PricingDispatch::InstrumentDefault,
+            None
+        )
+        .expect_err("date > as_of must fail")
+        .to_string()
+        .contains("cutoff")
+    );
+
+    let bad_interval = MarketHistory::new(
+        as_of,
+        vec![
+            MarketScenario::new(as_of, vec![])
+                .with_interval(date!(2024 - 01 - 01), date!(2023 - 12 - 31)),
+        ],
+    );
+    assert!(
+        calculate_var_with_dispatch(
+            &[],
+            &market,
+            &bad_interval,
+            as_of,
+            &cfg,
+            PricingDispatch::InstrumentDefault,
+            None
+        )
+        .expect_err("interval_start > interval_end must fail")
+        .to_string()
+        .contains("interval_start")
+    );
+
+    let dup_ids = MarketHistory::new(
+        as_of,
+        vec![
+            MarketScenario::new(date!(2023 - 12 - 30), vec![]).with_id("dup"),
+            MarketScenario::new(date!(2023 - 12 - 31), vec![]).with_id("dup"),
+        ],
+    );
+    assert!(
+        calculate_var_with_dispatch(
+            &[],
+            &market,
+            &dup_ids,
+            as_of,
+            &cfg,
+            PricingDispatch::InstrumentDefault,
+            None
+        )
+        .expect_err("duplicate scenario id must fail")
+        .to_string()
+        .contains("duplicate historical scenario id 'dup'")
     );
     Ok(())
 }
@@ -414,14 +460,8 @@ fn test_var_result_from_distribution() {
     assert!((result.tail_mass - 0.4).abs() < 1e-12);
     let var = result.var.expect("var present");
     let es = result.expected_shortfall.expect("es present");
-    assert!(
-        (var - (-182.5)).abs() < 1e-9,
-        "interpolated 95% VaR should be -182.5, got {var}",
-    );
-    assert!(
-        (es - (-200.0)).abs() < 1e-9,
-        "fractional empirical 95% ES should be -200.0, got {es}",
-    );
+    assert!((var - (-182.5)).abs() < 1e-9);
+    assert!((es - (-200.0)).abs() < 1e-9);
     assert!(es <= var);
 }
 
@@ -468,10 +508,7 @@ fn test_var_result_rejects_nan() {
     let err = VarResult::from_distribution(pnls, 0.95).expect_err("should reject NaNs");
     match err {
         finstack_quant_core::Error::Validation(msg) => {
-            assert!(
-                msg.contains("non-finite"),
-                "error message should mention non-finite values"
-            );
+            assert!(msg.contains("non-finite"));
         }
         other => panic!("unexpected error variant: {other:?}"),
     }
@@ -487,13 +524,14 @@ fn empty_portfolio_has_explicit_zero_var_state() -> Result<()> {
         &base_market,
         &empty_history,
         as_of,
-        &VarConfig::var_95(),
+        &VarConfig::new(0.95, VarMethod::FullRevaluation),
         PricingDispatch::InstrumentDefault,
         None,
     );
     assert!(missing_currency.is_err());
 
-    let cfg = VarConfig::var_95().with_reporting_currency(Currency::USD);
+    let cfg =
+        VarConfig::new(0.95, VarMethod::FullRevaluation).with_reporting_currency(Currency::USD);
     let empty_dist = calculate_var_with_dispatch(
         &[],
         &base_market,
@@ -509,8 +547,8 @@ fn empty_portfolio_has_explicit_zero_var_state() -> Result<()> {
     assert_eq!(empty_dist.tail_mass, 0.0);
 
     let scenarios = vec![
-        MarketScenario::new(as_of, vec![]),
-        MarketScenario::new(as_of, vec![]),
+        MarketScenario::new(as_of, vec![]).with_id("id-0"),
+        MarketScenario::new(as_of, vec![]).with_id("id-1"),
     ];
     let valid_history = MarketHistory::new(as_of, scenarios);
     let zero_book = calculate_var_with_dispatch(
@@ -525,6 +563,9 @@ fn empty_portfolio_has_explicit_zero_var_state() -> Result<()> {
     assert_eq!(zero_book.var, Some(0.0));
     assert_eq!(zero_book.expected_shortfall, Some(0.0));
     assert_eq!(zero_book.num_scenarios, 2);
+    assert_eq!(zero_book.scenario_pnls.len(), 2);
+    assert_eq!(zero_book.scenario_pnls[0].id.as_deref(), Some("id-0"));
+    assert_eq!(zero_book.scenario_pnls[1].id.as_deref(), Some("id-1"));
     assert!((zero_book.tail_mass - 0.1).abs() < 1e-12);
 
     let bad_history = MarketHistory::new(
@@ -551,40 +592,6 @@ fn empty_portfolio_has_explicit_zero_var_state() -> Result<()> {
         )
         .is_err()
     );
-    Ok(())
-}
-
-#[test]
-fn factor_sensitivity_has_zero_curvature_for_continuously_quoted_forward() -> Result<()> {
-    use finstack_quant_core::dates::DayCount;
-    use finstack_quant_core::market_data::term_structures::ForwardCurve;
-    use finstack_quant_core::math::Compounding;
-
-    let as_of = sample_as_of();
-    let market =
-        MarketContext::new().insert(ForwardCurve::flat("F", as_of, 0.04, DayCount::Act365F)?)?;
-    let factor = RiskFactorType::ForwardRate {
-        curve_id: "F".into(),
-        tenor_years: 1.4,
-        grid_years: vec![1.4],
-    };
-    let quote = |market: &MarketContext| {
-        Compounding::Continuous.rate_from_df(market.get_forward("F")?.df(1.4)?, 1.4)
-    };
-    // A parallel shift in continuously compounded quotes is one-for-one.
-    let (delta, gamma) =
-        compute_factor_sensitivity(&factor, f64::INFINITY, quote(&market)?, |shift| {
-            let scenario = MarketScenario::new(
-                as_of,
-                vec![RiskFactorShift {
-                    factor: factor.clone(),
-                    shift,
-                }],
-            );
-            quote(&apply_market_scenario(&scenario, &market, None)?)
-        })?;
-    assert!((delta - 1.0).abs() < 1e-10);
-    assert!(gamma.abs() < 1e-6);
     Ok(())
 }
 
@@ -640,21 +647,25 @@ fn taylor_and_full_revaluation_reject_invalid_zero_shift_vol_surfaces() -> Resul
             }],
         );
         let history = MarketHistory::new(as_of, vec![scenario]);
-        for method in [VarMethod::FullRevaluation, VarMethod::TaylorApproximation] {
+        for cfg in [
+            VarConfig::new(0.95, VarMethod::FullRevaluation),
+            VarConfig::new(0.95, VarMethod::TaylorApproximation).with_taylor_step(0.1),
+        ] {
             let err = calculate_var_with_dispatch(
                 &[&eq as &dyn Instrument],
                 &base_market,
                 &history,
                 as_of,
-                &VarConfig::var_95().with_method(method),
+                &cfg,
                 PricingDispatch::InstrumentDefault,
                 None,
             )
-            .expect_err(&format!("{method:?} must reject zero-shift {label}"));
+            .expect_err(&format!("{:?} must reject zero-shift {label}", cfg.method));
             if label == "flat surface" {
                 assert!(
                     err.to_string().contains("flat surface 'FLAT-VOL'"),
-                    "{method:?} unexpected flat error: {err}"
+                    "{:?} unexpected flat error: {err}",
+                    cfg.method
                 );
             }
         }

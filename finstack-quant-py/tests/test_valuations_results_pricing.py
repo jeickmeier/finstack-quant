@@ -410,9 +410,20 @@ def test_market_history_typed_twin() -> None:
     assert history.to_arrow().num_rows == len(frame)
     assert history.to_polars().height == len(frame)
 
-    typed = price_instrument(_bond(), _market(), AS_OF, metrics=["hvar"], extras={"market_history": history})
+    cfg = {"confidence_level": 0.95, "method": "full_revaluation"}
+    typed = price_instrument(
+        _bond(),
+        _market(),
+        AS_OF,
+        metrics=["hvar"],
+        extras={"market_history": history, "metric_pricing_overrides": {"var_config": cfg}},
+    )
     as_dict = price_instrument(
-        _bond(), _market(), AS_OF, metrics=["hvar"], extras={"market_history": json.loads(history.to_json())}
+        _bond(),
+        _market(),
+        AS_OF,
+        metrics=["hvar"],
+        extras={"market_history": json.loads(history.to_json()), "metric_pricing_overrides": {"var_config": cfg}},
     )
     assert typed["hvar"] == as_dict["hvar"]
 
@@ -689,9 +700,14 @@ def _rate_history() -> MarketHistory:
 
 def test_calculate_var_single_instrument_matches_hvar_metric() -> None:
     history = _rate_history()
-    result = calculate_var([_bond()], _market(), history, AS_OF)
+    cfg = {"confidence_level": 0.95, "method": "full_revaluation"}
+    result = calculate_var([_bond()], _market(), history, AS_OF, cfg)
     metric = price_instrument(
-        _bond(), _market(), AS_OF, metrics=["hvar", "expected_shortfall"], extras={"market_history": history}
+        _bond(),
+        _market(),
+        AS_OF,
+        metrics=["hvar", "expected_shortfall"],
+        extras={"market_history": history, "metric_pricing_overrides": {"var_config": cfg}},
     )
 
     assert isinstance(result, VarResult)
@@ -737,10 +753,11 @@ def test_calculate_var_diversifies_offsetting_positions() -> None:
             {"date": "2024-01-10", "shifts": shift(0.0020)},
         ],
     )
-    bond_var = calculate_var([_bond()], _market(), history, AS_OF).var
-    swap_var = calculate_var([_swap()], _market(), history, AS_OF).var
+    cfg = {"confidence_level": 0.95, "method": "full_revaluation"}
+    bond_var = calculate_var([_bond()], _market(), history, AS_OF, cfg).var
+    swap_var = calculate_var([_swap()], _market(), history, AS_OF, cfg).var
     # Long bond (loses when rates rise) against a pay-fixed swap (gains).
-    hedged = calculate_var([_bond(), json.loads(_swap().to_json())], _market(), history, AS_OF)
+    hedged = calculate_var([_bond(), json.loads(_swap().to_json())], _market(), history, AS_OF, cfg)
 
     # The independent joint scenarios use QuantLib SOFR T+2 value dates,
     # ACT/360 projection, weekend-adjusted payments and 30/360 fixed coupons.
@@ -751,12 +768,13 @@ def test_calculate_var_diversifies_offsetting_positions() -> None:
         [-18798.004672178984, 37469.88143856484, 74772.24665924965], abs=1e-8
     )
     assert hedged.var == pytest.approx(-13171.216061104602, abs=1e-8)
-    doubled = calculate_var([_bond(), _bond()], _market(), history, AS_OF)
+    doubled = calculate_var([_bond(), _bond()], _market(), history, AS_OF, cfg)
     assert doubled.var == pytest.approx(-16352.888125938563, rel=1e-12)
 
 
 def test_calculate_var_config_model_and_result_round_trip() -> None:
     history = _rate_history()
+    cfg = {"confidence_level": 0.95, "method": "full_revaluation"}
     result = calculate_var(
         [_bond()],
         _market(),
@@ -775,7 +793,11 @@ def test_calculate_var_config_model_and_result_round_trip() -> None:
     assert result.to_polars()["pnl"].to_list() == result.pnl_distribution
 
     empty_empty = calculate_var(
-        [], MarketContext(), MarketHistory(AS_OF, []), AS_OF, config={"reporting_currency": "USD"}
+        [],
+        MarketContext(),
+        MarketHistory(AS_OF, []),
+        AS_OF,
+        config={"confidence_level": 0.95, "method": "full_revaluation", "reporting_currency": "USD"},
     )
     assert (empty_empty.var, empty_empty.expected_shortfall, empty_empty.num_scenarios, empty_empty.tail_mass) == (
         None,
@@ -783,21 +805,37 @@ def test_calculate_var_config_model_and_result_round_trip() -> None:
         0,
         0.0,
     )
-    empty_valid = calculate_var([], _market(), history, AS_OF, config={"reporting_currency": "USD"})
+    empty_valid = calculate_var(
+        [],
+        _market(),
+        history,
+        AS_OF,
+        config={"confidence_level": 0.95, "method": "full_revaluation", "reporting_currency": "USD"},
+    )
     assert (empty_valid.var, empty_valid.expected_shortfall, empty_valid.num_scenarios) == (0.0, 0.0, 3)
     assert empty_valid.tail_mass == pytest.approx(0.15)
     with pytest.raises(ValueError, match="reporting currency"):
-        calculate_var([], _market(), history, AS_OF)
+        calculate_var([], _market(), history, AS_OF, cfg)
+    with pytest.raises(ValueError, match="missing field"):
+        calculate_var([_bond()], _market(), history, AS_OF, config={"confidence_level": 0.95})
+    with pytest.raises(ValueError, match="missing field"):
+        calculate_var([_bond()], _market(), history, AS_OF, config={"method": "full_revaluation"})
     with pytest.raises(ValueError, match="strictly between"):
-        calculate_var([_bond()], _market(), history, AS_OF, config={"confidence_level": 0.5})
+        calculate_var(
+            [_bond()], _market(), history, AS_OF, config={"confidence_level": 0.5, "method": "full_revaluation"}
+        )
     with pytest.raises(ValueError, match="strictly between"):
-        calculate_var([_bond()], _market(), history, AS_OF, config={"confidence_level": 1.5})
+        calculate_var(
+            [_bond()], _market(), history, AS_OF, config={"confidence_level": 1.5, "method": "full_revaluation"}
+        )
     with pytest.raises(ValueError, match="at least one market scenario"):
-        calculate_var([_bond()], _market(), MarketHistory(AS_OF, []), AS_OF)
+        calculate_var([_bond()], _market(), MarketHistory(AS_OF, []), AS_OF, cfg)
     with pytest.raises(ValueError, match="unknown field"):
-        calculate_var([_bond()], _market(), history, AS_OF, config={"confidence": 0.99})
+        calculate_var(
+            [_bond()], _market(), history, AS_OF, config={"confidence": 0.99, "method": "full_revaluation"}
+        )
     with pytest.raises(ValueError, match="no_such_model"):
-        calculate_var([_bond()], _market(), history, AS_OF, model="no_such_model")
+        calculate_var([_bond()], _market(), history, AS_OF, cfg, model="no_such_model")
 
 
 def test_calculate_var_two_shock_bond_empirical_es_and_signed_gains() -> None:
@@ -823,11 +861,12 @@ def test_calculate_var_two_shock_bond_empirical_es_and_signed_gains() -> None:
             "shift": s,
         }
     ]
+    cfg = {"confidence_level": 0.95, "method": "full_revaluation"}
     two_shock = MarketHistory(
         as_of,
         [{"date": "2023-12-29", "shifts": shift(0.0010)}, {"date": "2023-12-28", "shifts": shift(-0.0005)}],
     )
-    res = calculate_var([bond], market, two_shock, as_of)
+    res = calculate_var([bond], market, two_shock, as_of, cfg)
     assert res.pnl_distribution[0] == pytest.approx(-4310.40, abs=1.0)
     assert res.pnl_distribution[1] == pytest.approx(2163.16, abs=1.0)
     assert res.expected_shortfall == res.pnl_distribution[0]
@@ -839,7 +878,7 @@ def test_calculate_var_two_shock_bond_empirical_es_and_signed_gains() -> None:
         as_of,
         [{"date": "2023-12-29", "shifts": shift(-0.0005)}, {"date": "2023-12-28", "shifts": shift(-0.0010)}],
     )
-    gain_res = calculate_var([bond], market, gains, as_of)
+    gain_res = calculate_var([bond], market, gains, as_of, cfg)
     assert gain_res.pnl_distribution[0] == pytest.approx(2163.16, abs=1.0)
     assert gain_res.pnl_distribution[1] == pytest.approx(4331.65, abs=1.0)
     assert gain_res.expected_shortfall == gain_res.pnl_distribution[0]
@@ -851,6 +890,7 @@ def test_calculate_var_two_shock_bond_empirical_es_and_signed_gains() -> None:
         market,
         MarketHistory(as_of, [{"date": "2023-12-29", "shifts": shift(0.0010)}]),
         as_of,
+        cfg,
     )
     assert single.var == single.pnl_distribution[0]
     assert single.expected_shortfall == single.pnl_distribution[0]
