@@ -38,14 +38,16 @@ fn fra_quote_risk_requires_a_provider_and_matching_market() {
         "../../../data/pricing/bloomberg/fra/usd_fra_2x5_20261216.json"
     ))
     .unwrap();
+    let Body::Pricing(pricing) = &mut fixture.body;
+    pricing.instrument["instrument"]["spec"]["use_quote_replay"] = serde_json::json!(true);
     let pricing = fixture.pricing().unwrap();
     let trade =
         parse_boxed_instrument_from_json(&pricing.instrument.to_string(), None, None).unwrap();
     let market = resolve_market(&pricing.market).unwrap();
     let registry = STANDARD.metrics();
     for (id, basis) in [
-        (MetricId::Pv01, ShockBasis::BasisQuoteDown),
-        (MetricId::Dv01, ShockBasis::PrimaryQuoteDown),
+        (MetricId::Pv01, ShockBasis::RateQuote),
+        (MetricId::Dv01, ShockBasis::RateQuote),
         (MetricId::BucketedDv01, ShockBasis::DirectRate),
     ] {
         let declared = registry

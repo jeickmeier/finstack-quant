@@ -157,8 +157,10 @@ pub struct OasResult {
     pub market_price: f64,
     /// Number of scenarios used.
     pub num_paths: usize,
-    /// Monte-Carlo standard error of the mean price (% of current balance).
-    pub price_std_error: f64,
+    /// Monte-Carlo standard error of the mean price (% of current balance), or
+    /// `None` when not estimated (deterministic single-path run or zero notional).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_std_error: Option<f64>,
 }
 
 impl OasResult {
@@ -185,7 +187,7 @@ impl OasResult {
                 TableColumn::new("num_paths", TableColumnData::Int64(vec![num_paths])),
                 TableColumn::new(
                     "price_std_error",
-                    TableColumnData::Float64(vec![self.price_std_error]),
+                    TableColumnData::NullableFloat64(vec![self.price_std_error]),
                 ),
             ],
             Default::default(),
@@ -485,9 +487,9 @@ pub fn tranche_oas(
     let model_price = quote.clean_price(mean_pv)?;
     let price_std_error = if num_paths > 1 && quote.notional > 0.0 {
         // Bessel-corrected standard error of the mean: sqrt(var / n).
-        (var / path_count).sqrt() / quote.notional * 100.0
+        Some((var / path_count).sqrt() / quote.notional * 100.0)
     } else {
-        0.0
+        None
     };
 
     let result = OasResult {
@@ -771,7 +773,7 @@ mod tests {
         .expect("future-settlement deterministic OAS");
         assert!((res.model_price - 100.0).abs() < 1e-4);
         assert!(res.oas.is_finite());
-        assert_eq!(res.price_std_error, 0.0);
+        assert_eq!(res.price_std_error, None);
     }
 
     /// The rate path includes the Hull-White drift in closed form.

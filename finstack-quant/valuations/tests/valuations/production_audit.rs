@@ -712,7 +712,7 @@ fn b3_shifted_swaption_prices_shifted_positive_rates() {
         .notional(Money::from((1_000_000_i64, Currency::USD)))
         .expiry(swap_start)
         .settlement(SettlementType::Physical)
-        .cash_settlement_method(CashSettlementMethod::default())
+        .cash_settlement_method(CashSettlementMethod::CollateralizedCashPrice)
         .vol_model(VolatilityModel::Black)
         .vol_surface_id(CurveId::new("VOL"))
         .underlying_fixed_leg(fixed)

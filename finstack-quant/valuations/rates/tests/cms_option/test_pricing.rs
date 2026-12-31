@@ -295,6 +295,7 @@ fn test_cms_option_requires_vol_surface_in_market() {
         discount_curve_id: CurveId::new("USD-OIS"),
         forward_curve_id: CurveId::new("USD-LIBOR-3M"),
         vol_surface_id: CurveId::new("NONEXISTENT-VOL"), // Vol surface not in market
+        replication_support: None,
         instrument_pricing_overrides: Default::default(),
         metric_pricing_overrides: Default::default(),
         scenario_pricing_overrides: Default::default(),
@@ -331,6 +332,7 @@ fn seasoned_cms_option(fixing: Date, payment: Date) -> CmsOption {
         discount_curve_id: CurveId::new("USD-OIS"),
         forward_curve_id: CurveId::new("USD-LIBOR-3M"),
         vol_surface_id: CurveId::new("USD-CMS10Y-VOL"),
+        replication_support: None,
         instrument_pricing_overrides: Default::default(),
         metric_pricing_overrides: Default::default(),
         scenario_pricing_overrides: Default::default(),

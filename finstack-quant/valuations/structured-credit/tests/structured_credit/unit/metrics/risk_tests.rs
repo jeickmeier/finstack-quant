@@ -569,7 +569,10 @@ mod breakeven_cdr_tests {
 
         let sc = deal();
         let mkt = market();
-        let be = tranche_breakeven_cdr(&sc, "SR", &mkt, closing()).unwrap();
+        let be = tranche_breakeven_cdr(&sc, "SR", &mkt, closing())
+            .unwrap()
+            .as_cdr()
+            .expect("expected interior break-even CDR");
         assert!(
             be > BELOW && be < ABOVE,
             "break-even CDR should lie between 17% and 20%, got {be}"
@@ -1020,7 +1023,7 @@ mod oas_tests {
         };
         let oas = tranche_oas(&sc, "SR", &mkt, closing(), 99.0, &config).unwrap();
         assert!(oas.oas.is_finite(), "OAS must be finite, got {}", oas.oas);
-        assert!(oas.price_std_error >= 0.0);
+        assert!(oas.price_std_error.is_some_and(|se| se >= 0.0));
         assert!(
             (oas.model_price - 99.0).abs() < 0.5,
             "model price {} should reprice to the 99.0 quote",
@@ -1048,7 +1051,7 @@ mod oas_tests {
         };
         let oas = tranche_oas(&sc, "SR", &mkt, as_of, 99.0, &config).expect("forward OAS");
         assert!(oas.oas.is_finite(), "OAS must be finite, got {}", oas.oas);
-        assert!(oas.price_std_error > 0.0);
+        assert!(oas.price_std_error.is_some_and(|se| se > 0.0));
         assert!(
             (oas.model_price - 99.0).abs() < 1e-4,
             "relative OAS objective must reprice clean target 99.0, got {}",
@@ -1076,6 +1079,6 @@ mod oas_tests {
             zero_vol.oas,
             z
         );
-        assert_eq!(zero_vol.price_std_error, 0.0);
+        assert_eq!(zero_vol.price_std_error, Some(0.0));
     }
 }

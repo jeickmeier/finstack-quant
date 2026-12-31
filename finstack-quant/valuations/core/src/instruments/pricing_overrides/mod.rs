@@ -10,7 +10,7 @@ mod tests;
 
 pub use market_quotes::{MarketQuoteOverrides, price_driver_fields};
 pub use metric_overrides::{
-    BondRiskBasis, BumpConfig, MetricPricingOverrides, ScenarioPricingOverrides, ThetaDayBasis,
+    BumpConfig, MetricPricingOverrides, ScenarioPricingOverrides, ThetaDayBasis,
 };
 pub use model_config::{
     CallRateModel, LatticeMethod, ModelConfig, ShortRateTreeModel, VolSurfaceExtrapolation,

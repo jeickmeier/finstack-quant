@@ -464,7 +464,7 @@ fn oas_solves_on_instrument_collateral() {
     .expect("deterministic oas");
     // Default OAS solver tolerance is 1e-7 in decimal spread units.
     assert!((deterministic.oas - 0.020_161_626_833_070_66).abs() < 1e-7);
-    assert_eq!(deterministic.price_std_error, 0.0);
+    assert_eq!(deterministic.price_std_error, None);
 
     let stochastic = tranche_oas(
         &deal,
@@ -484,7 +484,10 @@ fn oas_solves_on_instrument_collateral() {
     assert_eq!(stochastic.num_paths, 8);
     assert!((stochastic.oas - 0.021_124_472_808_764_95).abs() < 1e-7);
     // Price error in points per 100, allowing for the spread solve.
-    assert!((stochastic.price_std_error - 0.738_185_996_749_82).abs() < 1e-6);
+    let se = stochastic
+        .price_std_error
+        .expect("stochastic run reports standard error");
+    assert!((se - 0.738_185_996_749_82).abs() < 1e-6);
 }
 
 /// Currency is preserved on every reported money field.

@@ -30,7 +30,7 @@ use rust_decimal::Decimal;
 /// 3. The shared first-order CMS convexity approximation sets each marginal mean.
 ///
 /// Nonflat smiles and SABR cubes are unsupported and return a validation error.
-/// The registered `StaticReplication` model key selects this approximation;
+/// The registered `CmsSpreadLognormal` model key selects this approximation;
 /// it does not implement SABR smile replication.
 ///
 /// # References
@@ -301,7 +301,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsSpreadOption
     }
 
     fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
-        finstack_quant_valuations_core::pricer::ModelKey::StaticReplication
+        finstack_quant_valuations_core::pricer::ModelKey::CmsSpreadLognormal
     }
 
     fn market_dependencies(
@@ -622,7 +622,7 @@ mod tests {
             .pricers()
             .price_with_metrics(
                 opt,
-                ModelKey::StaticReplication,
+                ModelKey::CmsSpreadLognormal,
                 market,
                 as_of,
                 &[],

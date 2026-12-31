@@ -945,7 +945,7 @@ fn institutional_portfolio(
             .notional(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
             .expiry(expiry)
             .settlement(SettlementType::Physical)
-            .cash_settlement_method(CashSettlementMethod::default())
+            .cash_settlement_method(CashSettlementMethod::CollateralizedCashPrice)
             .vol_model(finstack_quant_valuations::instruments::rates::VolatilityModel::Black)
             .vol_surface_id(finstack_quant_core::types::CurveId::new("SWAPTION-VOL"))
             .underlying_fixed_leg(fixed)

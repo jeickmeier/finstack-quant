@@ -166,7 +166,4 @@ impl MetricId {
 
     /// Time to maturity in years
     pub const TimeToMaturity: Self = Self(Cow::Borrowed("time_to_maturity"));
-
-    /// Implied collateral return
-    pub const ImpliedCollateralReturn: Self = Self(Cow::Borrowed("implied_collateral_return"));
 }

@@ -76,6 +76,10 @@ pub struct CmsOption {
     pub forward_curve_id: CurveId,
     /// Volatility surface ID for CMS rates
     pub vol_surface_id: CurveId,
+    /// Optional authored finite support `[lower, upper]` for static replication
+    /// (`0 < lower < F < upper`, enclosing all quoted strikes).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replication_support: Option<crate::cms_option::replication_pricer::ReplicationSupport>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -155,6 +159,12 @@ impl CmsOption {
                 &self.forward_curve_id,
                 self.index_id.as_ref(),
                 "CmsOption cms_fixing_index_id",
+            )?;
+        }
+        if let Some(support) = self.replication_support {
+            let _ = crate::cms_option::replication_pricer::ReplicationSupport::new(
+                support.lower,
+                support.upper,
             )?;
         }
         Ok(())

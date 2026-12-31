@@ -10,9 +10,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PricingOptions;
-use finstack_quant_valuations_core::instruments::pricing_overrides::{
-    BondRiskBasis, InstrumentPricingOverrides,
-};
+use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
 use finstack_quant_valuations_core::pricer::{ModelKey, PricerRegistry, PricingDispatch};
 use std::sync::Arc;
@@ -472,9 +470,6 @@ fn callable_oas_metrics_requested_alone_preserve_selected_tree_dispatch() {
     let market = test_market(as_of);
     let mut bond = callable_bond(as_of);
     bond.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.002);
-    bond.metric_pricing_overrides = bond
-        .metric_pricing_overrides
-        .with_bond_risk_basis(BondRiskBasis::CallableOas);
 
     for metric in [MetricId::DurationMod, MetricId::Convexity, MetricId::Dv01] {
         let calls = Arc::new(std::sync::Mutex::new(Vec::new()));

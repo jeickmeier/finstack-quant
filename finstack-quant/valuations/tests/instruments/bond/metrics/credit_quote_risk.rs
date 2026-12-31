@@ -11,9 +11,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-use finstack_quant_valuations::instruments::pricing_overrides::{
-    BondRiskBasis, InstrumentPricingOverrides,
-};
+use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations::pricer::ModelKey;
@@ -270,10 +268,7 @@ fn test_quoted_credit_bond_callable_oas_dv01_matches_unquoted_model_risk() {
     let as_of = date!(2025 - 01 - 01);
     let market = build_market(as_of);
 
-    let mut unquoted = build_credit_bond(as_of);
-    unquoted.metric_pricing_overrides = unquoted
-        .metric_pricing_overrides
-        .with_bond_risk_basis(BondRiskBasis::CallableOas);
+    let unquoted = build_credit_bond(as_of);
     let base = unquoted
         .price_with_metrics(
             &market,
@@ -293,9 +288,6 @@ fn test_quoted_credit_bond_callable_oas_dv01_matches_unquoted_model_risk() {
     let mut quoted = build_credit_bond(as_of);
     quoted.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(model_clean_pct);
-    quoted.metric_pricing_overrides = quoted
-        .metric_pricing_overrides
-        .with_bond_risk_basis(BondRiskBasis::CallableOas);
     let result = quoted
         .price_with_metrics(
             &market,

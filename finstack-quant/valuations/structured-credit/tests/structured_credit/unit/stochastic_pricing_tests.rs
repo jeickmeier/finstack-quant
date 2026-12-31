@@ -104,7 +104,7 @@ fn stochastic_pricing_zero_notional_returns_validation_error() {
         .price_stochastic_with_mode(
             &market,
             closing_date(),
-            StructuredCreditPricingMode::default(),
+            StructuredCreditPricingMode::monte_carlo(5_000).expect("valid estimator count"),
             None,
         )
         .expect_err("zero-notional stochastic pricing should be rejected");

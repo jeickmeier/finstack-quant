@@ -105,7 +105,7 @@ pub(super) fn oas_result() -> Result<Vec<Value>> {
         model_price: 99.25,
         market_price: 99.25,
         num_paths: 2_000,
-        price_std_error: 0.04,
+        price_std_error: Some(0.04),
     })
 }
 

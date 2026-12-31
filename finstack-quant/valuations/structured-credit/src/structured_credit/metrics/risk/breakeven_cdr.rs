@@ -42,6 +42,37 @@ const CDR_TOL: f64 = 1e-5;
 /// carries the same economic meaning everywhere.
 const WRITEDOWN_EPS_FRACTION: f64 = 1e-4;
 
+/// Typed outcome of a tranche break-even constant default rate (CDR) solve.
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum BreakevenCdrOutcome {
+    /// Interior crossing in decimal annual default rate (`0.0 < cdr <= 1.0`).
+    Cdr {
+        /// Break-even constant annual default rate in decimal (e.g. `0.167` = 16.7%).
+        cdr: f64,
+    },
+    /// Tranche incurred no principal writedown above threshold through `upper_bound`.
+    LossRemoteAbove {
+        /// Upper bound of the searched annual default rate range (decimal).
+        upper_bound: f64,
+    },
+    /// Tranche already exceeds the writedown threshold at zero defaults.
+    AlreadyImpaired,
+}
+
+impl BreakevenCdrOutcome {
+    /// Return the interior break-even CDR when a crossing was bracketed.
+    #[must_use]
+    pub const fn as_cdr(&self) -> Option<f64> {
+        match self {
+            Self::Cdr { cdr } => Some(*cdr),
+            Self::LossRemoteAbove { .. } | Self::AlreadyImpaired => None,
+        }
+    }
+}
+
 /// Calculate the break-even CDR for a tranche.
 ///
 /// # Arguments
@@ -54,9 +85,10 @@ const WRITEDOWN_EPS_FRACTION: f64 = 1e-4;
 ///
 /// # Returns
 ///
-/// The break-even constant CDR in decimal (e.g. `0.167` = 16.7%). Returns
-/// `1.0` when the tranche is loss-remote across the whole search range,
-/// and `0.0` when it is already impaired at zero defaults.
+/// A [`BreakevenCdrOutcome`] distinguishing an interior break-even crossing
+/// (`Cdr`), a tranche that remains loss-remote across `[0, 1.0]`
+/// (`LossRemoteAbove`), and a tranche already impaired at zero defaults
+/// (`AlreadyImpaired`).
 ///
 /// # Errors
 ///
@@ -67,7 +99,7 @@ pub fn tranche_breakeven_cdr(
     tranche_id: &str,
     market: &MarketContext,
     as_of: Date,
-) -> Result<f64> {
+) -> Result<BreakevenCdrOutcome> {
     deal.validate_for_pricing()?;
     let deal = deal.resolved_for_pricing()?;
 
@@ -91,13 +123,15 @@ pub fn tranche_breakeven_cdr(
             .amount())
     };
 
-    // Loss-remote within the search range: report the upper bound.
+    // Loss-remote within the search range.
     if writedown(MAX_CDR)? <= writedown_eps {
-        return Ok(MAX_CDR);
+        return Ok(BreakevenCdrOutcome::LossRemoteAbove {
+            upper_bound: MAX_CDR,
+        });
     }
     // Already impaired at zero defaults (e.g. pre-existing losses).
     if writedown(0.0)? > writedown_eps {
-        return Ok(0.0);
+        return Ok(BreakevenCdrOutcome::AlreadyImpaired);
     }
 
     // Writedown is monotonic non-decreasing in CDR; bisect the crossing.
@@ -111,5 +145,5 @@ pub fn tranche_breakeven_cdr(
             lo = mid;
         }
     }
-    Ok(hi)
+    Ok(BreakevenCdrOutcome::Cdr { cdr: hi })
 }

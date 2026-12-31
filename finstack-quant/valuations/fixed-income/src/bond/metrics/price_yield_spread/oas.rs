@@ -550,7 +550,6 @@ mod tests {
     fn quoted_risk_metrics_share_one_spread_solve_in_any_order() {
         use finstack_quant_core::dates::{DayCount, StubKind};
         use finstack_quant_core::market_data::term_structures::HazardCurve;
-        use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
         use finstack_quant_valuations_core::metrics::MetricId;
 
         let as_of = date!(2025 - 01 - 15);
@@ -566,9 +565,6 @@ mod tests {
         .unwrap();
         bond.credit_curve_id = Some("ACME".into());
         bond.settlement_convention = None;
-        bond.metric_pricing_overrides = bond
-            .metric_pricing_overrides
-            .with_bond_risk_basis(BondRiskBasis::CallableOas);
         let market = MarketContext::new()
             .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).unwrap())
             .unwrap()

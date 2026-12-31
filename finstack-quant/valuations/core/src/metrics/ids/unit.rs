@@ -311,7 +311,6 @@ fn explicit_unit(name: &str) -> Option<MetricUnit> {
         | "effective_rate"
         | "implied_financing_rate"
         | "implied_repo"
-        | "implied_collateral_return"
         | "equity_dividend_yield"
         | "implied_vol"
         | "variance_strike_vol"

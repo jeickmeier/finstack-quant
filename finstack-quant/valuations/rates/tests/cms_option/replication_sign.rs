@@ -94,6 +94,7 @@ fn single_curve_cms(
         discount_curve_id: CurveId::new("USD-FLAT"),
         forward_curve_id: CurveId::new("USD-FLAT"),
         vol_surface_id: CurveId::new("USD-FLAT-VOL"),
+        replication_support: None,
         instrument_pricing_overrides: Default::default(),
         metric_pricing_overrides: Default::default(),
         scenario_pricing_overrides: Default::default(),

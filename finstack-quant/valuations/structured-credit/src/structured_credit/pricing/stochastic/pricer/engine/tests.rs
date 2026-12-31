@@ -586,7 +586,7 @@ mod core_tests {
                 test_date(),
                 test_discount_curve(),
                 tree_config,
-                StructuredCreditPricingMode::default(),
+                StructuredCreditPricingMode::monte_carlo(5_000).expect("valid estimator count"),
             )
             .with_pool_granularity(
                 finstack_quant_models::credit::pool::PoolGranularity::ConditionalFraction,

@@ -431,8 +431,7 @@ pub trait CmsCrossGammaTarget {
 ///
 /// Reprices the active model at all four corners `(r +/- dr, sigma +/- dsigma)`,
 /// preserving any shared role of the bumped projection curve (for example,
-/// single-curve discounting). Ready for Wave 4 registration once
-/// `MetricId::CrossGammaRatesVol` lands in `finstack-quant-valuations-core`.
+/// single-curve discounting). Registered under [`MetricId::CrossGammaRatesVol`](finstack_quant_valuations_core::metrics::MetricId::CrossGammaRatesVol).
 pub struct CrossGammaRatesVolCalculator<I>(pub std::marker::PhantomData<I>);
 
 impl<I: CmsCrossGammaTarget + Send + Sync + 'static>
@@ -1192,7 +1191,7 @@ mod tests {
         };
         use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
         use finstack_quant_valuations_core::instruments::Instrument;
-        use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
+        use finstack_quant_valuations_core::metrics::MetricContext;
         use std::sync::Arc;
 
         let as_of = Date::from_calendar_date(2025, time::Month::January, 1).expect("date");
@@ -1238,9 +1237,14 @@ mod tests {
             base_value,
             MetricContext::default_config(),
         );
-        let calc =
-            CrossGammaRatesVolCalculator::<crate::cms_option::CmsOption>(std::marker::PhantomData);
-        let val = calc.calculate(&mut ctx).expect("cross gamma rates vol");
+        let val = crate::RATES
+            .metrics()
+            .compute(
+                &[finstack_quant_valuations_core::metrics::MetricId::CrossGammaRatesVol],
+                &mut ctx,
+            )
+            .expect("cross gamma rates vol via registry")
+            [&finstack_quant_valuations_core::metrics::MetricId::CrossGammaRatesVol];
         // Offline 4-corner central FD reference (USD per +1 bp x 0.01 Black sigma):
         // matches CMS option Vanna scaled by 1e-4 bp/decimal.
         let expected = -2.112_908_416_f64;
@@ -1248,5 +1252,9 @@ mod tests {
             (val - expected).abs() < 1e-4 * expected.abs(),
             "got {val} vs offline reference {expected}"
         );
+        assert!(crate::RATES.metrics().is_applicable(
+            &finstack_quant_valuations_core::metrics::MetricId::CrossGammaRatesVol,
+            finstack_quant_valuations_core::pricer::InstrumentType::CmsSwap,
+        ));
     }
 }

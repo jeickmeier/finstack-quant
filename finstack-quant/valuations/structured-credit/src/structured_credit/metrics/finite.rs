@@ -16,10 +16,16 @@ pub(crate) fn ensure_oas_finite(result: &OasResult) -> Result<()> {
             ("oas", result.oas),
             ("model_price", result.model_price),
             ("market_price", result.market_price),
-            ("price_std_error", result.price_std_error),
         ],
         "structured-credit tranche OAS",
-    )
+    )?;
+    if let Some(price_std_error) = result.price_std_error {
+        ensure_finite(
+            &[("price_std_error", price_std_error)],
+            "structured-credit tranche OAS",
+        )?;
+    }
+    Ok(())
 }
 
 pub(crate) fn ensure_tranche_metrics_finite(metrics: &TrancheMetrics) -> Result<()> {

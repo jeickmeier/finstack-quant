@@ -251,7 +251,7 @@ impl CmsSwapReplicationPricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<f64> {
-        self.price_with_support_raw(inst, market, as_of, None)
+        self.price_with_support_raw(inst, market, as_of, inst.replication_support)
     }
 
     /// Compute the replicated expected CMS coupon rate for one period using

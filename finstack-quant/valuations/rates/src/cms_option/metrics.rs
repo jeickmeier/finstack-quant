@@ -8,14 +8,14 @@
 //! - `Vega`: surface parallel volatility sensitivity (per 0.01 sigma)
 //! - `Volga`: second-order volatility sensitivity (per 0.01^2 sigma)
 //! - `Vanna`: full-reprice mixed projection-rate / volatility derivative
+//! - `CrossGammaRatesVol`: four-corner mixed projection-rate / volatility derivative
 //! - `ConvexityAdjustmentRisk`: `PV(full) - PV(linear)` on `Black76` only
 //!
 //! `Rho` is retired in favor of typed `Pv01` per curve.
-//! `CrossGammaRatesVolCalculator` is implemented in `cms_common` and ready
-//! for Wave 4 registration once `MetricId::CrossGammaRatesVol` lands in
-//! `finstack-quant-valuations-core`.
 
-use crate::cms_common::{CmsCrossGammaTarget, ConvexityAdjustmentRiskCalculator};
+use crate::cms_common::{
+    CmsCrossGammaTarget, ConvexityAdjustmentRiskCalculator, CrossGammaRatesVolCalculator,
+};
 use crate::cms_option::types::CmsOption;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
@@ -74,6 +74,7 @@ pub(crate) fn register_cms_option_metrics(
                     .with_series_id(MetricId::Pv01),
             )),
             (Vanna, VannaCalculator),
+            (CrossGammaRatesVol, CrossGammaRatesVolCalculator::<CmsOption>(std::marker::PhantomData)),
             (Volga, VolgaCalculator),
             (BucketedDv01, UnifiedDv01Calculator::new(Dv01CalculatorConfig::triangular_key_rate())),
             // Convexity adjustment risk (Black76 approximation only)

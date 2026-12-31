@@ -508,7 +508,7 @@
           "currency": "USD"
         },
         "expiry": "2027-05-03",
-        "cash_settlement_method": "isda_par_par",
+        "cash_settlement_method": "collateralized_cash_price",
         "vol_model": "normal",
         "vol_surface_id": "USD-SOFR-SWPM-1Y-5Y",
         "underlying_fixed_leg": {

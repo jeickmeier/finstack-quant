@@ -6,7 +6,6 @@
   "instrument": {
     "instrument": {
       "spec": {
-        "allow_calendar_fallback": false,
         "attributes": {
           "meta": {},
           "tags": [

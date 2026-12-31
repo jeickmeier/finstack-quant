@@ -273,7 +273,11 @@
         "swap_float_day_count": "act_365f",
         "discount_curve_id": "USD-FLAT-4PCT",
         "forward_curve_id": "USD-FLAT-4PCT",
-        "vol_surface_id": "USD-CMS10Y-FLAT-20PCT"
+        "vol_surface_id": "USD-CMS10Y-FLAT-20PCT",
+        "replication_support": {
+          "lower": 0.0005,
+          "upper": 0.5
+        }
       }
     }
   },

@@ -141,6 +141,7 @@ fn make_cms_option(as_of: Date, n_periods: usize, cms_tenor: Tenor) -> CmsOption
         discount_curve_id: CurveId::new("USD-OIS"),
         forward_curve_id: CurveId::new("USD-LIBOR-3M"),
         vol_surface_id: CurveId::new("USD-CMS10Y-VOL"),
+        replication_support: None,
         instrument_pricing_overrides: InstrumentPricingOverrides::default(),
         metric_pricing_overrides: Default::default(),
         scenario_pricing_overrides: Default::default(),

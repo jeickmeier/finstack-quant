@@ -14,10 +14,7 @@
 //! bracketed exercise-crossing (`rho = +/-1`) panel splitting, plus a separate
 //! conservative Gaussian tail bound.
 //!
-//! Note: Wave 4 registers this pricer under `ModelKey::CmsSpreadLognormal`
-//! (`"cms_spread_lognormal"`). In this Wave 3 slice, `key()` stays on
-//! `ModelKey::StaticReplication` because `valuations/core` and `family.rs`
-//! are unchanged until Wave 4.
+//! Registered under `ModelKey::CmsSpreadLognormal` (`"cms_spread_lognormal"`).
 
 use crate::cms_spread_option::CmsSpreadOption;
 use finstack_quant_core::Result;
@@ -152,9 +149,7 @@ pub(super) struct CmsSpreadPricingData {
 
 /// Conditional lognormal pricer for CMS spread options.
 ///
-/// Ready for Wave 4 registration under `ModelKey::CmsSpreadLognormal`
-/// (`"cms_spread_lognormal"`). Currently exposes `ModelKey::StaticReplication`
-/// because `valuations/core` and `family.rs` remain unchanged in Wave 3.
+/// Registered under `ModelKey::CmsSpreadLognormal` (`"cms_spread_lognormal"`).
 #[derive(Debug, Clone)]
 pub struct CmsSpreadOptionPricer {
     controls: CmsSpreadIntegrationControls,
@@ -442,8 +437,10 @@ impl CmsSpreadLeg {
 
 impl Pricer for CmsSpreadOptionPricer {
     fn key(&self) -> PricerKey {
-        // Wave 4 will switch this to ModelKey::CmsSpreadLognormal.
-        PricerKey::new(InstrumentType::CmsSpreadOption, ModelKey::StaticReplication)
+        PricerKey::new(
+            InstrumentType::CmsSpreadOption,
+            ModelKey::CmsSpreadLognormal,
+        )
     }
 
     fn price_dyn(
@@ -460,7 +457,7 @@ impl Pricer for CmsSpreadOptionPricer {
             PricingError::model_failure_with_context(
                 e.to_string(),
                 PricingErrorContext::from_instrument(instrument)
-                    .model(ModelKey::StaticReplication)
+                    .model(ModelKey::CmsSpreadLognormal)
                     .curve_ids([
                         option.discount_curve_id.as_str().to_string(),
                         option.forward_curve_id.as_str().to_string(),
@@ -522,7 +519,8 @@ impl Pricer for CmsSpreadOptionPricer {
         self.price_internal_raw(option, market, as_of).map_err(|e| {
             PricingError::model_failure_with_context(
                 e.to_string(),
-                PricingErrorContext::from_instrument(instrument).model(ModelKey::StaticReplication),
+                PricingErrorContext::from_instrument(instrument)
+                    .model(ModelKey::CmsSpreadLognormal),
             )
         })
     }

@@ -142,7 +142,7 @@ def _build_optionlet_fixture(
             product=product,
         ),
         "kind": "pricing",
-        "model": "black76",
+        "model": "normal" if normal else "black76",
         "market": market_snapshot(
             [
                 flat_discount_curve("USD-OIS", discount_rate),
@@ -330,7 +330,7 @@ def build_black_cap() -> dict[str, Any]:
             product="black_cap",
         ),
         "kind": "pricing",
-        "model": "black76",
+        "model": "normal" if normal else "black76",
         "market": market_snapshot(
             [
                 flat_discount_curve("USD-OIS", discount_rate),

@@ -92,6 +92,7 @@ def build_deposit() -> dict[str, Any]:
                     "fixed_rate": str(QUOTE_RATE),
                     "discount_curve_id": "USD-OIS",
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
+                    "business_day_convention": "modified_following",
                     "calendar_id": None,
                 },
             },

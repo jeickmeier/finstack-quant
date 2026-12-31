@@ -500,9 +500,7 @@ def build_fixed_callable_oas_bond() -> dict[str, Any]:
             "oas_quote_compounding": "continuous",
         },
     }
-    spec["metric_pricing_overrides"] = {
-        "bond_risk_basis": "callable_oas",
-    }
+    spec["metric_pricing_overrides"] = {}
     spec["call_put"] = {
         "calls": [
             {
