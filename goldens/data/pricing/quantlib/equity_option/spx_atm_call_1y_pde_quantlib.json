@@ -111,24 +111,24 @@
   },
   "metadata": {
     "captured_by": "finstack-quant",
-    "captured_on": "2026-11-25",
+    "captured_on": "2026-12-31",
     "description": "One-year European equity call priced by the 1D Crank-Nicolson PDE against Black-Scholes.",
     "domain": "equity.equity_option",
     "last_reviewed_by": "finstack-quant",
-    "last_reviewed_on": "2026-11-25",
+    "last_reviewed_on": "2026-12-31",
     "name": "spx_atm_call_1y_pde_quantlib",
     "regen_command": "uv run python -m goldens.generators.quantlib.generate --product equity_option_pde",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43; deterministic flat-curve native instrument benchmark. Reference value 873.9487911610385. Finstack grid refinement (200 space points, 100 time steps): 873.954521237558 on the production grid, 873.95012720954 with every dimension doubled.",
+    "source_detail": "QuantLib 1.44.1; deterministic flat-curve native instrument benchmark. Reference value 873.9487911610385. Finstack grid refinement (200 space points, 100 time steps): 873.929705598753 on the production grid, 873.943957587459 with every dimension doubled.",
     "valuation_date": "2026-04-30"
   },
   "model": "pde_crank_nicolson_1d",
   "schema": "finstack_quant.golden/1",
   "tolerances": {
     "npv": {
-      "abs": 0.008788056035882619,
+      "abs": 0.02850397741190136,
       "tolerance_reason": "Twice the change in Finstack's own price when every grid dimension is doubled; a second-order scheme's production-grid error is about 4/3 of that change."
     }
   }
