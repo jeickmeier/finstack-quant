@@ -101,6 +101,7 @@ fn daily_replay_inputs(days: usize, horizon: f64, with_daily_make_whole: bool) -
         step_dates: vec![None; states],
         static_cash: vec![Vec::new(); states],
         balance_events: vec![Vec::new(); states],
+        recovery_lag_adjustment: vec![0.0; states],
         floating: Vec::new(),
         floating_reset_ids: vec![Vec::new(); states],
         floating_accrual_start_ids: vec![Vec::new(); states],
@@ -2543,4 +2544,123 @@ fn replay_terms_match_calibrated_interval_references() {
             );
         }
     }
+}
+
+#[test]
+fn floating_ex_coupon_detaches_dynamic_coupon_in_replay_template() {
+    use crate::bond::BondSettlementConvention;
+
+    let as_of = time::macros::date!(2025 - 01 - 15);
+    let maturity = time::macros::date!(2026 - 01 - 15);
+    let market = stochastic_test_market(as_of);
+    let tree = stochastic_test_tree(370);
+    let mut bond = term_pik_test_bond(as_of, maturity);
+    let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec else {
+        unreachable!("floating coupon");
+    };
+    spec.coupon_type = CouponType::Cash;
+    // Detach only the first semi-annual coupon (~181 days out) while keeping
+    // the second (~365 days out) entitled to the buyer.
+    bond.settlement_convention = Some(BondSettlementConvention {
+        settlement_days: 0,
+        settlement_calendar_id: Some("weekends_only".into()),
+        ex_coupon_days: 200,
+        ex_coupon_after_record: false,
+        ex_coupon_calendar_id: Some("weekends_only".into()),
+    });
+
+    let schedule = bond
+        .full_cashflow_schedule(&market, as_of)
+        .expect("schedule");
+    let template = ReplayTemplate::new(&tree, &bond, &market, as_of, &schedule).expect("template");
+
+    assert_eq!(
+        template.floating.len(),
+        1,
+        "detached first floating coupon must be excluded from dynamic replay"
+    );
+    assert_eq!(
+        template.floating[0]
+            .compiled
+            .get_period()
+            .get_payment_date(),
+        maturity
+    );
+    assert!(
+        template
+            .static_cash
+            .iter()
+            .flatten()
+            .all(|ev| ev.kind != CFKind::Floating),
+        "detached floating coupon must not fall back into static cash"
+    );
+}
+
+#[test]
+fn lagged_principal_recovery_matches_settlement_path() {
+    use finstack_quant_cashflows::builder::AmortizationSpec;
+
+    let as_of = time::macros::date!(2025 - 01 - 15);
+    let maturity = time::macros::date!(2026 - 01 - 15);
+    let market = stochastic_test_market(as_of);
+    let tree = stochastic_test_tree(375);
+    let mut bond = stochastic_test_bond(as_of, maturity);
+    let mut fixed =
+        CashflowSpec::fixed(0.05, Tenor::semi_annual(), DayCount::Act365F).expect("fixed spec");
+    if let CashflowSpec::Fixed(spec) = &mut fixed {
+        spec.schedule
+            .update(|input| {
+                input.business_day_convention = BusinessDayConvention::Unadjusted;
+                input.calendar_id = Some("weekends_only".into());
+                input.payment_lag_days = 5;
+            })
+            .expect("schedule update");
+    }
+    bond.cashflow_spec = CashflowSpec::amortizing(
+        fixed,
+        AmortizationSpec::LinearTo {
+            final_notional: Money::from((0_i64, Currency::USD)),
+        },
+    );
+
+    let schedule = bond
+        .full_cashflow_schedule(&market, as_of)
+        .expect("schedule");
+    let template = ReplayTemplate::new(&tree, &bond, &market, as_of, &schedule).expect("template");
+    let expected_recovery_path =
+        crate::bond::pricing::settlement::recovery_principal_path(&schedule)
+            .expect("recovery path");
+
+    // Check every step where a lagged amortization sits between balance_date and payment_date.
+    let mut lagged_count = 0usize;
+    for flow in schedule.get_flows() {
+        if flow.get_kind() == CFKind::Amortization
+            && let Some(balance_date) = flow.get_balance_date()
+            && flow.get_date() > balance_date
+        {
+            lagged_count += 1;
+            let balance_step = (balance_date - as_of).whole_days() as usize;
+            let cash_step = (flow.get_date() - as_of).whole_days() as usize;
+            assert!(cash_step > balance_step);
+            // Economic balance + recovery lag adjustment must equal recovery_principal_path.
+            let econ_before: f64 = template.balance_events[..=balance_step]
+                .iter()
+                .flatten()
+                .map(|ev| ev.delta.amount())
+                .sum();
+            let econ = template.initial_outstanding.amount() + econ_before;
+            let rec_notional = econ + template.recovery_lag_adjustment[balance_step];
+            let expected = expected_recovery_path
+                .iter()
+                .filter(|(d, _)| *d <= balance_date)
+                .map(|(_, m)| m.amount())
+                .next_back()
+                .expect("recovery balance");
+            assert!(
+                (rec_notional - expected).abs() < 1e-10,
+                "at balance_date {balance_date}: rec_notional={rec_notional}, expected={expected}"
+            );
+        }
+    }
+    assert!(lagged_count > 0, "fixture must contain lagged amortization");
 }

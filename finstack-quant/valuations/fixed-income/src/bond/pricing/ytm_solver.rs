@@ -98,14 +98,28 @@ pub(crate) fn solve_ytm_timed(
     // (e.g. a non-positive compounding base `1 + y/m <= 0` in the
     // deep-negative-yield regime) aborts the solve and is reported as-is,
     // so no fake root is found around it.
-    BrentSolver::new(YTM_TOLERANCE, YTM_MAX_ITERATIONS)?.solve(
+    let ytm = BrentSolver::new(YTM_TOLERANCE, YTM_MAX_ITERATIONS)?.solve(
         |y| Ok(price_from_ytm_timed(cashflows, spec.frequency, y, spec.compounding)? - target),
         initial_guess,
         -10.0,
         100.0,
         0.05,
         25,
-    )
+    )?;
+    // Post-solve dirty price residual gate (VALUATIONS-BONDS-10).
+    let repriced = price_from_ytm_timed(cashflows, spec.frequency, ytm, spec.compounding)?;
+    let residual = (repriced - target).abs();
+    let tol = 1e-8
+        * target
+            .abs()
+            .max(spec.notional.amount().abs() * 1e-12)
+            .max(1.0);
+    if !ytm.is_finite() || !repriced.is_finite() || residual > tol {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "YTM solver failed dirty-price residual gate: repriced={repriced}, target={target}, residual={residual} > tol={tol}"
+        )));
+    }
+    Ok(ytm)
 }
 
 /// Current yield plus half the annualised pull-to-par, clamped to
@@ -230,13 +244,13 @@ mod tests {
                         1017.0577837643026,
                         1012.099588110267,
                         1.2958262080182423,
-                        0.022489914139989534,
+                        2.2489914139989534,
                     ),
                     (
                         1017.4951964939066,
                         1012.5352826929243,
                         1.2957198873338085,
-                        0.022487159128916363,
+                        2.2487159128916363,
                     ),
                 ],
             ),
@@ -251,13 +265,13 @@ mod tests {
                         1011.0174715853822,
                         1006.0796863798935,
                         1.4242415085646898,
-                        0.02643726820853276,
+                        2.643726820853276,
                     ),
                     (
                         1011.4522877482445,
                         1006.5127894798519,
                         1.4241351878802564,
-                        0.02643425252878849,
+                        2.643425252878849,
                     ),
                 ],
             ),

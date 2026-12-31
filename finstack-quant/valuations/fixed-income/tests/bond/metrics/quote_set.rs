@@ -180,12 +180,22 @@ fn each_field_of_a_fixed_bond_is_its_metric() {
             (set.asw_par, MetricId::ASWPar),
             (set.asw_market, MetricId::ASWMarket),
             (set.i_spread, MetricId::ISpread),
-            (set.japanese_simple_yield, MetricId::JapaneseSimpleYield),
             (set.moosmuller_ytm, MetricId::MoosmullerYtm),
             (Some(set.clean_price_currency), MetricId::CleanPrice),
             (Some(set.dirty_price_currency), MetricId::DirtyPrice),
         ] {
             assert_field_is_metric(&bond, &set, field, id);
+        }
+        // Japanese simple yield is restricted to straight level cash-pay bullets (Rec 10).
+        if bond.call_put.as_ref().is_some_and(|cp| cp.has_options()) {
+            assert_eq!(set.japanese_simple_yield, None);
+        } else {
+            assert_field_is_metric(
+                &bond,
+                &set,
+                set.japanese_simple_yield,
+                MetricId::JapaneseSimpleYield,
+            );
         }
     }
 }
@@ -290,15 +300,10 @@ fn each_quote_kind_of_a_callable_returns_the_price() {
                 YIELD_CLOSE_PCT,
             ),
             (BondQuoteInput::Oas(set.oas.expect("oas")), SPREAD_CLOSE_PCT),
-            (
-                BondQuoteInput::JapaneseSimpleYield(
-                    set.japanese_simple_yield.expect("japanese_simple_yield"),
-                ),
-                1e-12,
-            ),
         ] {
             assert_closes(&bond, input, clean, tolerance);
         }
+        assert_eq!(set.japanese_simple_yield, None);
     }
 }
 
@@ -400,27 +405,42 @@ fn pik() -> Bond {
     bond
 }
 
-/// A swap with a constant notional does not hedge changing principal (record
-/// VALUATIONS-BONDS-13 #2): the two asset swap fields are absent, both metrics
-/// fail, and the rest of the set is still quoted.
+/// Amortizing bonds use the amortizing swap structure (Decision #2 A1/B1),
+/// while PIK bonds remain refused (Decision #2 C1): the two asset swap fields
+/// are absent and both metrics fail, while the rest of the set is still quoted.
 #[test]
-fn asset_swap_spreads_are_refused_when_principal_changes() {
-    for bond in [amortizing(), pik()] {
-        let set = quotes(&bond, BondQuoteInput::CleanPricePct(99.25)).expect("set");
-        assert_eq!((set.asw_par, set.asw_market), (None, None), "{}", bond.id);
-        assert!(set.ytm.is_some() && set.z_spread.is_some(), "{}", bond.id);
-        for id in [MetricId::ASWPar, MetricId::ASWMarket] {
-            let message = bond
-                .price_with_metrics(
-                    &market(),
-                    AS_OF,
-                    std::slice::from_ref(&id),
-                    PricingOptions::default(),
-                )
-                .expect_err("refused")
-                .to_string();
-            assert!(message.contains("repays its face amount"), "{message}");
-        }
+fn asset_swap_spreads_are_admitted_for_amortizing_and_refused_for_pik() {
+    let amort = amortizing();
+    let amort_set = quotes(&amort, BondQuoteInput::CleanPricePct(99.25)).expect("amort set");
+    assert!(
+        amort_set.asw_par.is_some() && amort_set.asw_market.is_some(),
+        "amortizing ASW should be populated under Decision #2 A1/B1"
+    );
+
+    let pik_bond = pik();
+    let set = quotes(&pik_bond, BondQuoteInput::CleanPricePct(99.25)).expect("pik set");
+    assert_eq!(
+        (set.asw_par, set.asw_market),
+        (None, None),
+        "{}",
+        pik_bond.id
+    );
+    assert!(
+        set.ytm.is_some() && set.z_spread.is_some(),
+        "{}",
+        pik_bond.id
+    );
+    for id in [MetricId::ASWPar, MetricId::ASWMarket] {
+        let message = pik_bond
+            .price_with_metrics(
+                &market(),
+                AS_OF,
+                std::slice::from_ref(&id),
+                PricingOptions::default(),
+            )
+            .expect_err("PIK refused")
+            .to_string();
+        assert!(message.contains("PIK"), "{message}");
     }
 }
 
@@ -436,7 +456,7 @@ fn a_quote_kind_the_bond_does_not_have_is_an_error() {
         (
             frn(),
             BondQuoteInput::AswMarket(0.01),
-            "require a plain fixed-coupon bond",
+            "deterministic fixed-coupon bond",
         ),
         (
             frn(),
@@ -453,16 +473,7 @@ fn a_quote_kind_the_bond_does_not_have_is_an_error() {
             BondQuoteInput::AswMarket(0.01),
             "ASW market pricing for option-bearing bond",
         ),
-        (
-            amortizing(),
-            BondQuoteInput::AswMarket(0.01),
-            "require a plain fixed-coupon bond",
-        ),
-        (
-            pik(),
-            BondQuoteInput::AswMarket(0.01),
-            "repays its face amount",
-        ),
+        (pik(), BondQuoteInput::AswMarket(0.01), "PIK"),
     ];
     for (bond, input, expected) in cases {
         let message = quotes(&bond, input).expect_err("rejected").to_string();

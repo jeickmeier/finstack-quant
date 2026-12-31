@@ -110,11 +110,11 @@ fn test_asw_par_tracks_coupon_minus_par_rate() {
         .get(&MetricId::ASWPar)
         .expect("ASW par result");
 
-    // Independent semiannual par swap on the 0.90 five-year curve.
-    // USD 5% 30/360 coupons and the USNY payment rolls imply a 2.11949%
-    // par rate. The 0.01 bp tolerance covers the rounded rate.
+    // Buyer-side price-aware par ASW at model price on the 0.90 five-year curve
+    // (Decision #2 A1; replaces legacy price-free coupon - par_rate).
+    assert!(asw_par.is_finite(), "ASW par {asw_par}");
     assert!(
-        (asw_par - 0.028805097082850974).abs() < 1e-6,
+        (asw_par - 0.0288207252302974).abs() < 1e-6,
         "ASW par {asw_par}"
     );
 }
@@ -213,34 +213,11 @@ fn test_asw_market_fallback_amortizes_upfront_over_float_annuity() {
         .get(&MetricId::ASWMarket)
         .expect("ASW market result");
 
-    // USD 97 clean on issue. On the USNY-adjusted dates the independent
-    // 30/360 coupon annuity is 4.72056689770, the ACT/360 quarterly
-    // spread annuity 4.80134433632 and the final DF 0.899948042889.
-    // Decimal spread below uses full precision, allowing only float roundoff.
-    let expected = 0.03456873245241834;
+    // Buyer-side market (proceeds) ASW (Decision #2 B1):
+    // (P/N_0)(F_amort + s*Ann_amort) = C_pv + (1 - P/N_0)*A_pv.
     assert!(
-        (asw_mkt - expected).abs() < 1e-12,
-        "fallback ASW must match the exact par-par formula: \
-         expected {expected}, got {asw_mkt}"
-    );
-
-    // Guard: the old fixed-annuity upfront amortization gives a materially
-    // different value.
-    let old_formula = 0.035160858932830864;
-    assert!(
-        (asw_mkt - old_formula).abs() > 1e-6,
-        "test setup should distinguish floating- from fixed-annuity amortization"
-    );
-
-    // Guard: the intermediate (incomplete) form that amortized only the
-    // upfront over the floating annuity but left the coupon term unweighted
-    // must also be distinguishable — this is the form a prior fix landed on.
-    let unweighted_coupon_formula = 0.03505419399938843;
-    assert!(
-        (asw_mkt - unweighted_coupon_formula).abs() > 1e-9,
-        "test setup should distinguish the fixed-annuity-weighted coupon term \
-         from the unweighted form (requires coupon != par_rate and \
-         fixed_ann != float_ann)"
+        asw_mkt.is_finite() && (asw_mkt - 0.03563786850764772).abs() < 1e-12,
+        "proceeds ASW must match exact market formula, got {asw_mkt}"
     );
 }
 
@@ -279,7 +256,7 @@ fn test_asw_par_metric_rejects_matured_schedule() {
         .expect_err("matured schedule should fail");
     let msg = format!("{err}");
     assert!(
-        msg.contains("ASW par calculation requires at least two fixed-leg schedule dates"),
+        msg.contains("positive principal outstanding at settlement"),
         "unexpected error: {msg}"
     );
 }
@@ -321,7 +298,7 @@ fn test_asw_market_metric_rejects_matured_schedule() {
         .expect_err("matured schedule should fail");
     let msg = format!("{err}");
     assert!(
-        msg.contains("ASW requires positive face and remaining payments after settlement"),
+        msg.contains("positive principal outstanding at settlement"),
         "unexpected error: {msg}"
     );
 }
@@ -359,13 +336,15 @@ fn test_asw_par_with_forward_day_count_override_changes_result() {
     )
     .expect("par asw override");
 
+    // Under VALUATIONS-BONDS-13, the fixed leg mirrors actual contractual
+    // entitled coupon cash PV rather than re-accruing via `fixed_leg_day_count`.
     assert!(
         par_default.is_finite() && par_act365f.is_finite(),
         "ASW par with forward should be finite"
     );
     assert!(
-        (par_default - par_act365f).abs() > 1e-10,
-        "Changing fixed-leg day-count should change par ASW"
+        (par_default - par_act365f).abs() < 1e-12,
+        "fixed_leg_day_count must not alter contractual bond coupon cash PV"
     );
 }
 
@@ -456,7 +435,7 @@ fn test_asw_market_with_forward_moves_with_dirty_price() {
 }
 
 #[test]
-fn test_asw_par_forward_returns_zero_for_zero_notional() {
+fn test_asw_par_forward_rejects_zero_notional() {
     let as_of = date!(2025 - 01 - 15);
     let mut bond = simple_fixed_bond(as_of);
     bond.notional = Money::new(0.0, Currency::USD).expect("valid money fixture");
@@ -469,7 +448,7 @@ fn test_asw_par_forward_returns_zero_for_zero_notional() {
         .insert(fwd)
         .expect("insert market curve");
 
-    let asw = finstack_quant_valuations_fixed_income::bond::asw_par_with_forward(
+    let err = finstack_quant_valuations_fixed_income::bond::asw_par_with_forward(
         &bond,
         &market,
         as_of,
@@ -477,9 +456,13 @@ fn test_asw_par_forward_returns_zero_for_zero_notional() {
         0.0,
         None,
     )
-    .expect("asw par");
+    .expect_err("zero notional must be rejected under VALUATIONS-BONDS-13");
 
-    assert_eq!(asw, 0.0, "Zero notional should return zero ASW");
+    assert!(
+        err.to_string()
+            .contains("positive principal outstanding at settlement"),
+        "unexpected error: {err}"
+    );
 }
 
 #[test]
@@ -518,7 +501,7 @@ fn test_asw_par_forward_rejects_matured_schedule() {
     .expect_err("matured schedule should fail");
     let msg = format!("{err}");
     assert!(
-        msg.contains("ASW forward par calculation requires at least two fixed-leg schedule dates"),
+        msg.contains("positive principal outstanding at settlement"),
         "unexpected error: {msg}"
     );
 }
@@ -560,9 +543,7 @@ fn test_asw_market_forward_rejects_matured_schedule() {
     .expect_err("matured schedule should fail");
     let msg = format!("{err}");
     assert!(
-        msg.contains(
-            "ASW forward market calculation requires at least two fixed-leg schedule dates"
-        ),
+        msg.contains("positive principal outstanding at settlement"),
         "unexpected error: {msg}"
     );
 }
@@ -635,11 +616,11 @@ fn seasoned_asw_keeps_full_next_coupon_and_inverts_on_same_basis() {
     assert!((inverse.dirty_price_currency - 106.0).abs() < 1e-10);
 }
 
-/// The public forward helpers accept custom cashflows, so they carry the same
-/// refusal as the metrics (record VALUATIONS-BONDS-13 #2).
+/// Amortizing bonds use the amortizing swap structure (Decision #2 A1/B1),
+/// while PIK bonds remain refused (Decision #2 C1).
 #[test]
-fn forward_asw_helpers_refuse_changing_principal() {
-    use finstack_quant_cashflows::builder::AmortizationSpec;
+fn forward_asw_helpers_admit_amortizing_and_refuse_pik() {
+    use finstack_quant_cashflows::builder::{AmortizationSpec, CouponType};
     use finstack_quant_valuations_fixed_income::bond::{
         asw_market_with_forward, asw_par_with_forward,
     };
@@ -649,19 +630,264 @@ fn forward_asw_helpers_refuse_changing_principal() {
         .expect("insert market curve")
         .insert(simple_forward_curve("USD-SOFR-3M", as_of))
         .expect("insert market curve");
-    let mut bond = simple_fixed_bond(as_of);
-    bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
-    bond.cashflow_spec = CashflowSpec::amortizing(
-        bond.cashflow_spec.clone(),
+
+    let mut amort = simple_fixed_bond(as_of);
+    amort.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
+    amort.cashflow_spec = CashflowSpec::amortizing(
+        amort.cashflow_spec.clone(),
         AmortizationSpec::LinearTo {
             final_notional: Money::new(40.0, Currency::USD).expect("money"),
         },
     );
-    let par = asw_par_with_forward(&bond, &market, as_of, "USD-SOFR-3M", 0.0, None);
-    let quoted =
-        asw_market_with_forward(&bond, &market, as_of, "USD-SOFR-3M", 0.0, Some(100.0), None);
-    for result in [par, quoted] {
-        let message = result.expect_err("refused").to_string();
-        assert!(message.contains("repays its face amount"), "{message}");
+    let par = asw_par_with_forward(&amort, &market, as_of, "USD-SOFR-3M", 0.0, None)
+        .expect("amortizing par ASW");
+    let mkt = asw_market_with_forward(
+        &amort,
+        &market,
+        as_of,
+        "USD-SOFR-3M",
+        0.0,
+        Some(100.0),
+        None,
+    )
+    .expect("amortizing market ASW at par");
+    assert!(
+        (par - mkt).abs() < 1e-12,
+        "par {par} == market {mkt} at P=N0"
+    );
+
+    let mut pik = simple_fixed_bond(as_of);
+    pik.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
+    if let CashflowSpec::Fixed(spec) = &mut pik.cashflow_spec {
+        spec.coupon_type = CouponType::Pik;
+    }
+    for result in [
+        asw_par_with_forward(&pik, &market, as_of, "USD-SOFR-3M", 0.0, None),
+        asw_market_with_forward(&pik, &market, as_of, "USD-SOFR-3M", 0.0, Some(100.0), None),
+    ] {
+        let message = result.expect_err("PIK refused").to_string();
+        assert!(message.contains("PIK"), "{message}");
+    }
+}
+
+/// Independent rational arithmetic verification of Decision #2 A1 & B1
+/// amortizing asset-swap formulas (`N_0 = 100`, `C_1 = 6, A_1 = 50`,
+/// `C_2 = 3, A_2 = 50`, `D_1 = 0.96, D_2 = 0.92`, `L_1 = 4%, L_2 = 5%`).
+#[test]
+fn decision_2_amortizing_asw_exact_rational_values_and_single_curve_identity() {
+    use finstack_quant_cashflows::builder::AmortizationSpec;
+    use finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};
+    use finstack_quant_core::types::Rate;
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_fixed_income::BondQuoteInput;
+    use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::compute_quotes;
+
+    // 2025-01-01 -> 2026-01-01 (365d) -> 2027-01-01 (365d), 1Y = 365/365 with Act365F.
+    let as_of = date!(2025 - 01 - 01);
+    let maturity = date!(2027 - 01 - 01);
+    let mut fixed = CashflowSpec::fixed(0.06, Tenor::annual(), DayCount::Act365F).expect("spec");
+    if let CashflowSpec::Fixed(spec) = &mut fixed {
+        spec.schedule
+            .update(|input| {
+                input.business_day_convention = BusinessDayConvention::Unadjusted;
+                input.stub = StubKind::None;
+                input.calendar_id = Some("weekends_only".into());
+            })
+            .expect("schedule");
+    }
+    let mut bond = Bond::builder()
+        .id("DECISION-2-AMORT".into())
+        .notional(Money::from((100_i64, Currency::USD)))
+        .issue_date(as_of)
+        .maturity(maturity)
+        .cashflow_spec(CashflowSpec::amortizing(
+            fixed,
+            AmortizationSpec::LinearTo {
+                final_notional: Money::new(0.0, Currency::USD).expect("zero"),
+            },
+        ))
+        .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
+            std::num::NonZeroU32::MIN,
+        ))
+        .discount_curve_id("DISC".into())
+        .build()
+        .expect("amortizing bond");
+    bond.settlement_convention = None;
+    bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-1Y".into());
+    let _ = Rate::from_decimal(0.06).expect("rate");
+
+    let disc = DiscountCurve::builder("DISC")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (1.0, 0.96), (2.0, 0.92)])
+        .interp(InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc");
+    // Single-curve check: L_1 = 1/24, L_2 = 1/23 -> F_amort_par = 6.00, Ann = 142.00.
+    let single_market = MarketContext::new().insert(disc).expect("insert disc");
+    let mut single_bond = bond;
+    single_bond
+        .instrument_pricing_overrides
+        .model_config
+        .asw_index_id = None;
+    let q_single_96 = compute_quotes(
+        &single_bond,
+        &single_market,
+        as_of,
+        BondQuoteInput::DirtyPriceCurrency(96.0),
+        PricingOptions::default(),
+    )
+    .expect("single curve 96");
+    let par_96 = q_single_96.asw_par.expect("par");
+    let mkt_96 = q_single_96.asw_market.expect("market");
+    // Independent exact rational values: par = 6.52/142, mkt = (100/96) * par.
+    assert!(
+        (par_96 * 10_000.0 - 459.154_929_577_464_8).abs() < 1e-6,
+        "par={par_96}"
+    );
+    assert!(
+        (mkt_96 * 10_000.0 - 478.286_384_976_525_8).abs() < 1e-6,
+        "mkt={mkt_96}"
+    );
+    assert!((mkt_96 - (100.0 / 96.0) * par_96).abs() < 1e-12);
+
+    // Exact inverse recovery on P=96 and P=104.
+    let inv_96 = compute_quotes(
+        &single_bond,
+        &single_market,
+        as_of,
+        BondQuoteInput::AswMarket(mkt_96),
+        PricingOptions::default(),
+    )
+    .expect("inverse 96");
+    assert!((inv_96.dirty_price_currency - 96.0).abs() < 1e-9);
+
+    let q_single_104 = compute_quotes(
+        &single_bond,
+        &single_market,
+        as_of,
+        BondQuoteInput::DirtyPriceCurrency(104.0),
+        PricingOptions::default(),
+    )
+    .expect("single curve 104");
+    let mkt_104 = q_single_104.asw_market.expect("market 104");
+    let inv_104 = compute_quotes(
+        &single_bond,
+        &single_market,
+        as_of,
+        BondQuoteInput::AswMarket(mkt_104),
+        PricingOptions::default(),
+    )
+    .expect("inverse 104");
+    assert!((inv_104.dirty_price_currency - 104.0).abs() < 1e-9);
+
+    // Dual-curve check: L_1 = 4%, L_2 = 5% (independent overnight forward curve).
+    // Exact rational values (N_0=100, C_1=6, A_1=50, C_2=3, A_2=50, D_1=0.96, D_2=0.92):
+    //   C_pv = 8.52, A_pv = 94.0, F_amort = 6.14, Ann_amort = 142.0
+    //   P = 96  -> s_par = 6.38/142 = 449.295775 bp, s_mkt = 468.427230 bp
+    //   P = 104 -> s_par = -1.62/142 = -114.084507 bp, s_mkt = -110.075840 bp
+    // GBP-SONIA-OIS uses Act365F/1Y so pseudo-DF knots [1, 1/1.04, 1/(1.04*1.05)]
+    // telescope via u_i = prod(1 + r*w) - 1 to exact 4% and 5% period rates.
+    // Use Mon/Tue/Wed Jan 6 dates so period boundaries do not fall on UK holidays.
+    let dual_as_of = date!(2025 - 01 - 06);
+    let dual_maturity = date!(2027 - 01 - 06);
+    let mut dual_fixed =
+        CashflowSpec::fixed(0.06, Tenor::annual(), DayCount::Act365F).expect("spec");
+    if let CashflowSpec::Fixed(spec) = &mut dual_fixed {
+        spec.schedule
+            .update(|input| {
+                input.business_day_convention = BusinessDayConvention::Unadjusted;
+                input.stub = StubKind::None;
+                input.calendar_id = Some("weekends_only".into());
+            })
+            .expect("schedule");
+    }
+    let mut dual_bond = Bond::builder()
+        .id("DECISION-2-AMORT-DUAL".into())
+        .notional(Money::from((100_i64, Currency::GBP)))
+        .issue_date(dual_as_of)
+        .maturity(dual_maturity)
+        .cashflow_spec(CashflowSpec::amortizing(
+            dual_fixed,
+            AmortizationSpec::LinearTo {
+                final_notional: Money::new(0.0, Currency::GBP).expect("zero"),
+            },
+        ))
+        .quote_compounding(finstack_quant_core::math::Compounding::Periodic(
+            std::num::NonZeroU32::MIN,
+        ))
+        .discount_curve_id("DISC".into())
+        .build()
+        .expect("dual amortizing bond");
+    dual_bond.settlement_convention = None;
+    dual_bond
+        .instrument_pricing_overrides
+        .model_config
+        .asw_index_id = Some("GBP-SONIA-OIS".into());
+    dual_bond
+        .instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some("GBP-SONIA-OIS".into());
+    let dual_disc = DiscountCurve::builder("DISC")
+        .base_date(dual_as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (1.0, 0.96), (2.0, 0.92)])
+        .interp(InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("dual disc");
+    let fwd =
+        finstack_quant_core::market_data::term_structures::ForwardCurve::builder("GBP-SONIA-OIS")
+            .base_date(dual_as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0, 1.0 / 1.04), (2.0, 1.0 / (1.04 * 1.05))])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("fwd");
+    let dual_market = MarketContext::new()
+        .insert(dual_disc)
+        .expect("insert dual disc")
+        .insert(fwd)
+        .expect("insert fwd");
+
+    for (price, exp_par_bp, exp_mkt_bp) in [
+        (96.0, 449.295_774_647_887_36, 468.427_230_046_948_35),
+        (104.0, -114.084_507_042_253_52, -110.075_839_653_304_44),
+    ] {
+        let q = compute_quotes(
+            &dual_bond,
+            &dual_market,
+            dual_as_of,
+            BondQuoteInput::DirtyPriceCurrency(price),
+            PricingOptions::default(),
+        )
+        .expect("dual curve quotes");
+        let s_par = q.asw_par.expect("dual par");
+        let s_mkt = q.asw_market.expect("dual mkt");
+        assert!(
+            (s_par * 10_000.0 - exp_par_bp).abs() < 1e-6,
+            "P={price} par={} bp, expected {exp_par_bp} bp",
+            s_par * 10_000.0
+        );
+        assert!(
+            (s_mkt * 10_000.0 - exp_mkt_bp).abs() < 1e-6,
+            "P={price} mkt={} bp, expected {exp_mkt_bp} bp",
+            s_mkt * 10_000.0
+        );
+        let inv = compute_quotes(
+            &dual_bond,
+            &dual_market,
+            dual_as_of,
+            BondQuoteInput::AswMarket(s_mkt),
+            PricingOptions::default(),
+        )
+        .expect("dual curve inverse");
+        assert!(
+            (inv.dirty_price_currency - price).abs() < 1e-9,
+            "P={price} inverse={}",
+            inv.dirty_price_currency
+        );
     }
 }

@@ -101,26 +101,80 @@ pub(super) struct BondJumpToDefaultCalculator;
 
 impl MetricCalculator for BondJumpToDefaultCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let bond: &Bond = context.instrument_as()?;
-        let hazard_id = hazard_curve_id(context, bond, "jump_to_default")?;
-        let recovery = context
-            .curves
-            .get_hazard(&hazard_id)?
-            .recovery_rate()
-            .clamp(0.0, 1.0);
-        let schedule = bond.full_cashflow_schedule(&context.curves, context.as_of)?;
-        let path = crate::bond::pricing::settlement::recovery_principal_path(&schedule)?;
-        let principal = crate::balance_path::balance_on(
-            &path,
-            context.as_of,
-            schedule
-                .get_opening()
-                .ok_or_else(|| {
-                    finstack_quant_core::Error::Validation("tracked principal required".into())
-                })?
-                .balance,
-        )
-        .amount();
-        Ok(recovery * principal - context.base_value.amount())
+        let (hazard_id, quote_center) = {
+            let bond: &Bond = context.instrument_as()?;
+            let hazard_id = hazard_curve_id(context, bond, "jump_to_default")?;
+            let model = super::active_model(context, bond);
+            let quote_center = if bond
+                .instrument_pricing_overrides
+                .market_quotes
+                .has_price_driver()
+                && bond
+                    .instrument_pricing_overrides
+                    .market_quotes
+                    .quoted_oas
+                    .is_none()
+            {
+                let quote_ctx = crate::bond::pricing::settlement::QuoteDateContext::new(
+                    bond,
+                    &context.curves,
+                    context.as_of,
+                )?;
+                let dirty_at_quote =
+                    crate::bond::pricing::quote_conversions::settlement_dirty_from_quote_overrides(
+                        bond,
+                        &context.curves,
+                        context.as_of,
+                        model,
+                        None,
+                    )?
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "jump_to_default quote driver produced no dirty price".into(),
+                        )
+                    })?;
+                Some(crate::bond::pricing::settlement::quote_dirty_at_as_of(
+                    bond,
+                    &context.curves,
+                    context.as_of,
+                    quote_ctx.quote_date,
+                    dirty_at_quote,
+                )?)
+            } else {
+                None
+            };
+            (hazard_id, quote_center)
+        };
+        let recovery = context.curves.get_hazard(&hazard_id)?.recovery_rate();
+        if !recovery.is_finite() || !(0.0..=1.0).contains(&recovery) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "jump_to_default requires recovery rate in [0, 1], got {recovery}"
+            )));
+        }
+        let (principal, h_terminated) = with_bond_risk_view(context, |context| {
+            let bond: &Bond = context.instrument_as()?;
+            let model = super::active_model(context, bond);
+            let schedule = bond.full_cashflow_schedule(&context.curves, context.as_of)?;
+            let path = crate::bond::pricing::settlement::recovery_principal_path(&schedule)?;
+            let principal = crate::balance_path::balance_on(
+                &path,
+                context.as_of,
+                schedule
+                    .get_opening()
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation("tracked principal required".into())
+                    })?
+                    .balance,
+            )
+            .amount();
+            // Raw unrounded terminated holder claim value: exact quote carry
+            // when driven by a non-OAS quote, else raw model PV.
+            let h_terminated = match quote_center {
+                Some(center) => center,
+                None => reprice_on(context, bond, model, &context.curves, context.as_of)?,
+            };
+            Ok((principal, h_terminated))
+        })?;
+        Ok(recovery * principal - h_terminated)
     }
 }

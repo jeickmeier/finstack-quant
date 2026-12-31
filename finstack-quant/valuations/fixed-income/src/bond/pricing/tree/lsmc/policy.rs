@@ -107,7 +107,13 @@ pub(super) fn fit_make_whole_policies(
     }
     let (config, terms) = (run.config, run.terms);
     let boundaries = training_boundaries(template, simulated_paths)?;
-    let checkpoints = build_training_checkpoints(run, template, simulated_paths, &boundaries)?;
+    let checkpoints = build_training_checkpoints(
+        run,
+        template,
+        simulated_paths,
+        &boundaries,
+        MAKE_WHOLE_BASE_ID_OFFSET,
+    )?;
     let mut policies = vec![None; template.make_whole_claims.len()];
     let mut carried_reference_values =
         vec![vec![0.0; simulated_paths]; template.make_whole_bases.len()];
@@ -151,7 +157,7 @@ pub(super) fn fit_make_whole_policies(
             let (path_index, antithetic) = physical_path_identity(physical, config.antithetic);
             let record = template.replay_block(
                 run,
-                (path_index, antithetic),
+                (MAKE_WHOLE_BASE_ID_OFFSET + path_index, antithetic),
                 &block_checkpoints[physical],
                 (low, high),
                 None,
@@ -232,7 +238,13 @@ pub(super) fn fit_policies(
         Error::Internal("bond hazard LSMC replay produced no decision snapshots".into())
     })?;
     let boundaries = training_boundaries(template, simulated_paths)?;
-    let checkpoints = build_training_checkpoints(run, template, simulated_paths, &boundaries)?;
+    let checkpoints = build_training_checkpoints(
+        run,
+        template,
+        simulated_paths,
+        &boundaries,
+        TRAINING_BASE_ID_OFFSET,
+    )?;
     let mut policies = vec![None; decisions];
     let mut values = vec![0.0; simulated_paths];
     for block_index in (0..boundaries.len() - 1).rev() {
@@ -255,7 +267,7 @@ pub(super) fn fit_policies(
             let (path_index, antithetic) = physical_path_identity(physical, config.antithetic);
             template.replay_block(
                 run,
-                (path_index, antithetic),
+                (TRAINING_BASE_ID_OFFSET + path_index, antithetic),
                 &block_checkpoints[physical],
                 (low, high),
                 Some(make_whole_policies),

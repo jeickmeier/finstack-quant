@@ -10,7 +10,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
 use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
     Dv01CalculatorConfig, UnifiedDv01Calculator,
 };
@@ -677,34 +676,14 @@ pub(crate) struct BondDv01Calculator;
 
 impl MetricCalculator for BondDv01Calculator {
     fn dependencies(&self) -> &[MetricId] {
-        &[MetricId::DurationMod, MetricId::Ytm]
+        &[]
     }
 
     fn dynamic_dependencies<'a>(&'a self, context: &MetricContext) -> Cow<'a, [MetricId]> {
-        let Ok(bond) = context.instrument_as::<Bond>() else {
-            return Cow::Borrowed(self.dependencies());
-        };
-        if !bond.uses_workout_dv01(super::bond_risk_basis(context)) {
-            BondBucketedDv01Calculator.dynamic_dependencies(context)
-        } else {
-            Cow::Borrowed(self.dependencies())
-        }
+        BondBucketedDv01Calculator.dynamic_dependencies(context)
     }
 
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let bond: &Bond = context.instrument_as()?;
-        let basis = super::bond_risk_basis(context);
-
-        if bond.uses_workout_dv01(basis) {
-            // Default (Workout) basis: delegate to yield-basis DV01 so quoted
-            // and callable bonds stay consistent with `DurationMod`,
-            // `Convexity`, and `YieldDv01` (matching Bloomberg YAS workout).
-            return super::yield_dv01::YieldDv01Calculator.calculate(context);
-        }
-        if basis != BondRiskBasis::CallableOas {
-            return direct_rate_dv01(context, Dv01CalculatorConfig::parallel_combined(), false);
-        }
-
         super::risk_view::with_bond_risk_view(context, |ctx| {
             direct_rate_dv01(ctx, Dv01CalculatorConfig::parallel_combined(), false)
         })
@@ -1331,9 +1310,6 @@ mod dispatch_tests {
         bond.instrument_pricing_overrides = bond
             .instrument_pricing_overrides
             .with_quoted_clean_price_pct(98.0);
-        bond.metric_pricing_overrides = bond
-            .metric_pricing_overrides
-            .with_bond_risk_basis(BondRiskBasis::CallableOas);
         let result = bond
             .price_with_metrics(
                 &market,

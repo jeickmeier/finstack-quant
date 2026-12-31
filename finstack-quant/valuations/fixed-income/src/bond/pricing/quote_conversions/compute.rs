@@ -233,21 +233,34 @@ pub fn compute_quotes(
         MetricId::MoosmullerYtm,
     ];
 
-    let asset_swap_applicable =
-        matches!(
-            (
-                &bond_for_metrics.custom_cashflows,
-                &bond_for_metrics.cashflow_spec
-            ),
-            (None, CashflowSpec::Fixed(_)) | (Some(_), CashflowSpec::Floating(_))
-        ) && super::annuity::has_bullet_principal(&bond_for_metrics, market, as_of)?;
+    let asset_swap_applicable = match (
+        &bond_for_metrics.custom_cashflows,
+        &bond_for_metrics.cashflow_spec,
+    ) {
+        (None, spec) if super::annuity::is_asw_fixed_spec(spec) => true,
+        (Some(_), CashflowSpec::Floating(_)) => true,
+        _ => false,
+    } && super::annuity::has_supported_asw_principal(
+        &bond_for_metrics,
+        market,
+        as_of,
+        quote_ctx.quote_date,
+    )?;
+    let japanese_simple_yield_applicable = matches!(
+        &bond_for_metrics.cashflow_spec,
+        CashflowSpec::Fixed(spec)
+            if matches!(
+                spec.coupon_type,
+                finstack_quant_cashflows::builder::CouponType::Cash
+            )
+    ) && bond_for_metrics.custom_cashflows.is_none()
+        && !bond_for_metrics.has_exercise_rights();
     for metric_id in &metric_ids {
-        // The Tokyo simple yield is defined only for fixed-coupon bonds.
+        // The Tokyo simple yield is defined only for straight level cash-pay bullet bonds.
         if (*metric_id == MetricId::DiscountMargin && !bond_for_metrics.has_floating_coupons())
             || ((*metric_id == MetricId::ASWPar || *metric_id == MetricId::ASWMarket)
                 && !asset_swap_applicable)
-            || (*metric_id == MetricId::JapaneseSimpleYield
-                && !matches!(bond_for_metrics.cashflow_spec, CashflowSpec::Fixed(_)))
+            || (*metric_id == MetricId::JapaneseSimpleYield && !japanese_simple_yield_applicable)
         {
             continue;
         }
@@ -342,7 +355,7 @@ pub(crate) fn settlement_dirty_from_quote_overrides(
     } else if let Some(i_spread) = quotes.quoted_i_spread {
         price_from_i_spread(bond, curves, as_of, i_spread)?
     } else if let Some(asw) = quotes.quoted_asw_market {
-        price_from_asw_market(bond, curves, quote_ctx.quote_date, asw)?
+        price_from_asw_market(bond, curves, as_of, asw)?
     } else if let Some(simple_yield) = quotes.quoted_japanese_simple_yield {
         quote_ctx.dirty_from_clean_pct(clean_price_from_japanese_simple_yield(
             bond,

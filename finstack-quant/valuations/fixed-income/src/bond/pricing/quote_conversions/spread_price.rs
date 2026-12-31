@@ -1,6 +1,6 @@
 use super::compute::clear_price_driving_overrides;
+use crate::bond::Bond;
 use crate::bond::pricing::settlement::QuoteDateContext;
-use crate::bond::{Bond, CashflowSpec};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -162,33 +162,24 @@ pub fn price_from_dm(
     price_from_z_spread(&b, market, as_of, dm)
 }
 
-/// Price from market asset swap spread (decimal) using the same
-/// approximation as `AssetSwapMarketCalculator` for non-custom,
-/// fixed-rate bonds:
+/// Price from market (proceeds) asset swap spread (decimal) for bullet or
+/// amortizing fixed-rate bonds without custom cashflows (Decision #2 B1):
 ///
-/// `ASW_mkt = [(coupon - par_rate) * fixed_annuity + (1.0 - price_pct)] / float_annuity`
+/// ```text
+/// P = (C_pv + A_pv) / [(A_pv + F_amort + s · Ann_amort) / N_0]
+/// ```
 ///
-/// where `price_pct = dirty / notional` and both the fixed-annuity-weighted
-/// running term and the upfront are amortized over the floating-leg annuity
-/// (par-par derivation). The contractual index supplies the floating accrual
-/// basis and frequency. Without a separate index the bond schedule supplies both. Inverting:
-///
-/// `price_pct = 1.0 + (coupon - par_rate) * fixed_annuity - ASW_mkt * float_annuity`.
-///
-/// An amortizing or PIK bond is rejected: the swap notional is constant.
-///
-/// A bond with exercise rights is rejected at every spread: the `asw_market`
-/// metric runs the swap to the worst exit, which depends on the price this solves
-/// for, while this inverse runs it to maturity.
+/// PIK bonds are rejected (Decision #2 C1). Option-bearing bonds are rejected
+/// because the workout path depends on the price being solved for.
 pub(super) fn price_from_asw_market(
     bond: &Bond,
     curves: &MarketContext,
     as_of: Date,
     asw_market: f64,
 ) -> Result<f64> {
-    if bond.custom_cashflows.is_some() || !matches!(bond.cashflow_spec, CashflowSpec::Fixed(_)) {
+    if bond.custom_cashflows.is_some() || !super::annuity::is_asw_fixed_spec(&bond.cashflow_spec) {
         return Err(finstack_quant_core::Error::Validation(
-            "ASW market quotes require a plain fixed-coupon bond without custom cashflows"
+            "ASW market quotes require a deterministic fixed-coupon bond (bullet or amortizing) without custom cashflows"
                 .to_string(),
         ));
     }
@@ -198,9 +189,17 @@ pub(super) fn price_from_asw_market(
             bond.id.as_str()
         )));
     }
-    let (coupon_pv, float_pv, float_annuity) =
-        super::annuity::settlement_asw_components(bond, curves, as_of, as_of)?;
-    Ok((1.0 + coupon_pv - float_pv - asw_market * float_annuity) * bond.notional.amount())
+    let quote_ctx = QuoteDateContext::new(bond, curves, as_of)?;
+    let terms = super::annuity::build_asset_swap_terms(
+        bond,
+        curves,
+        quote_ctx.quote_date,
+        as_of,
+        None,
+        None,
+        None,
+    )?;
+    terms.dirty_from_market_spread(asw_market)
 }
 
 /// Yield-to-worst at the quoted clean price and the cashflow path it selects.

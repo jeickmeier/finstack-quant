@@ -112,17 +112,10 @@ pub(crate) fn resolve_rates_credit_config(
 /// Choice of short-rate model for the bond pricing tree.
 ///
 /// Controls which interest rate tree is used for backward induction. The
-/// private `Default` is `HoLee`, a simple parallel-shift tree appropriate for
-/// quick estimates. It does not describe public bond model selection: public
-/// bond trees follow `model_config.tree_model`, which defaults to Hull-White
-/// with 100 steps and requires fitted or market-resolved parameters.
+/// Short-rate tree model choices admitted by bond pricing (Hull-White,
+/// Black-Derman-Toy, and Black-Karasinski).
 #[derive(Debug, Clone)]
 pub(crate) enum TreeModelChoice {
-    /// Ho-Lee model with normal short-rate volatility.
-    HoLee {
-        /// Annualized absolute rate volatility; `0.01` means 100 basis points.
-        sigma: f64,
-    },
     /// Hull-White 1-factor with user-specified parameters.
     HullWhite {
         /// Mean reversion speed (e.g., 0.03 for 3%)
@@ -258,12 +251,18 @@ pub(crate) struct TreePricerConfig {
 /// Tree settings shared by both bond lattices, with no short-rate model.
 ///
 /// Carries the step count, OAS conventions and tree discount curve from
-/// `bond.instrument_pricing_overrides.model_config`. The model is left at
-/// [`TreeModelChoice::HoLee`] with zero volatility: the joint rates-credit
-/// lattice takes its factor dynamics from `resolve_rates_credit_config`, and
-/// the rates-only tree resolves its model in [`bond_tree_config`].
+/// `bond.instrument_pricing_overrides.model_config`. The model placeholder is
+/// zero-volatility Hull-White: the joint rates-credit lattice takes its factor
+/// dynamics from `resolve_rates_credit_config`, and the rates-only tree
+/// resolves its model in [`bond_tree_config`].
 pub(crate) fn bond_tree_settings(bond: &Bond) -> TreePricerConfig {
-    tree_config_with_model(bond, TreeModelChoice::HoLee { sigma: 0.0 })
+    tree_config_with_model(
+        bond,
+        TreeModelChoice::HullWhite {
+            kappa: 0.0,
+            sigma: 0.0,
+        },
+    )
 }
 
 /// Get the rates-only tree pricer configuration for a bond.
@@ -460,9 +459,7 @@ fn tree_config_with_model(bond: &Bond, tree_model: TreeModelChoice) -> TreePrice
         TreeModelChoice::BlackDermanToy { .. } | TreeModelChoice::BlackKarasinski { .. } => {
             Compounding::Simple
         }
-        TreeModelChoice::HoLee { .. } | TreeModelChoice::HullWhite { .. } => {
-            Compounding::Continuous
-        }
+        TreeModelChoice::HullWhite { .. } => Compounding::Continuous,
     };
     TreePricerConfig {
         tree_steps: model.tree_steps.unwrap_or(100),

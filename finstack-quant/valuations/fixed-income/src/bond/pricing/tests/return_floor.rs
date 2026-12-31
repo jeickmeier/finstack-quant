@@ -20,6 +20,23 @@ fn fixed_10pct_bullet() -> Bond {
     .unwrap()
 }
 
+/// Attach a separately authorized contractual par call spanning `(issue, maturity)`.
+/// Return floors only lift contractual issuer calls (VALUATIONS-BONDS-05).
+fn with_full_par_call(mut bond: Bond) -> Bond {
+    let start = bond.issue_date.next_day().expect("next day");
+    let end = bond.maturity.previous_day().expect("prev day");
+    bond.call_put = Some(CallPutSchedule {
+        calls: vec![CallPut {
+            start,
+            end,
+            price_pct_of_par: 100.0,
+            make_whole: None,
+        }],
+        puts: Vec::new(),
+    });
+    bond
+}
+
 #[test]
 fn distributions_accumulate_coupons_and_outstanding_is_constant_for_bullet() {
     let bond = fixed_10pct_bullet();
@@ -207,9 +224,9 @@ use finstack_quant_core::types::CurveId;
 
 #[test]
 fn moic_floor_steps_down_to_par() {
-    // 2y, 10% (semi-annual), par-100 bullet; MOIC 1.25.
+    // 2y, 10% (semi-annual), par-100 bullet with contractual par call; MOIC 1.25.
     // By 1y, total coupons = 10, so floor redemption = 125 - 10 = 115 => 115% of par.
-    let bond = fixed_10pct_bullet();
+    let bond = with_full_par_call(fixed_10pct_bullet());
     let curves = MarketContext::new();
     let spec = ReturnFloorSpec::moic(1.25);
     let sched = lower_return_floor(&bond, &spec, &curves, date!(2024 - 01 - 15)).unwrap();
@@ -227,7 +244,7 @@ fn moic_floor_steps_down_to_par() {
 
 #[test]
 fn xirr_floor_meets_target_at_each_call() {
-    let bond = fixed_10pct_bullet();
+    let bond = with_full_par_call(fixed_10pct_bullet());
     let curves = MarketContext::new();
     let spec = ReturnFloorSpec::xirr(
         finstack_quant_core::types::Rate::from_percent(12.0).expect("valid rate fixture"),
@@ -245,7 +262,7 @@ fn xirr_floor_meets_target_at_each_call() {
 
 #[test]
 fn floor_never_below_par_or_contractual() {
-    let bond = fixed_10pct_bullet();
+    let bond = with_full_par_call(fixed_10pct_bullet());
     let curves = MarketContext::new();
     let sched = lower_return_floor(
         &bond,
@@ -263,8 +280,51 @@ fn floor_never_below_par_or_contractual() {
 }
 
 #[test]
-fn floor_is_exercisable_between_coupon_dates() {
+fn floor_only_bond_generates_no_synthetic_calls_and_no_implicit_par_floor() {
     let bond = fixed_10pct_bullet();
+    let curves = MarketContext::new();
+    let sched = lower_return_floor(
+        &bond,
+        &ReturnFloorSpec::moic(1.25),
+        &curves,
+        date!(2024 - 01 - 15),
+    )
+    .unwrap();
+    assert!(
+        sched.calls.is_empty(),
+        "VALUATIONS-BONDS-05: return floor without contractual calls must not synthesize dates"
+    );
+
+    // A contractual call below par with a low MOIC floor must NOT be lifted to 100%.
+    let mut sub_par = fixed_10pct_bullet();
+    let call_date = date!(2025 - 01 - 15);
+    sub_par.call_put = Some(CallPutSchedule {
+        calls: vec![CallPut {
+            start: call_date,
+            end: call_date,
+            price_pct_of_par: 95.0,
+            make_whole: None,
+        }],
+        puts: Vec::new(),
+    });
+    let lowered = lower_return_floor(
+        &sub_par,
+        &ReturnFloorSpec::moic(0.50),
+        &curves,
+        date!(2024 - 01 - 15),
+    )
+    .unwrap();
+    assert_eq!(lowered.calls.len(), 1);
+    assert!(
+        (lowered.calls[0].price_pct_of_par - 95.0).abs() < 1e-12,
+        "sub-par contractual call must not receive an implicit 100% par covenant floor, got {}",
+        lowered.calls[0].price_pct_of_par
+    );
+}
+
+#[test]
+fn floor_is_exercisable_between_coupon_dates() {
+    let bond = with_full_par_call(fixed_10pct_bullet());
     let curves = MarketContext::new();
     // Valued between coupons: the first exercise candidate is `as_of`.
     let between_coupon_date = date!(2024 - 03 - 20);
@@ -301,7 +361,7 @@ fn floor_is_exercisable_between_coupon_dates() {
 
 #[test]
 fn between_coupon_xirr_floor_adds_accrued_exactly_once() {
-    let bond = fixed_10pct_bullet();
+    let bond = with_full_par_call(fixed_10pct_bullet());
     let curves = MarketContext::new();
     // A month-end exercise candidate between the Jan/Jul coupons.
     let exercise_date = date!(2024 - 03 - 31);
@@ -379,8 +439,9 @@ fn effective_for_pricing_lowers_floor_into_call_put() {
     assert!(eff_plain.call_put.is_none());
     assert!(eff_plain.return_floor.is_none());
 
-    // Floored bond: floor lowered into call_put, return_floor cleared.
-    let floored = fixed_10pct_bullet().min_moic(1.25);
+    // Floored bond with separately authorized contractual call: floor lowered
+    // into call_put, return_floor cleared.
+    let floored = with_full_par_call(fixed_10pct_bullet()).min_moic(1.25);
     let eff_floored = floored.effective_for_pricing(&curves, as_of).unwrap();
     assert!(eff_floored.return_floor.is_none());
     assert!(
@@ -452,7 +513,7 @@ fn floating_floor_uses_projected_coupons() {
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
     use finstack_quant_core::math::interp::InterpStyle;
 
-    let bond = Bond::example_floating().unwrap().min_moic(1.20);
+    let bond = with_full_par_call(Bond::example_floating().unwrap()).min_moic(1.20);
     let as_of = date!(2024 - 01 - 15);
 
     // Build a flat 5% discount curve named "USD-OIS" (the bond's discount_curve_id).
@@ -576,7 +637,7 @@ fn check_quotes(
 
 #[test]
 fn moic_floor_holds_on_every_early_call_path_across_rate_scenarios() {
-    let bond = fixed_5y_10pct().min_moic(1.25);
+    let bond = with_full_par_call(fixed_5y_10pct()).min_moic(1.25);
     let as_of = bond.issue_date;
     for rate in [0.0, 0.02, 0.05, 0.10, 0.20] {
         let market = flat_discount_market(rate, as_of);
@@ -588,7 +649,7 @@ fn moic_floor_holds_on_every_early_call_path_across_rate_scenarios() {
 
 #[test]
 fn moic_first_call_includes_one_day_of_accrual() {
-    let bond = fixed_5y_10pct().min_moic(1.25);
+    let bond = with_full_par_call(fixed_5y_10pct()).min_moic(1.25);
     let market = flat_discount_market(0.05, bond.issue_date);
     let schedule = lower_return_floor(
         &bond,
@@ -604,7 +665,7 @@ fn moic_first_call_includes_one_day_of_accrual() {
 
 #[test]
 fn xirr_floor_holds_on_every_early_call_path() {
-    let bond = fixed_5y_10pct().min_xirr(Rate::from_percent(12.0).unwrap());
+    let bond = with_full_par_call(fixed_5y_10pct()).min_xirr(Rate::from_percent(12.0).unwrap());
     let market = flat_discount_market(0.05, bond.issue_date);
     let schedule = lower_return_floor(
         &bond,
@@ -620,7 +681,7 @@ fn xirr_floor_holds_on_every_early_call_path() {
 fn floating_moic_floor_holds_on_every_early_call_path() {
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
     use finstack_quant_core::math::interp::InterpStyle;
-    let bond = Bond::example_floating().unwrap().min_moic(1.20);
+    let bond = with_full_par_call(Bond::example_floating().unwrap()).min_moic(1.20);
     let as_of = date!(2024 - 01 - 15);
     let spec = bond.return_floor.as_ref().unwrap();
     type Column = fn((String, f64, f64)) -> f64;

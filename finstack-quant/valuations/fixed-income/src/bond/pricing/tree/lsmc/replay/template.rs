@@ -38,6 +38,7 @@ struct ExerciseEvents {
 struct StaticEvents {
     static_cash: Vec<Vec<CashEvent>>,
     balance_events: Vec<Vec<BalanceEvent>>,
+    recovery_lag_adjustment: Vec<f64>,
     static_accruals: Vec<AccrualClaim>,
     static_distributions: Vec<Vec<DistributionEvent>>,
     static_redemption_pik: f64,
@@ -195,6 +196,7 @@ impl ReplayTemplate {
         let StaticEvents {
             static_cash,
             balance_events,
+            recovery_lag_adjustment,
             static_accruals,
             static_distributions,
             static_redemption_pik,
@@ -271,6 +273,7 @@ impl ReplayTemplate {
             step_dates,
             static_cash,
             balance_events,
+            recovery_lag_adjustment,
             floating,
             floating_reset_ids,
             floating_accrual_start_ids,
@@ -436,15 +439,13 @@ impl ReplayTemplate {
                 as_of,
                 &event_dates,
             )? {
-                exercise_by_date
-                    .entry(date)
-                    .or_insert_with(|| ExerciseDate {
-                        date,
-                        calls: Vec::new(),
-                        puts: Vec::new(),
-                        return_floor: false,
-                    })
-                    .return_floor = true;
+                // Return floors only lift separately authorized issuer calls;
+                // never synthesize floor-only exercise dates (VALUATIONS-BONDS-05).
+                if let Some(entry) = exercise_by_date.get_mut(&date)
+                    && !entry.calls.is_empty()
+                {
+                    entry.return_floor = true;
+                }
             }
         }
         Ok(ExerciseEvents {
@@ -483,6 +484,7 @@ impl ReplayTemplate {
 
         let mut static_cash = vec![Vec::new(); times.len()];
         let mut balance_events = vec![Vec::new(); times.len()];
+        let mut recovery_lag_adjustment = vec![0.0_f64; times.len()];
         let mut static_accruals = Vec::new();
         let mut static_distributions = vec![Vec::new(); times.len()];
         let mut static_redemption_pik = 0.0;
@@ -540,6 +542,30 @@ impl ReplayTemplate {
                 let balance_step = exact_grid_step(times, as_of, balance_date)?;
                 balance_events[balance_step].push(BalanceEvent { delta });
             }
+            // Recoverable-par claim stays exposed until cash repayment date,
+            // matching `settlement::recovery_principal_path` (Rec 06 & Rec 17).
+            if matches!(
+                flow.get_kind(),
+                CFKind::Amortization
+                    | CFKind::PrePayment
+                    | CFKind::Notional
+                    | CFKind::RevolvingDraw
+                    | CFKind::RevolvingRepayment
+            ) && let Some(balance_date) = flow.get_balance_date()
+                && flow.get_date() > balance_date
+                && flow.get_date() > as_of
+                && let Some(delta) = static_balance_delta(flow, false)
+            {
+                let start_step = if balance_date < as_of {
+                    0
+                } else {
+                    exact_grid_step(times, as_of, balance_date)?
+                };
+                let cash_step = exact_grid_step(times, as_of, flow.get_date())?;
+                for adj in &mut recovery_lag_adjustment[start_step..cash_step] {
+                    *adj -= delta.amount();
+                }
+            }
             if flow.get_date() >= as_of && is_holder_distribution(flow) {
                 static_distributions[step].push(DistributionEvent {
                     date: flow.get_date(),
@@ -586,6 +612,7 @@ impl ReplayTemplate {
         Ok(StaticEvents {
             static_cash,
             balance_events,
+            recovery_lag_adjustment,
             static_accruals,
             static_distributions,
             static_redemption_pik,

@@ -254,13 +254,13 @@ pub(super) fn apply(
         // The two convexity MetricIds have DIFFERENT producer units and must
         // not be merged :
         //
-        // - `Convexity` (bond producer) is *street convexity*:
-        //   `(1/P)·d²P/dy² / 100` (Bloomberg YAS convention, golden-verified
-        //   in valuations). P&L term: ½ × P₀ × Convexity × 100 × (Δy)².
+        // - `Convexity` (bond/MBS producer) is unscaled relative convexity:
+        //   `(1/P)·d²P/dy²` (VALUATIONS-BONDS-14/15).
+        //   P&L term: ½ × P₀ × Convexity × (Δy)².
         // - `IrConvexity` (IRS producer) is the *raw dollar second
         //   derivative* `d²PV/dr²` (no P normalization — a near-par swap has
         //   PV ≈ 0 but real gamma). P&L term: ½ × IrConvexity × (Δy)².
-        let street_convexity = inputs
+        let relative_convexity = inputs
             .val_t0
             .get_measures()
             .get(MetricId::Convexity.as_str())
@@ -272,15 +272,15 @@ pub(super) fn apply(
             .filter(|&&v| v != 0.0);
 
         let shift_decimal = avg_shift / 10_000.0;
-        let convexity_pnl_opt = match (street_convexity, dollar_convexity) {
+        let convexity_pnl_opt = match (relative_convexity, dollar_convexity) {
             (Some(&convexity), _) => {
-                // Street convexity: ½ × P₀ × C × 100 × (Δy)².
+                // Unscaled relative convexity: ½ × P₀ × C × (Δy)².
                 debug_assert!(
                     convexity.is_finite(),
                     "Convexity metric must be finite for P&L attribution, got {convexity}"
                 );
                 let p0 = inputs.val_t0.value.amount();
-                Some(0.5 * p0 * convexity * 100.0 * shift_decimal * shift_decimal)
+                Some(0.5 * p0 * convexity * shift_decimal * shift_decimal)
             }
             (None, Some(&ir_convexity)) => {
                 // Dollar convexity: ½ × d²PV/dr² × (Δy)² — no P₀ factor.

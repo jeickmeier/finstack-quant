@@ -312,7 +312,7 @@ fn test_convexity_formula_correctness() {
             .insert(build_flat_curve("USD-OIS", as_of, rate))
             .unwrap();
         for (metric, value) in [
-            (MetricId::Convexity, 0.8),
+            (MetricId::Convexity, 80.0),
             (MetricId::IrConvexity, 80_000_000.0),
         ] {
             let before = ValuationResult::stamped(
@@ -370,7 +370,7 @@ fn test_metrics_based_convexity_reduces_residual() {
 
     let p0 = 1_000_000.0;
     let dv01 = -4_500.0; // $ per bp
-    let convexity = 0.8; // street convexity (per-100, Bloomberg YAS), bond producer convention
+    let convexity = 80.0; // unscaled relative convexity (1/P) d²P/dy²
 
     // 100 bp move, USD -450k delta with +4k convexity on the 1m mark.
     let expected_convexity_pnl = 4_000.0;

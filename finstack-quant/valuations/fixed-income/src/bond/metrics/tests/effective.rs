@@ -492,8 +492,8 @@ fn callable_oas_metrics_requested_alone_preserve_selected_tree_dispatch() {
         assert!(result.get_measures()[&metric].is_finite());
         assert_eq!(
             calls.lock().unwrap().len(),
-            if metric == MetricId::Dv01 { 3 } else { 4 },
-            "{metric} needs the original base and two shocks, plus a risk base only for duration and convexity"
+            if metric == MetricId::Dv01 { 3 } else { 1 },
+            "{metric}: dv01 takes base+2 shocks; duration_mod and convexity use quoted-yield basis after retiring bond_risk_basis"
         );
     }
 }

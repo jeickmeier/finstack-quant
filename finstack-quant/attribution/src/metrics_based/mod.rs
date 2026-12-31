@@ -68,7 +68,7 @@
 //! | Metric              | Unit            | Definition                                                |
 //! |---------------------|-----------------|-----------------------------------------------------------|
 //! | DV01                | $ / bp          | Dollar change per 1bp parallel rate shift                 |
-//! | Convexity           | per-100 (street)| Street convexity: (∂²P/∂y²) / P / 100 (Bloomberg YAS)     |
+//! | Convexity           | years²          | Relative convexity: (∂²P/∂y²) / P (unscaled)              |
 //! | IrConvexity         | $ / decimal²    | Raw dollar second derivative ∂²PV/∂r² (swaps)             |
 //! | CS01                | $ / bp          | Dollar change per 1bp spread shift                        |
 //! | SpreadGamma             | $ / decimal²    | Dollar second derivative ∂²V/∂s² (spread in decimal)      |
@@ -80,8 +80,8 @@
 //!
 //! **Important**: `Convexity` and `IrConvexity` have DIFFERENT producer
 //! conventions and are consumed with different formulas :
-//! the bond producer emits *street convexity* (`d²P/dy² / P / 100`,
-//! Bloomberg YAS), so `ΔP_convexity = ½ × P₀ × Convexity × 100 × (Δr_decimal)²`;
+//! bond and MBS producers emit unscaled relative convexity (`d²P/dy² / P`),
+//! so `ΔP_convexity = ½ × P₀ × Convexity × (Δr_decimal)²`;
 //! the IRS producer emits the raw dollar second derivative `d²PV/dr²`, so
 //! `ΔP_convexity = ½ × IrConvexity × (Δr_decimal)²` with no P₀ factor (a
 //! near-par swap has PV ≈ 0 but real gamma).

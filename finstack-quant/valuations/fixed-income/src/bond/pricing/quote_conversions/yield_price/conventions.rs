@@ -428,6 +428,16 @@ fn japanese_simple_yield_terms(
             "Japanese simple yield requires a fixed-coupon bond".to_string(),
         ));
     };
+    if !matches!(
+        spec.coupon_type,
+        finstack_quant_cashflows::builder::CouponType::Cash
+    ) || bond.custom_cashflows.is_some()
+        || bond.has_exercise_rights()
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "Japanese simple yield requires a straight level cash-pay bullet bond".to_string(),
+        ));
+    }
     let coupon = spec.rate.to_f64().ok_or_else(|| {
         finstack_quant_core::Error::Validation(format!(
             "bond '{}' coupon rate {} is not representable as f64",

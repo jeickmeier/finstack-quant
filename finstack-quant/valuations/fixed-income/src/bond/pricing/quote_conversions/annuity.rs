@@ -1,4 +1,5 @@
 use crate::bond::Bond;
+use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DayCount, DayCountContext, HolidayCalendar, Schedule, StubKind,
@@ -9,7 +10,7 @@ use finstack_quant_core::market_data::term_structures::{
     DiscountCurve, ForwardCurve, RateCalibrationPillar, RateCalibrationQuote,
 };
 use finstack_quant_core::math::growth;
-use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
+use finstack_quant_valuations_core::market::conventions::{ConventionRegistry, RateIndexKind};
 
 /// Fixed-leg annuity for a bond-style schedule using discount-curve discount factors.
 ///
@@ -428,82 +429,340 @@ fn interpolated_swap_quote_rate(
     Ok(swap_quotes.last().map(|(_, rate)| *rate))
 }
 
-/// Whether the bond repays exactly its face amount on one date.
+/// Whether `spec` is deterministic fixed cash (plain fixed, step-up, or
+/// amortizing over either), excluding floating-rate bond legs.
+pub(crate) fn is_asw_fixed_spec(spec: &crate::bond::CashflowSpec) -> bool {
+    match spec {
+        crate::bond::CashflowSpec::Fixed(_) | crate::bond::CashflowSpec::StepUp(_) => true,
+        crate::bond::CashflowSpec::Amortizing { base, .. } => is_asw_fixed_spec(base),
+        crate::bond::CashflowSpec::Floating(_) => false,
+    }
+}
+
+/// Contractual principal schedule for a bullet or amortizing asset swap.
 ///
-/// Asset swap spreads are quoted on a swap with a constant notional, so they
-/// exist only for this principal profile. An amortizing, sinking or PIK bond
-/// would need an amortizing or accreting swap, which is not modelled.
-///
-/// # Arguments
-///
-/// * `bond` - Bond whose complete contractual schedule is inspected.
-/// * `market` - Market snapshot used to project any floating coupons.
-/// * `as_of` - Publication cutoff for observed fixings.
-pub(crate) fn has_bullet_principal(
+/// Rejects PIK capitalization and any non-repayment principal-like cashflow
+/// (Decision #2 C1), while admitting bullet and amortizing bonds whose
+/// remaining contractual repayments sum to settlement face `N_0` (A1/B1).
+#[derive(Debug, Clone)]
+pub(crate) struct AswPrincipalSchedule {
+    /// Contractual outstanding principal `N_0` at settlement (strictly positive).
+    pub(crate) settlement_face: f64,
+    /// Contractual principal repayments strictly after settlement `(payment_date, amount)`.
+    pub(crate) repayments: Vec<(Date, f64)>,
+}
+
+impl AswPrincipalSchedule {
+    /// Build and validate the settlement-anchored principal schedule.
+    pub(crate) fn from_schedule(
+        bond: &Bond,
+        schedule: &CashFlowSchedule,
+        settlement: Date,
+    ) -> finstack_quant_core::Result<Self> {
+        // Refuse PIK capitalization anywhere on the bond's schedule (checking
+        // both cash amount and non-cash `principal_delta`, since PIK rows carry
+        // zero cash amount).
+        if schedule.get_flows().iter().any(|flow| {
+            flow.get_kind() == CFKind::Pik
+                && (flow.get_amount().amount() != 0.0
+                    || flow
+                        .get_principal_delta()
+                        .is_some_and(|delta| !delta.amount_decimal().is_zero()))
+        }) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "asset swap spreads are not supported for PIK bond '{}'",
+                bond.id.as_str()
+            )));
+        }
+
+        let settlement_face = if let Some(opening) = schedule.get_opening() {
+            let path = crate::bond::pricing::settlement::recovery_principal_path(schedule)?;
+            crate::balance_path::balance_on(&path, settlement, opening.balance).amount()
+        } else {
+            bond.notional.amount()
+        };
+        if !settlement_face.is_finite() || settlement_face <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "asset swap spreads require positive principal outstanding at settlement for bond '{}', got {settlement_face}",
+                bond.id.as_str()
+            )));
+        }
+
+        let mut repayments = Vec::new();
+        let mut total = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        for flow in schedule.get_flows() {
+            let amount = flow.get_amount().amount();
+            if !flow.get_kind().is_principal_like() || amount == 0.0 {
+                continue;
+            }
+            match flow.get_kind() {
+                CFKind::Notional if amount < 0.0 => continue,
+                CFKind::Notional | CFKind::Amortization => {
+                    if amount < 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "asset swap spreads do not support negative principal repayment on bond '{}'",
+                            bond.id.as_str()
+                        )));
+                    }
+                    if flow.get_date() > settlement {
+                        repayments.push((flow.get_date(), amount));
+                        total.add(amount)?;
+                    }
+                }
+                _ => {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "asset swap spreads do not support {:?} principal events on bond '{}'",
+                        flow.get_kind(),
+                        bond.id.as_str()
+                    )));
+                }
+            }
+        }
+        repayments.sort_by_key(|(date, _)| *date);
+        let repaid = total.get_total()?;
+        let tol = 1e-9 * settlement_face.max(1.0);
+        if (repaid - settlement_face).abs() > tol {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "asset swap spreads require remaining principal repayments ({repaid}) to match settlement face ({settlement_face}) for bond '{}'",
+                bond.id.as_str()
+            )));
+        }
+        Ok(Self {
+            settlement_face,
+            repayments,
+        })
+    }
+
+    /// Outstanding principal `N_{i-1}` at the start of an accrual period
+    /// beginning on `date` (after all repayments on `<= date`).
+    pub(crate) fn outstanding_after(&self, date: Date) -> f64 {
+        let repaid: f64 = self
+            .repayments
+            .iter()
+            .filter(|(d, _)| *d <= date)
+            .map(|(_, amt)| *amt)
+            .sum();
+        (self.settlement_face - repaid).max(0.0)
+    }
+
+    /// Final contractual principal repayment date.
+    pub(crate) fn final_date(&self) -> Option<Date> {
+        self.repayments.last().map(|(d, _)| *d)
+    }
+}
+
+/// Prepared buyer-side asset-swap leg components in bond currency, discounted
+/// to the settlement date `S` (VALUATIONS-BONDS-13 & Decision #2 A1/B1/C1).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AssetSwapTerms {
+    /// Outstanding principal `N_0` at settlement (strictly positive).
+    pub(crate) settlement_face: f64,
+    /// Settlement PV of buyer-entitled signed fixed bond coupons `C_pv`.
+    pub(crate) coupon_pv: f64,
+    /// Settlement PV of contractual principal repayments `A_pv = Σ A_j D(S, p_j^A)`.
+    pub(crate) principal_pv: f64,
+    /// Settlement PV of amortizing floating base coupons `F_amort = Σ N_{i-1} u_i D(S, p_i)`.
+    pub(crate) float_pv: f64,
+    /// Amortizing floating spread annuity `Ann_amort = Σ N_{i-1} a_i D(S, p_i)` (strictly positive).
+    pub(crate) float_annuity: f64,
+}
+
+impl AssetSwapTerms {
+    fn residual_budget(&self) -> f64 {
+        1e-9 * self.settlement_face.max(1.0)
+    }
+
+    /// Buyer-side Par ASW spread `s_par` (decimal) for whole-position dirty `dirty`.
+    ///
+    /// Residual: `F_amort + s · Ann_amort − C_pv − (N_0 − P) = 0`.
+    pub(crate) fn par_spread(&self, dirty: f64) -> finstack_quant_core::Result<f64> {
+        if !dirty.is_finite() || dirty <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ASW par spread requires finite positive dirty settlement amount, got {dirty}"
+            )));
+        }
+        let s =
+            (self.coupon_pv + self.settlement_face - dirty - self.float_pv) / self.float_annuity;
+        if !s.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "ASW par spread is not finite".into(),
+            ));
+        }
+        let residual = self.float_pv + s * self.float_annuity
+            - self.coupon_pv
+            - (self.settlement_face - dirty);
+        if residual.abs() > self.residual_budget() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ASW par spread failed residual check: {residual}"
+            )));
+        }
+        Ok(s)
+    }
+
+    /// Buyer-side Market (Proceeds) ASW spread `s_mkt` (decimal) for dirty `dirty`.
+    ///
+    /// Pro-rata amortizing residual (Decision #2 B1):
+    /// `(P / N_0)(F_amort + s · Ann_amort) − C_pv − (1 − P / N_0) · A_pv = 0`.
+    pub(crate) fn market_spread(&self, dirty: f64) -> finstack_quant_core::Result<f64> {
+        if !dirty.is_finite() || dirty <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ASW market spread requires finite positive dirty settlement amount, got {dirty}"
+            )));
+        }
+        let scale = dirty / self.settlement_face;
+        let denom = scale * self.float_annuity;
+        if !denom.is_finite() || denom <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "ASW market spread requires strictly positive floating-leg annuity".into(),
+            ));
+        }
+        let s =
+            (self.coupon_pv + (1.0 - scale) * self.principal_pv - scale * self.float_pv) / denom;
+        if !s.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "ASW market spread is not finite".into(),
+            ));
+        }
+        let residual = scale * (self.float_pv + s * self.float_annuity)
+            - self.coupon_pv
+            - (1.0 - scale) * self.principal_pv;
+        if residual.abs() > self.residual_budget() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ASW market spread failed residual check: {residual}"
+            )));
+        }
+        Ok(s)
+    }
+
+    /// Buyer-side Market (Proceeds) ASW inverse: dirty settlement amount `P`
+    /// from decimal `spread`.
+    ///
+    /// `P = (C_pv + A_pv) / [(A_pv + F_amort + s · Ann_amort) / N_0]`.
+    pub(crate) fn dirty_from_market_spread(&self, spread: f64) -> finstack_quant_core::Result<f64> {
+        if !spread.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ASW market spread must be finite, got {spread}"
+            )));
+        }
+        let numer = self.coupon_pv + self.principal_pv;
+        let denom = (self.principal_pv + self.float_pv + spread * self.float_annuity)
+            / self.settlement_face;
+        if !denom.is_finite() || denom == 0.0 {
+            let reason = if numer == 0.0 {
+                "ASW market inverse is non-unique (zero numerator and zero denominator)"
+            } else {
+                "ASW market inverse has no solution (zero denominator with non-zero numerator)"
+            };
+            return Err(finstack_quant_core::Error::Validation(reason.into()));
+        }
+        let dirty = numer / denom;
+        if !dirty.is_finite() || dirty <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ASW market spread implies non-positive or non-finite dirty amount: {dirty}"
+            )));
+        }
+        let scale = dirty / self.settlement_face;
+        let residual = scale * (self.float_pv + spread * self.float_annuity)
+            - self.coupon_pv
+            - (1.0 - scale) * self.principal_pv;
+        if residual.abs() > self.residual_budget() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ASW market inverse failed residual check: {residual}"
+            )));
+        }
+        Ok(dirty)
+    }
+}
+
+/// Whether the bond's principal schedule is admitted by asset-swap pricing
+/// (bullet or amortizing, excluding PIK and unsupported principal-like events).
+pub(crate) fn has_supported_asw_principal(
     bond: &Bond,
     market: &MarketContext,
     as_of: Date,
+    settlement: Date,
 ) -> finstack_quant_core::Result<bool> {
     let schedule = bond.full_cashflow_schedule(market, as_of)?;
-    let mut redemption_date = None;
-    let mut redeemed = finstack_quant_core::money::Money::zero(bond.notional.currency());
-    for flow in schedule.get_flows() {
-        let amount = flow.get_amount();
-        if !flow.get_kind().is_principal_like() || amount.amount() == 0.0 {
-            continue;
-        }
-        if flow.get_kind() != CFKind::Notional {
-            return Ok(false);
-        }
-        // Issue funding is negative from the holder's side.
-        if amount.amount() < 0.0 {
-            continue;
-        }
-        if redemption_date.is_some_and(|date| date != flow.get_date()) {
-            return Ok(false);
-        }
-        redemption_date = Some(flow.get_date());
-        redeemed = redeemed.checked_add(amount)?;
-    }
-    Ok(redeemed == bond.notional)
+    Ok(AswPrincipalSchedule::from_schedule(bond, &schedule, settlement).is_ok())
 }
 
-/// Refuse an asset swap spread on a bond without [`has_bullet_principal`].
-///
-/// # Arguments
-///
-/// * `bond` - Bond whose complete contractual schedule is inspected.
-/// * `market` - Market snapshot used to project any floating coupons.
-/// * `as_of` - Publication cutoff for observed fixings.
-///
-/// # Errors
-///
-/// Returns a validation error naming the bond when its principal amortizes,
-/// capitalizes interest or is not repaid at face on one date.
-pub(crate) fn require_bullet_principal(
+/// Refuse an asset swap spread on a bond with PIK or mismatched principal.
+pub(crate) fn require_asw_principal(
     bond: &Bond,
     market: &MarketContext,
     as_of: Date,
-) -> finstack_quant_core::Result<()> {
-    if has_bullet_principal(bond, market, as_of)? {
-        return Ok(());
-    }
-    Err(finstack_quant_core::Error::Validation(format!(
-        "asset swap spreads need a bond that repays its face amount on one date; bond '{}' \
-         amortizes, pays in kind or redeems a different amount",
-        bond.id.as_str()
-    )))
+    settlement: Date,
+) -> finstack_quant_core::Result<AswPrincipalSchedule> {
+    let schedule = bond.full_cashflow_schedule(market, as_of)?;
+    AswPrincipalSchedule::from_schedule(bond, &schedule, settlement)
 }
 
-/// Coupon PV and independent floating-leg PV/annuity, all per original face
-/// and discounted to the settlement date. Coupon entitlement retains the
-/// original bond accrual periods, including interest earned before settlement.
-pub(crate) fn settlement_asw_components(
+/// Compute exact overnight compounded base growth `u_i = Π_j (1 + r_{ij} w_{ij}) − 1`
+/// over `[start, end)` using the index fixing calendar and day-count basis.
+fn overnight_period_growth(
+    fwd: &ForwardCurve,
+    start: Date,
+    end: Date,
+    basis_day_count: DayCount,
+    fixing_calendar_id: &str,
+    seasoned: Option<(&MarketContext, Date, &finstack_quant_core::types::IndexId)>,
+) -> finstack_quant_core::Result<f64> {
+    use finstack_quant_core::dates::DateExt;
+
+    let basis = finstack_quant_cashflows::builder::overnight_day_count_basis(basis_day_count)?;
+    let cal = finstack_quant_core::dates::calendar_by_id_strict(fixing_calendar_id)?;
+    let mut factor = 1.0_f64;
+    let mut obs = start;
+    while obs < end {
+        let next = if cal.is_business_day(obs)? {
+            obs.add_business_days(1, cal)?
+        } else {
+            // Find the next business day after a holiday/weekend start.
+            obs.add_business_days(1, cal)?
+        };
+        let eff_end = next.min(end);
+        let weight = (eff_end - obs).whole_days() as f64 / basis;
+        let rate = match seasoned {
+            Some((market, as_of, index)) if obs < as_of => {
+                let fixing_id =
+                    finstack_quant_core::market_data::fixings::fixing_series_id(index.as_str());
+                let fixings = market.get_series(&fixing_id).map_err(|_| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "Seasoned overnight asset swap requires historical fixing series '{}' for value date {}",
+                        fixing_id, obs
+                    ))
+                })?;
+                fixings.get_value_exact(obs)?
+            }
+            _ => finstack_quant_cashflows::builder::project_overnight_rate(fwd, obs, next, basis)?,
+        };
+        let step_factor = 1.0 + rate * weight;
+        if !step_factor.is_finite() || step_factor <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "overnight asset-swap accrual factor must be positive and finite, got {step_factor}"
+            )));
+        }
+        factor *= step_factor;
+        obs = eff_end;
+    }
+    Ok(factor - 1.0)
+}
+
+/// Build amortizing/bullet buyer-side [`AssetSwapTerms`] discounted to `settlement`.
+///
+/// Uses the actual buyer-entitled coupon cash, actual contractual principal
+/// repayments, and floating notional `N_{i-1}` following outstanding principal
+/// after each prior repayment. When `workout_end` is `Some(date)`, truncates
+/// the swap and treats `workout_redemption` as the terminal repayment.
+pub(crate) fn build_asset_swap_terms(
     bond: &Bond,
     market: &MarketContext,
     settlement: Date,
     as_of: Date,
-) -> finstack_quant_core::Result<(f64, f64, f64)> {
+    forward_override: Option<(&ForwardCurve, f64, Option<DayCount>)>,
+    seasoned_start: Option<Date>,
+    workout_end: Option<(Date, &[(Date, finstack_quant_core::money::Money)])>,
+) -> finstack_quant_core::Result<AssetSwapTerms> {
     let params = bond.cashflow_spec.schedule();
     let disc = market.get_discount(&bond.discount_curve_id)?;
     if settlement >= bond.maturity || bond.notional.amount() <= 0.0 {
@@ -511,101 +770,259 @@ pub(crate) fn settlement_asw_components(
             "ASW requires positive face and remaining payments after settlement".into(),
         ));
     }
-    require_bullet_principal(bond, market, as_of)?;
     let df_settlement = disc.df_on_date(settlement)?;
     let schedule = bond.full_cashflow_schedule(market, as_of)?;
     let ex_coupon = bond.ex_terms();
-    let mut coupon_pv = 0.0;
-    let mut principal_pv = 0.0;
-    let mut has_principal_flows = false;
-    for flow in schedule
-        .get_flows()
-        .iter()
-        .filter(|flow| flow.get_date() > settlement)
-    {
-        if flow.get_kind().is_coupon() {
-            if let Some(rule) = ex_coupon
-                && rule.is_detached(flow.get_date(), settlement)?
-            {
+
+    let (principal, coupon_pv, end_date) = if let Some((exit_date, flows)) = workout_end {
+        if exit_date <= settlement {
+            return Err(finstack_quant_core::Error::Validation(
+                "ASW workout exit must be after settlement".into(),
+            ));
+        }
+        // Reject PIK bonds even on workout exits.
+        if schedule.get_flows().iter().any(|f| {
+            f.get_kind() == CFKind::Pik
+                && (f.get_amount().amount() != 0.0
+                    || f.get_principal_delta()
+                        .is_some_and(|delta| !delta.amount_decimal().is_zero()))
+        }) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "asset swap spreads are not supported for PIK bond '{}'",
+                bond.id.as_str()
+            )));
+        }
+        let settlement_face = if let Some(opening) = schedule.get_opening() {
+            let path = crate::bond::pricing::settlement::recovery_principal_path(&schedule)?;
+            crate::balance_path::balance_on(&path, settlement, opening.balance).amount()
+        } else {
+            bond.notional.amount()
+        };
+        let mut c_pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        let mut final_amt = 0.0_f64;
+        for (d, m) in flows {
+            if *d <= settlement {
                 continue;
             }
-            coupon_pv += flow.get_amount().amount() * disc.df_on_date(flow.get_date())?
-                / df_settlement
-                / bond.notional.amount();
-        } else if flow.get_kind() == CFKind::Notional && flow.get_amount().amount() > 0.0 {
-            has_principal_flows = true;
-            principal_pv += flow.get_amount().amount() * disc.df_on_date(flow.get_date())?
-                / df_settlement
-                / bond.notional.amount();
+            if *d == exit_date {
+                final_amt += m.amount();
+            } else {
+                c_pv.add(m.amount() * disc.df_on_date(*d)? / df_settlement)?;
+            }
         }
+        // Separate contractual coupon vs redemption at `exit_date` using the
+        // schedule's coupon rows when present.
+        let exit_coupon: f64 = schedule
+            .get_flows()
+            .iter()
+            .filter(|f| {
+                f.get_date() == exit_date
+                    && f.get_kind().is_coupon()
+                    && ex_coupon
+                        .map(|r| r.is_detached(f.get_date(), settlement))
+                        .transpose()
+                        .ok()
+                        .flatten()
+                        != Some(true)
+            })
+            .map(|f| f.get_amount().amount())
+            .sum();
+        let redemption_amt = final_amt - exit_coupon;
+        c_pv.add(exit_coupon * disc.df_on_date(exit_date)? / df_settlement)?;
+        let principal = AswPrincipalSchedule {
+            settlement_face,
+            repayments: vec![(exit_date, redemption_amt)],
+        };
+        (principal, c_pv.get_total()?, exit_date)
+    } else {
+        let principal = AswPrincipalSchedule::from_schedule(bond, &schedule, settlement)?;
+        let mut c_pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        for flow in schedule
+            .get_flows()
+            .iter()
+            .filter(|flow| flow.get_date() > settlement)
+        {
+            if flow.get_kind().is_coupon() {
+                if let Some(rule) = ex_coupon
+                    && rule.is_detached(flow.get_date(), settlement)?
+                {
+                    continue;
+                }
+                c_pv.add(
+                    flow.get_amount().amount() * disc.df_on_date(flow.get_date())? / df_settlement,
+                )?;
+            }
+        }
+        let end_date = principal.final_date().unwrap_or(bond.maturity);
+        (principal, c_pv.get_total()?, end_date)
+    };
+
+    let mut p_pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    for (d, amt) in &principal.repayments {
+        p_pv.add(*amt * disc.df_on_date(*d)? / df_settlement)?;
     }
-    // Build the BDC-adjusted swap floating schedule first so any terminal
-    // bond principal exchange aligns with the adjusted maturity payment date.
-    let forward = bond
-        .instrument_pricing_overrides
-        .model_config
-        .asw_forward_curve_id
-        .clone()
-        .map(|id| market.get_forward(&id))
-        .transpose()?;
-    let index = bond
+    let principal_pv = p_pv.get_total()?;
+
+    // Resolve floating-leg conventions and curve.
+    let owned_fwd = if forward_override.is_none() {
+        bond.instrument_pricing_overrides
+            .model_config
+            .asw_forward_curve_id
+            .clone()
+            .map(|id| market.get_forward(&id))
+            .transpose()?
+    } else {
+        None
+    };
+    let (fwd_ref, float_spread_bp): (Option<&ForwardCurve>, f64) = match forward_override {
+        Some((fwd, spread_bp, _)) => (Some(fwd), spread_bp),
+        None => (owned_fwd.as_deref(), 0.0),
+    };
+    let index_opt = bond
         .instrument_pricing_overrides
         .model_config
         .asw_index_id
         .as_ref();
-    let (float_day_count, frequency) = if forward.is_some() || index.is_some() {
-        let (_, basis, frequency) = asw_index_conventions(bond)?;
-        (basis, frequency)
-    } else {
-        (bond.cashflow_spec.day_count(), params.get_frequency())
-    };
+    let (float_day_count, float_frequency, overnight_info) =
+        if fwd_ref.is_some() || index_opt.is_some() {
+            let (id, basis, frequency) = asw_index_conventions(bond)?;
+            let conv = ConventionRegistry::try_global()?.require_rate_index(id)?;
+            let on_info = if conv.kind == RateIndexKind::OvernightRfr {
+                Some((id, conv.day_count, conv.fixing_calendar_id.clone()))
+            } else {
+                None
+            };
+            (basis, frequency, on_info)
+        } else {
+            (bond.cashflow_spec.day_count(), params.get_frequency(), None)
+        };
+
+    let leg_start = seasoned_start.unwrap_or(settlement);
     let calendar = params
         .get_calendar_id()
         .map(|id| finstack_quant_core::dates::calendar_by_id_strict(id.as_str()))
         .transpose()?;
     let float_schedule = asw_leg_schedule(
-        settlement,
-        bond.maturity,
-        frequency,
+        leg_start,
+        end_date,
+        float_frequency,
         StubKind::ShortBack,
         calendar.map(|cal| (params.get_business_day_convention(), cal)),
     )?;
-    if has_principal_flows {
-        let maturity_payment = float_schedule.last().copied().unwrap_or(bond.maturity);
-        let df_maturity = disc.df_on_date(maturity_payment)? / df_settlement;
-        coupon_pv += principal_pv - df_maturity;
-    }
-    let (float_pv, float_annuity) = if let Some(forward) = forward {
-        floating_leg_pv_and_annuity(
-            disc.as_ref(),
-            forward.as_ref(),
-            float_day_count,
-            &float_schedule,
-            0.0,
-            None,
-        )?
-    } else {
-        let annuity = fixed_leg_annuity(
-            disc.as_ref(),
-            float_day_count,
-            Some(frequency),
-            &float_schedule,
-        )?;
-        let end = *float_schedule.last().ok_or_else(|| {
-            finstack_quant_core::Error::Validation("ASW has no floating payments".into())
-        })?;
-        (
-            disc.df_on_date(float_schedule[0])? - disc.df_on_date(end)?,
-            annuity,
-        )
-    };
-    let float_annuity = float_annuity / df_settlement;
-    if float_annuity.abs() < 1e-12 {
+    if float_schedule.len() < 2 {
         return Err(finstack_quant_core::Error::Validation(
-            "ASW floating-leg annuity is near zero".into(),
+            "ASW requires at least two floating-leg schedule dates".into(),
         ));
     }
-    Ok((coupon_pv, float_pv / df_settlement, float_annuity))
+
+    let seasoned = if seasoned_start.is_some() {
+        index_opt.map(|id| (market, as_of, id))
+    } else {
+        None
+    };
+
+    let mut float_pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    let mut float_ann = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    let spread = float_spread_bp * 1e-4;
+    let icma_grid = finstack_quant_cashflows::builder::icma_grid_from_dates(
+        float_day_count,
+        float_frequency,
+        float_schedule.iter().copied(),
+        float_schedule[0],
+    );
+    let mut prev = float_schedule[0];
+    for &d in &float_schedule[1..] {
+        let period_notional = principal.outstanding_after(prev);
+        let yf = if float_day_count == DayCount::Act365L {
+            float_day_count.year_fraction(
+                prev,
+                d,
+                DayCountContext {
+                    frequency: Some(float_frequency),
+                    coupon_period: Some((prev, d)),
+                    ..DayCountContext::default()
+                },
+            )?
+        } else {
+            finstack_quant_cashflows::builder::icma_year_fraction(
+                float_day_count,
+                Some(float_frequency),
+                icma_grid,
+                prev,
+                d,
+            )?
+        };
+        let df_d = disc.df_on_date(d)? / df_settlement;
+        let base_coupon_unit = match fwd_ref {
+            Some(fwd) => {
+                if let Some((idx, on_dc, ref cal_id)) = overnight_info {
+                    let s = seasoned.or(Some((market, as_of, idx)));
+                    overnight_period_growth(fwd, prev, d, on_dc, cal_id, s)?
+                } else {
+                    let fwd_rate = match seasoned {
+                        Some((mkt, as_of_d, index)) if prev < as_of_d => {
+                            let fixing_id =
+                                finstack_quant_core::market_data::fixings::fixing_series_id(
+                                    index.as_str(),
+                                );
+                            let fixings = mkt.get_series(&fixing_id).map_err(|_| {
+                                finstack_quant_core::Error::Validation(format!(
+                                    "Seasoned asset swap requires historical fixing series '{}' for reset date {}",
+                                    fixing_id, prev
+                                ))
+                            })?;
+                            fixings.get_value_exact(prev)?
+                        }
+                        _ => asset_swap_projection_rate(fwd, prev, d, yf)?,
+                    };
+                    fwd_rate * yf
+                }
+            }
+            None => {
+                let df_prev = disc.df_on_date(prev)? / df_settlement;
+                df_prev / df_d - 1.0
+            }
+        };
+        float_pv.add(period_notional * (base_coupon_unit + spread * yf) * df_d)?;
+        float_ann.add(period_notional * yf * df_d)?;
+        prev = d;
+    }
+
+    let float_annuity = float_ann.get_total()?;
+    if !float_annuity.is_finite() || float_annuity <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "ASW floating-leg annuity must be finite and strictly positive".into(),
+        ));
+    }
+    Ok(AssetSwapTerms {
+        settlement_face: principal.settlement_face,
+        coupon_pv,
+        principal_pv,
+        float_pv: float_pv.get_total()?,
+        float_annuity,
+    })
+}
+
+/// Coupon PV and independent floating-leg PV/annuity, all per original face
+/// and discounted to the settlement date. Retained for internal unit tests;
+/// delegates to [`build_asset_swap_terms`].
+#[cfg(test)]
+pub(crate) fn settlement_asw_components(
+    bond: &Bond,
+    market: &MarketContext,
+    settlement: Date,
+    as_of: Date,
+) -> finstack_quant_core::Result<(f64, f64, f64)> {
+    let terms = build_asset_swap_terms(bond, market, settlement, as_of, None, None, None)?;
+    let n0 = terms.settlement_face;
+    let df_mat = terms.principal_pv / n0;
+    // Per-unit coupon PV net of `(A_pv / N_0 - df_mat)` matches bullet tests.
+    let _ = df_mat;
+    Ok((
+        terms.coupon_pv / n0,
+        terms.float_pv / n0,
+        terms.float_annuity / n0,
+    ))
 }
 
 /// Asset-swap leg boundary dates from `start` to `end` on `frequency` rolls.

@@ -195,6 +195,8 @@ impl Pricer for SimpleBondMertonMcPricer {
         }
 
         if let Some(cal_output) = calibration {
+            let full_pv = mc_result.dirty_price_pct / 100.0 * bond.notional.amount();
+            let full_residual_pv = full_pv - cal_output.target_pv;
             measures.insert(
                 MetricId::custom("calibrated_debt_barrier"),
                 cal_output.calibrated_merton.debt_barrier(),
@@ -205,7 +207,7 @@ impl Pricer for SimpleBondMertonMcPricer {
             );
             measures.insert(
                 MetricId::custom("calibration_residual_pv"),
-                cal_output.residual_pv,
+                full_residual_pv,
             );
             measures.insert(
                 MetricId::custom("calibration_iterations"),

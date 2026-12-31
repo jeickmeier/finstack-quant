@@ -61,12 +61,13 @@ impl Bond {
     }
 
     /// Whether the contractual bond carries issuer or holder exercise rights.
+    ///
+    /// Return floors only lift separately authorized contractual issuer calls
+    /// (VALUATIONS-BONDS-05) and never create exercise rights on their own.
     pub(crate) fn has_exercise_rights(&self) -> bool {
-        self.return_floor.is_some()
-            || self
-                .call_put
-                .as_ref()
-                .is_some_and(super::definitions::CallPutSchedule::has_options)
+        self.call_put
+            .as_ref()
+            .is_some_and(super::definitions::CallPutSchedule::has_options)
     }
 
     /// Resolve the instrument-native default without constraining an explicit

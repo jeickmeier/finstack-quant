@@ -2254,7 +2254,7 @@ fn test_rates_convexity_uses_dv01_weighted_average_shift() {
         ("10y", -40.0),
         ("30y", -120.0),
     ];
-    let convexity = 0.5_f64; // street convexity (per-100)
+    let convexity = 50.0_f64; // unscaled relative convexity (1/P) d²P/dy²
     let mut measures_t0 = IndexMap::new();
     for (label, dv01) in dv01s {
         measures_t0.insert(

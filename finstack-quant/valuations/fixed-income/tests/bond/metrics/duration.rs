@@ -214,8 +214,9 @@ fn test_convexity_matches_semiannual_reference() {
     let conv_closed = *res.get_measures().get("convexity").unwrap();
 
     assert!((ytm - 0.05176516368445106).abs() < 1e-4, "{ytm}");
+    // Unscaled mathematical convexity (1/P) * d²P/dy² (VALUATIONS-BONDS-14).
     assert!(
-        (conv_closed - 0.22532816603873498).abs() < 1e-4,
+        (conv_closed - 22.532_816_603_873_5).abs() < 1e-2,
         "{conv_closed}"
     );
 }
@@ -284,8 +285,6 @@ fn floor_only_risk_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
 
 #[test]
 fn test_callable_quoted_bond_defaults_to_workout_risk_basis() {
-    use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
-
     let as_of = date!(2025 - 01 - 01);
     let market = callable_risk_market(as_of);
     let price = |bond: &Bond| {
@@ -302,7 +301,7 @@ fn test_callable_quoted_bond_defaults_to_workout_risk_basis() {
         )
     };
 
-    let mut callable = callable_risk_bond(as_of);
+    let callable = callable_risk_bond(as_of);
     let mut bullet = callable.clone();
     bullet.call_put = None;
 
@@ -325,105 +324,42 @@ fn test_callable_quoted_bond_defaults_to_workout_risk_basis() {
         bullet_result.get_measures()["duration_mod"]
     );
 
-    callable.metric_pricing_overrides = callable
-        .metric_pricing_overrides
-        .with_bond_risk_basis(BondRiskBasis::CallableOas);
-    let oas = price(&callable).expect("callable OAS risk metrics");
+    // After retiring bond_risk_basis (VALUATIONS-BONDS-15), duration_mod is
+    // always quoted-yield workout duration while dv01 is always direct curve risk.
     assert!(
-        (oas.get_measures()["duration_mod"] - workout.get_measures()["duration_mod"]).abs() > 1e-4,
-        "Callable OAS duration should differ from workout duration"
-    );
-    assert!(
-        (oas.get_measures()["dv01"] - workout.get_measures()["dv01"]).abs() > 1e-2,
-        "Callable OAS DV01 should differ from workout DV01"
+        (workout.get_measures()["dv01"] - workout.get_measures()["yield_dv01"]).abs() > 1e-2,
+        "Direct curve DV01 should differ from workout yield_dv01: {} vs {}",
+        workout.get_measures()["dv01"],
+        workout.get_measures()["yield_dv01"]
     );
 }
 
 #[test]
-fn test_floor_only_bond_uses_workout_schedule_and_option_aware_risk() {
-    use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
-
+fn test_floor_only_bond_without_contractual_calls_behaves_as_straight_bond() {
     let as_of = date!(2025 - 01 - 01);
     let floor = floor_only_risk_bond(as_of);
     let market = callable_risk_market(as_of);
-    let workout = floor
+    let result = floor
         .price_with_metrics(
             &market,
             as_of,
-            &[
-                MetricId::Ytm,
-                MetricId::Ytw,
-                MetricId::DurationMac,
-                MetricId::DurationMod,
-                MetricId::Convexity,
-                MetricId::Dv01,
-                MetricId::YieldDv01,
-                MetricId::EmbeddedOptionValue,
-            ],
+            &[MetricId::Ytm, MetricId::Ytw, MetricId::EmbeddedOptionValue],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("floor-only workout risk metrics should compute");
-
-    // Jan 2, 2025 quote to Jan 1, 2028 workout at par plus accrued.
-    let expected_workout_mod = 2.7804625309673003;
+        .expect("floor-only risk metrics should compute");
+    // Return floors only lift separately authorized contractual calls (VALUATIONS-BONDS-05).
     assert!(
-        (workout.get_measures()["duration_mac"] - 2.8254476543625056).abs() < 1e-10,
-        "{:?}",
-        workout.get_measures()
+        (result.get_measures()["ytm"] - result.get_measures()["ytw"]).abs() < 1e-12,
+        "floor-only bond without contractual calls must yield to maturity"
     );
-    assert!(
-        (workout.get_measures()["ytm"] - workout.get_measures()["ytw"]).abs() > 1.0e-3,
-        "floor-generated workout must differ from maturity for this premium bond"
-    );
-    assert!(
-        (workout.get_measures()["duration_mod"] - expected_workout_mod).abs() < 1.0e-10,
-        "floor-only duration must use the floor-generated workout yield"
-    );
-    assert!(
-        (workout.get_measures()["dv01"] - workout.get_measures()["yield_dv01"]).abs() < 1.0e-8,
-        "floor-only Workout DV01 must use the option-aware yield basis"
-    );
-    assert!(
-        workout.get_measures()["embedded_option_value"].abs() > 1.0e-6,
-        "floor-only EOV must not collapse to zero"
-    );
-
-    let mut callable_oas = floor;
-    callable_oas.metric_pricing_overrides = callable_oas
-        .metric_pricing_overrides
-        .with_bond_risk_basis(BondRiskBasis::CallableOas);
-    let option_aware = callable_oas
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::DurationMod, MetricId::Convexity, MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .expect("floor-only callable-OAS risk metrics should compute");
-    assert!(
-        (option_aware.get_measures()["dv01"] - workout.get_measures()["dv01"]).abs() > 1.0e-6,
-        "CallableOas DV01 must differ from Workout yield DV01"
-    );
-    assert!(
-        (option_aware.get_measures()["duration_mod"] - workout.get_measures()["duration_mod"])
-            .abs()
-            > 1.0e-4,
-        "CallableOas duration must use floor optionality"
-    );
-    assert!(
-        (option_aware.get_measures()["convexity"] - workout.get_measures()["convexity"]).abs()
-            > 1.0e-4,
-        "CallableOas convexity must use floor optionality"
-    );
+    assert_eq!(result.get_measures()["embedded_option_value"], 0.0);
 }
 
-/// On the default Workout basis, a callable bond without a market quote uses
-/// yield-basis DV01 matching `YieldDv01`; switching to `CallableOas` uses the
-/// selected option-aware model curve bump.
+/// After retiring bond_risk_basis (VALUATIONS-BONDS-15), an unquoted callable
+/// bond's DV01 always uses direct parallel curve risk while yield_dv01 uses the
+/// quoted-yield derivative.
 #[test]
-fn test_callable_no_quote_dv01_respects_risk_basis() {
-    use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
-
+fn test_callable_no_quote_dv01_uses_direct_curve_risk() {
     let as_of = date!(2025 - 01 - 01);
 
     let mut callable = Bond::fixed(
@@ -453,46 +389,23 @@ fn test_callable_no_quote_dv01_respects_risk_basis() {
         }],
         puts: vec![],
     });
-    // Deliberately NO price quote: exercise the no-price-driver branch.
-
     let market = callable_risk_market(as_of);
 
-    let workout = callable
+    let result = callable
         .price_with_metrics(
             &market,
             as_of,
             &[MetricId::Dv01, MetricId::YieldDv01],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("callable no-quote default-basis risk metrics should compute");
-    assert!(
-        (workout.get_measures()["dv01"] - workout.get_measures()["yield_dv01"]).abs() < 1e-8,
-        "default Workout callable DV01 must match yield_dv01: {} vs {}",
-        workout.get_measures()["dv01"],
-        workout.get_measures()["yield_dv01"]
-    );
-    assert!(workout.get_measures()["dv01"] < 0.0);
-
-    let mut oas_callable = callable.clone();
-    oas_callable.metric_pricing_overrides = oas_callable
-        .metric_pricing_overrides
-        .with_bond_risk_basis(BondRiskBasis::CallableOas);
-    let result = oas_callable
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
         .expect("callable direct risk");
 
     let dv01 = result.get_measures()["dv01"];
-    // The two bases are different calculations: the option-aware curve risk
-    // must not collapse onto the workout yield risk reported above.
+    assert!(dv01 < 0.0);
     assert_ne!(
         dv01,
-        workout.get_measures()["dv01"],
-        "CallableOas DV01 must differ from the default Workout DV01"
+        result.get_measures()["yield_dv01"],
+        "Direct curve DV01 must differ from yield_dv01"
     );
     // The unquoted callable must route to the general parallel curve risk
     // calculation and preserve optionality.

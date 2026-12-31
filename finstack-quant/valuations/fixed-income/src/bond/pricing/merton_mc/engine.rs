@@ -1434,9 +1434,6 @@ impl MertonMcEngine {
         if target_pv <= 0.0 || maturity_years <= 0.0 {
             return Ok(0.0);
         }
-        if target_pv >= rf_pv {
-            return Ok(0.0);
-        }
         let pv_at = |s: f64| -> Result<f64> {
             let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
             for &(t, df, amount) in &reference.payments {
@@ -1451,48 +1448,84 @@ impl MertonMcEngine {
                 "Merton effective spread objective is non-finite at zero spread".into(),
             ));
         }
-        if f_zero <= 0.0 {
+        if f_zero == 0.0 {
             return Ok(0.0);
         }
 
-        // Start from the ZCB-approximation spread and double until the
-        // objective crosses zero or a finite bound is exhausted.
-        let mut hi = ((rf_pv / target_pv).ln() / maturity_years).max(0.01);
-        if !hi.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "Merton effective spread initial upper bound is non-finite".into(),
-            ));
-        }
-        let mut f_hi = objective(hi)?;
-        for _ in 0..32 {
-            if !f_hi.is_finite() {
+        // Bracket symmetrically for signed effective spreads (positive when
+        // target_pv < rf_pv, negative when target_pv > rf_pv).
+        let (lo, hi) = if f_zero > 0.0 {
+            let mut hi = ((rf_pv / target_pv).ln() / maturity_years).max(0.01);
+            if !hi.is_finite() {
                 return Err(finstack_quant_core::Error::Validation(
-                    "Merton effective spread objective is non-finite while bracketing".into(),
+                    "Merton effective spread initial upper bound is non-finite".into(),
                 ));
             }
-            if f_hi <= 0.0 {
-                break;
+            let mut f_hi = objective(hi)?;
+            for _ in 0..32 {
+                if !f_hi.is_finite() {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "Merton effective spread objective is non-finite while bracketing".into(),
+                    ));
+                }
+                if f_hi <= 0.0 {
+                    break;
+                }
+                hi *= 2.0;
+                if !hi.is_finite() {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "Merton effective spread could not bracket the target PV".into(),
+                    ));
+                }
+                f_hi = objective(hi)?;
             }
-            hi *= 2.0;
-            if !hi.is_finite() {
+            if f_hi > 0.0 {
                 return Err(finstack_quant_core::Error::Validation(
                     "Merton effective spread could not bracket the target PV".into(),
                 ));
             }
-            f_hi = objective(hi)?;
-        }
-        if f_hi > 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "Merton effective spread could not bracket the target PV".into(),
-            ));
-        }
-
-        let spread = if f_hi == 0.0 {
-            hi
+            if f_hi == 0.0 {
+                return Ok(hi * 10_000.0);
+            }
+            (0.0, hi)
         } else {
-            finstack_quant_core::math::solver::BrentSolver::new(1e-12, 100)?
-                .solve_in_bracket(objective, 0.0, hi)?
+            let mut lo = ((rf_pv / target_pv).ln() / maturity_years).min(-0.01);
+            if !lo.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Merton effective spread initial lower bound is non-finite".into(),
+                ));
+            }
+            let mut f_lo = objective(lo)?;
+            for _ in 0..32 {
+                if !f_lo.is_finite() {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "Merton effective spread objective is non-finite while bracketing".into(),
+                    ));
+                }
+                if f_lo >= 0.0 {
+                    break;
+                }
+                lo *= 2.0;
+                if !lo.is_finite() {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "Merton effective spread could not bracket the negative target PV".into(),
+                    ));
+                }
+                f_lo = objective(lo)?;
+            }
+            if f_lo < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Merton effective spread could not bracket the negative target PV".into(),
+                ));
+            }
+            if f_lo == 0.0 {
+                return Ok(lo * 10_000.0);
+            }
+            (lo, 0.0)
         };
+
+        let spread = finstack_quant_core::math::solver::BrentSolver::new(1e-12, 100)?
+            .solve_in_bracket(objective, lo, hi)?;
         let pv = pv_at(spread)?;
         let tol = target_pv.abs().max(notional * 1e-12) * 1e-8;
         if !spread.is_finite() || !pv.is_finite() || (pv - target_pv).abs() > tol {

@@ -14,8 +14,6 @@ use crate::bond::Bond;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 
-const RELATIVE_BASE_PV_EPSILON: f64 = 1e-12;
-
 /// Bond spread duration calculated from a quote-reproducing Z-spread bump.
 pub(crate) struct BondSpreadDurationCalculator;
 
@@ -29,11 +27,10 @@ impl MetricCalculator for BondSpreadDurationCalculator {
         }
 
         let (base_pv, bumped_pv) = z_spread_bumped_pvs(context)?;
-        let base_pv_floor = RELATIVE_BASE_PV_EPSILON * notional.abs().max(1.0);
-        if base_pv.abs() <= base_pv_floor {
+        if !base_pv.is_finite() || base_pv == 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "bond spread duration is undefined for zero or near-zero quote-reproducing \
-                 base PV ({base_pv}); minimum magnitude is {base_pv_floor}"
+                "bond spread duration is undefined for zero or non-finite quote-reproducing \
+                 base PV ({base_pv})"
             )));
         }
 
@@ -108,13 +105,40 @@ mod tests {
     }
 
     #[test]
-    fn rejects_near_zero_quote_reproducing_base_pv() {
-        let mut context = context(1e-15);
+    fn rejects_zero_quote_reproducing_base_pv() {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation, Opening,
+        };
+
+        let base_ctx = context(100.0);
+        let mut bond: Bond = base_ctx.instrument_as::<Bond>().expect("bond").clone();
+        bond.custom_cashflows = Some(
+            CashFlowSchedule::from_flows(
+                Vec::new(),
+                Some(Opening {
+                    opening_date: base_ctx.as_of,
+                    balance: Money::zero(Currency::USD),
+                    through_date: base_ctx.as_of,
+                }),
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
+            )
+            .expect("empty schedule"),
+        );
+        let mut zero_ctx = MetricContext::new(
+            Arc::new(bond),
+            Arc::clone(&base_ctx.curves),
+            base_ctx.as_of,
+            Money::zero(Currency::USD),
+            MetricContext::default_config(),
+        );
+        zero_ctx.computed.insert(MetricId::ZSpread, 0.0);
         let err = BondSpreadDurationCalculator
-            .calculate(&mut context)
-            .expect_err("near-zero base PV must fail closed");
+            .calculate(&mut zero_ctx)
+            .expect_err("zero base PV must fail closed");
         assert!(
-            err.to_string().contains("near-zero"),
+            err.to_string().contains("zero")
+                || err.to_string().contains("positive")
+                || err.to_string().contains("non-positive"),
             "error must identify the invalid denominator; got: {err}"
         );
     }

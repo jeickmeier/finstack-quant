@@ -77,8 +77,8 @@ fn lifetime_dated_cashflows(
         .collect())
 }
 
-/// Held-to-maturity money multiple: all positive holder inflows strictly
-/// after the cost-basis date `t0`, divided by `v0`.
+/// Held-to-maturity money multiple: signed net holder cashflows strictly
+/// after the cost-basis date `t0`, divided by `v0` (VALUATIONS-BONDS-20).
 fn held_to_maturity_moic(
     flows: &[(
         finstack_quant_core::dates::Date,
@@ -90,7 +90,7 @@ fn held_to_maturity_moic(
     flows
         .iter()
         .filter(|(d, _)| *d > t0)
-        .map(|(_, m)| m.amount().max(0.0))
+        .map(|(_, m)| m.amount())
         .sum::<f64>()
         / v0
 }
@@ -224,11 +224,11 @@ impl MetricCalculator for MoicToWorstCalculator {
         // Worst across maturity and each call/put candidate.
         let mut worst = held_to_maturity_moic(&flows, t0, v0);
         for (exit_date, redemption) in exits {
-            // Coupons received in (issue, exit_date].
+            // Signed net holder flows received in (issue, exit_date].
             let coupons: f64 = flows
                 .iter()
                 .filter(|(d, _)| *d > t0 && *d <= exit_date)
-                .map(|(_, m)| m.amount().max(0.0))
+                .map(|(_, m)| m.amount())
                 .sum();
             worst = worst.min((coupons + redemption) / v0);
         }

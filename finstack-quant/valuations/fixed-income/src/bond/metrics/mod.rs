@@ -54,6 +54,7 @@ pub(crate) mod duration_modified;
 /// Option-aware bond DV01 calculator
 pub(crate) mod dv01;
 /// Effective duration and convexity for bonds with embedded options
+#[cfg(test)]
 pub(crate) mod effective;
 /// Price, yield, and spread metrics
 pub(crate) mod price_yield_spread;
@@ -83,8 +84,8 @@ pub(crate) use price_yield_spread::{
 };
 pub(crate) use price_yield_spread::{DiscountMarginCalculator, ZSpreadCalculator};
 pub(crate) use register::{
-    YieldRiskBasis, active_model, bond_risk_basis, context_workout_path, curve_fit_pinned,
-    oas_pinned, register_bond_metrics, reprice_selected, yield_risk_basis, z_pinned,
+    YieldRiskBasis, active_model, context_workout_path, curve_fit_pinned, oas_pinned,
+    register_bond_metrics, reprice_selected, yield_risk_basis, z_pinned,
 };
 pub(crate) use spread_duration::BondSpreadDurationCalculator;
 pub(crate) use wal::BondWalCalculator;
