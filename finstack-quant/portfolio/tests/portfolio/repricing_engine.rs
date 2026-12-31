@@ -143,6 +143,24 @@ impl Instrument for CountedDeposit {
         ))
     }
 
+    fn value_raw_with_currency(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<(f64, Currency)> {
+        if self.nonfinite {
+            return Ok((
+                self.base_value_raw(market, as_of)?,
+                self.inner.notional.currency(),
+            ));
+        }
+        let (base, currency) = self.inner.value_raw_with_currency(market, as_of)?;
+        if let Some(calls) = &self.raw_value_calls {
+            calls.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok((base, currency))
+    }
+
     fn market_dependencies(&self) -> Result<MarketDependencies> {
         if self.dependencies_fail {
             return Err(Error::Validation(
@@ -421,8 +439,7 @@ fn full_repricing_rejects_non_finite_base_pv() -> Result<()> {
         .expect_err("non-finite base PV must fail fast");
     let msg = err.to_string();
     assert!(
-        (msg.contains("non-finite base PV") || msg.contains("must be finite"))
-            && !msg.contains("minor 15"),
+        msg.contains("non-finite base PV") && !msg.contains("minor 15"),
         "unexpected error: {msg}"
     );
     Ok(())

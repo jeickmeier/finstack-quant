@@ -839,9 +839,11 @@ fn iterative_breakeven_rejects_a_target_that_cannot_move_the_price() {
             PricingOptions::default(),
         )
         .expect_err("quoted future");
+    // A live quoted IR future has zero curve DV01 (Rec 10 cl. 8 / Audit #7),
+    // so breakeven rejects at the zero-sensitivity pre-check before iterating.
     let msg = error.to_string();
     assert!(
-        msg.contains("cannot move Ytm") || msg.contains("sensitivity metric dv01 is 0"),
+        msg.contains("Breakeven for Ytm is undefined: sensitivity metric dv01 is 0"),
         "{msg}"
     );
 }

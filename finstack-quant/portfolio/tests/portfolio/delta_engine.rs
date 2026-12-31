@@ -98,8 +98,7 @@ fn delta_engine_rejects_non_finite_bumped_pv() -> Result<()> {
         .expect_err("non-finite bumped PV must fail fast");
     let msg = err.to_string();
     assert!(
-        (msg.contains("non-finite bumped PV") || msg.contains("must be finite"))
-            && !msg.contains("minor 15"),
+        msg.contains("non-finite bumped PV") && !msg.contains("minor 15"),
         "unexpected error: {msg}"
     );
     Ok(())

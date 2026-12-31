@@ -452,6 +452,13 @@ impl Instrument for NonFiniteRawBond {
     ) -> finstack_quant_core::Result<(f64, Currency)> {
         Ok((self.1, Currency::USD))
     }
+    fn value_raw_with_currency(
+        &self,
+        _market: &MarketContext,
+        _as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, Currency)> {
+        Ok((self.1, Currency::USD))
+    }
     fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
         self.0.market_dependencies()
     }

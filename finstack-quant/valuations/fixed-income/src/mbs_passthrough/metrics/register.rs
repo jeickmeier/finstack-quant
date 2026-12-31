@@ -30,10 +30,10 @@ fn duration_and_convexity(context: &mut MetricContext) -> finstack_quant_core::R
         super::duration::duration_convexity(mbs, context.curves.as_ref(), context.as_of, None)?;
     context
         .computed
-        .insert(MetricId::DurationMod, result.duration);
+        .insert(MetricId::EffectiveDuration, result.duration);
     context
         .computed
-        .insert(MetricId::Convexity, result.convexity);
+        .insert(MetricId::EffectiveConvexity, result.convexity);
     Ok((result.duration, result.convexity))
 }
 
@@ -151,4 +151,65 @@ pub(crate) fn register_mbs_passthrough_metrics(
         ]
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_valuations_core::instruments::Instrument;
+    use time::macros::date;
+
+    #[test]
+    fn effective_duration_and_convexity_cache_without_leaking_duration_mod() {
+        let as_of = date!(2024 - 01 - 15);
+        let mbs = AgencyMbsPassthrough::example().expect("mbs");
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::builder("USD-OIS")
+                    .base_date(as_of)
+                    .knots([(0.0, 1.0), (40.0, 0.201_896_517_994_655_38)])
+                    .day_count(DayCount::Act365F)
+                    .interp(InterpStyle::MonotoneConvex)
+                    .extrapolation(ExtrapolationPolicy::Extend)
+                    .build()
+                    .expect("curve"),
+            )
+            .expect("insert market curve");
+
+        let result = mbs
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::EffectiveDuration, MetricId::EffectiveConvexity],
+                Default::default(),
+            )
+            .expect("effective duration and convexity");
+        let measures = result.get_measures();
+        assert!(
+            measures
+                .get("effective_duration")
+                .is_some_and(|v| v.is_finite())
+        );
+        assert!(
+            measures
+                .get("effective_convexity")
+                .is_some_and(|v| v.is_finite())
+        );
+        assert!(!measures.contains_key("duration_mod"));
+        assert!(!measures.contains_key("convexity"));
+
+        let err = mbs
+            .price_with_metrics(&market, as_of, &[MetricId::DurationMod], Default::default())
+            .expect_err("MBS must not register DurationMod");
+        assert!(err.to_string().contains("duration_mod"), "{err}");
+
+        let err = mbs
+            .price_with_metrics(&market, as_of, &[MetricId::Convexity], Default::default())
+            .expect_err("MBS must not register Convexity");
+        assert!(err.to_string().contains("convexity"), "{err}");
+    }
 }

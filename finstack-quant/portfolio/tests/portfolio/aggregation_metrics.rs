@@ -1037,14 +1037,13 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
     // After retiring bond_risk_basis (VALUATIONS-BONDS-15), callable bonds always
     // report CallableOas and bullet bonds always report DirectRate, so pairing
     // them still keeps subtotals separated rather than netting incompatible bases.
-    let mut mixed_callable = callable.clone();
-    mixed_callable
+    callable
         .instrument_pricing_overrides
         .model_config
         .tree_model = Some(
         finstack_quant_valuations::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
     );
-    let mixed = book(mixed_callable, bullet);
+    let mixed = book(callable.clone(), bullet);
     let valuation = value_portfolio(&mixed, &market, &cfg, &Default::default()).unwrap();
     let totals = aggregate_metrics(&valuation).unwrap();
     assert!(totals.get_total("dv01").is_none());

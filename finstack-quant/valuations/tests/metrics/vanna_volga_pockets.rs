@@ -198,7 +198,7 @@ fn fx_vanna_and_volga_match_offline_references() -> finstack_quant_core::Result<
 }
 
 #[test]
-fn fx_volga_returns_zero_when_surface_vol_is_zero() -> finstack_quant_core::Result<()> {
+fn fx_volga_errors_when_surface_vol_is_zero() -> finstack_quant_core::Result<()> {
     let as_of = date(2025, 1, 2);
     let expiry = date(2025, 7, 2);
 

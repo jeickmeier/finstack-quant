@@ -755,7 +755,7 @@ fn lookback_fixture() -> (LookbackOption, MarketContext, Date) {
 }
 
 #[test]
-fn lookback_rho_honours_rate_bump() {
+fn lookback_rho_is_retired() {
     let (opt, market, as_of) = lookback_fixture();
     // Discount-only `Rho` was retired from `LookbackOption` in favor of `Dv01`.
     let err = opt
