@@ -136,6 +136,12 @@ Settled on 2026-12-30, after slice 2:
    queries cover the whole curve. Sizes stay realistic: a rate, credit or price
    curve has 10, 25 or 50 knots.
 
+Settled on 2026-12-30, after slice 4:
+
+6. The credit CS01 bench discounts on a ten-knot curve.
+7. The tranche pricer keeps one average default intensity per period. The tranche
+   goldens use the same convention.
+
 ## Audit of checked controls
 
 Slice 1 result, taken on 2026-12-30 at `0b383b31a6`. Line numbers refer to that

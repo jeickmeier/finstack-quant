@@ -1,14 +1,18 @@
 //! Credit risk that recalibrates par spreads: CDS, CDS options, indices and tranches.
 //!
 //! Every risk call gets a new `CachedRecalibrationProvider`, so no solve is reused
-//! between iterations. Only `cds_index_cs01` keeps one provider, so it times cached
-//! curves. These benches live here because `finstack-quant-calibration`
-//! owns the provider and depends on `finstack-quant-valuations-credit`.
+//! between iterations. Only `cds_index_cs01_10_knots` keeps one provider, so it times
+//! cached curves. The discount curve has ten knots.
+//!
+//! These benches live here because `finstack-quant-calibration` owns the provider and
+//! depends on `finstack-quant-valuations-credit`.
 
 #[path = "support/cds.rs"]
 mod cds;
 #[path = "support/plan.rs"]
 mod plan;
+#[path = "support/prior.rs"]
+mod prior;
 
 use cds::{RECOVERY, hazard_step, par_spreads};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
@@ -24,7 +28,6 @@ use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSu
 use finstack_quant_core::market_data::term_structures::{
     BaseCorrelationCurve, CreditIndexData, DiscountCurve, HazardCurve,
 };
-use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime;
@@ -44,6 +47,7 @@ use finstack_quant_valuations::instruments::{Instrument, PayReceive, PricingOpti
 use finstack_quant_valuations::market::conventions::CdsConvention;
 use finstack_quant_valuations::metrics::MetricId;
 use plan::{calibrate, plan};
+use prior::discount_curve;
 use rust_decimal::Decimal;
 use serde_json::json;
 use std::hint::black_box;
@@ -103,20 +107,7 @@ fn create_cds(tenor_years: i32) -> CreditDefaultSwap {
 }
 
 fn create_cds_market(calibrated: bool) -> MarketContext {
-    let discount = DiscountCurve::builder("USD-OIS")
-        .base_date(AS_OF)
-        .knots([
-            (0.0, 1.0),
-            (1.0, 0.98),
-            (3.0, 0.94),
-            (5.0, 0.88),
-            (10.0, 0.70),
-        ])
-        .interp(InterpStyle::Linear)
-        .day_count(DayCount::Act365F)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
+    let discount = discount_curve(AS_OF);
     if calibrated {
         return with_calibrated_hazard(
             discount,
@@ -172,10 +163,10 @@ fn bench_cds_option_hedge_greeks(c: &mut Criterion) {
         .build()
         .expect("CDS option");
     let cases: [(&str, &[MetricId]); 3] = [
-        ("cds_option_greeks/delta", &[MetricId::Delta]),
-        ("cds_option_greeks/spread_gamma", &[MetricId::SpreadGamma]),
+        ("cds_option_greeks_10_knots/delta", &[MetricId::Delta]),
+        ("cds_option_greeks_10_knots/gamma", &[MetricId::Gamma]),
         (
-            "cds_option_all_greeks/all_greeks_sequential",
+            "cds_option_all_greeks_10_knots/all_greeks_sequential",
             &[
                 MetricId::Delta,
                 MetricId::SpreadGamma,
@@ -201,7 +192,7 @@ fn bench_cds_option_hedge_greeks(c: &mut Criterion) {
 }
 
 fn bench_cds_cs01(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cds_cs01");
+    let mut group = c.benchmark_group("cds_cs01_10_knots");
 
     for tenor in [1, 3, 5, 10] {
         group.bench_with_input(
@@ -226,7 +217,7 @@ fn bench_cds_cs01(c: &mut Criterion) {
 }
 
 fn bench_cds_cs01_metrics(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cds_cs01_metrics");
+    let mut group = c.benchmark_group("cds_cs01_metrics_10_knots");
 
     let cases = [
         ("parallel", MetricId::Cs01),
@@ -255,7 +246,7 @@ fn bench_cds_cs01_metrics(c: &mut Criterion) {
 /// Two maturities consume the same calibrated hazard under 24 discount shocks.
 /// Each iteration starts a new request, so a warm provider never crosses samples.
 fn bench_cds_dependency_replay(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cds_dependency_replay");
+    let mut group = c.benchmark_group("cds_dependency_replay_10_knots");
     for (case, calibrated, shared) in [
         ("shared_recipe", true, true),
         ("separate_providers", true, false),
@@ -331,20 +322,7 @@ fn create_cds_index_single_curve(tenor_years: i32) -> CdsIndex {
 }
 
 fn create_index_market_single_curve() -> MarketContext {
-    let discount = DiscountCurve::builder("USD-OIS")
-        .base_date(AS_OF)
-        .knots([
-            (0.0, 1.0),
-            (1.0, 0.98),
-            (2.0, 0.96),
-            (5.0, 0.88),
-            (10.0, 0.70),
-        ])
-        .day_count(DayCount::Act365F)
-        .interp(InterpStyle::MonotoneConvex)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
+    let discount = discount_curve(AS_OF);
 
     with_calibrated_hazard(
         discount,
@@ -354,7 +332,7 @@ fn create_index_market_single_curve() -> MarketContext {
 }
 
 fn bench_cds_index_cs01(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cds_index_cs01");
+    let mut group = c.benchmark_group("cds_index_cs01_10_knots");
 
     for tenor in [1, 3, 5, 10] {
         group.bench_with_input(
@@ -381,7 +359,7 @@ fn bench_cds_index_cs01(c: &mut Criterion) {
 }
 
 fn bench_cds_index_metrics(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cds_index_metrics");
+    let mut group = c.benchmark_group("cds_index_metrics_10_knots");
     let metrics = vec![MetricId::ParSpread, MetricId::Cs01, MetricId::RiskyPv01];
 
     for tenor in [3, 5, 10] {
@@ -444,21 +422,7 @@ fn create_tranche() -> CdsTranche {
 }
 
 fn create_tranche_market() -> MarketContext {
-    let discount = DiscountCurve::builder("USD-OIS")
-        .base_date(AS_OF)
-        .knots([
-            (0.0, 1.0),
-            (1.0, 0.95),
-            (3.0, 0.87),
-            (5.0, 0.78),
-            (7.0, 0.70),
-            (10.0, 0.60),
-        ])
-        .interp(InterpStyle::LogLinear)
-        .day_count(DayCount::Act365F)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
+    let discount = discount_curve(AS_OF);
 
     let market = with_calibrated_hazard(
         discount,
@@ -495,7 +459,7 @@ fn create_tranche_market() -> MarketContext {
 }
 
 fn bench_cds_tranche_cs01(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cds_tranche_cs01");
+    let mut group = c.benchmark_group("cds_tranche_cs01_10_knots");
     group.bench_function("cs01", |b| {
         let market = create_tranche_market();
         let tranche = create_tranche();
@@ -514,7 +478,7 @@ fn bench_cds_tranche_cs01(c: &mut Criterion) {
 }
 
 fn bench_cds_tranche_all_metrics(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cds_tranche_all_metrics");
+    let mut group = c.benchmark_group("cds_tranche_all_metrics_10_knots");
 
     group.bench_function("all_metrics", |b| {
         let market = create_tranche_market();
