@@ -132,7 +132,9 @@ impl Instrument for RegisteredProbe {
 #[test]
 fn native_portfolio_borrows_the_same_instrument_for_signed_lots_and_risk() {
     use finstack_quant_portfolio::valuation::value_portfolio;
-    let probe = RegisteredProbe::shared(crate::test_optimization_fixes::share("B", 100.));
+    let probe = RegisteredProbe::shared(
+        Equity::new("B", "AAPL", Currency::USD, "USD").with_spot_id("AAPL"),
+    );
     let mut builder = Portfolio::builder("PF")
         .base_currency(Currency::USD)
         .as_of(base_date())
@@ -151,7 +153,12 @@ fn native_portfolio_borrows_the_same_instrument_for_signed_lots_and_risk() {
         );
     }
     let book = builder.build().unwrap();
-    let market = market_with_usd();
+    let market = market_with_usd().insert_price(
+        "AAPL",
+        finstack_quant_core::market_data::scalars::MarketScalar::price(
+            Money::new(100.0, Currency::USD).unwrap(),
+        ),
+    );
     let config = FinstackConfig::default();
     let owners = Arc::strong_count(&probe);
     let counts = &probe.counts;
@@ -195,9 +202,16 @@ fn native_portfolio_borrows_the_same_instrument_for_signed_lots_and_risk() {
 
 #[test]
 fn standalone_pricing_borrows_for_pv_and_owns_one_copy_only_for_native_risk() {
-    let probe = RegisteredProbe::shared(crate::test_optimization_fixes::share("B", 100.));
+    let probe = RegisteredProbe::shared(
+        Equity::new("B", "AAPL", Currency::USD, "USD").with_spot_id("AAPL"),
+    );
     let borrowed: &dyn Instrument = probe.as_ref();
-    let market = market_with_usd();
+    let market = market_with_usd().insert_price(
+        "AAPL",
+        finstack_quant_core::market_data::scalars::MarketScalar::price(
+            Money::new(100.0, Currency::USD).unwrap(),
+        ),
+    );
     let options = PricingOptions::default()
         .with_explain(finstack_quant_core::explain::ExplainOpts::enabled());
     let pv = borrowed
@@ -205,7 +219,9 @@ fn standalone_pricing_borrows_for_pv_and_owns_one_copy_only_for_native_risk() {
         .unwrap();
     assert!(pv.explanation.is_some());
     assert_eq!(probe.counts.clones.load(Ordering::SeqCst), 0);
-    let other = RegisteredProbe::shared(crate::test_optimization_fixes::share("B", 100.));
+    let other = RegisteredProbe::shared(
+        Equity::new("B", "AAPL", Currency::USD, "USD").with_spot_id("AAPL"),
+    );
     for owner in [None, Some(Arc::clone(&other) as Arc<dyn Instrument>)] {
         let mut options = options.clone();
         options.instrument_owner = owner;
@@ -248,7 +264,10 @@ fn best_effort_withholds_a_failed_batch_without_repricing_the_base() {
     let book = builder.build().unwrap();
     let mut config = FinstackConfig::default();
     config = config.with_output_scale(Currency::USD, 4).unwrap();
-    let market = market_with_usd();
+    let market = market_with_usd().insert_price(
+        "AAPL-FWD_T",
+        finstack_quant_core::market_data::scalars::MarketScalar::unitless(0.5).unwrap(),
+    );
     let mut options = PortfolioValuationOptions {
         strict_risk: false,
         metrics: RequestedMetrics::Only(vec![

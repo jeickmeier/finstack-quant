@@ -282,7 +282,9 @@ fn replay_phase_profile(config: &ReplayConfig, metrics_attribution: bool) -> Eva
     let profile = EvaluationProfile::from_options(&config.valuation_options);
     if metrics_attribution && !matches!(config.valuation_options.metrics, RequestedMetrics::Only(_))
     {
-        profile.with_metrics(&default_attribution_metrics())
+        let mut merged = profile.with_metrics(&default_attribution_metrics());
+        merged.filter_default_attribution_menu = true;
+        merged
     } else {
         profile
     }

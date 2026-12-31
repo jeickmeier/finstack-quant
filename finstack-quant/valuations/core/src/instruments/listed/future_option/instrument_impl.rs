@@ -235,6 +235,10 @@ macro_rules! impl_future_option_instrument {
                     request,
                 )
             }
+
+            fn theta_period_days(&self) -> Option<f64> {
+                Some(1.0)
+            }
         }
 
         impl finstack_quant_cashflows::CashflowScheduleSource for $ty {

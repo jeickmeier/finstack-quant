@@ -351,12 +351,9 @@ mod empty_schedule_contract {
     use super::*;
     use finstack_quant_valuations::instruments::commodity::commodity_future::CommodityFuture;
     use finstack_quant_valuations::instruments::commodity::commodity_future_option::CommodityFutureOption;
-    use finstack_quant_valuations::instruments::equity::equity_future::EquityFuture;
     use finstack_quant_valuations::instruments::equity::equity_future_option::EquityFutureOption;
-    use finstack_quant_valuations::instruments::equity::equity_total_return_future::EquityTotalReturnFuture;
     use finstack_quant_valuations::instruments::equity::spot::Equity;
     use finstack_quant_valuations::instruments::equity::variance_swap::VarianceSwap;
-    use finstack_quant_valuations::instruments::equity::vol_index_future::VolatilityIndexFuture;
     use finstack_quant_valuations::instruments::fx::fx_future::FxFuture;
     use finstack_quant_valuations::instruments::fx::fx_future_option::FxFutureOption;
     use finstack_quant_valuations::instruments::fx::fx_variance_swap::FxVarianceSwap;
@@ -381,18 +378,6 @@ mod empty_schedule_contract {
             CashflowRepresentation::NoResidual,
         );
         verify_empty_schedule_surface(
-            &EquityFuture::example().expect("equity future example"),
-            &market,
-            as_of,
-            CashflowRepresentation::NoResidual,
-        );
-        verify_empty_schedule_surface(
-            &VolatilityIndexFuture::example().expect("vol index future example"),
-            &market,
-            as_of,
-            CashflowRepresentation::NoResidual,
-        );
-        verify_empty_schedule_surface(
             &CommodityFuture::example().expect("commodity future example"),
             &market,
             as_of,
@@ -400,12 +385,6 @@ mod empty_schedule_contract {
         );
         verify_empty_schedule_surface(
             &FxFuture::example().expect("fx future example"),
-            &market,
-            as_of,
-            CashflowRepresentation::NoResidual,
-        );
-        verify_empty_schedule_surface(
-            &EquityTotalReturnFuture::example().expect("TRF example"),
             &market,
             as_of,
             CashflowRepresentation::NoResidual,

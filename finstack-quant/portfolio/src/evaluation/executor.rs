@@ -309,7 +309,12 @@ fn value_position(input: &EvaluationInput<'_>, position: &Position) -> Result<Po
     let PositionMetricRequest {
         requested,
         inapplicable_metrics,
-    } = requested_metrics(&input.profile.metrics, position, metric_registry);
+    } = requested_metrics(
+        &input.profile.metrics,
+        input.profile.filter_default_attribution_menu,
+        position,
+        metric_registry,
+    );
     let mut pricing_options = input.pricing_options.clone();
     let best_effort =
         input.profile.risk_policy != RiskFailurePolicy::Strict && !requested.is_empty();
@@ -390,6 +395,7 @@ struct PositionMetricRequest {
 /// Split the menu once, preserving request order for both lists.
 fn requested_metrics(
     profile: &EvaluationMetricProfile,
+    filter_default_attribution_menu: bool,
     position: &Position,
     registry: &MetricRegistry,
 ) -> PositionMetricRequest {
@@ -399,7 +405,20 @@ fn requested_metrics(
             inapplicable_metrics: Vec::new(),
         };
     };
-    let requested = position.instrument.applicable_metrics(menu, registry);
+    let mut requested = position.instrument.applicable_metrics(menu, registry);
+    if filter_default_attribution_menu {
+        let no_credit = position.instrument.market_dependencies().is_ok_and(|deps| {
+            deps.curves.credit_curves.is_empty() && deps.credit_index_ids.is_empty()
+        });
+        if no_credit {
+            const CREDIT_CROSS_GAMMA: [MetricId; 3] = [
+                MetricId::CrossGammaRatesCredit,
+                MetricId::CrossGammaSpotCredit,
+                MetricId::CrossGammaCreditVol,
+            ];
+            requested.retain(|metric| !CREDIT_CROSS_GAMMA.contains(metric));
+        }
+    }
     let inapplicable_metrics = menu
         .iter()
         .filter(|metric| !requested.contains(metric))

@@ -885,11 +885,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "147741.2011738433",
+          "amount": "147751.59786593716",
           "currency": "USD"
         },
         "edited": {
-          "amount": "162515.32129122762",
+          "amount": "162526.75765253088",
           "currency": "USD"
         }
       }
@@ -908,7 +908,7 @@
       "marketPatches": [],
       "request": {
         "asOf": "2023-12-28",
-        "model": "static_replication",
+        "model": "cms_spread_lognormal",
         "metrics": [],
         "metricPricingOverrides": null,
         "marketHistory": null
@@ -926,11 +926,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "14331.773027608686",
+          "amount": "14334.326411810700",
           "currency": "USD"
         },
         "edited": {
-          "amount": "15764.950330369546",
+          "amount": "15767.75905299177",
           "currency": "USD"
         }
       }
@@ -967,11 +967,11 @@
       },
       "reference": {
         "baseline": {
-          "amount": "-99609.73751908023",
+          "amount": "-99620.37154930248",
           "currency": "USD"
         },
         "edited": {
-          "amount": "-109570.71127098816",
+          "amount": "-109582.40870423273",
           "currency": "USD"
         }
       }

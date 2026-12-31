@@ -195,6 +195,9 @@ pub(super) fn deposit_and_bullet(quoted: bool) -> CompositeInstrument {
             .with_quoted_clean_price_pct(100.0)
             .with_hw1f_sigma(0.01)
             .with_hw1f_mean_reversion(0.03);
+        bond.instrument_pricing_overrides.model_config.tree_model = Some(
+            finstack_quant_valuations::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
+        );
         bond.call_put = Some(CallPutSchedule {
             calls: vec![CallPut {
                 start: date!(2027 - 01 - 01),

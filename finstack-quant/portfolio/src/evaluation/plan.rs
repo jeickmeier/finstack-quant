@@ -69,6 +69,10 @@ pub(crate) enum RiskFailurePolicy {
 pub(crate) struct EvaluationProfile {
     pub(crate) metrics: EvaluationMetricProfile,
     pub(crate) risk_policy: RiskFailurePolicy,
+    /// When `true`, drop credit cross-gamma metrics on positions whose
+    /// declared dependencies carry no credit curve or credit index, matching
+    /// `finstack_quant_attribution`'s default menu narrowing.
+    pub(crate) filter_default_attribution_menu: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -205,6 +209,14 @@ impl EvaluationProfile {
         Self::new(stable_unique(metrics), RiskFailurePolicy::Strict)
     }
 
+    /// Strict profile for the default metrics-based attribution menu, dropping
+    /// credit cross-gamma on positions without declared credit curves.
+    pub(crate) fn strict_attribution_metrics(metrics: &[MetricId]) -> Self {
+        let mut profile = Self::strict_metrics(metrics);
+        profile.filter_default_attribution_menu = true;
+        profile
+    }
+
     /// Widen this profile's menu, keeping its risk policy unchanged.
     ///
     /// # Arguments
@@ -217,7 +229,10 @@ impl EvaluationProfile {
             EvaluationMetricProfile::Menu(existing) => existing.into_vec(),
         };
         extend_unique(&mut merged, metrics);
-        Self::new(merged, self.risk_policy)
+        Self {
+            filter_default_attribution_menu: self.filter_default_attribution_menu,
+            ..Self::new(merged, self.risk_policy)
+        }
     }
 
     fn new(metrics: Vec<MetricId>, risk_policy: RiskFailurePolicy) -> Self {
@@ -228,6 +243,7 @@ impl EvaluationProfile {
                 EvaluationMetricProfile::Menu(metrics.into_boxed_slice())
             },
             risk_policy,
+            filter_default_attribution_menu: false,
         }
     }
 }

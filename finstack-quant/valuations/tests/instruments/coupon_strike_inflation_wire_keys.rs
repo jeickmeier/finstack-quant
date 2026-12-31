@@ -34,15 +34,16 @@ const PINNED_PV: &[(&str, PvReference)] = &[
     // 20-point Gauss-Hermite truncation order, which sits ~1.35e-7 below).
     (
         "cms_option",
-        PvReference::WireAndUsd("147741.2011738433", 147_741.201_173_843_33),
+        PvReference::WireAndUsd("147751.59786593716", 147_751.597_865_937_16),
     ),
     (
         "cms_spread_option",
-        PvReference::UsdTol(14_331.773_027_743_122, 5e-7),
+        // Rec 11 dated flat-yield par annuity (2BD USD-SOFR-OIS payment lag).
+        PvReference::UsdTol(14_334.326_411_810_7, 5e-7),
     ),
     (
         "cms_swap",
-        PvReference::WireAndUsd("-99609.73751908023", -99_609.737_519_080_17),
+        PvReference::WireAndUsd("-99620.37154930248", -99_620.371_549_302_48),
     ),
     // Twelve monthly USD 5k settlements through the Dec 31 stub, then
     // the Jan 3 to July 1 ACT/360 net deposit cashflows (separate contract).
@@ -164,7 +165,8 @@ fn rescaled_inputs_reprice_to_reference() {
             ],
             // The funding leg accrues its explicit 0.25 fractions, distinct
             // from the 92/92/91/90-day projection-factor spans.
-            PvReference::WireAndUsd("-19229.841495359782", -19_229.841_495_358_967),
+            // Rec 11 dated flat-yield par annuity (2BD USD-SOFR-OIS payment lag).
+            PvReference::WireAndUsd("-19240.475525582093", -19_240.475_525_582_093),
         ),
         (
             // A floating pool asset at SOFR + 450bp with a 5000bp index floor

@@ -323,7 +323,7 @@ pub(super) fn attribute_composite_primitives(
 /// method reprices directly and needs PV alone.
 pub(crate) fn attribution_endpoint_profile(method: &AttributionMethod) -> EvaluationProfile {
     if matches!(method, AttributionMethod::MetricsBased) {
-        EvaluationProfile::strict_metrics(&default_attribution_metrics())
+        EvaluationProfile::strict_attribution_metrics(&default_attribution_metrics())
     } else {
         EvaluationProfile::from_options(&PortfolioValuationOptions {
             strict_risk: false,

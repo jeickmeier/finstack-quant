@@ -148,6 +148,15 @@ pub trait OptionGreeksProvider: Send + Sync {
         request: &OptionGreeksRequest,
     ) -> finstack_quant_core::Result<OptionGreeks>;
 
+    /// Realized calendar-day horizon for a finite-difference roll-forward theta.
+    ///
+    /// Analytic daily theta returns `None`; dated roll-forward producers
+    /// (such as futures options) return `Some(1.0)` so portfolio aggregation
+    /// can verify matching horizons.
+    fn theta_period_days(&self) -> Option<f64> {
+        None
+    }
+
     /// Compute a native Greek using any model state retained by the base pricer.
     ///
     /// # Arguments

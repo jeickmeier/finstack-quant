@@ -2014,6 +2014,7 @@
         "context": {}
       },
       "expiries": [
+        0.001,
         0.01,
         1,
         40
@@ -2027,6 +2028,9 @@
       "quote_type": "black_lognormal",
       "interpolation_mode": "vol",
       "vols_row_major": [
+        0.2,
+        0.2,
+        0.2,
         0.2,
         0.2,
         0.2,

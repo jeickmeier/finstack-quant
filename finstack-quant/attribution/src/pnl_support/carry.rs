@@ -58,6 +58,43 @@ pub(crate) fn opening_rolled_to(
     opening.condition_from(as_of_t0, as_of_t1)
 }
 
+/// Re-anchor a surface's `expiry_clock` from `as_of_t0` to `as_of_t1` so
+/// opening quotes rolled to the horizon satisfy the closing clock check.
+///
+/// Instruments that hold their own opening source date (`Swaption`) or supply
+/// a scalar `implied_volatility` override are left untouched by callers.
+pub(crate) fn reanchor_surface_clock(
+    surface: &std::sync::Arc<finstack_quant_core::market_data::surfaces::VolSurface>,
+    as_of_t0: Date,
+    as_of_t1: Date,
+) -> Result<std::sync::Arc<finstack_quant_core::market_data::surfaces::VolSurface>> {
+    let Some(clock) = surface.expiry_clock() else {
+        return Ok(std::sync::Arc::clone(surface));
+    };
+    if clock.get_reference_date() != as_of_t0 {
+        return Ok(std::sync::Arc::clone(surface));
+    }
+    let next = finstack_quant_core::dates::VolatilityClock::new(
+        as_of_t1,
+        clock.get_day_count(),
+        clock.get_context().clone(),
+    )?;
+    Ok(std::sync::Arc::new(
+        surface.as_ref().clone().with_expiry_clock(next),
+    ))
+}
+
+/// Whether opening vol-surface clocks may be re-anchored to the horizon date.
+///
+/// Swaptions track `theta_vol_source_date = Some(as_of)` and validate the
+/// surface clock against that opening date directly.
+pub(crate) fn should_reanchor_vol_clocks(instrument: &dyn Instrument) -> bool {
+    instrument.key() != finstack_quant_valuations::pricer::InstrumentType::Swaption
+        && instrument
+            .get_instrument_pricing_overrides()
+            .is_none_or(|o| o.market_quotes.implied_volatility.is_none())
+}
+
 /// Keep the opening curves, realize their projected resets through the closing
 /// cutoff, and condition every curve to `as_of_t1` (forwards realized, credit
 /// indices re-bound). Every T₁-dated reprice of T₀ data — carry, the T₀
@@ -74,13 +111,37 @@ pub(crate) fn frozen_market_at_horizon(
         return Ok(opening.clone());
     }
     let observations = instrument.projected_fixing_observations(opening, as_of_t0, as_of_t1)?;
-    finstack_quant_cashflows::fixings::roll_valuation_fixings(
+    let mut rolled = finstack_quant_cashflows::fixings::roll_valuation_fixings(
         opening,
         &observations,
         as_of_t0,
         as_of_t1,
     )?
-    .condition_from(as_of_t0, as_of_t1)
+    .condition_from(as_of_t0, as_of_t1)?;
+    // Conditioning curves leaves volatility clocks unchanged. Re-anchor an
+    // opening-origin surface clock onto `as_of_t1` when pricing reads a
+    // surface directly, matching `valuations::metrics::sensitivities::theta::rolled_value`.
+    if should_reanchor_vol_clocks(instrument) {
+        let ids = instrument.market_dependencies()?.unique_vol_surface_ids();
+        let updates: Vec<_> = rolled
+            .surfaces_iter()
+            .filter_map(|(id, surface)| {
+                if !ids.contains(id) {
+                    return None;
+                }
+                let clock = surface.expiry_clock()?;
+                if clock.get_reference_date() != as_of_t0 {
+                    return None;
+                }
+                Some(std::sync::Arc::clone(surface))
+            })
+            .collect();
+        for surface in updates {
+            let reanchored = reanchor_surface_clock(&surface, as_of_t0, as_of_t1)?;
+            rolled.insert_surface_mut(reanchored.as_ref().clone());
+        }
+    }
+    Ok(rolled)
 }
 
 /// Gather the repricing-based pieces of the carry decomposition over `[as_of_t0, as_of_t1]`,

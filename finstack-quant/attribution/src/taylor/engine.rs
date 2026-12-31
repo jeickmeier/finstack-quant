@@ -540,7 +540,12 @@ pub(super) fn compute_taylor_result(
             continue;
         }
         if let Some(surface) = surface {
-            restore.surfaces.insert(id.clone(), Arc::clone(surface));
+            let surface = if should_reanchor_vol_clocks(request.instrument.as_ref()) {
+                reanchor_surface_clock(surface, request.as_of_t0, request.as_of_t1)?
+            } else {
+                Arc::clone(surface)
+            };
+            restore.surfaces.insert(id.clone(), surface);
         }
         if let Some(cube) = cube {
             restore.vol_cubes.insert(id.clone(), Arc::clone(cube));

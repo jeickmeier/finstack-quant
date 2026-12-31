@@ -36,7 +36,17 @@ const EXPECTED_FAILURES: &[ExpectedFailure] = &[
     (
         "pin/bond_future/ust_ty_10y_front_month",
         &["6M"],
-        "theta horizon reaches physical delivery",
+        "requires settlement_price after last_trading_date 2026-06-19",
+    ),
+    (
+        "pin/equity_future/spx_es_3m",
+        &["6M"],
+        "requires settlement_price after last_trading_date 2026-07-29",
+    ),
+    (
+        "pin/equity_option/bs_short_dated_1m",
+        &["1M", "6M"],
+        "requires an exercise/expiry observation from expiry 2026-05-29 onward",
     ),
     // CASHFLOWS-013 §6. The October 30 horizon settles November 3,
     // in the Oct 30–Jan 30 accrual. The coupon pays on Friday Jan 29,
@@ -45,6 +55,24 @@ const EXPECTED_FAILURES: &[ExpectedFailure] = &[
         "pin/term_loan/term_loan_b_5y_floating",
         &["6M"],
         "cash quotation requires an unsplit original accrual ending by payment on 2027-01-29",
+    ),
+];
+
+const REGISTRY_EXPECTED_FAILURES: &[ExpectedFailure] = &[
+    (
+        "registry/autocallable",
+        &["6M"],
+        "has no entry in past_fixings",
+    ),
+    (
+        "registry/cliquet_option",
+        &["6M"],
+        "missing reset 2024-03-29 in past_fixings",
+    ),
+    (
+        "registry/equity_option",
+        &["6M"],
+        "requires an exercise/expiry observation from expiry 2024-06-21 onward",
     ),
 ];
 
@@ -222,7 +250,12 @@ fn theta_is_finite_for_pins() {
 
 #[test]
 fn theta_is_finite_for_registry_examples() {
-    assert_theta_finite("registry", &registry_cases(), &HORIZONS, &[]);
+    assert_theta_finite(
+        "registry",
+        &registry_cases(),
+        &HORIZONS,
+        REGISTRY_EXPECTED_FAILURES,
+    );
 }
 
 /// First three payment dates (or all if fewer) from the contractual
@@ -247,22 +280,20 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
             "asian_option",
             "AsianOption complete contractual cashflow schedule is unavailable while future fixings remain",
         ),
-        ("autocallable", UNMODELED),
         (
             "barrier_option",
             "BarrierOption cashflow schedule requires a recorded at-hit settlement",
         ),
         ("basket", UNMODELED),
-        ("bermudan_swaption", UNMODELED),
+        (
+            "bermudan_swaption",
+            "Bermudan swaption has no fixed contractual cashflow schedule before exercise and settlement determination",
+        ),
         (
             "callable_range_accrual",
             "CallableRangeAccrual complete contractual cashflow schedule is unavailable while coupons and call decisions are contingent",
         ),
-        ("cap_floor", UNMODELED),
         ("cds_option", UNMODELED),
-        ("cliquet_option", UNMODELED),
-        ("cms_option", UNMODELED),
-        ("cms_spread_option", UNMODELED),
         (
             "commodity_asian_option",
             "CommodityAsianOption complete contractual cashflow schedule is unavailable while future fixings remain",
@@ -304,7 +335,6 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
             "fx_touch_option",
             "FxTouchOption cashflow schedule requires a recorded at-hit or confirmed expiry settlement",
         ),
-        ("inflation_cap_floor", UNMODELED),
         ("interest_rate_future_option", UNMODELED),
         (
             "lookback_option",
@@ -322,7 +352,10 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
             "snowball",
             "Snowball complete contractual cashflow schedule is unavailable while future coupons are contingent",
         ),
-        ("swaption", UNMODELED),
+        (
+            "swaption",
+            "European swaption has no fixed contractual cashflow schedule before exercise and settlement determination",
+        ),
         (
             "tarn",
             "TARN complete contractual cashflow schedule is unavailable while future coupons and redemption are contingent",

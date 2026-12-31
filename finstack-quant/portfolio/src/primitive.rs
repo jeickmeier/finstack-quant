@@ -962,7 +962,7 @@ mod tests {
             "unexpected error: {hz_err}"
         );
 
-        // 4. Composite([Deposit, Bond(quoted)]) + Dv01 preserves "incompatible aggregation bases".
+        // 4. Composite([Deposit, Bond(callable+quoted)]) + Dv01 preserves "incompatible aggregation bases".
         let mut deposit = Deposit::example()?;
         deposit.id = "DEP-LEG".into();
         deposit.start_date = as_of;
@@ -970,9 +970,30 @@ mod tests {
         deposit.discount_curve_id = "USD-OIS".into();
         let mut quoted_bond = bond;
         quoted_bond.id = "QUOTED-BOND".into();
+        quoted_bond.call_put = Some(
+            finstack_quant_valuations::instruments::fixed_income::bond::CallPutSchedule {
+                calls: vec![
+                    finstack_quant_valuations::instruments::fixed_income::bond::CallPut {
+                        start: date!(2027 - 01 - 02),
+                        end: date!(2027 - 01 - 02),
+                        price_pct_of_par: 100.0,
+                        make_whole: None,
+                    },
+                ],
+                puts: vec![],
+            },
+        );
         quoted_bond.instrument_pricing_overrides = quoted_bond
             .instrument_pricing_overrides
-            .with_quoted_clean_price_pct(99.5);
+            .with_quoted_clean_price_pct(99.5)
+            .with_hw1f_sigma(0.01)
+            .with_hw1f_mean_reversion(0.03);
+        quoted_bond
+            .instrument_pricing_overrides
+            .model_config
+            .tree_model = Some(
+            finstack_quant_valuations::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
+        );
         let mixed_basis_comp = CompositeSpec::new(
             "COMP-MIXED-BASIS",
             Currency::USD,

@@ -14,7 +14,7 @@ use crate::instruments::{
     OptionGreeksRequest,
 };
 use crate::metrics::sensitivities::theta::{GenericThetaAny, theta_period};
-use crate::metrics::{MetricCalculator, MetricContext};
+use crate::metrics::{MetricCalculator, MetricContext, MetricId};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Tenor;
 
@@ -94,13 +94,24 @@ where
         }
 
         let bumps = super::bump_config::resolve_greek_bumps(context)?;
-        let value = if let Some(cache) = context.ext::<NativeGreeks>()
+        let (value, theta_period_days) = if let Some(cache) = context.ext::<NativeGreeks>()
             && cache.bumps == bumps
             && let Some(value) = cache.get(self.kind)
         {
-            value
+            let days = matches!(self.kind, OptionGreekKind::Theta)
+                .then(|| {
+                    context
+                        .instrument_as::<I>()
+                        .ok()
+                        .and_then(|inst| inst.theta_period_days())
+                })
+                .flatten();
+            (value, days)
         } else {
             let inst = context.instrument_as::<I>()?;
+            let theta_period_days = matches!(self.kind, OptionGreekKind::Theta)
+                .then(|| inst.theta_period_days())
+                .flatten();
             let values = inst.option_greeks_with_context(
                 context,
                 &OptionGreeksRequest {
@@ -119,8 +130,13 @@ where
             if cache.has_siblings(self.kind) {
                 context.set_ext(cache);
             }
-            value
+            (value, theta_period_days)
         };
+        if self.kind == OptionGreekKind::Theta
+            && let Some(days) = theta_period_days
+        {
+            context.computed.insert(MetricId::ThetaPeriodDays, days);
+        }
         Ok(value)
     }
 }

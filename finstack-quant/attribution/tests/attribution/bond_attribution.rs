@@ -247,11 +247,11 @@ fn test_parallel_bond_attribution_isolates_funding_when_repo_curve_present() {
 
     let detail = attribution.carry_detail.expect("carry detail");
     // Independent US settlement ladder of USD 25k coupons discounted at
-    // 5% ACT/365F, repo at 3%. Flat Street yield from T+1 is 5.0657096626%
-    // semiannual (5.002619234% continuous). Held for one 30/360 day it returns
-    // 138.572643681 on the 997,131.369427869 opening value. Pull-to-par is
-    // that return less the coupon earned. Separate gross carry and overlay,
-    // rounded to a microdollar.
+    // 5% ACT/365F, repo at 3%. Settlement carry uses repo_curve_id (3%),
+    // giving flat Street yield from T+1 of 5.0669632475% semiannual. Held for
+    // one 30/360 day it returns 138.6065124655 on the 997,131.369427869 opening
+    // value. Pull-to-par is that return less the coupon earned. Separate gross
+    // carry and overlay, rounded to a microdollar.
     assert!(
         (detail.total.amount() - 136.602694413).abs() < 1e-6,
         "{detail:?}"
@@ -265,10 +265,13 @@ fn test_parallel_bond_attribution_isolates_funding_when_repo_curve_present() {
         "{detail:?}"
     );
     assert!(
-        (detail.pull_to_par.unwrap().amount() + 0.316245208).abs() < 1e-6,
+        (detail.pull_to_par.unwrap().amount() + 0.282376423).abs() < 1e-6,
         "{detail:?}"
     );
-    assert!((detail.roll_down.as_ref().unwrap().total.amount() + 1.969949268).abs() < 1e-6);
+    assert!(
+        (detail.roll_down.as_ref().unwrap().total.amount() + 2.003818053).abs() < 1e-6,
+        "{detail:?}"
+    );
 }
 
 #[test]
@@ -286,7 +289,8 @@ fn test_metrics_based_bond_attribution_populates_carry_decomposition() {
         "USD-OIS",
     )
     .unwrap();
-    // Attach a funding (repo) curve so funding_cost is NON-zero: with
+    // Attach a funding (repo) curve and explicit carry_funding_amount
+    // (VALUATIONS-FRAMEWORK-13 §8) so funding_cost is NON-zero: with
     // funding_cost = 0 both a `− funding` and a `+ funding` partition
     // identity pass, hiding a sign error in the test.
     bond.repo_curve_id = Some(finstack_quant_core::types::CurveId::new("USD-REPO"));
@@ -299,6 +303,9 @@ fn test_metrics_based_bond_attribution_populates_carry_decomposition() {
     let market_t1 = MarketContext::new()
         .insert(flat_curve("USD-OIS", as_of_t1, 0.05))
         .expect("insert market curve");
+
+    bond.metric_pricing_overrides.carry_funding_amount =
+        Some(bond.value(&market_t0, as_of_t0).expect("t0 PV"));
 
     let metrics = [
         MetricId::Theta,
@@ -346,8 +353,9 @@ fn test_metrics_based_bond_attribution_populates_carry_decomposition() {
     // Metrics decompose payment cash only. No coupon pays overnight,
     // so the full Street return on opening PV appears as pull to par.
     // Independent US settlement ladder of USD 25k coupons discounted at
-    // 5% ACT/365F, repo at 3%. Flat Street yield from T+1 is 5.002619234%
-    // continuous. Separate gross carry and overlay, rounded to a microdollar.
+    // 5% ACT/365F, repo at 3%. Settlement carry uses repo_curve_id (3%),
+    // giving flat Street yield from T+1 of 5.0669632475% semiannual.
+    // Separate gross carry and overlay, rounded to a microdollar.
     assert!(
         (detail.total.amount() - 136.602694413).abs() < 1e-6,
         "{detail:?}"
@@ -361,10 +369,13 @@ fn test_metrics_based_bond_attribution_populates_carry_decomposition() {
         "{detail:?}"
     );
     assert!(
-        (detail.pull_to_par.unwrap().amount() - 138.572643681).abs() < 1e-6,
+        (detail.pull_to_par.unwrap().amount() - 138.606512466).abs() < 1e-6,
         "{detail:?}"
     );
-    assert!((detail.roll_down.as_ref().unwrap().total.amount() + 1.969949268).abs() < 1e-6);
+    assert!(
+        (detail.roll_down.as_ref().unwrap().total.amount() + 2.003818053).abs() < 1e-6,
+        "{detail:?}"
+    );
     assert!((val_t0.get_measures()[MetricId::CarryTotal.as_str()] - 54.643323299).abs() < 1e-6);
 }
 

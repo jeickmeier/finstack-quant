@@ -861,7 +861,28 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
             }
             return Ok(Some(Box::new(held)));
         }
-        // Do not synthesize an exercise decision or same-day settlement from held spot.
+        // Never leak a future realized exercise spot into held-market carry/theta.
+        // Do not synthesize an exercise decision when none is recorded on the contract.
+        if hold.observations
+            && let Some(existing) = self.exercise
+            && existing.date > as_of
+        {
+            let spot =
+                finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+                    market.get_price(&self.spot_id)?,
+                    self.currency,
+                )?;
+            let in_the_money = match self.option_type {
+                OptionType::Call => spot > self.strike,
+                OptionType::Put => spot < self.strike,
+            };
+            let settlement_date = existing.settlement_date.max(self.expiry);
+            held.exercise = Some(
+                EquityOptionExercise::new(self.expiry, spot, settlement_date, in_the_money)
+                    .with_discharged(existing.discharged),
+            );
+            return Ok(Some(Box::new(held)));
+        }
         Ok(None)
     }
 
