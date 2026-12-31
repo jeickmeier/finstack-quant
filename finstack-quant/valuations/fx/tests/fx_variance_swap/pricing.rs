@@ -345,9 +345,20 @@ fn fx_observation_and_claim_evidence_are_mandatory() {
 fn fx_rejects_missing_first_or_interior_official_fixings_and_foreign_revision() {
     let (mut swap, market) = eurusd_case(1.12);
     let today = swap.maturity;
-    for data in [
-        vec![(date(2025, 1, 7), 1.11), (today, 1.12)],
-        vec![(date(2025, 1, 6), 1.10), (today, 1.12)],
+    let rejection = |market: &MarketContext| match swap.value(market, today) {
+        Err(finstack_quant_core::Error::Validation(message)) => message,
+        other => panic!("expected a validation error, got {other:?}"),
+    };
+    let mut without_series = market.clone();
+    without_series.retain_series_mut(|_, _| false);
+    let message = rejection(&without_series);
+    assert!(
+        message.contains("required variance series 'EURUSD' missing for 2025-01-06"),
+        "{message}"
+    );
+    for (data, missing) in [
+        (vec![(date(2025, 1, 7), 1.11), (today, 1.12)], "2025-01-06"),
+        (vec![(date(2025, 1, 6), 1.10), (today, 1.12)], "2025-01-07"),
     ] {
         let series = ScalarTimeSeries::new(
             "EURUSD",
@@ -362,7 +373,13 @@ fn fx_rejects_missing_first_or_interior_official_fixings_and_foreign_revision() 
         let gap = market.clone().insert_series(series);
         assert!(swap.realized_fraction_by_observations(&gap, today).is_err());
         assert!(swap.partial_realized_variance(&gap, today).is_err());
-        assert!(swap.value(&gap, today).is_err());
+        let message = rejection(&gap);
+        assert!(
+            message.contains(&format!(
+                "missing exact variance fixing 'EURUSD' on {missing}"
+            )),
+            "{message}"
+        );
     }
     swap.publication.version = "provisional".into();
     assert!(swap.value(&market, today).is_err());

@@ -1,7 +1,7 @@
 {
  "meta": {
   "suite_id": "tranche_risk",
-  "description": "Value and correlation delta of a mezzanine index tranche",
+  "description": "Value, correlation delta and rate risk of index tranches",
   "reference_source": {
    "name": "Conditional binomial pool over a Gaussian factor",
    "version": "NumPy 2.5.5"
@@ -16,7 +16,8 @@
   "extra": {
    "tolerance": {
     "pv": 0.01,
-    "correlation_delta": 0.01
+    "correlation_delta": 0.01,
+    "dv01": 5e-06
    }
   }
  },
@@ -31,7 +32,9 @@
    "detach_pct": 7.0,
    "coupon_bp": 500.0,
    "notional": 10000000.0,
+   "side": "receive",
    "correlation": 0.25,
+   "discount_interpolation": "log_linear",
    "discount_knots": [
     [
      0.0,
@@ -81,7 +84,165 @@
     ]
    ],
    "pv": -830446.3192919288,
-   "correlation_delta": 19859.435711813974
+   "correlation_delta": 19859.435711813974,
+   "dv01": 384.4074943049345,
+   "key_rate_dv01": {
+    "3m": -2.592801371065434,
+    "6m": -5.883345027163159,
+    "1y": -2.9809267513337545,
+    "2y": 27.356895579840057,
+    "3y": 197.34317784482846,
+    "5y": 171.16448858048534,
+    "7y": 0.0,
+    "10y": 0.0,
+    "15y": 0.0,
+    "20y": 0.0,
+    "30y": 0.0
+   }
+  },
+  {
+   "id": "cdx_ig_0_3",
+   "as_of": "2025-01-01",
+   "maturity": "2029-12-31",
+   "names": 125,
+   "recovery": 0.4,
+   "attach_pct": 0.0,
+   "detach_pct": 3.0,
+   "coupon_bp": 500.0,
+   "notional": 10000000.0,
+   "side": "receive",
+   "correlation": 0.25,
+   "discount_interpolation": "log_linear",
+   "discount_knots": [
+    [
+     0.0,
+     1.0
+    ],
+    [
+     1.0,
+     0.95
+    ],
+    [
+     3.0,
+     0.87
+    ],
+    [
+     5.0,
+     0.78
+    ],
+    [
+     7.0,
+     0.7
+    ],
+    [
+     10.0,
+     0.6
+    ]
+   ],
+   "hazard_knots": [
+    [
+     1.0,
+     0.01
+    ],
+    [
+     3.0,
+     0.0125
+    ],
+    [
+     5.0,
+     0.015
+    ],
+    [
+     7.0,
+     0.018333333333333333
+    ],
+    [
+     10.0,
+     0.021666666666666667
+    ]
+   ],
+   "pv": -4270498.522064962,
+   "correlation_delta": 88682.38615345675,
+   "dv01": 855.9691504156217,
+   "key_rate_dv01": {
+    "3m": 10.655811903066933,
+    "6m": 24.90454292250797,
+    "1y": 97.57500234711915,
+    "2y": 177.0270058340393,
+    "3y": 332.00990492943674,
+    "5y": 213.79687486356124,
+    "7y": 0.0,
+    "10y": 0.0,
+    "15y": 0.0,
+    "20y": 0.0,
+    "30y": 0.0
+   }
+  },
+  {
+   "id": "cdx_ig_0_3_bought",
+   "as_of": "2025-01-01",
+   "maturity": "2030-01-01",
+   "names": 125,
+   "recovery": 0.4,
+   "attach_pct": 0.0,
+   "detach_pct": 3.0,
+   "coupon_bp": 500.0,
+   "notional": 10000000.0,
+   "side": "pay",
+   "correlation": 0.4,
+   "discount_interpolation": "linear",
+   "discount_knots": [
+    [
+     0.0,
+     1.0
+    ],
+    [
+     1.0,
+     0.96
+    ],
+    [
+     5.0,
+     0.78
+    ],
+    [
+     10.0,
+     0.6
+    ],
+    [
+     30.0,
+     0.22
+    ]
+   ],
+   "hazard_knots": [
+    [
+     1.0,
+     0.01
+    ],
+    [
+     5.0,
+     0.02
+    ],
+    [
+     10.0,
+     0.025
+    ]
+   ],
+   "pv": 4041230.2023217487,
+   "correlation_delta": -84090.20332938223,
+   "dv01": -798.6367071049754,
+   "key_rate_dv01": {
+    "3m": -8.553556081140414,
+    "6m": -18.01502086990513,
+    "1y": -108.75694227428176,
+    "2y": -198.21204695408233,
+    "3y": -292.42318524909206,
+    "5y": -172.6794421118684,
+    "7y": 0.003493013558909297,
+    "10y": 0.0,
+    "15y": 0.0,
+    "20y": 0.0,
+    "30y": 0.0
+   }
   }
  ]
 }

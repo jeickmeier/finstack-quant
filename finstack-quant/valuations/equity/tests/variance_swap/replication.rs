@@ -210,6 +210,16 @@ fn spot_started_flat_surface_replicates_sigma_squared_with_dividends() {
     );
 }
 
+#[test]
+fn replication_rejects_a_strike_grid_below_the_forward() {
+    let (swap, market) = coarse_grid_daily_swap_and_market(8_000.0, [[0.20; 5]; 4]);
+    let error = swap
+        .value(&market, date!(2025 - 01 - 15))
+        .expect_err("no strikes above the forward")
+        .to_string();
+    assert!(error.contains("Carr-Madan"), "{error}");
+}
+
 /// Daily spot-started swap on a five-strike SPX-style grid (400-point
 /// panels) with a flat 5% curve and 1.5% dividend, weekends_only.
 fn coarse_grid_daily_swap_and_market(

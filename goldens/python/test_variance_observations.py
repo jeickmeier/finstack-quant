@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.valuations.instruments import instrument_cashflows, price_instrument
 
@@ -16,6 +17,7 @@ from .fixtures import load
 REFERENCE = load("valuations/variance_observations.json")
 EXPECTED = REFERENCE["expected"]
 LIVE = REFERENCE["live"]
+STRIPS = load("valuations/variance_strips.json")
 CONTRACTS = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/instruments/json_examples"
 
 
@@ -76,3 +78,16 @@ def test_opening_phase_controls_the_live_return(contract: dict[str, Any], phase:
     market = MarketContext.from_json(json.dumps({**REFERENCE["market"], **LIVE["market"]}))
     result = price_instrument(contract, market, "2025-01-07", "discounting", ["variance_expected"])
     assert result.metrics["variance_expected"] == pytest.approx(LIVE["opening_variance"][phase], abs=1e-12)
+
+
+@pytest.mark.parametrize("case", STRIPS["cases"], ids=lambda case: case["id"])
+def test_projected_days_match_quantlib_option_strips(case: dict[str, Any]) -> None:
+    strikes = case["strikes"]
+    if isinstance(strikes, dict):
+        strikes = [i * strikes["unit"] for i in range(strikes["first"], strikes["last"] + 1)]
+    (surface,) = case["market"]["surfaces"]
+    quotes = {"secondary_values": strikes, "vols_row_major": [case["volatility"]] * (2 * len(strikes))}
+    market = MarketContext.from_json(json.dumps({**case["market"], "surfaces": [{**surface, **quotes}]}))
+    result = price_instrument(case["instrument"], market, case["as_of"], "discounting", [])
+    assert result.value.currency == Currency("USD")
+    assert result.value.amount == pytest.approx(case["pv"], rel=0, abs=STRIPS["meta"]["extra"]["tolerance"]["pv"])

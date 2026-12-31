@@ -24,6 +24,12 @@ files = [
     "goldens/data/core/daycount_formula.json",
 ]
 
+[cited_formula.brinson_link]
+script = "goldens/generators/academic/brinson_link_reference.py"
+files = [
+    "goldens/data/portfolio/brinson_link.json",
+]
+
 [cited_formula.deposit_book]
 script = "goldens/generators/academic/deposit_book_reference.py"
 files = [
@@ -112,6 +118,12 @@ files = [
 script = "goldens/generators/academic/sifma_settlement_reference.py"
 files = [
     "goldens/data/core/sifma_settlement_search.json",
+]
+
+[cited_formula.zero_spread_risk]
+script = "goldens/generators/academic/zero_spread_risk_reference.py"
+files = [
+    "goldens/data/portfolio/zero_spread_risk.json",
 ]
 
 [cited_formula.variance_observations]
@@ -645,6 +657,24 @@ script = "goldens/generators/academic/tranche_loss_reference.py"
 files = [
     "goldens/data/valuations/pool_loss_distribution.json",
     "goldens/data/valuations/production_tranche_loss_reference.json",
+]
+
+[external_generator.rate_risk]
+script = "goldens/data/valuations/generate_rate_risk.py"
+files = [
+    "goldens/data/valuations/rate_risk.json",
+]
+
+[external_generator.future_option_american]
+script = "goldens/data/valuations/generate_future_option_american.py"
+files = [
+    "goldens/data/valuations/future_option_american.json",
+]
+
+[external_generator.variance_strips]
+script = "goldens/data/valuations/generate_variance_strips.py"
+files = [
+    "goldens/data/valuations/variance_strips.json",
 ]
 
 [external_generator.vendor_swaption]

@@ -1,7 +1,8 @@
-//! Value and correlation delta of a mezzanine tranche against a NumPy pool model.
+//! Value, correlation delta and rate risk of index tranches against a NumPy pool model.
 //!
 //! `generate_tranche_risk.py`, beside the data, writes `tranche_risk.json`.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use finstack_quant_cashflows::builder::{ScheduleParams, ScheduleParamsInput};
@@ -17,11 +18,12 @@ use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_goldens::data_path;
 use finstack_quant_goldens::suite::{GoldenSuite, load_suite_from_path};
-use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
     CdsTranche, CdsTrancheParams, CdsTranchePricer,
 };
+use finstack_quant_valuations::instruments::{Instrument, PayReceive};
+use finstack_quant_valuations::metrics::MetricId;
 use serde::Deserialize;
 
 const INDEX: &str = "CDX.NA.IG.42";
@@ -38,11 +40,15 @@ struct Case {
     detach_pct: f64,
     coupon_bp: f64,
     notional: f64,
+    side: PayReceive,
     correlation: f64,
+    discount_interpolation: InterpStyle,
     discount_knots: Vec<(f64, f64)>,
     hazard_knots: Vec<(f64, f64)>,
     pv: f64,
     correlation_delta: f64,
+    dv01: f64,
+    key_rate_dv01: BTreeMap<String, f64>,
 }
 
 impl Case {
@@ -50,7 +56,7 @@ impl Case {
         let discount = DiscountCurve::builder("USD-OIS")
             .base_date(self.as_of)
             .day_count(DayCount::Act365F)
-            .interp(InterpStyle::LogLinear)
+            .interp(self.discount_interpolation)
             .extrapolation(ExtrapolationPolicy::Extend)
             .knots(self.discount_knots.iter().copied())
             .build()
@@ -109,18 +115,18 @@ impl Case {
             CdsDateRegime::Standard,
             "USD-OIS",
             INDEX,
-            PayReceive::Receive,
+            self.side,
         )
         .expect("tranche")
     }
 }
 
 #[test]
-fn mezzanine_tranche_value_and_correlation_delta_match_a_pool_model() {
+fn tranche_value_correlation_delta_and_rate_risk_match_a_pool_model() {
     let suite: GoldenSuite<Case> =
         load_suite_from_path(data_path("valuations/tranche_risk.json")).expect("golden suite");
     assert_eq!(suite.meta.suite_id, "tranche_risk");
-    assert_eq!(suite.cases.len(), 1);
+    assert_eq!(suite.cases.len(), 3);
     let tolerance = |key: &str| {
         suite.meta.extra["tolerance"][key]
             .as_f64()
@@ -128,25 +134,46 @@ fn mezzanine_tranche_value_and_correlation_delta_match_a_pool_model() {
     };
     for case in &suite.cases {
         let (market, tranche) = (case.market(), case.tranche());
-        let pricer = CdsTranchePricer::new();
-        let pv = pricer
-            .price_tranche(&tranche, &market, case.as_of)
-            .expect("tranche value")
-            .amount();
-        let delta = pricer
+        let check = |label: &str, actual: f64, expected: f64, tolerance: f64| {
+            assert!(
+                (actual - expected).abs() <= tolerance,
+                "{} {label}: {actual}, expected {expected}",
+                case.id
+            );
+        };
+        let priced = tranche
+            .price_with_metrics(
+                &market,
+                case.as_of,
+                &[MetricId::Dv01, MetricId::BucketedDv01],
+                Default::default(),
+            )
+            .expect("tranche value and rate risk");
+        check("value", priced.value.amount(), case.pv, tolerance("pv"));
+        let measures = priced.get_measures();
+        check(
+            "DV01",
+            measures[&MetricId::Dv01],
+            case.dv01,
+            tolerance("dv01"),
+        );
+        let key_rates: Vec<_> = measures
+            .keys()
+            .filter(|id| id.as_str().starts_with("bucketed_dv01::"))
+            .collect();
+        assert_eq!(key_rates.len(), case.key_rate_dv01.len());
+        for (tenor, expected) in &case.key_rate_dv01 {
+            let id = MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS", tenor]);
+            check(id.as_str(), measures[&id], *expected, tolerance("dv01"));
+        }
+        let delta = CdsTranchePricer::new()
             .calculate_correlation_delta(&tranche, &market, case.as_of)
             .expect("correlation delta");
-        assert!(
-            (pv - case.pv).abs() <= tolerance("pv"),
-            "{}: value {pv}, expected {}",
-            case.id,
-            case.pv
-        );
-        assert!(
-            (delta - case.correlation_delta).abs() <= tolerance("correlation_delta"),
-            "{}: correlation delta {delta}, expected {}",
-            case.id,
-            case.correlation_delta
+        check(
+            "correlation delta",
+            delta,
+            case.correlation_delta,
+            tolerance("correlation_delta"),
         );
     }
 }

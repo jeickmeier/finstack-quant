@@ -142,6 +142,16 @@ fn curvature_scales_expiries_before_factor_netting_and_ir_uses_hvr() {
         curvature(&calc, &inputs).expect("IR curvature"),
         14441.845668457468,
     );
+    // The same expiries on a second curve. Paragraph 11 squares the 0.993 sub-curve correlation.
+    let mut two_curves = inputs.clone();
+    two_curves.extend(inputs.iter().cloned().map(|mut input| {
+        input.factor = "SOFR".into();
+        input
+    }));
+    close(
+        curvature(&calc, &two_curves).expect("two IR curves"),
+        28797.985741009477,
+    );
     inputs[0].expiry_tenor = "7Y".into();
     assert!(curvature(&calc, &inputs).is_err());
 }

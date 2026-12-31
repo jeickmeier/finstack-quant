@@ -62,6 +62,55 @@ fn test_ytm_par_bond() {
     );
 }
 
+/// A monthly 30/360 bond quoted at par yields its coupon under monthly compounding.
+#[test]
+fn test_ytm_monthly_par_bond_equals_coupon() {
+    use finstack_quant_core::dates::{DayCount, Tenor};
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::Compounding;
+    use finstack_quant_valuations_fixed_income::bond::CashflowSpec;
+
+    let as_of = date!(2025 - 01 - 01);
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (30.0, 0.35)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .unwrap();
+    let market = finstack_quant_core::market_data::context::MarketContext::new()
+        .insert(curve)
+        .unwrap();
+    for maturity in [
+        date!(2026 - 01 - 01),
+        date!(2030 - 01 - 01),
+        date!(2055 - 01 - 01),
+    ] {
+        let mut bond = Bond::fixed(
+            "MONTHLY",
+            Money::new(1_000_000.0, Currency::USD).unwrap(),
+            finstack_quant_core::types::Rate::from_decimal(0.05).unwrap(),
+            as_of,
+            maturity,
+            finstack_quant_core::dates::StubKind::ShortFront,
+            "USD-OIS",
+        )
+        .unwrap();
+        bond.cashflow_spec =
+            CashflowSpec::fixed(0.05, Tenor::monthly(), DayCount::Thirty360).unwrap();
+        bond.quote_compounding = Compounding::MONTHLY;
+        bond.settlement_convention = None;
+        bond.instrument_pricing_overrides =
+            InstrumentPricingOverrides::default().with_quoted_clean_price_pct(100.0);
+        let result = bond
+            .price_with_metrics(&market, as_of, &[MetricId::Ytm], Default::default())
+            .unwrap();
+        let ytm = result.get_measures()["ytm"];
+        assert!((ytm - 0.05).abs() < 1e-8, "{maturity}: {ytm}");
+    }
+}
+
 /// YTM should be well-defined and finite for a simple FRN, even though the
 /// market-standard quote for FRNs is discount margin rather than YTM.
 #[test]

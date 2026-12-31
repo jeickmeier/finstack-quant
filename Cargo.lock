@@ -1194,6 +1194,7 @@ dependencies = [
  "finstack-quant-factor",
  "finstack-quant-features",
  "finstack-quant-models",
+ "finstack-quant-portfolio",
  "finstack-quant-test-utils",
  "finstack-quant-valuations",
  "finstack-quant-valuations-core",
