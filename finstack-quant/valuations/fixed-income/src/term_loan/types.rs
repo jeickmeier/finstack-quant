@@ -435,7 +435,18 @@ impl TermLoan {
             }
             AmortizationSpec::CustomPrincipal { items } | AmortizationSpec::Sculpted { items } => {
                 let custom = matches!(self.amortization, AmortizationSpec::CustomPrincipal { .. });
-                let mut remaining = self.notional_limit;
+                let mut remaining = if self.ddtl.is_some() {
+                    Money::from((0_i64, self.currency))
+                } else {
+                    self.notional_limit
+                };
+                let mut draw_cursor = 0usize;
+                let mut sorted_draws: Vec<(Date, Money)> = self
+                    .ddtl
+                    .as_ref()
+                    .map(|ddtl| ddtl.draws.iter().map(|d| (d.date, d.amount)).collect())
+                    .unwrap_or_default();
+                sorted_draws.sort_by_key(|(d, _)| *d);
                 for (date, amount) in items {
                     if *date <= self.issue_date || *date > self.maturity {
                         return Err(finstack_quant_core::Error::Validation(format!(
@@ -444,6 +455,10 @@ impl TermLoan {
                     }
                     if custom {
                         self.validate_money(*amount, "custom amortization", true)?;
+                    }
+                    while draw_cursor < sorted_draws.len() && sorted_draws[draw_cursor].0 <= *date {
+                        remaining = remaining.checked_sum_exact([sorted_draws[draw_cursor].1])?;
+                        draw_cursor += 1;
                     }
                     // A signed sculpted installment can capitalize unpaid interest.
                     // Later repayments may use that principal, never future PIK.

@@ -27,6 +27,130 @@ pub struct CarryResult {
     pub principal_paydown: f64,
 }
 
+/// Simple surviving-face dollar-roll financing rate (Rec 15 §5):
+/// `r = (B* + W - F) / (F * tau)`, with `tau = roll_days / 360`.
+///
+/// # Arguments
+///
+/// * `front_dirty` - Dirty front proceeds `F` per 100 opening face.
+/// * `surviving_face_pct` - Reference surviving current face at back settlement (e.g. `95.0`).
+/// * `back_dirty_points` - Qualified back dirty price per 100 surviving face.
+/// * `transported_cash_w` - Back-date transported value `W` of foregone P&I.
+/// * `roll_days` - Actual civil days between front and back settlements (`> 0`).
+///
+/// # Errors
+///
+/// Rejects non-positive/non-finite `F`, surviving face, `roll_days`, or gross `1 + r*tau`.
+pub fn financing_rate_from_surviving_face(
+    front_dirty: f64,
+    surviving_face_pct: f64,
+    back_dirty_points: f64,
+    transported_cash_w: f64,
+    roll_days: i64,
+) -> Result<f64> {
+    if !front_dirty.is_finite() || front_dirty <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "front dirty proceeds F must be finite and positive, got {front_dirty}"
+        )));
+    }
+    if !surviving_face_pct.is_finite() || surviving_face_pct <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "surviving face must be finite and positive, got {surviving_face_pct}"
+        )));
+    }
+    if !back_dirty_points.is_finite() || !transported_cash_w.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "back_dirty_points and transported_cash_w must be finite".into(),
+        ));
+    }
+    if roll_days <= 0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "roll_days must be positive, got {roll_days}"
+        )));
+    }
+    let tau = roll_days as f64 / 360.0;
+    let b_star = surviving_face_pct * back_dirty_points / 100.0;
+    let implied_rate = (b_star + transported_cash_w - front_dirty) / (front_dirty * tau);
+    let gross = 1.0 + implied_rate * tau;
+    if !implied_rate.is_finite() || !gross.is_finite() || gross <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "implied financing rate ({implied_rate}) or gross factor ({gross}) is invalid"
+        )));
+    }
+    Ok(implied_rate)
+}
+
+/// Surviving-face dollar-roll carry using an explicit carry discount curve (Rec 15 §5).
+///
+/// Advances the front generic pool from front settlement through back settlement,
+/// computes dirty front proceeds `F`, back dirty price `B*` on surviving current face,
+/// and transports every foregone P&I payment `C` to the back settlement date on
+/// `carry_curve_id` (`C / D(pay, B)` if `pay < B`, `C` if `pay == B`, `C * D(B, pay)` if `pay > B`).
+pub fn surviving_face_financing_rate(
+    roll: &DollarRoll,
+    market: &finstack_quant_core::market_data::context::MarketContext,
+    carry_curve_id: &finstack_quant_core::types::CurveId,
+) -> Result<CarryResult> {
+    use finstack_quant_core::market_data::traits::Discounting;
+
+    let days = roll.roll_days()?;
+    let drop = roll.drop();
+    let front_leg = roll.front_leg()?;
+    let front_settle = roll.effective_front_settlement_date()?;
+    let back_settle = roll.effective_back_settlement_date()?;
+    let carry_curve = market.get_discount(carry_curve_id)?;
+
+    let pool = create_assumed_pool(&front_leg)?;
+    let months = (back_settle.year() - front_settle.year()) * 12
+        + i32::from(u8::from(back_settle.month()))
+        - i32::from(u8::from(front_settle.month()));
+    let cashflows = generate_cashflows(&pool, front_settle, Some(months as u32 + 1))?;
+    let scale = 100.0 / pool.current_face.amount();
+    let mut principal_paydown = 0.0;
+    let mut coupon_income = 0.0;
+    let mut transported_w = 0.0;
+
+    for cf in &cashflows {
+        let boundary = cf.period_end + time::Duration::days(1);
+        if boundary <= back_settle {
+            principal_paydown += (cf.scheduled_principal + cf.prepayment) * scale;
+            coupon_income += cf.interest * scale;
+            let cf_total = (cf.interest + cf.scheduled_principal + cf.prepayment) * scale;
+            let pay = cf.payment_date;
+            let w_i = if pay < back_settle {
+                let df = carry_curve.df_between_dates(pay, back_settle)?;
+                cf_total / df
+            } else if pay == back_settle {
+                cf_total
+            } else {
+                let df = carry_curve.df_between_dates(back_settle, pay)?;
+                cf_total * df
+            };
+            transported_w += w_i;
+        }
+    }
+
+    let front_dirty = roll.front_price + settlement_accrued_interest(&pool, front_settle)? * scale;
+    let back_dirty_points =
+        roll.back_price + settlement_accrued_interest(&pool, back_settle)? * scale;
+    let surviving_face_pct = 100.0 - principal_paydown;
+    let implied_rate = financing_rate_from_surviving_face(
+        front_dirty,
+        surviving_face_pct,
+        back_dirty_points,
+        transported_w,
+        days,
+    )?;
+
+    Ok(CarryResult {
+        implied_rate,
+        drop,
+        roll_days: days,
+        coupon_income,
+        principal_paydown,
+    })
+}
+
 /// Calculate implied financing rate from dollar roll drop.
 ///
 /// Carry inputs (coupon income and principal paydown between settlement
@@ -200,6 +324,49 @@ mod tests {
         // roll screens strongly special (implied rate well below repo).
         assert!(specialness > 0.0, "example roll should be special");
         assert!(specialness < 2_000.0);
+    }
+
+    /// Independent reference from Rec 15:
+    /// 30 civil days, front dirty 102.2, surviving balance 95, back dirty
+    /// points 101.25, transported cash W = 5.49725 -> r = -0.0604990215264.
+    #[test]
+    fn surviving_face_formula_matches_rec15_example() {
+        let rate = financing_rate_from_surviving_face(102.2, 95.0, 101.25, 5.49725, 30)
+            .expect("surviving face financing rate");
+        assert!(
+            (rate - (-0.060_499_021_526_4)).abs() < 1e-11,
+            "got {rate}, expected -0.0604990215264"
+        );
+    }
+
+    #[test]
+    fn surviving_face_financing_rate_runs_with_explicit_carry_curve() {
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+        use finstack_quant_core::types::CurveId;
+        use time::macros::date;
+
+        let as_of = date!(2026 - 03 - 01);
+        let mut roll = DollarRoll::example().expect("roll");
+        roll.front_settlement_date = Some(date!(2026 - 03 - 11));
+        roll.back_settlement_date = Some(date!(2026 - 04 - 11));
+        let carry_curve = DiscountCurve::builder("USD-REPO")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (2.0, 0.92)])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .expect("curve");
+        let market = MarketContext::new().insert(carry_curve).expect("market");
+        let res = surviving_face_financing_rate(&roll, &market, &CurveId::new("USD-REPO"))
+            .expect("surviving face carry");
+        assert_eq!(res.roll_days, 31);
+        assert!(res.principal_paydown > 0.0);
+        assert!(res.implied_rate.is_finite());
+        assert!(res.implied_rate < 0.0, "positive drop yields negative rate");
     }
 
     #[test]

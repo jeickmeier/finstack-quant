@@ -394,7 +394,26 @@ impl finstack_quant_valuations_core::instruments::Instrument for AgencyTba {
     }
 
     fn expiry(&self) -> Option<Date> {
-        self.effective_settlement_date().ok()
+        self.settlement_date.or_else(|| {
+            match sifma_settlement(
+                self.settlement_year,
+                self.settlement_month,
+                self.settlement_class,
+            ) {
+                Ok(date) => Some(date),
+                Err(err) => {
+                    tracing::error!(
+                        instrument_id = %self.id,
+                        year = self.settlement_year,
+                        month = self.settlement_month,
+                        class = ?self.settlement_class,
+                        error = %err,
+                        "AgencyTba expiry SIFMA lookup failed"
+                    );
+                    None
+                }
+            }
+        })
     }
 
     fn projected_fixing_observations(

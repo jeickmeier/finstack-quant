@@ -30,7 +30,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::{
-    FinancingLegFlows, PeriodReturnInputs, TotalReturnLegParams, TrsEngine, TrsReturnModel,
+    PeriodReturnInputs, TotalReturnLegParams, TrsEngine, TrsReturnModel,
 };
 
 /// Extracts index yield from market data.
@@ -279,13 +279,24 @@ pub(crate) fn pv_total_return_leg(
     TrsEngine::pv_total_return_leg_with_model(params, context, as_of, &model)
 }
 
-/// Project both legs using the same period calculations as present value,
-/// with the financing-index fixings they project.
-pub(crate) fn net_cashflows(
+/// Per-leg projected cashflows and financing fixings for a fixed-income index TRS.
+pub(crate) type LegCashflows = (
+    Vec<(Date, Money)>,
+    Vec<(Date, Money)>,
+    Vec<finstack_quant_cashflows::fixings::ProjectedFixing>,
+);
+
+/// Project per-leg cashflows using the same period calculations as present value,
+/// returning `(return_leg_flows, financing_leg_flows, projected_fixings)`.
+///
+/// Return leg flows carry the total-return settlement signed from the holder's
+/// perspective (`+` for Receive, `-` for Pay). Financing leg flows carry the
+/// opposite sign (`-` for Receive, `+` for Pay).
+pub(crate) fn leg_cashflows(
     trs: &FiIndexTotalReturnSwap,
     context: &MarketContext,
     as_of: Date,
-) -> Result<FinancingLegFlows> {
+) -> Result<LegCashflows> {
     trs.validate()?;
     let model = FiIndexReturnModel { trs };
     let params = TotalReturnLegParams {
@@ -293,12 +304,31 @@ pub(crate) fn net_cashflows(
         notional: trs.notional,
         discount_curve_id: trs.financing_leg.discount_curve_id.as_str(),
     };
-    TrsEngine::net_cashflows_with_model(
-        params,
+    let ret_flows =
+        TrsEngine::cashflows_total_return_leg_with_model(params, context, as_of, &model)?;
+    let (fin_flows, projected_fixings) = TrsEngine::cashflows_financing_leg_with_fixings(
         &trs.financing_leg,
-        trs.side,
+        &trs.schedule,
+        trs.notional,
         context,
         as_of,
-        &model,
-    )
+    )?;
+    let sign = match trs.side {
+        finstack_quant_valuations_core::instruments::PayReceive::Receive => 1.0,
+        finstack_quant_valuations_core::instruments::PayReceive::Pay => -1.0,
+    };
+    let signed_ret = ret_flows
+        .into_iter()
+        .map(|(d, m)| Ok((d, Money::from_model_value(sign * m.amount(), m.currency())?)))
+        .collect::<Result<Vec<_>>>()?;
+    let signed_fin = fin_flows
+        .into_iter()
+        .map(|(d, m)| {
+            Ok((
+                d,
+                Money::from_model_value(-sign * m.amount(), m.currency())?,
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok((signed_ret, signed_fin, projected_fixings))
 }

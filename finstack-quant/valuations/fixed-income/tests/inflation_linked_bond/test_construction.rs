@@ -184,7 +184,11 @@ fn test_indexation_method_from_str() {
         IndexationMethod::from_str("french").unwrap(),
         IndexationMethod::French
     );
-    for retired in ["us", "UK", "jgb", "japanese", "invalid"] {
+    assert_eq!(
+        IndexationMethod::from_str("japanese").unwrap(),
+        IndexationMethod::Japanese
+    );
+    for retired in ["us", "UK", "jgb", "invalid"] {
         assert!(IndexationMethod::from_str(retired).is_err());
     }
 }

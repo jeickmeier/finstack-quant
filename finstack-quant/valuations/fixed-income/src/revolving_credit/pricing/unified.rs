@@ -184,7 +184,14 @@ impl Pricer for RevolvingCreditPricer {
                     .map_err(|e| PricingError::from_core(e, ctx))?;
                 Ok(ValuationResult::stamped(facility.id.as_str(), as_of, pv))
             }
-            ModelKey::Discounting | ModelKey::MonteCarloThreeFactor => {
+            ModelKey::Discounting => Err(PricingError::model_failure_with_context(
+                format!(
+                    "RevolvingCredit '{}' has stochastic draws and requires ModelKey::MonteCarloThreeFactor (cannot auto-run MC under ModelKey::Discounting)",
+                    facility.id
+                ),
+                ctx,
+            )),
+            ModelKey::MonteCarloThreeFactor => {
                 let details = facility
                     .validate()
                     .and_then(|()| Self::require_default_model_for_contingent_exposure(facility))

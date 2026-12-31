@@ -209,6 +209,10 @@ fn test_floating_rate_term_loan_yield_and_dm() {
         .attributes(Default::default())
         .build()
         .expect("floating loan construction should succeed");
+    let mut loan = loan;
+    loan.instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct = Some(100.0);
 
     // Market: flat SOFR = 4.5%, flat discount = 5%
     let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);

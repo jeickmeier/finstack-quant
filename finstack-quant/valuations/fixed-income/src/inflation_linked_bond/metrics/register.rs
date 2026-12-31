@@ -65,7 +65,11 @@ impl MetricCalculator for BreakevenInflationCalculator {
     }
 }
 
-/// Index ratio calculator for ILB
+/// Index ratio calculator for ILB.
+///
+/// Uses `context.as_of` as the contractual reference date while snapshot cutoff
+/// is resolved independently from `index.knowledge_date()` inside
+/// `InflationLinkedBond::index_ratio_from_market`.
 pub(crate) struct IndexRatioCalculator;
 
 impl MetricCalculator for IndexRatioCalculator {

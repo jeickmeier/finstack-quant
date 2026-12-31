@@ -165,12 +165,9 @@ pub struct BondFuture {
 
     /// Optional repo/financing curve identifier.
     ///
-    /// When set, this curve is used for financing/carry calculations instead
-    /// of `discount_curve_id`. This allows capturing repo specials, where
-    /// specific collateral (e.g., on-the-run Treasuries) trades at rates
-    /// different from the general funding curve.
-    ///
-    /// If `None`, the `discount_curve_id` is used for financing calculations.
+    /// Required for model pricing, basis, and implied-repo calculations: the
+    /// financing curve must be bound explicitly rather than falling back to
+    /// `discount_curve_id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo_curve_id: Option<CurveId>,
 
@@ -262,20 +259,37 @@ impl BondFuture {
                 },
             ])
             .discount_curve_id(CurveId::new("USD-TREASURY"))
+            .repo_curve_id(CurveId::new("USD-TREASURY"))
             .build()
     }
 
     /// Date the deliverables are carried to: the first delivery date, or
     /// `as_of` once the delivery window is open.
-    pub(super) fn model_delivery_date(&self, as_of: Date) -> Date {
-        self.delivery_start.max(as_of)
+    ///
+    /// Returns an error if `as_of` is past the delivery window end
+    /// (`terms.settlement_date`) instead of substituting `as_of`.
+    pub(super) fn model_delivery_date(&self, as_of: Date) -> finstack_quant_core::Result<Date> {
+        if as_of > self.terms.settlement_date {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "BondFuture '{}': valuation date ({as_of}) is after delivery window end ({})",
+                self.id, self.terms.settlement_date
+            )));
+        }
+        Ok(self.delivery_start.max(as_of))
     }
 
-    /// Financing curve identifier (`repo_curve_id`, else `discount_curve_id`).
-    pub(super) fn financing_curve_id(&self) -> &CurveId {
-        self.repo_curve_id
-            .as_ref()
-            .unwrap_or(&self.discount_curve_id)
+    /// Explicit financing curve identifier (`repo_curve_id`).
+    ///
+    /// Returns an error when `repo_curve_id` is not bound (no implicit
+    /// fallback to `discount_curve_id` per Rec 01 §4).
+    pub(super) fn financing_curve_id(&self) -> finstack_quant_core::Result<&CurveId> {
+        self.repo_curve_id.as_ref().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "BondFuture '{}': explicit repo_curve_id is required for financing and carry \
+                 (no implicit fallback to discount_curve_id)",
+                self.id
+            ))
+        })
     }
 
     /// Forward clean price of every deliverable at the model delivery date, in
@@ -285,8 +299,8 @@ impl BondFuture {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<Vec<f64>> {
-        let delivery_date = self.model_delivery_date(as_of);
-        let financing_curve_id = self.financing_curve_id();
+        let delivery_date = self.model_delivery_date(as_of)?;
+        let financing_curve_id = self.financing_curve_id()?;
         self.deliverable_basket
             .iter()
             .map(|deliverable| {
@@ -546,10 +560,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for BondFuture {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if rolled_date >= self.delivery_start {
+        if rolled_date > self.terms.settlement_date {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "BondFuture theta horizon reaches physical delivery on {}; use the typed delivery result",
-                self.delivery_start
+                "BondFuture theta horizon passes delivery window end on {}; use the typed delivery result",
+                self.terms.settlement_date
             )));
         }
         Ok(None)
@@ -573,7 +587,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for BondFuture {
         _as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
         Err(finstack_quant_core::Error::Validation(
-            "BondFuture physical delivery cannot be represented as a standalone cashflow schedule; use the typed delivery result"
+            "BondFuture physical delivery cannot be represented as a standalone cashflow schedule; use bond_future::delivery_invoice"
                 .to_string(),
         ))
     }

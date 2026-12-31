@@ -990,20 +990,20 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ConvertibleBond {
         if let Some(claim) = self.settlement_claim(as_of)? {
             self.validate()?;
             let flows = if claim.cash.amount() > 0.0 {
-                vec![{
-                    // The par change equals the cash (record CORE-CONVENTIONS-015 #4).
-                    let cash = claim.cash;
+                // Settlement claims may include retained coupon cash alongside
+                // redemption/conversion proceeds; emit DerivativeSettlement rather
+                // than tagging as principal Notional (Rec 03).
+                vec![
                     finstack_quant_core::cashflow::CashFlowParams::new(
                         claim.delivery_date,
                         None,
-                        cash,
-                        finstack_quant_core::cashflow::CFKind::Notional,
+                        claim.cash,
+                        finstack_quant_core::cashflow::CFKind::DerivativeSettlement,
                         0.0,
                         None,
                     )
-                    .with_principal(cash.checked_neg(), claim.delivery_date)
-                    .build()?
-                }]
+                    .build()?,
+                ]
             } else {
                 Vec::new()
             };

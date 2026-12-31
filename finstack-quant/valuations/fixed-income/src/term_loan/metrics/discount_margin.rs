@@ -64,9 +64,10 @@ fn quoted_target(context: &mut MetricContext) -> Result<f64> {
     let loan: &TermLoan = context.instrument_as()?;
     contractual_margin(loan)?;
     let quotes = &loan.instrument_pricing_overrides.market_quotes;
-    if loan.call_schedule.is_some() && quotes.quoted_clean_price_pct.is_none() {
+    if quotes.quoted_clean_price_pct.is_none() {
         return Err(Error::Validation(
-            "a discount margin requires quoted_clean_price_pct for callable loans".to_string(),
+            "a discount margin requires quoted_clean_price_pct (unquoted loans cannot self-target model PV)"
+                .to_string(),
         ));
     }
     let price = target_price_from_quote_or_model(

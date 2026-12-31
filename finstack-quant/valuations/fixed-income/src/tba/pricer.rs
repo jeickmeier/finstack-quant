@@ -214,31 +214,29 @@ pub(crate) fn resolve_assumed_pool(tba: &AgencyTba) -> Result<AgencyMbsPassthrou
 /// * `as_of` - Valuation date
 pub(crate) fn price_tba(tba: &AgencyTba, market: &MarketContext, as_of: Date) -> Result<Money> {
     let settlement_date = tba.effective_settlement_date()?;
-    if as_of >= settlement_date {
-        return Ok(Money::from((0_i64, tba.notional.currency())));
+    if as_of > settlement_date {
+        return Err(Error::Validation(format!(
+            "AgencyTba '{}': valuation date ({as_of}) is after settlement date ({settlement_date}); \
+             represent the delivered pool separately or supply a qualified post-DVP state",
+            tba.id
+        )));
     }
     let assumed_pool = resolve_assumed_pool(tba)?;
 
-    let pool_pv = price_mbs(&assumed_pool, market, settlement_date)?;
-
-    // Before settlement, discount the contractual trade value back to the
-    // valuation date. After settlement the forward is extinguished; any
-    // delivered pool must be represented as a separate MBS position.
+    // Price from valuation origin J(V) − D(V, S) * K_S (Rec 15 §4).
+    let pool_pv = price_mbs(&assumed_pool, market, as_of)?;
     let discount_curve = market.get_discount(&tba.discount_curve_id)?;
-    let df_to_settle = discount_curve.df_between_dates(as_of, settlement_date)?;
-
+    let df_to_settle = if as_of == settlement_date {
+        1.0
+    } else {
+        discount_curve.df_between_dates(as_of, settlement_date)?
+    };
     let trade_value_at_settle = tba.notional.amount() * tba.trade_price / 100.0
         + crate::mbs_passthrough::pricer::settlement_accrued_interest(
             &assumed_pool,
             settlement_date,
         )?;
-
-    // PV of trade value
-    let trade_pv = trade_value_at_settle * df_to_settle;
-
-    // TBA value = Pool PV - Trade PV
-    // Positive if pool is worth more than we're paying
-    let value = pool_pv.amount() * df_to_settle - trade_pv;
+    let value = pool_pv.amount() - trade_value_at_settle * df_to_settle;
 
     Money::from_model_value(value, tba.notional.currency())
 }
@@ -397,28 +395,13 @@ mod tests {
                     .contains("physical settlement on 2027-01-15")
             );
         }
-        for day in [settlement, date!(2027 - 01 - 16)] {
-            let settled = tba
-                .price_with_metrics(
-                    &market,
-                    day,
-                    &[
-                        MetricId::CarryTotal,
-                        MetricId::Theta,
-                        MetricId::ThetaPeriodDays,
-                    ],
-                    PricingOptions::default(),
-                )
-                .expect("settled contract");
-            for name in [
-                "theta",
-                "theta_period_days",
-                "carry_total",
-                "carry_decomposition_degenerate",
-            ] {
-                assert_eq!(settled.get_measures()[name], 0.0, "{name}");
-            }
-        }
+        // On settlement day itself, the forward still prices J(V) - K_S (no date-only zero).
+        let on_settle = price_tba(&tba, &market, settlement).expect("same-day pre-DVP prices");
+        assert!(on_settle.amount().is_finite());
+        // After settlement day without a post-DVP state, pricing rejects (Rec 15 §4).
+        let err = price_tba(&tba, &market, date!(2027 - 01 - 16))
+            .expect_err("post-settlement TBA requires explicit post-DVP state");
+        assert!(err.to_string().contains("after settlement date"), "{err}");
     }
 
     #[test]
@@ -459,9 +442,9 @@ mod tests {
         let as_of = Date::from_calendar_date(2027, Month::January, 15).expect("valid");
         let market = create_test_market(as_of);
 
-        let pv = price_tba(&tba, &market, as_of).expect("should price");
-
-        assert_eq!(pv.amount(), 0.0);
+        let err = price_tba(&tba, &market, as_of)
+            .expect_err("post-settlement TBA without post-DVP state must error");
+        assert!(err.to_string().contains("after settlement date"), "{err}");
     }
 }
 

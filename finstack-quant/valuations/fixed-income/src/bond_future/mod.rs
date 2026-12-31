@@ -19,8 +19,7 @@
 //! The model gives no value to the seller's options (a later switch of bond,
 //! delivery timing, the wild card).
 //!
-//! Financing uses `repo_curve_id` when present and otherwise
-//! `discount_curve_id`. Before delivery, theta and carry measure the change
+//! Financing uses the explicit `repo_curve_id`. Before delivery, theta and carry measure the change
 //! in the futures mark. The buyer receives no bond coupons and incurs no
 //! separate repo charge. A roll reaching the delivery window requires
 //! explicit delivery state.
@@ -34,7 +33,10 @@ pub(crate) mod pricer;
 mod repo_day_count;
 pub(crate) mod types;
 
-pub use basis::{BondFutureBasis, BondFutureBasisRow, bond_future_basis};
+pub use basis::{
+    BondFutureBasis, BondFutureBasisRow, BondFutureDeliveryInvoice, bond_future_basis,
+    delivery_invoice,
+};
 pub use conversion_factor::{UstContract, ust_conversion_factor};
 pub use pricer::BondFuturePricer;
 pub use types::{BondFuture, BondFutureBuilder, DeliverableBond};

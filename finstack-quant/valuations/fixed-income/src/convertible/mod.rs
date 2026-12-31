@@ -66,9 +66,11 @@ pub use types::{
     ConvertibleBond, ConvertibleBondBuilder, ConvertibleGreeks, ConvertibleSettlement,
 };
 
+pub use metrics::cs01::implied_hazard_spread;
+pub use metrics::implied_vol::{IvControls, implied_vol_with_controls};
 pub use pricing::engine::{
-    DEFAULT_CONVERTIBLE_TREE_STEPS, calculate_accrued_interest, calculate_convertible_greeks,
-    calculate_parity, price_convertible_bond, settlement_date,
+    ConvertibleModel, DEFAULT_CONVERTIBLE_TREE_STEPS, calculate_accrued_interest,
+    calculate_convertible_greeks, calculate_parity, price_convertible_bond, settlement_date,
 };
 pub use pricing::spot_ladder::{
     ConvertibleRegime, ConvertibleSpotLadder, ConvertibleSpotRow, convertible_spot_ladder,

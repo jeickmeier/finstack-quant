@@ -420,8 +420,18 @@ fn test_fi_index_trs_cashflow_schedule_generation() {
     let flows = trs.get_settlements(&market, as_of, as_of, true).unwrap();
 
     // Assert
-    // 1 year quarterly = 4 payments
-    assert_eq!(flows.len(), 4, "Should have 4 quarterly cashflows");
+    // 1 year quarterly = 4 return flows + 4 financing flows = 8 per-leg rows (Rec 16 §6).
+    assert_eq!(flows.len(), 8, "Should have 8 per-leg quarterly cashflows");
+    let mut netted = std::collections::BTreeMap::<finstack_quant_core::dates::Date, f64>::new();
+    for (date, amount) in &flows {
+        assert_eq!(amount.currency(), USD);
+        *netted.entry(*date).or_insert(0.0) += amount.amount();
+    }
+    assert_eq!(
+        netted.len(),
+        4,
+        "Should net to 4 quarterly settlement dates"
+    );
 
     let payments = [
         (d(2025, 3, 28), 52_915.62),
@@ -429,10 +439,9 @@ fn test_fi_index_trs_cashflow_schedule_generation() {
         (d(2025, 9, 29), 56_330.13),
         (d(2025, 12, 29), 55_962.15),
     ];
-    for ((date, amount), (expected_date, expected_usd)) in flows.iter().zip(payments) {
+    for ((date, amount), (expected_date, expected_usd)) in netted.iter().zip(payments) {
         assert_eq!(*date, expected_date);
-        assert_eq!(amount.currency(), USD);
-        approx_eq(amount.amount(), expected_usd, TOLERANCE_CENTS, "payment");
+        approx_eq(*amount, expected_usd, TOLERANCE_CENTS, "payment");
     }
 }
 
@@ -446,11 +455,11 @@ fn test_fi_index_trs_cashflow_schedule_dates_ordered() {
     // Act
     let flows = trs.get_settlements(&market, as_of, as_of, true).unwrap();
 
-    // Assert - Dates should be strictly increasing
+    // Assert - Per-leg dates should be non-decreasing (return and financing share payment date).
     for i in 1..flows.len() {
         assert!(
-            flows[i].0 > flows[i - 1].0,
-            "Cashflow dates should be strictly increasing"
+            flows[i].0 >= flows[i - 1].0,
+            "Cashflow dates should be non-decreasing"
         );
     }
 }

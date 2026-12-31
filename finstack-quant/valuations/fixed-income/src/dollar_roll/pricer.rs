@@ -88,7 +88,6 @@ mod tests {
         use finstack_quant_valuations_core::metrics::collect_period_cash;
 
         use finstack_quant_core::dates::Tenor;
-        use finstack_quant_valuations_core::metrics::MetricId;
 
         let mut roll = DollarRoll::example().expect("dollar roll");
         roll.metric_pricing_overrides.theta_period = Some(Tenor::parse("1D").expect("1D"));
@@ -112,23 +111,19 @@ mod tests {
             let payment = leg.effective_settlement_date().expect("settlement date");
             let start = payment.previous_day().expect("day before delivery");
             let currency = roll.notional.currency();
-            let cash = collect_period_cash(&roll, &market, start, payment, currency)
-                .expect("settlement cash");
-            assert_ne!(cash.total.amount(), 0.0);
-            let theta = roll
-                .price_with_metrics(&market, start, &[MetricId::Theta], Default::default())
-                .expect("settlement theta")
-                .get_measures()["theta"];
-            assert!(theta.abs() < 1e-6, "settlement-day theta {theta}");
+            let err = collect_period_cash(&roll, &market, start, payment, currency)
+                .expect_err("DollarRoll rejects money-only physical-delivery cashflow export");
+            assert!(
+                err.to_string().contains("physically settled forward pair"),
+                "{err}"
+            );
         }
     }
 
-    /// On a sloped curve the delivered pool is valued with the valuation-date
-    /// market, so the settling front leg contributes `(P - T) * (DF - 1)`:
-    /// its forward value `P - T` was carried at `DF(t0, settle)` and is now
-    /// realised undiscounted. The back leg contributes its own one-day roll.
+    /// Crossing front settlement without a typed physical-delivery scenario
+    /// rejects rather than fabricating a money-only cashflow schedule (Rec 15 §7).
     #[test]
-    fn front_settlement_theta_on_a_sloped_curve_realises_the_discounted_forward() {
+    fn front_settlement_theta_rejects_money_only_physical_delivery_export() {
         use finstack_quant_core::dates::Tenor;
         use finstack_quant_valuations_core::instruments::Instrument;
         use finstack_quant_valuations_core::metrics::MetricId;
@@ -138,19 +133,12 @@ mod tests {
         let settle = roll.effective_front_settlement_date().expect("front");
         let as_of = settle.previous_day().expect("day before");
         let market = create_test_market(as_of);
-        let theta = roll
+        let err = roll
             .price_with_metrics(&market, as_of, &[MetricId::Theta], Default::default())
-            .expect("theta")
-            .get_measures()["theta"];
-
-        // Offline annuity-ratio valuation at 100 PSA on the linear
-        // discount-factor curve, each leg's settlement month being PSA
-        // month 1. Opening front and back marks are $368,646.271358 and
-        // $420,582.192510. USD microdollar bound.
-        let expected = 5.692_231_603_284_157;
+            .expect_err("crossing front settlement requires typed physical delivery");
         assert!(
-            (theta - expected).abs() < 1e-6,
-            "theta {theta}, expected {expected}"
+            err.to_string().contains("physically settled forward pair"),
+            "{err}"
         );
     }
 }

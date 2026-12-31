@@ -180,8 +180,8 @@ pub fn bond_future_basis(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<BondFutureBasis> {
-    let delivery_date = future.model_delivery_date(as_of);
-    let disc = market.get_discount(future.financing_curve_id())?;
+    let delivery_date = future.model_delivery_date(as_of)?;
+    let disc = market.get_discount(future.financing_curve_id()?)?;
     let mut rows = Vec::with_capacity(future.deliverable_basket.len());
     let mut forwards = Vec::with_capacity(future.deliverable_basket.len());
     let mut held_bonds = Vec::with_capacity(future.deliverable_basket.len());
@@ -263,6 +263,157 @@ pub fn bond_future_basis(
         futures_price,
         ctd_bond_id,
         rows,
+    })
+}
+
+/// Typed physical delivery exchange and invoice breakdown (Rec 01 §6).
+///
+/// Represents the cash and security transfer upon assigned delivery of a
+/// deliverable bond against an official invoice settlement mark.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BondFutureDeliveryInvoice {
+    /// Future contract identifier.
+    pub instrument_id: String,
+    /// Delivered bond identifier.
+    pub bond_id: String,
+    /// Delivery date within the contract delivery window.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub delivery_date: Date,
+    /// Position direction (`Long` pays invoice cash and receives the bond;
+    /// `Short` receives invoice cash and delivers the bond).
+    pub position: finstack_quant_valuations_core::instruments::Position,
+    /// Face amount delivered, in contract currency.
+    pub delivered_face: f64,
+    /// Official invoice settlement price in points per 100 face.
+    pub invoice_mark: f64,
+    /// Conversion factor applied to the delivered bond.
+    pub conversion_factor: f64,
+    /// Unrounded clean invoice component (`delivered_face / 100 * invoice_mark * CF`).
+    pub clean_invoice_raw: f64,
+    /// Clean invoice component rounded half-up to cents (CBOT rulebook rounding).
+    pub clean_invoice_rounded: f64,
+    /// Contractual accrued interest on `delivered_face` at `delivery_date`.
+    pub delivery_accrued: f64,
+    /// Total invoice cash (`clean_invoice_rounded + delivery_accrued`).
+    pub total_invoice: f64,
+    /// Signed cash flow from the position holder's perspective (`-total_invoice`
+    /// for long, `+total_invoice` for short).
+    pub holder_cash_flow: f64,
+    /// Signed face received/delivered from the holder's perspective
+    /// (`+delivered_face` for long, `-delivered_face` for short).
+    pub holder_security_face: f64,
+}
+
+/// Compute the typed physical delivery invoice for an assigned deliverable bond.
+///
+/// Follows the CME/CBOT per-100 invoice rule (Rec 01 §6):
+/// `clean_invoice_raw = (delivered_face / 100) * invoice_mark * CF`, rounded
+/// half-up to 2 decimal places before adding contractual delivery accrued.
+///
+/// # Arguments
+///
+/// * `future` - Bond future contract governing the delivery window and basket.
+/// * `bond_id` - Identifier of the assigned eligible bond in the basket.
+/// * `invoice_mark` - Official settlement price in points per 100 face.
+/// * `delivered_face` - Face amount delivered, finite and strictly positive.
+/// * `delivery_date` - Actual delivery date within `[delivery_start, terms.settlement_date]`.
+/// * `market` - Market context used to resolve the bond's schedule and delivery accrued.
+/// * `as_of` - Valuation/information date for schedule resolution.
+///
+/// # Errors
+///
+/// Returns an error if `bond_id` is not in the basket, `delivery_date` is
+/// outside the delivery window, inputs are non-finite or non-positive, or
+/// accrual resolution fails.
+pub fn delivery_invoice(
+    future: &BondFuture,
+    bond_id: &str,
+    invoice_mark: f64,
+    delivered_face: f64,
+    delivery_date: Date,
+    market: &MarketContext,
+    as_of: Date,
+) -> Result<BondFutureDeliveryInvoice> {
+    if !invoice_mark.is_finite() || invoice_mark <= 0.0 {
+        return Err(Error::Validation(format!(
+            "invoice_mark must be finite and positive, got {invoice_mark}"
+        )));
+    }
+    if !delivered_face.is_finite() || delivered_face <= 0.0 {
+        return Err(Error::Validation(format!(
+            "delivered_face must be finite and positive, got {delivered_face}"
+        )));
+    }
+    if delivery_date < future.delivery_start || delivery_date > future.terms.settlement_date {
+        return Err(Error::Validation(format!(
+            "delivery_date ({delivery_date}) must lie within [{}, {}]",
+            future.delivery_start, future.terms.settlement_date
+        )));
+    }
+    let deliverable = future
+        .deliverable_basket
+        .iter()
+        .find(|d| d.bond.id.as_str() == bond_id)
+        .ok_or_else(|| {
+            Error::Validation(format!(
+                "BondFuture '{}': bond '{bond_id}' is not in deliverable_basket",
+                future.id
+            ))
+        })?;
+    let bond = &deliverable.bond;
+    let cf = deliverable.conversion_factor;
+    let schedule = bond.full_cashflow_schedule(market, as_of)?;
+    let bond_accrued = settlement_accrual(
+        &schedule,
+        delivery_date,
+        bond.notional.currency(),
+        &bond.first_ex_dates(&schedule)?,
+    )?
+    .amount();
+    let delivery_accrued = bond_accrued * (delivered_face / bond.notional.amount());
+    let clean_invoice_raw = (delivered_face / 100.0) * invoice_mark * cf;
+    let clean_invoice_rounded = {
+        use rust_decimal::prelude::ToPrimitive;
+        use rust_decimal::{Decimal, RoundingStrategy};
+        let dec = Decimal::try_from(clean_invoice_raw).map_err(|_| {
+            Error::Validation(format!(
+                "clean_invoice_raw ({clean_invoice_raw}) cannot be represented as Decimal"
+            ))
+        })?;
+        dec.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
+            .to_f64()
+            .ok_or_else(|| {
+                Error::Validation(format!(
+                    "rounded clean invoice ({dec}) cannot be represented as f64"
+                ))
+            })?
+    };
+    let total_invoice = clean_invoice_rounded + delivery_accrued;
+    let sign = match future.terms.position {
+        finstack_quant_valuations_core::instruments::Position::Long => 1.0,
+        finstack_quant_valuations_core::instruments::Position::Short => -1.0,
+        _ => {
+            return Err(Error::Validation(format!(
+                "BondFuture '{}': unsupported position variant {:?}",
+                future.id, future.terms.position
+            )));
+        }
+    };
+    Ok(BondFutureDeliveryInvoice {
+        instrument_id: future.id.to_string(),
+        bond_id: bond.id.to_string(),
+        delivery_date,
+        position: future.terms.position,
+        delivered_face,
+        invoice_mark,
+        conversion_factor: cf,
+        clean_invoice_raw,
+        clean_invoice_rounded,
+        delivery_accrued,
+        total_invoice,
+        holder_cash_flow: -sign * total_invoice,
+        holder_security_face: sign * delivered_face,
     })
 }
 
@@ -411,5 +562,81 @@ mod tests {
                 .expect("ok"),
             None
         );
+    }
+
+    /// CBOT rulebook example (Rec 01): 100,000 face, 100 + 25.5/32 points,
+    /// CF = 0.9633 -> raw clean invoice 97,097.6296875, rounded 97,097.63.
+    #[test]
+    fn delivery_invoice_reproduces_cbot_rule_example() {
+        use crate::bond::Bond;
+        use crate::bond_future::{BondFuture, DeliverableBond};
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::money::Money;
+        use finstack_quant_core::types::{CurveId, InstrumentId, Rate};
+        use finstack_quant_valuations_core::instruments::{ListedFutureTerms, Position};
+
+        let bond = Bond::with_convention(
+            "TEST-NOTE",
+            Money::from((100_000_i64, Currency::USD)),
+            Rate::from_percent(4.0).expect("rate"),
+            date!(2023 - 01 - 15),
+            date!(2033 - 01 - 15),
+            crate::BondConvention::UsTreasury,
+            "USD-TREASURY",
+        )
+        .expect("bond");
+        let future = BondFuture::builder()
+            .id(InstrumentId::new("TYH5"))
+            .terms(
+                ListedFutureTerms::new(
+                    1.0,
+                    1_000.0,
+                    Currency::USD,
+                    100.0,
+                    date!(2025 - 03 - 20),
+                    date!(2025 - 03 - 31),
+                    Position::Long,
+                )
+                .expect("terms"),
+            )
+            .delivery_start(date!(2025 - 03 - 01))
+            .repo_day_count(DayCount::Act360)
+            .deliverable_basket(vec![DeliverableBond {
+                bond,
+                conversion_factor: 0.9633,
+            }])
+            .discount_curve_id(CurveId::new("USD-TREASURY"))
+            .repo_curve_id(CurveId::new("USD-REPO"))
+            .build()
+            .expect("future");
+
+        let inv = delivery_invoice(
+            &future,
+            "TEST-NOTE",
+            100.796_875,
+            100_000.0,
+            date!(2025 - 03 - 15),
+            &MarketContext::new(),
+            date!(2025 - 03 - 01),
+        )
+        .expect("invoice");
+        assert!((inv.clean_invoice_raw - 97_097.629_687_5).abs() < 1e-9);
+        assert!((inv.clean_invoice_rounded - 97_097.63).abs() < 1e-9);
+        assert_eq!(inv.holder_cash_flow, -inv.total_invoice);
+        assert_eq!(inv.holder_security_face, 100_000.0);
+
+        // Exact half-cent tie in binary64 (35.855 -> 35.86 half-up, not 35.85).
+        let tie = delivery_invoice(
+            &future,
+            "TEST-NOTE",
+            35.855 / 0.9633,
+            100.0,
+            date!(2025 - 03 - 15),
+            &MarketContext::new(),
+            date!(2025 - 03 - 01),
+        )
+        .expect("half-cent tie");
+        assert_eq!(tie.clean_invoice_rounded, 35.86);
     }
 }

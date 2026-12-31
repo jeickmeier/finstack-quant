@@ -73,53 +73,78 @@ impl MetricCalculator for ExpectedLossCalculator {
     }
 }
 
-/// The hazard curve of a deterministic facility priced on one, or the error
-/// saying it is not one. A stochastic facility takes survival from its simulated
-/// spread path, not from the curve.
+/// Check whether a facility has active credit-default risk (either an explicit
+/// `credit_curve_id` or a stochastic spread process with positive loss-given-default).
+fn has_active_credit_risk(facility: &RevolvingCredit) -> bool {
+    facility.credit_curve_id.is_some() || !facility.is_deterministic()
+}
+
+/// The hazard curve of a facility priced with one, or the error saying it is not.
 fn hazard_curve_id(
     facility: &RevolvingCredit,
     metric: &str,
 ) -> finstack_quant_core::Result<CurveId> {
-    match &facility.credit_curve_id {
-        Some(id) if facility.is_deterministic() => Ok(id.clone()),
-        _ => Err(finstack_quant_core::Error::Validation(format!(
-            "{metric} for revolving credit '{}' requires hazard pricing: a credit_curve_id \
-             and a deterministic draw schedule",
+    facility.credit_curve_id.clone().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "{metric} for revolving credit '{}' requires an explicit credit_curve_id",
             facility.id
-        ))),
-    }
+        ))
+    })
 }
 
 /// `recovery01`: PV change in currency per +1% (0.01 absolute) move in the
 /// facility's `recovery_rate`, the recovery its pricer applies; the hazard curve's
 /// own recovery enters no default leg.
 ///
-/// A central finite difference of the full PV at `R ± 0.01`, one-sided at a bound.
-/// The convention is the shared one
-/// ([`finstack_quant_valuations_core::metrics::sensitivities::recovery01`]): the
-/// curve is re-bootstrapped to the same par spreads with its recovery moved by
-/// the same amount, and a hand-built curve with no quotes to hold is an error.
-/// A higher recovery also recovers more on a draw at default.
+/// With a `credit_curve_id`, uses shared quote-preserving
+/// [`hazard_recovery01`]. For stochastic spread-process facilities without a
+/// hazard curve, uses a central finite difference directly on `recovery_rate`
+/// (±0.01, one-sided at `[0, 1)` bounds).
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct Recovery01Calculator;
 
 impl MetricCalculator for Recovery01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let facility: &RevolvingCredit = context.instrument_as()?;
-        let hazard_id = hazard_curve_id(facility, "recovery01")?;
         let as_of = context.as_of;
-        hazard_recovery01(
-            context,
-            hazard_id.as_str(),
-            facility.discount_curve_id.clone(),
-            Some(facility.recovery_rate),
-            "Revolving credit Recovery01",
-            |market, recovery| {
-                let mut bumped = facility.clone();
-                bumped.recovery_rate = recovery;
-                bumped.value_raw(market, as_of)
-            },
-        )
+        if let Ok(hazard_id) = hazard_curve_id(facility, "recovery01") {
+            return hazard_recovery01(
+                context,
+                hazard_id.as_str(),
+                facility.discount_curve_id.clone(),
+                Some(facility.recovery_rate),
+                "Revolving credit Recovery01",
+                |market, recovery| {
+                    let mut bumped = facility.clone();
+                    bumped.recovery_rate = recovery;
+                    bumped.value_raw(market, as_of)
+                },
+            );
+        }
+        if !has_active_credit_risk(facility) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "recovery01 for revolving credit '{}' requires credit_curve_id or stochastic credit risk",
+                facility.id
+            )));
+        }
+        let step = 0.01;
+        let r0 = facility.recovery_rate;
+        let r_lo = (r0 - step).max(0.0);
+        let r_hi = (r0 + step).min(0.9999);
+        let width = r_hi - r_lo;
+        if width <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "recovery01 for revolving credit '{}': recovery_rate {r0} leaves no valid bump interval",
+                facility.id
+            )));
+        }
+        let mut lo_fac = facility.clone();
+        lo_fac.recovery_rate = r_lo;
+        let mut hi_fac = facility.clone();
+        hi_fac.recovery_rate = r_hi;
+        let pv_lo = lo_fac.value_raw(&context.curves, as_of)?;
+        let pv_hi = hi_fac.value_raw(&context.curves, as_of)?;
+        Ok(0.01 * (pv_hi - pv_lo) / width)
     }
 }
 
@@ -131,21 +156,108 @@ impl MetricCalculator for Recovery01Calculator {
 /// jump_to_default  = value on default − PV(as_of)
 /// ```
 ///
-/// The value on default is what the default leg of the pricer pays at `as_of`,
-/// with no accrued interest: `R` of the drawn balance, plus the draw at default
-/// (see [`ExposureAtDefaultCalculator`]), funded at par and recovered at `R`.
+/// Supports both deterministic hazard-curve facilities and stochastic
+/// credit-spread facilities (Rec 12).
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct JumpToDefaultCalculator;
 
 impl MetricCalculator for JumpToDefaultCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let facility: &RevolvingCredit = context.instrument_as()?;
-        hazard_curve_id(facility, "jump_to_default")?;
+        if !has_active_credit_risk(facility) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "jump_to_default for revolving credit '{}' requires credit_curve_id or stochastic credit risk",
+                facility.id
+            )));
+        }
         let as_of = context.as_of;
         let recovery = facility.recovery_rate;
         let drawn = drawn_at(facility, as_of, as_of)?.amount();
         let draw_at_default = facility.leq * undrawn_at(facility, as_of, drawn)
             + facility.lc_exposure_at_default(as_of);
         Ok(recovery * drawn + (recovery - 1.0) * draw_at_default - context.base_value.amount())
+    }
+}
+
+#[cfg(test)]
+mod stochastic_tests {
+    use super::*;
+    use crate::revolving_credit::{
+        CreditSpreadProcessSpec, DrawRepaySpec, McConfig, StochasticUtilizationSpec,
+        UtilizationProcess,
+    };
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_core::money::Money;
+    use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
+    use std::sync::Arc;
+    use time::macros::date;
+
+    #[test]
+    fn stochastic_revolver_jtd_and_recovery01_succeed() {
+        let as_of = date!(2025 - 01 - 01);
+        let mut facility = RevolvingCredit::example().expect("example");
+        facility.issue_date = as_of;
+        facility.maturity = date!(2026 - 01 - 01);
+        facility.commitment = Money::from((10_000_000_i64, Currency::USD));
+        facility.drawn = Money::from((4_000_000_i64, Currency::USD));
+        facility.rate = finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(5, 2),
+        };
+        facility.credit_curve_id = None;
+        facility.recovery_rate = 0.40;
+        facility.leq = 0.50;
+        facility.instrument_pricing_overrides.model_config.mc_paths = Some(16);
+        facility
+            .instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario = Some("test".into());
+        facility.draw_repay_spec = DrawRepaySpec::Stochastic(Box::new(StochasticUtilizationSpec {
+            utilization_process: UtilizationProcess::MeanReverting {
+                theta: 0.4,
+                kappa: 1.0,
+                sigma: 0.0,
+                spread_sensitivity: 0.0,
+            },
+            mc_config: Some(McConfig {
+                correlation_matrix: None,
+                credit_spread_process: CreditSpreadProcessSpec::Constant(0.02),
+                interest_rate_process: None,
+                util_credit_corr: None,
+            }),
+        }));
+        let disc = DiscountCurve::builder(facility.discount_curve_id.clone())
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (3.0, 0.88)])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .expect("disc");
+        let market = MarketContext::new().insert(disc).expect("market");
+        let base = facility.value(&market, as_of).expect("base");
+        let mut ctx = MetricContext::new(
+            Arc::new(facility),
+            Arc::new(market),
+            as_of,
+            base,
+            MetricContext::default_config(),
+        );
+        // Immediate default: 0.40 * 4M + (0.40 - 1.0) * (0.50 * 6M) = 1.6M - 1.8M = -0.2M
+        let jtd = JumpToDefaultCalculator.calculate(&mut ctx).expect("jtd");
+        assert!(
+            (jtd - (-200_000.0 - base.amount())).abs() < 1e-6,
+            "jtd={jtd}"
+        );
+        let r01 = Recovery01Calculator
+            .calculate(&mut ctx)
+            .expect("recovery01");
+        assert!(
+            r01.is_finite() && r01 > 0.0,
+            "higher recovery raises PV: {r01}"
+        );
     }
 }
