@@ -171,7 +171,7 @@ with the check they served.
 | models | 9 | 2 | 111 | 93 | 44 |
 | calibration | 2 | 0 | 20 | 1 | 9 |
 | econ | 0 | 0 | 43 | 0 | 6 |
-| valuations | 4 | 2 | 23 | 0 | 8 |
+| valuations | 4 | 1 | 24 | 0 | 8 |
 | valuations/credit | 1 | 0 | 5 | 0 | 4 |
 | valuations/equity | 0 | 2 | 15 | 0 | 4 |
 | valuations/exotics | 0 | 0 | 3 | 1 | 3 |
@@ -182,7 +182,7 @@ with the check they served.
 | portfolio | 3 | 1 | 63 | 0 | 17 |
 | scenarios | 0 | 0 | 13 | 1 | 6 |
 | statements | 0 | 0 | 14 | 0 | 1 |
-| **Total** | **37** | **15** | **566** | **141** | **219** |
+| **Total** | **37** | **14** | **567** | **141** | **219** |
 
 ### Notes for the conversion slices
 
@@ -216,6 +216,19 @@ with the check they served.
   core, one of 21 targets failed (nearest correlation). In slice 4, two of 19
   failed (`volatility_models` and `credit_calibration`): their SABR references came
   from the series that the exact CEV distance of MODELS-ANALYTIC-13 replaced.
+- In slice 5, `swaption_pricing` failed for the same reason in its SABR group. Its
+  references are QuantLib Hagan quotes from the replaced series. The formula is held
+  by the models goldens and the swaption dispatch by a crate test.
+- `portfolio_cashflows` failed at its first call. The cashflow contract change of
+  2026-12-30 rejects nine positions of the shared book, because their payoff has no
+  modeled schedule. The bench now uses a book whose positions all have one.
+- `portfolio_workflows` ran one replay of 40 positions over 250 snapshots for more
+  than ten minutes, even in a `--test` run. Slice 5 gives the replay a realistic
+  size that runs in seconds.
+- The portfolio book wrote its base-correlation detachments as fractions, but the
+  curve reads percent. Every tranche silently priced at the last correlation. The
+  FX benches had an inverted USD/CNY quote. Both are corrected, and neither had a
+  check that could notice.
 
 **Covered rows need the second comparison**
 
@@ -238,6 +251,12 @@ with the check they served.
   and CDS option risk measures under quote replay, an OIS factor with a payment
   lag, and a zero equilibrium residual. Each has one now. Where another test than
   the named one held a check, the row names it as well.
+- Slice 5 compared its 178 covered rows. Seven gaps showed: a one-sided strike grid
+  and a missing equity close, a missing FX fixing series, swaptions on sloped curves,
+  the yield of a monthly par bond, SIMM rates curvature on two curves, and a par CDS
+  shock through a hierarchy. Each has a test now. Nine rows named the wrong or a
+  weaker test and are corrected below. The nested composite value was marked as a pin
+  but a test already held it.
 - The usual causes were a looser bound, a smaller input that misses a branch, and
   a test that compares the engine with itself.
 
@@ -292,10 +311,10 @@ with the check they served.
 
 - `materialization.rs` writes raw samples when `FQ_MATERIALIZATION_RAW_OUTPUT` is
   set. `scripts/benchmarks/materialization_bench.sh` uses them.
-- `valuations/benches/support/record.rs` prints its records when
-  `FQ_BENCH_CAPTURE=1`.
+- `valuations/benches/support/record.rs` printed its records when
+  `FQ_BENCH_CAPTURE=1`. Slice 5 deleted it, since nothing used the records.
 
-**Text to correct**
+**Text to correct** (done in slices 3 and 5)
 
 - `factor/benches/README.md` says that one target is registered. There are three.
 - `portfolio/benches/README.md` calls the margin positions mocked, but they are
@@ -360,7 +379,6 @@ scenarios, which existed before this slice.
 | Pin | models/mc_extended.rs | 1544 | Cholesky fractional generator overwrites a used output buffer | The bench passes a buffer filled with 999 and requires the same bits. Every CholeskyFbm test passes a zeroed buffer. One assertion in cholesky_output_dimensions is enough. |
 | Pin | models/mc_hot_paths.rs | 160 | LSMC in-the-money and exercise counts by month | Exercise counts for 11 dates replay the engine's own Philox stream (seed 42, streams 0 to 4999), so they are a pin, not an external reference. A test pins mean and standard error of an eight-date put to 1e-12, but none pins exercised_paths. |
 | Pin | valuations/bucketed_risk.rs | 846 | 10bp credit shift moves one par quote and keeps the others | Cached and fresh recalibration providers must give the same shocked quotes for one scenario. The move of one quote and the fixed level of the others are tested (credit_spread_history_reuses_the_pricing_boundary_recalibration_provider, par_cds_exact_tenor_node_hits_imm_rolled_pillar); the agreement of the providers is not. |
-| Pin | valuations/composite_pricing.rs | 309 | Nested composite value when one leg repeats at every depth | That test asserts net and gross value of the repeated primitive, never the outer PV. A fault that drops a repeated id from the sum would pass. One assertion of the outer value in that test is enough; the target is a sum of quoted spots. |
 | Pin | valuations/equity/equity_pricing.rs | 649 | Equity variance swap rejects work above 1,000,000 option evaluations | The core cap function and the FX pricer call are tested. The separate call in equity/src/variance_swap/pricer.rs (about line 444) has no test: remove it and no test fails. Needs one equity test: 101 expiries x 9,901 steps must return the cap error. |
 | Pin | valuations/equity/option_pricing.rs | 292 | PV does not depend on the requested Greek menu | An American option PV must not change with the requested Greeks. No test compares them. One assertion on result.value in american_tree_prices_per_greek_menu is enough. |
 | Pin | valuations/rates/linear_rates.rs | 272–273 | Fixed unpaid caplet without its fixing errors, naming series and date | No CapFloor test asserts that a fixed unpaid caplet without its fixing is rejected, with the series and date in the error. The shared lookup is tested in core and cashflows, but nothing fails if the cap stops calling it. |
@@ -950,7 +968,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | --- | --- | --- | --- | --- |
 | bucketed_risk.rs | 321, 325 | Bucket ladder and its total are not zero | Covered | `fixed_bond_dv01_matches_full_repricing_in_every_bucket`, `test_quoted_credit_bond_cs01_nonzero_and_matches_unquoted`, `test_bucketed_dv01_per_curve` |
 | bucketed_risk.rs | 332 | Bucket sum equals reported bucketed DV01 or CS01 total | Covered | `test_bucketed_dv01_sums_to_parallel`, `test_bucketed_dv01_per_curve`, `test_bucketed_cs01_consistency`, `test_bucketed_cs01_reconciles_with_parallel_under_cds_convention` |
-| bucketed_risk.rs | 419 | Fixed, floating and callable bond PV is positive | Covered | `external_quantlib_parity_vanilla_bond_npv_and_dv01`, `test_callable_bond_basic`, `golden_pricing_fixtures_quantlib` |
+| bucketed_risk.rs | 419 | Fixed, floating and callable bond PV is positive | Covered | `external_quantlib_parity_vanilla_bond_npv_and_dv01`, `test_callable_bond_basic`, `golden_pricing_fixtures_quantlib`. The floater value rests on the slow golden `usd_floating_5y_risk_free_quantlib` |
 | bucketed_risk.rs | 421 | Callable PV is below the same bullet bond PV | Covered | `callable_and_putable_holder_values_use_the_configured_rate_model`, `call_friction_raises_callable_price_toward_straight` |
 | bucketed_risk.rs | 822 | Quoted credit bond CS01 is negative | Covered | `test_cs01_negative_for_long_bond`, `test_quoted_credit_bond_cs01_nonzero_and_matches_unquoted` |
 | bucketed_risk.rs | 298–300, 307, 320, 326, 843 | Input is the intended contract; output is present, USD, finite | Stays | |
@@ -961,6 +979,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | cashflow_generation.rs | 275 | Each 5 percent semi-annual 30/360 coupon is 25,000 | Covered | `coupon_amount_fixed_values`, `half_and_double_sized_bullets_rebuild_coupons_and_principal` |
 | cashflow_generation.rs | 309 | cash_total of fifty 1,000 flows is 50,000 | Covered | `tier1_cash_total_exact_decimal_and_empty` |
 | cashflow_generation.rs | 124, 128–129, 206, 256, 258, 271–272, 303, 308 | Input is the intended contract; output is present, USD, finite | Stays | |
+| composite_pricing.rs | 309 | Nested composite value when one leg repeats at every depth | Covered | `identical_leaf_quotes_share_only_with_matching_inherited_settings` |
 | composite_pricing.rs | 134 | Flat composite value equals net of its legs | Covered | `flat_books_validate_and_price_one_time_per_leg`, `fixed_composite_values_and_decomposes` |
 | composite_pricing.rs | 163–164, 166 | Each primitive path has its id, quantity and value | Covered | `registered_child_valuation_counts_by_depth`, `fixed_composite_values_and_decomposes` |
 | composite_pricing.rs | 174–175, 178–179 | Primitive aggregates report net and gross quantity and value | Covered | `nested_composites_report_net_and_gross_repeated_primitives`, `overlapping_composite_and_direct_positions_report_net_and_gross` |
@@ -989,7 +1008,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | cds_option_pricing.rs | 271 | CDS option implied volatility returns the input 0.30 | Covered | `test_implied_vol_convergence_atm`, `test_implied_vol_round_trip` |
 | cds_option_pricing.rs | 34, 161–162, 180–181, 218, 240, 284–285 | Input is the intended contract; output is present, USD, finite | Stays | |
 | cds_pricing.rs | 87–89, 96, 121–122 | Input is the intended contract; output is present, USD, finite | Stays | |
-| cds_tranche_pricing.rs | 679, 707 | 3-7 tranche PV equals independent Gaussian reference | Covered | `credit_performance_numerical_baseline` |
+| cds_tranche_pricing.rs | 679, 707 | 0-3% tranche PV equals independent Gaussian reference | Covered | `tranche_value_correlation_delta_and_rate_risk_match_a_pool_model` |
 | cds_tranche_pricing.rs | 1102 | Prepared tranche price equals direct price | Covered | `prepared_tranche_snapshots_market_and_reuses_only_correlation_inputs` |
 | cds_tranche_pricing.rs | 1128 | Reused prepared tranche equals fresh one after correlation change | Covered | `prepared_attachment_cache_tracks_effective_interpolated_correlation` |
 | cds_tranche_pricing.rs | 39–40, 544, 649, 739, 775, 811, 882, 931, 1045, 1057–1058 | Input is the intended contract; output is present, USD, finite | Stays | |
@@ -1001,7 +1020,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | equity_exotics_pricing.rs | 73–74, 138–139 | Input is the intended contract; output is present, USD, finite | Stays | |
 | equity_pricing.rs | 361 | Spot equity PV is quantity times price | Covered | `test_equity_pricer_from_market_data` |
 | equity_pricing.rs | 581 | Option evaluations per expiry for three strike grids | Covered | `work_counts_include_the_forward_node_and_the_refinement` |
-| equity_pricing.rs | 627 | One-sided strike grid is rejected | Covered | `one_sided_strike_grids_are_rejected`, `one_sided_strike_grid_returns_validation_error` |
+| equity_pricing.rs | 627 | One-sided strike grid is rejected | Covered | `one_sided_strike_grids_are_rejected`, `one_sided_strike_grid_returns_validation_error`, `replication_rejects_a_strike_grid_below_the_forward` |
 | equity_pricing.rs | 675 | Realized fraction is 0 before and 0.5 after release | Covered | `same_day_opening_requires_a_release_and_keeps_live_spot_separate`, `seasoned_mtm_uses_settlement_observation_weighting` |
 | equity_pricing.rs | 702 | Missing official close is an error naming series and date | Covered | `test_realized_variance_rejects_missing_exact_observation` |
 | equity_pricing.rs | 713 | Historical prices return the two official closes | Covered | `test_get_historical_prices_filters_by_as_of_date` |
@@ -1009,7 +1028,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | equity_pricing.rs | 359–360, 390–391, 402–403, 420, 428–429, 551–552, 566, 572, 574, 640, 829, 837–838, 888–890, 896, 904–905 | Input is the intended contract; output is present, USD, finite | Stays | |
 | option_pricing.rs | 202, 238 | European equity option PV equals QuantLib | Covered | `test_bs_call_price_matches_reference`, `golden_pricing_fixtures_quantlib` |
 | option_pricing.rs | 240 | European option Greeks equal QuantLib | Covered | `test_all_greeks_computed_together`, `golden_pricing_fixtures_quantlib` |
-| option_pricing.rs | 269, 271 | 24M American and European PV and Greeks equal references | Covered | `tree_greeks_match_quantlib_leisen_reimer_references`, `test_all_greeks_computed_together`, `golden_pricing_fixtures_quantlib` |
+| option_pricing.rs | 269, 271 | 24M American and European PV and Greeks equal references | Covered | `tree_greeks_match_quantlib_leisen_reimer_references`, `test_all_greeks_computed_together`, `golden_pricing_fixtures_quantlib` (nonzero rate and yield: slow tier only) |
 | option_pricing.rs | 294 | A smaller Greek menu gives the bundle Greeks | Covered | `tree_greeks_match_quantlib_leisen_reimer_references`, `native_greeks_cache_is_scoped_to_market_and_theta_horizon`, `npv_and_greeks_match_pricer_outputs` |
 | option_pricing.rs | 331 | PV returned beside bucketed vega | Covered | `test_bs_call_price_matches_reference`, `golden_pricing_fixtures_quantlib` |
 | option_pricing.rs | 332, 358 | Bucketed vega total and 20 node values | Covered | `test_bucketed_vega_reports_raw_total_and_residual` |
@@ -1024,7 +1043,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | --- | --- | --- | --- | --- |
 | commodity_pricing.rs | 421 | Commodity Asian call equals the stored reference | Covered | `commodity_asian_b4_numerical_panel` |
 | commodity_pricing.rs | 218–219, 227–228, 260–262, 270–271, 304–306, 314–315, 353–355, 369–370, 372, 420, 469–472, 546–549, 618–619, 628–629, 693–695, 704–705, 732, 793–798, 802, 867–871, 875, 883–884, 946–951 | Input is the intended contract; output is present, USD, finite | Stays | |
-| mc_exotics_pricing.rs | 182 | Seeded Asian Monte Carlo price equals the stored value | Covered | `asian_mc_performance_accuracy_panel`, `golden_pricing_fixtures_quantlib` (slow tier only) |
+| mc_exotics_pricing.rs | 182 | Seeded Asian Monte Carlo price equals the stored value | Covered | `arithmetic_asian_call_cv_price_scales_with_notional`, `arithmetic_asian_put_cv_price_scales_with_notional`, `asian_mc_performance_accuracy_panel`, `golden_pricing_fixtures_quantlib` (seasoned case: slow tier only) |
 | mc_exotics_pricing.rs | 162–164, 181, 204–205, 273, 380–382, 396–397, 399 | Input is the intended contract; output is present, USD, finite | Stays | |
 | rate_exotics_pricing.rs | 209, 213 | Reported path counts equal the HW1F configuration | Covered | `price_dyn_returns_mc_measures`, `equal_simulation_budgets_count_antithetic_pairs_once` |
 | rate_exotics_pricing.rs | 217 | Reported Monte Carlo standard error is not negative | Delete | True by construction, runs only when FQ_BENCH_CAPTURE=1, and equal_simulation_budgets_count_antithetic_pairs_once checks two exact standard errors. |
@@ -1040,16 +1059,16 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | bond_future_bench.rs | 190 | Conversion factor 0.9171 | Covered | `factors_match_the_current_cme_worked_examples` |
 | bond_future_bench.rs | 215 | Fair futures price from the CTD forward | Covered | `model_price_without_an_interim_coupon` |
 | bond_future_bench.rs | 35–36, 48, 77 | Currency, finite and present; Shape, fixture terms and preconditions | Stays | |
-| bond_pricing.rs | 227 | Par bond monthly Street YTM equals 5% coupon | Covered | `test_ytm_solver_par_bond`, `test_ytm_par_bond` |
+| bond_pricing.rs | 227 | Par bond monthly Street YTM equals 5% coupon | Covered | `test_ytm_monthly_par_bond_equals_coupon` |
 | bond_pricing.rs | 33–34, 43, 51, 433, 438–439, 470, 507, 651–652, 657, 661 | Currency, finite and present; Shape, fixture terms and preconditions | Stays | |
 | bond_rates_credit.rs | 183 | Quoted bond bucketed DV01 above 1 | Covered | `quoted_risk_metrics_share_one_spread_solve_in_any_order` |
 | bond_rates_credit.rs | 188, 191 | Implicit and explicit OAS menus give identical value and risk | Covered | `quoted_risk_metrics_share_one_spread_solve_in_any_order`, `quoted_credit_risk_matches_the_same_bond_quoted_by_oas_in_every_menu_order` |
 | bond_rates_credit.rs | 97–98, 104, 111, 126–127, 146–148 | Currency, finite and present; Shape, fixture terms and preconditions | Stays | |
-| convertible_pricing.rs | 477 | ATM convertible parity is 1.0 | Covered | `quantlib_parity_at_the_money`, `test_convertible_bond_parity` |
+| convertible_pricing.rs | 477 | ATM convertible parity is 1.0 | Covered | `test_parity_metric` |
 | convertible_pricing.rs | 210–211, 223, 298, 369, 397, 446, 475 | Currency, finite and present; Shape, fixture terms and preconditions | Stays | |
 | fi_misc_pricing.rs | 316 | Revolver without reset fixings is rejected | Covered | `test_seasoned_facility_without_fixings_errors` |
-| fi_misc_pricing.rs | 556, 739 | Agency MBS Monte Carlo OAS inside [-0.10, 0.20] | Covered | `deterministic_zero_vol_mbs_oas_matches_analytical_annuity` |
-| fi_misc_pricing.rs | 747, 749 | Seasoned MBS loan age in months | Covered | `test_seasoning_months` |
+| fi_misc_pricing.rs | 556, 739 | Agency MBS Monte Carlo OAS inside [-0.10, 0.20] | Covered | `oas_metric_reports_monte_carlo_oas_not_static_zspread` |
+| fi_misc_pricing.rs | 747, 749 | Seasoned MBS loan age in months | Covered | `mc_oas_projects_prepayment_from_actual_pool_seasoning` |
 | fi_misc_pricing.rs | 756 | 15 day stated delay payment date | Covered | `custom_payment_delay_uses_day_of_month_rule_with_usny_roll` |
 | fi_misc_pricing.rs | 760 | GNMA I payment date rolls over weekend and holiday | Covered | `agency_payments_follow_the_accrual_month_and_banking_calendar` |
 | fi_misc_pricing.rs | 53–54, 59, 67, 740, 742–745, 754 | Currency, finite and present; Shape, fixture terms and preconditions | Stays | |
@@ -1058,7 +1077,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | inflation_linked_bond_pricing.rs | 97–98, 107–108, 130–132, 155, 205–206, 211–212 | Shape, fixture terms and preconditions; Currency, finite and present; Requested value present | Stays | |
 | merton_mc_pricing.rs | 48–49 | Standard error non-negative, default rate in [0,1] | Delete | Any correct Monte Carlo result has these bounds. The merton_mc goldens check price against the closed form. |
 | merton_mc_pricing.rs | 46, 51 | Currency, finite and present; Shape, fixture terms and preconditions | Stays | |
-| metrics.rs | 291 | Par bond monthly Street YTM equals coupon | Covered | `test_ytm_solver_par_bond`, `test_ytm_par_bond` |
+| metrics.rs | 291 | Par bond monthly Street YTM equals coupon | Covered | `test_ytm_monthly_par_bond_equals_coupon` |
 | metrics.rs | 293 | Joint yield and risk menu equals standalone metrics | Covered | `street_slots_share_one_maturity_clock_across_yield_and_risk` |
 | metrics.rs | 71 | Bond PV finite and positive | Delete | Sign of any correct long bond PV; keep the finite half if wanted. |
 | metrics.rs | 70, 72, 79, 185, 247, 249 | Currency, finite and present; Shape, fixture terms and preconditions | Stays | |
@@ -1067,7 +1086,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 
 | Bench | Lines | Control | Class | Tests or reason |
 | --- | --- | --- | --- | --- |
-| fx_exotics_pricing.rs | 422 | Breached down-and-out FX barrier without rebate is worth zero | Covered | `fx_down_and_out_engines_match_quantlib_around_the_barrier`, `knocked_out_fx_barrier_prices_without_vol_surface` |
+| fx_exotics_pricing.rs | 422 | Breached down-and-out FX barrier without rebate is worth zero | Covered | `knocked_out_fx_barrier_prices_without_vol_surface` |
 | fx_exotics_pricing.rs | 644–645 | Missing official opening is a validation error with series and date | Covered | `fx_rejects_missing_first_or_interior_official_fixings_and_foreign_revision` |
 | fx_exotics_pricing.rs | 756–757 | One-sided strike grid is a validation error | Covered | `one_sided_strike_grid_returns_validation_error` |
 | fx_exotics_pricing.rs | 776 | FX variance swap rejects work above the option cap | Covered | `dense_long_forward_schedule_rejects_before_replication`, `replication_work_cap_bounds_eval_product` |
@@ -1084,7 +1103,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | Bench | Lines | Control | Class | Tests or reason |
 | --- | --- | --- | --- | --- |
 | cms_pricing.rs | 165–166, 175–176, 194–195, 204–205, 253, 262–263, 285–286, 295–296 | Shape, fixture terms and preconditions; Currency, finite and present | Stays | |
-| future_option_pricing.rs | 108 | European Black-76 cash option PV | Covered | `golden_pricing_fixtures_quantlib` (slow tier only) |
+| future_option_pricing.rs | 108 | European Black-76 cash option PV | Covered | `futures_style_value_is_pnl_against_reference_quote`, `golden_pricing_fixtures_quantlib` |
 | future_option_pricing.rs | 243 | American fixed-date cash option equals European PV | Covered | `fixed_date_cash_american_matches_european_and_recorded_exercise`, `golden_pricing_fixtures_quantlib` |
 | future_option_pricing.rs | 69–70, 74–78, 97–99, 109, 125, 129, 145, 227, 231–232, 241–242 | Shape, fixture terms and preconditions; Currency, finite and present | Stays | |
 | inflation_pricing.rs | 163 | Inflation cap and floor PV positive | Delete | Sign of any correct option value. |
@@ -1101,14 +1120,14 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | swap_pricing.rs | 1176 | IRS cross gamma -117,652,466 USD | Covered | `cross_gamma_matches_discount_representations_at_both_widths` |
 | swap_pricing.rs | 996, 998 | Compound factor and accrual positive | Delete | Any correct projection. |
 | swap_pricing.rs | 642–643, 648, 655, 673–674, 717–719, 753–754, 758, 793, 835, 864, 894, 898–899, 909, 918–919, 929, 994–995, 997, 999–1000, 1053, 1084, 1118 | Five-year OIS export size: 10 flows, 5 floating, 1,254 fixings; Currency, finite and present; Shape, fixture terms and preconditions | Stays | |
-| swaption_pricing.rs | 291, 479 | European Black swaption PV | Covered | `golden_pricing_fixtures_quantlib`, `test_payer_receiver_prices_match_quantlib` |
+| swaption_pricing.rs | 291, 479 | European Black swaption PV | Covered | `golden_pricing_fixtures_quantlib`, `test_payer_receiver_prices_match_quantlib`, `swaptions_on_two_sloped_curves_match_quantlib` |
 | swaption_pricing.rs | 326 | European SABR swaption PV | Covered | `test_simple_swaption_black_pricer_uses_sabr_dispatch_when_present` |
 | swaption_pricing.rs | 401–403, 481, 486, 491 | European delta, gamma, vega | Covered | `physical_risk_matches_individual_measures_in_both_orders` |
 | swaption_pricing.rs | 404 | European theta, one day roll | Covered | `test_theta_matches_one_day_rolled_reprice` |
 | swaption_pricing.rs | 471, 475–476 | Joint risk menu equals standalone value and metrics | Covered | `physical_risk_matches_individual_measures_in_both_orders`, `bermudan_joint_risk_matches_standalone_requests` |
 | swaption_pricing.rs | 503, 505, 510 | Bermudan Hull-White PV, delta and DV01 | Covered | `bermudan_joint_risk_matches_standalone_requests`, `golden_pricing_fixtures_quantlib` |
-| swaption_pricing.rs | 548 | Forward swap rate | Covered | `test_forward_swap_rate_includes_first_multicurve_float_period` |
-| swaption_pricing.rs | 583 | Physical swap annuity | Covered | `test_payer_receiver_parity_diagnostics` |
+| swaption_pricing.rs | 548 | Forward swap rate | Covered | `test_forward_swap_rate_includes_first_multicurve_float_period`, `swaptions_on_two_sloped_curves_match_quantlib` |
+| swaption_pricing.rs | 583 | Physical swap annuity | Covered | `test_payer_receiver_parity_diagnostics`, `swaptions_on_two_sloped_curves_match_quantlib` |
 | swaption_pricing.rs | 129 | Swaption PV non-negative | Delete | Any correct option value. |
 | swaption_pricing.rs | 118–124, 128, 130, 399 | Shape, fixture terms and preconditions; Currency, finite and present | Stays | |
 | xccy_pricing.rs | 280–282, 284–287, 318–320, 322–325 | Currency, finite and present; Shape, fixture terms and preconditions | Stays | |
@@ -1200,8 +1219,8 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | support/selective.rs | 59 | linked overnight swap mark before and after the shock | Covered | `linked_overnight_source_shock_matches_full_valuation` |
 | support/selective.rs | 61, 63 | grid change replaces buckets, no change keeps them | Covered | `changing_grid_bump_or_policy_invalidates_even_an_empty_manifest`, `selective_reprice_no_changes_returns_prior` |
 | support/selective.rs | 64 | non-empty risk buckets | Stays | |
-| support/trace.rs | 94 | USD subtotal of each of 17 product classes | Covered | `golden_pricing_fixtures_quantlib`, `golden_pricing_fixtures_published`, `valuation_value_preserves_selected_pricer`, `structured_credit_clo_mezzanine_base_case`, `rayon_threshold_preserves_order_and_totals` |
-| support/trace.rs | 107 | CDS option mark | Covered | `golden_pricing_fixtures_bloomberg`, `golden_pricing_fixtures_quantlib` (slow tier only) |
+| support/trace.rs | 94 | USD subtotal of each of 17 product classes | Covered | `golden_pricing_fixtures_quantlib`, `golden_pricing_fixtures_published`, `valuation_value_preserves_selected_pricer`, `period_diagnostics_carry_the_executor_coverage_ratios_and_pool_path`, `rayon_threshold_preserves_order_and_totals` |
+| support/trace.rs | 107 | CDS option mark | Covered | `put_call_parity_holds_with_distinct_coupon_and_strike`, `golden_pricing_fixtures_bloomberg`, `golden_pricing_fixtures_quantlib` |
 | support/trace.rs | 127, 135 | variance swap mark and DV01 | Covered | `test_npv_before_start_uses_forward_variance_and_discounting`, `annual_flat_quote_risk_includes_carry_and_discount_exactly_once` |
 | support/trace.rs | 140, 160 | only requested, supported metrics are present | Covered | `a_metric_list_is_narrowed_per_position_and_the_narrowing_is_reported` |
 | support/trace.rs | 158, 162 | American and European option PV, delta, theta | Covered | `golden_pricing_fixtures_quantlib`, `tree_greeks_match_quantlib_leisen_reimer_references`, `leisen_reimer_matches_quantlib_for_all_exercise_styles`, `theta_horizon_follows_theta_period` |
@@ -1229,7 +1248,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | support/fixtures.rs | 388 | Report counts of applied operations | Covered | `hierarchy_curve_parallel_bp_resolves_to_individual_bumps`, `test_equity_price_shock` |
 | support/fixtures.rs | 397 | Changed instrument indices list every shocked instrument | Covered | `test_instrument_shock_multiple_types` |
 | support/fixtures.rs | 398 | Stored spread shock in bp on every instrument | Covered | `test_instrument_type_spread_shock_matching`, `sequential_price_losses_compound_and_spreads_remain_additive` |
-| support/fixtures.rs | 417 | Par CDS quotes after parallel and node shocks | Covered | `par_cds_shocks_are_exact_in_quote_space` |
+| support/fixtures.rs | 417 | Par CDS quotes after parallel and node shocks | Covered | `par_cds_shocks_are_exact_in_quote_space`, `hierarchy_par_cds_shock_moves_the_quotes_of_its_curve` |
 | support/fixtures.rs | 429 | Discount factors after zero rate shocks | Covered | `discount_curve_shocks_shift_the_continuous_zero` |
 | support/fixtures.rs | 386 | Report count of requested operations | Delete | Restates the length of the scenario operation list. Compared with: caller argument. |
 | support/fixtures.rs | 197, 385, 394–395, 414 | Shape, fixture terms and preconditions | Stays | |

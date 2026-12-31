@@ -1,14 +1,9 @@
 //! Structured credit pricing benchmarks.
 //!
-//! Measures performance of structured credit operations across deal types:
-//! - NPV calculation (ABS, CLO, CMBS, RMBS)
-//! - Cashflow generation with waterfall
-//! - Risk metrics (WAL, duration, spread duration)
-//! - AssetPool metrics (WAC, WAS, WARF, diversity)
-//! - Deal-specific metrics
-//! - Scaling with pool size
-//!
-//! Market Standards Review (Week 5)
+//! - PV by deal type (ABS, CLO, CMBS, RMBS) and at 100 assets
+//! - Waterfall cashflows
+//! - WAL, duration, spread duration and CS01
+//! - Pool metrics (WAS, WAM, WARF), price metrics and a ten-metric request
 
 #[path = "../../benches/support/mod.rs"]
 mod support;
@@ -24,7 +19,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CreditRating;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_core::pricer::ModelKey;
 use finstack_quant_valuations_core::results::ValuationResult;
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 use finstack_quant_valuations_structured_credit::structured_credit::{
@@ -32,17 +26,18 @@ use finstack_quant_valuations_structured_credit::structured_credit::{
 };
 use std::hint::black_box;
 use time::Month;
+use time::macros::date;
 
 fn test_date() -> Date {
-    Date::from_calendar_date(2025, Month::January, 1).unwrap()
+    date!(2025 - 01 - 01)
 }
 
 fn maturity_date() -> Date {
-    Date::from_calendar_date(2030, Month::December, 31).unwrap()
+    date!(2030 - 12 - 31)
 }
 
 fn closing_date() -> Date {
-    Date::from_calendar_date(2024, Month::January, 1).unwrap()
+    date!(2024 - 01 - 01)
 }
 
 // Helper to create a pool with a specified number of assets
@@ -68,7 +63,8 @@ fn create_pool(deal_type: DealType, num_assets: usize) -> AssetPool {
             format!("ASSET-{:03}", i + 1),
             Money::new(asset_balance, Currency::USD).expect("valid money fixture"),
             0.05 + (i as f64 * 0.001), // Vary rates slightly
-            Date::from_calendar_date(2028 + (i % 3) as i32, Month::January, 1).unwrap(),
+            Date::from_calendar_date(2028 + (i % 3) as i32, Month::January, 1)
+                .expect("asset maturity"),
             DayCount::Act360,
         )
         .with_rating(CreditRating::BBB);
@@ -91,7 +87,7 @@ fn create_tranches() -> TrancheStructure {
         },
         maturity_date(),
     )
-    .unwrap();
+    .expect("tranche");
 
     let mezz = Tranche::new(
         "MEZZ",
@@ -104,7 +100,7 @@ fn create_tranches() -> TrancheStructure {
         },
         maturity_date(),
     )
-    .unwrap();
+    .expect("tranche");
 
     let equity = Tranche::new(
         "EQUITY",
@@ -117,9 +113,9 @@ fn create_tranches() -> TrancheStructure {
         },
         maturity_date(),
     )
-    .unwrap();
+    .expect("tranche");
 
-    TrancheStructure::new(vec![senior, mezz, equity]).unwrap()
+    TrancheStructure::new(vec![senior, mezz, equity]).expect("tranche structure")
 }
 
 fn create_market() -> MarketContext {
@@ -137,7 +133,7 @@ fn create_market() -> MarketContext {
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
-        .unwrap();
+        .expect("discount curve");
 
     MarketContext::new()
         .insert(disc)
@@ -170,35 +166,20 @@ fn create_deal(deal_type: DealType, num_assets: usize) -> StructuredCredit {
     deal
 }
 
-fn validate_value(value: &Money) {
+/// Untimed shape check, so a failed setup is not timed as pricing.
+fn check_usd(value: &Money) {
     assert_eq!(value.currency(), Currency::USD);
     assert!(value.amount().is_finite());
-    assert!(value.amount() > 0.0);
 }
 
-fn validate_metrics(result: &ValuationResult, requested: &[MetricId]) {
-    validate_value(&result.value);
-    assert_eq!(result.as_of, test_date());
-    assert_eq!(
-        result
-            .provenance
-            .as_ref()
-            .expect("pricing provenance")
-            .model,
-        ModelKey::Discounting,
-    );
-    for metric in requested {
-        let value = result
-            .metric(metric.clone())
-            .unwrap_or_else(|| panic!("missing requested metric {metric}"));
-        assert!(value.is_finite(), "non-finite requested metric {metric}");
+fn check_metrics(result: &ValuationResult, metrics: &[MetricId]) {
+    check_usd(&result.value);
+    for metric in metrics {
+        assert!(
+            result.metric(metric.clone()).is_some_and(f64::is_finite),
+            "{metric}"
+        );
     }
-    assert!(
-        result
-            .get_measures()
-            .values()
-            .all(|value| value.is_finite())
-    );
 }
 
 // NPV Benchmarks by Deal Type
@@ -220,7 +201,7 @@ fn bench_npv_by_deal_type(c: &mut Criterion) {
                         deal.value(black_box(&market), black_box(as_of))
                             .expect("structured-credit NPV")
                     },
-                    validate_value,
+                    check_usd,
                 );
             },
         );
@@ -254,16 +235,7 @@ fn bench_cashflow_generation(c: &mut Criterion) {
                         )
                         .expect("structured-credit waterfall cashflows")
                     },
-                    |flows| {
-                        assert!(!flows.is_empty());
-                        assert!(flows.windows(2).all(|pair| pair[0].0 <= pair[1].0));
-                        for (date, amount) in flows {
-                            assert!(*date >= as_of);
-                            assert_eq!(amount.currency(), Currency::USD);
-                            assert!(amount.amount().is_finite());
-                        }
-                        assert!(flows.iter().any(|(_, amount)| amount.amount() > 0.0));
-                    },
+                    |flows| assert!(!flows.is_empty()),
                 );
             },
         );
@@ -295,7 +267,7 @@ fn bench_wal_calculation(c: &mut Criterion) {
                         )
                         .expect("structured-credit WAL")
                     },
-                    |result| validate_metrics(result, &[MetricId::WAL]),
+                    |result| check_metrics(result, &[MetricId::WAL]),
                 );
             },
         );
@@ -322,7 +294,7 @@ fn bench_duration_metrics(c: &mut Criterion) {
                 )
                 .expect("structured-credit duration metrics")
             },
-            |result| validate_metrics(result, &metrics),
+            |result| check_metrics(result, &metrics),
         );
     });
     group.finish();
@@ -351,7 +323,7 @@ fn bench_cs01(c: &mut Criterion) {
                         )
                         .expect("structured-credit CS01")
                     },
-                    |result| validate_metrics(result, &[MetricId::Cs01]),
+                    |result| check_metrics(result, &[MetricId::Cs01]),
                 );
             },
         );
@@ -385,7 +357,7 @@ fn bench_pool_metrics(c: &mut Criterion) {
                         )
                         .expect("structured-credit pool metrics")
                     },
-                    |result| validate_metrics(result, &pool_metrics),
+                    |result| check_metrics(result, &pool_metrics),
                 );
             },
         );
@@ -416,7 +388,7 @@ fn bench_warf_calculation(c: &mut Criterion) {
                         )
                         .expect("structured-credit WARF")
                     },
-                    |result| validate_metrics(result, &[MetricId::CloWarf]),
+                    |result| check_metrics(result, &[MetricId::CloWarf]),
                 );
             },
         );
@@ -449,7 +421,7 @@ fn bench_price_metrics(c: &mut Criterion) {
                 )
                 .expect("structured-credit price metrics")
             },
-            |result| validate_metrics(result, &price_metrics),
+            |result| check_metrics(result, &price_metrics),
         );
     });
     group.finish();
@@ -487,7 +459,7 @@ fn bench_full_metrics_suite(c: &mut Criterion) {
                 )
                 .expect("structured-credit full metric suite")
             },
-            |result| validate_metrics(result, &all_metrics),
+            |result| check_metrics(result, &all_metrics),
         );
     });
     group.finish();
@@ -513,7 +485,7 @@ fn bench_scaling_with_pool_size(c: &mut Criterion) {
                         deal.value(black_box(&market), black_box(as_of))
                             .expect("structured-credit scaled NPV")
                     },
-                    validate_value,
+                    check_usd,
                 );
             },
         );

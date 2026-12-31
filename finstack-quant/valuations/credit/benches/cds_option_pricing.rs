@@ -5,7 +5,7 @@
 //! - Vega and theta. Quote-replay Greeks live in calibration/benches/credit_cs01_pricing.rs.
 //! - Implied volatility calculation
 //!
-//! Tests across multiple tenors and option types (calls/puts).
+//! Covers several expiries and tenors, for calls and puts.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
@@ -27,13 +27,6 @@ use finstack_quant_valuations_credit::cds_option::{
 use rust_decimal::Decimal;
 use std::hint::black_box;
 use time::Month;
-#[path = "../../benches/support/mod.rs"]
-mod support;
-
-fn validate_price(value: &Money) {
-    assert_eq!(value.currency(), Currency::USD);
-    assert!(value.amount().is_finite() && value.amount() >= 0.0);
-}
 
 fn create_cds_option(
     option_type: OptionType,
@@ -115,7 +108,7 @@ fn create_market() -> MarketContext {
         .build()
         .unwrap();
 
-    // Volatility surface (flat 30% vol for simplicity)
+    // Volatility surface
     let vol_surface = VolSurface::from_grid(
         "CDS-VOL",
         // Include the actual 30-day/90-day Act/365F option expiries.
@@ -158,16 +151,10 @@ fn bench_cds_option_npv(c: &mut Criterion) {
             |b, _| {
                 let market = create_market();
                 let call = create_cds_option(OptionType::Call, expiry_months, cds_tenor);
-                assert_eq!(call.option_type, OptionType::Call);
-                assert!(!call.underlying_is_index);
-                support::bench(
-                    b,
-                    || {
-                        call.value(black_box(&market), black_box(as_of))
-                            .expect("CDS call PV")
-                    },
-                    validate_price,
-                );
+                b.iter(|| {
+                    call.value(black_box(&market), black_box(as_of))
+                        .expect("CDS call PV")
+                });
             },
         );
 
@@ -177,16 +164,10 @@ fn bench_cds_option_npv(c: &mut Criterion) {
             |b, _| {
                 let market = create_market();
                 let put = create_cds_option(OptionType::Put, expiry_months, cds_tenor);
-                assert_eq!(put.option_type, OptionType::Put);
-                assert!(!put.underlying_is_index);
-                support::bench(
-                    b,
-                    || {
-                        put.value(black_box(&market), black_box(as_of))
-                            .expect("CDS put PV")
-                    },
-                    validate_price,
-                );
+                b.iter(|| {
+                    put.value(black_box(&market), black_box(as_of))
+                        .expect("CDS put PV")
+                });
             },
         );
     }
@@ -200,45 +181,37 @@ fn bench_cds_option_greeks(c: &mut Criterion) {
     group.bench_function("vega", |b| {
         let market = create_market();
         let option = create_cds_option(OptionType::Call, 6, 5);
-        support::bench(
-            b,
-            || {
-                *option
-                    .price_with_metrics(
-                        black_box(&market),
-                        black_box(as_of),
-                        &[MetricId::Vega],
-                        PricingOptions::default(),
-                    )
-                    .expect("CDS option vega")
-                    .get_measures()
-                    .get("vega")
-                    .expect("vega measure")
-            },
-            |value| assert!(value.is_finite()),
-        );
+        b.iter(|| {
+            *option
+                .price_with_metrics(
+                    black_box(&market),
+                    black_box(as_of),
+                    &[MetricId::Vega],
+                    PricingOptions::default(),
+                )
+                .expect("CDS option vega")
+                .get_measures()
+                .get("vega")
+                .expect("vega measure")
+        });
     });
 
     group.bench_function("theta", |b| {
         let market = create_market();
         let option = create_cds_option(OptionType::Call, 6, 5);
-        support::bench(
-            b,
-            || {
-                *option
-                    .price_with_metrics(
-                        black_box(&market),
-                        black_box(as_of),
-                        &[MetricId::Theta],
-                        PricingOptions::default(),
-                    )
-                    .expect("CDS option theta")
-                    .get_measures()
-                    .get("theta")
-                    .expect("theta measure")
-            },
-            |value| assert!(value.is_finite()),
-        );
+        b.iter(|| {
+            *option
+                .price_with_metrics(
+                    black_box(&market),
+                    black_box(as_of),
+                    &[MetricId::Theta],
+                    PricingOptions::default(),
+                )
+                .expect("CDS option theta")
+                .get_measures()
+                .get("theta")
+                .expect("theta measure")
+        });
     });
 
     group.finish();
@@ -251,26 +224,20 @@ fn bench_cds_option_implied_vol(c: &mut Criterion) {
     group.bench_function("implied_vol_solver", |b| {
         let market = create_market();
         let option = create_cds_option(OptionType::Call, 6, 5);
-        let target = option
+        let target_price = option
             .value(&market, as_of)
-            .expect("CDS option target price");
-        validate_price(&target);
-        let premium_tolerance = Money::new(0.01, Currency::USD).expect("one USD cent");
-        support::bench(
-            b,
-            || {
-                option
-                    .implied_vol(
-                        black_box(&market),
-                        black_box(as_of),
-                        black_box(target),
-                        black_box(premium_tolerance),
-                        black_box(Some(0.25)),
-                    )
-                    .expect("CDS option implied volatility")
-            },
-            |value| assert!(value.is_finite() && (value - 0.30).abs() < 1e-6),
-        );
+            .expect("CDS option target price")
+            .amount();
+        b.iter(|| {
+            option
+                .implied_vol(
+                    black_box(&market),
+                    black_box(as_of),
+                    black_box(target_price),
+                    black_box(Some(0.25)),
+                )
+                .expect("CDS option implied volatility")
+        });
     });
 
     group.finish();
@@ -282,20 +249,11 @@ fn bench_cds_index_option_npv(c: &mut Criterion) {
     group.bench_function("index_payer_1M_5Y", |b| {
         let market = create_market();
         let option = create_index_cds_option();
-        assert!(option.underlying_is_index && !option.knockout);
-        assert_eq!(
-            option.protection_start_convention,
-            ProtectionStartConvention::Spot
-        );
-        support::bench(
-            b,
-            || {
-                option
-                    .value(black_box(&market), black_box(as_of))
-                    .expect("CDS index option PV")
-            },
-            validate_price,
-        );
+        b.iter(|| {
+            option
+                .value(black_box(&market), black_box(as_of))
+                .expect("CDS index option PV")
+        });
     });
 
     group.finish();

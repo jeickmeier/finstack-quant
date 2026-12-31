@@ -9,7 +9,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
-    BaseCorrelationCurve, CreditIndexData, DiscountCurve, HazardCurve,
+    BaseCorrelationCurve, CreditIndexData, CreditMember, DiscountCurve, HazardCurve,
 };
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
@@ -25,19 +25,12 @@ use finstack_quant_valuations_credit::cds_tranche::{
     CdsTranche, CdsTrancheParams, CdsTranchePricer, TrancheCopula, TrancheCreditEvent,
     TrancheSchedule, TrancheSettlement, TrancheTerms,
 };
-#[path = "../../benches/support/record.rs"]
-mod record;
-#[path = "../../benches/support/mod.rs"]
-mod support;
-use serde_json::{Value, json};
 use std::hint::black_box;
 use std::sync::Arc;
 use time::Month;
 
-fn validate_price(value: &Money) {
-    assert_eq!(value.currency(), Currency::USD);
-    assert!(value.amount().is_finite());
-}
+#[path = "../../benches/support/mod.rs"]
+mod support;
 
 fn create_tranche(attach_pct: f64, detach_pct: f64, tenor_years: i32) -> CdsTranche {
     tranche_case(
@@ -314,106 +307,25 @@ fn create_market_with_issuers(num_issuers: usize) -> MarketContext {
         .expect("Credit index dependencies should be registered")
 }
 
-struct CaptureSpec<'a> {
-    case_id: &'a str,
-    entry_point: &'static str,
-    requested_metrics: &'a [&'a str],
-}
-
-fn capture_case(
-    spec: CaptureSpec<'_>,
-    tranche: &CdsTranche,
-    market: &MarketContext,
-    as_of: Date,
-    copula: &CopulaSpec,
-    output: impl FnOnce() -> Value,
-) {
-    record::capture(spec.case_id, || {
-        let index = market
-            .get_credit_index(&tranche.credit_index_id)
-            .expect("captured credit index");
-        let issuers: Vec<_> = index
-            .members()
-            .into_iter()
-            .flat_map(|curves| curves.iter())
-            .map(|(id, m)| {
-                let curve = &m.curve;
-                let weight = index.get_issuer_weight(id).expect("known pool member");
-                let recovery = index.get_issuer_recovery(id).expect("known pool member");
-                let pd = curve
-                    .conditional_default_prob_on_dates(as_of, tranche.maturity)
-                    .expect("issuer default probability");
-                json!({
-                    "id": id,
-                    "curve_id": curve.id(),
-                    "weight": weight,
-                    "recovery": recovery,
-                    "weight_bits": format!("{:016x}", weight.to_bits()),
-                    "recovery_bits": format!("{:016x}", recovery.to_bits()),
-                    "maturity_default_probability": pd,
-                })
-            })
-            .collect();
-        json!({
-            "fixture": {
-                "instrument": tranche,
-                "market": market,
-                "as_of": as_of,
-                "model": {
-                    "registry_model": tranche.default_model(),
-                    "copula": copula,
-                    "entry_point": spec.entry_point,
-                },
-                "requested_metrics": spec.requested_metrics,
-                "dimensions": {
-                    "registered_names": index.num_constituents(),
-                    "issuers": issuers,
-                    "index_recovery": index.recovery_rate(),
-                    "attach_pct": tranche.attach_pct,
-                    "detach_pct": tranche.detach_pct,
-                    "maturity": tranche.maturity,
-                    "notional": tranche.notional,
-                },
-            },
-            "output": output(),
-        })
-    });
-}
-
-fn flat_control_correlation(correlation: f64) -> BaseCorrelationCurve {
+fn flat_correlation(correlation: f64) -> BaseCorrelationCurve {
     BaseCorrelationCurve::builder("CDX.NA.IG.42_5Y")
         .knots([3.0, 7.0, 10.0, 15.0, 30.0, 100.0].map(|strike| (strike, correlation)))
         .build()
-        .expect("flat control correlation")
+        .expect("flat correlation")
 }
 
+/// Replace the pool and use one flat base correlation.
 fn replace_issuer_pool(
     mut market: MarketContext,
-    curves: Vec<(String, Arc<HazardCurve>)>,
-    weights: Vec<(String, f64)>,
-    recoveries: Vec<(String, f64)>,
+    members: Vec<(String, CreditMember)>,
     correlation: f64,
 ) -> MarketContext {
-    let index = market
+    let correlation = Arc::new(flat_correlation(correlation));
+    let replacement = market
         .get_credit_index("CDX.NA.IG.42")
-        .expect("source index");
-    let correlation = Arc::new(flat_control_correlation(correlation));
-    let replacement = index
+        .expect("source index")
         .to_builder()
-        .named(curves.iter().cloned().zip(weights).zip(recoveries).map(
-            |(((id, curve), (wid, weight)), (rid, recovery_rate))| {
-                assert_eq!(id, wid);
-                assert_eq!(id, rid);
-                (
-                    id,
-                    finstack_quant_core::market_data::term_structures::CreditMember {
-                        curve,
-                        weight,
-                        recovery_rate,
-                    },
-                )
-            },
-        ))
+        .named(members.iter().cloned())
         .base_correlation_curve(Arc::clone(&correlation))
         .correlation_bindings(Vec::new())
         .numeric_tranche(
@@ -446,18 +358,20 @@ fn replace_issuer_pool(
                 .expect("copula fingerprint"),
         )
         .build()
-        .expect("control issuer pool");
-    for (_, curve) in curves {
-        market.insert_mut(curve).expect("insert market curve");
+        .expect("issuer pool");
+    for (_, member) in members {
+        market
+            .insert_mut(member.curve)
+            .expect("insert market curve");
     }
     market
         .insert(correlation)
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG.42", replacement)
-        .expect("registered control pool")
+        .expect("registered issuer pool")
 }
 
-fn constant_control_hazard(id: &str, hazard: f64, recovery: f64) -> Arc<HazardCurve> {
+fn constant_hazard(id: &str, hazard: f64, recovery: f64) -> Arc<HazardCurve> {
     Arc::new(
         HazardCurve::builder(id)
             .base_date(Date::from_calendar_date(2025, Month::January, 1).unwrap())
@@ -465,63 +379,45 @@ fn constant_control_hazard(id: &str, hazard: f64, recovery: f64) -> Arc<HazardCu
             .knots([(1.0, hazard)])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .build()
-            .expect("constant control hazard"),
+            .expect("constant hazard"),
     )
+}
+
+/// Issuer with one constant intensity.
+fn flat_member(i: usize, hazard: f64, recovery_rate: f64, weight: f64) -> (String, CreditMember) {
+    let id = format!("ISSUER-{i:03}");
+    let member = CreditMember {
+        curve: constant_hazard(&id, hazard, recovery_rate),
+        weight,
+        recovery_rate,
+    };
+    (id, member)
 }
 
 fn create_four_name_market() -> MarketContext {
-    // Annual intensities for one-year default probabilities 1%, 4%, 12%, 25%.
-    let hazards = [
-        0.01005033585350145,
-        0.040821994520255166,
-        0.12783337150988489,
-        0.2876820724517809,
+    // One-year default probability, recovery and weight.
+    let members = [
+        (0.01_f64, 0.39863, 0.1),
+        (0.04, 0.59731, 0.2),
+        (0.12, 0.19619, 0.3),
+        (0.25, 0.49579, 0.4),
     ];
-    let weights = [0.1, 0.2, 0.3, 0.4];
-    let recoveries = [0.39863, 0.59731, 0.19619, 0.49579];
-    let ids: Vec<_> = (1..=4).map(|i| format!("ISSUER-{i:03}")).collect();
-    let curves = ids
-        .iter()
-        .enumerate()
-        .map(|(i, id)| {
-            (
-                id.clone(),
-                constant_control_hazard(id, hazards[i], recoveries[i]),
-            )
-        })
-        .collect();
     replace_issuer_pool(
         create_market_with_issuers(4),
-        curves,
-        ids.iter().cloned().zip(weights).collect(),
-        ids.into_iter().zip(recoveries).collect(),
+        members
+            .into_iter()
+            .zip(1..)
+            .map(|((pd, recovery, weight), i)| flat_member(i, -(1.0 - pd).ln(), recovery, weight))
+            .collect(),
         0.30,
     )
 }
 
+/// One name holds 40% of the pool and 49 names share the rest.
 fn create_concentrated_market() -> MarketContext {
-    let ids: Vec<_> = (1..=50).map(|i| format!("ISSUER-{i:03}")).collect();
-    let curves = ids
-        .iter()
-        .enumerate()
-        .map(|(i, id)| {
-            let (hazard, recovery) = if i == 0 { (0.08, 0.20) } else { (0.02, 0.50) };
-            (id.clone(), constant_control_hazard(id, hazard, recovery))
-        })
-        .collect();
-    replace_issuer_pool(
-        create_market_with_issuers(50),
-        curves,
-        ids.iter()
-            .enumerate()
-            .map(|(i, id)| (id.clone(), if i == 0 { 0.40 } else { 0.012244897959183673 }))
-            .collect(),
-        ids.into_iter()
-            .enumerate()
-            .map(|(i, id)| (id, if i == 0 { 0.20 } else { 0.50 }))
-            .collect(),
-        0.30,
-    )
+    let mut members = vec![flat_member(1, 0.08, 0.20, 0.40)];
+    members.extend((2..=50).map(|i| flat_member(i, 0.02, 0.50, 0.60 / 49.0)));
+    replace_issuer_pool(create_market_with_issuers(50), members, 0.30)
 }
 
 fn create_recovery_dispersion_market() -> MarketContext {
@@ -529,32 +425,27 @@ fn create_recovery_dispersion_market() -> MarketContext {
     let index = market
         .get_credit_index("CDX.NA.IG.42")
         .expect("source index");
-    let curves: Vec<_> = index
+    let members = index
         .members()
         .expect("issuer curves")
         .iter()
-        .map(|(id, member)| (id.clone(), Arc::clone(&member.curve)))
+        .zip([0.20, 0.40, 0.60].into_iter().cycle())
+        .map(|((id, member), recovery_rate)| {
+            let member = CreditMember {
+                recovery_rate,
+                ..member.clone()
+            };
+            (id.clone(), member)
+        })
         .collect();
-    let ids: Vec<_> = curves.iter().map(|(id, _)| id.clone()).collect();
-    replace_issuer_pool(
-        market,
-        curves,
-        ids.iter().cloned().map(|id| (id, 0.02)).collect(),
-        ids.into_iter()
-            .enumerate()
-            .map(|(i, id)| (id, [0.20, 0.40, 0.60][i % 3]))
-            .collect(),
-        0.25,
-    )
+    replace_issuer_pool(market, members, 0.25)
 }
 
 fn create_high_hazard_equal_market() -> MarketContext {
-    let ids: Vec<_> = (1..=125).map(|i| format!("ISSUER-{i:03}")).collect();
-    let curves = ids
-        .iter()
-        .enumerate()
-        .map(|(i, id)| {
-            let bump = (i as f64) * 0.00012;
+    let members = (1..=125)
+        .map(|i| {
+            let id = format!("ISSUER-{i:03}");
+            let bump = f64::from(i - 1) * 0.00012;
             let curve = HazardCurve::builder(id.as_str())
                 .base_date(Date::from_calendar_date(2025, Month::January, 1).unwrap())
                 .recovery_rate(0.40)
@@ -568,16 +459,15 @@ fn create_high_hazard_equal_market() -> MarketContext {
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .build()
                 .expect("high-hazard issuer curve");
-            (id.clone(), Arc::new(curve))
+            let member = CreditMember {
+                curve: Arc::new(curve),
+                weight: 0.008,
+                recovery_rate: 0.40,
+            };
+            (id, member)
         })
         .collect();
-    replace_issuer_pool(
-        create_market_with_issuers(125),
-        curves,
-        ids.iter().cloned().map(|id| (id, 0.008)).collect(),
-        ids.into_iter().map(|id| (id, 0.40)).collect(),
-        0.25,
-    )
+    replace_issuer_pool(create_market_with_issuers(125), members, 0.25)
 }
 
 fn create_high_hazard_homogeneous_market() -> MarketContext {
@@ -594,7 +484,7 @@ fn create_high_hazard_homogeneous_market() -> MarketContext {
             .build()
             .expect("high-hazard homogeneous curve"),
     );
-    let correlation = Arc::new(flat_control_correlation(0.25));
+    let correlation = Arc::new(flat_correlation(0.25));
     let replacement = index
         .to_builder()
         .index_credit_curve(Arc::clone(&hazard))
@@ -608,10 +498,6 @@ fn create_high_hazard_homogeneous_market() -> MarketContext {
         .expect("insert market curve")
         .insert_credit_index("CDX.NA.IG.42", replacement)
         .expect("registered high-hazard homogeneous index")
-}
-
-fn create_student_t_equal_market() -> MarketContext {
-    create_market_with_issuers(4)
 }
 
 fn bench_cds_tranche_npv(c: &mut Criterion) {
@@ -631,13 +517,12 @@ fn bench_cds_tranche_npv(c: &mut Criterion) {
     for (name, attach, detach) in tranches {
         group.bench_with_input(BenchmarkId::from_parameter(name), name, |b, _| {
             let tranche = create_tranche(attach, detach, 5);
-            assert_eq!((tranche.attach_pct, tranche.detach_pct), (attach, detach));
-            bench_npv_case(b, &format!("cds_tranche_npv/{name}"), &tranche, as_of);
+            bench_npv_case(b, &tranche, as_of);
         });
     }
     group.bench_function("ten_year", |b| {
         let tranche = create_tranche(3.0, 7.0, 10);
-        bench_npv_case(b, "cds_tranche_npv/ten_year", &tranche, as_of);
+        bench_npv_case(b, &tranche, as_of);
     });
     group.bench_function("seasoned", |b| {
         let tranche = tranche_case(
@@ -653,72 +538,23 @@ fn bench_cds_tranche_npv(c: &mut Criterion) {
                 recovered: 0.004,
             }],
         );
-        bench_npv_case(b, "cds_tranche_npv/seasoned", &tranche, as_of);
+        bench_npv_case(b, &tranche, as_of);
     });
     group.finish();
 }
 
-/// Validated, optionally captured Gaussian NPV case on the standard market.
-fn bench_npv_case(
-    b: &mut criterion::Bencher<'_>,
-    case_id: &str,
-    tranche: &CdsTranche,
-    as_of: Date,
-) {
+/// Time one Gaussian price on the standard market.
+fn bench_npv_case(b: &mut criterion::Bencher<'_>, tranche: &CdsTranche, as_of: Date) {
     let market = create_market();
-    support::bench(
-        b,
-        || {
-            tranche
-                .value(black_box(&market), black_box(as_of))
-                .expect("CDS tranche PV")
-        },
-        |value| {
-            validate_price(value);
-            capture_case(
-                CaptureSpec {
-                    case_id,
-                    entry_point: "Instrument::value",
-                    requested_metrics: &[],
-                },
-                tranche,
-                &market,
-                as_of,
-                &CopulaSpec::Gaussian,
-                || json!({"value": value}),
-            );
-        },
-    );
+    b.iter(|| {
+        tranche
+            .value(black_box(&market), black_box(as_of))
+            .expect("CDS tranche PV")
+    });
 }
 
-// Independent 125-name conditional binomial incomplete-beta moments at each
-// of 1,825 civil closes, integrated offline with 384 Gauss–Legendre nodes
-// on [-10, 10]. ACT/360 opening premium, daily protection and log-linear
-// discounting. Symmetric 1 bp zero-rate shocks apply at each payment date.
-// A direct sum over 0..=6 defaults with 512 Gauss–Hermite nodes agreed to
-// USD 0.000001 in PV and USD 0.000000001 in each sensitivity.
-const PV_USD: f64 = -4_268_994.097_965_119;
-const DV01_USD: f64 = 855.970_719_425_383;
-const KEY_RATES_USD: [f64; 11] = [
-    9.804_949_824_294,
-    24.825_522_068_173,
-    97.658_379_438_749,
-    177.334_967_084_005,
-    332.140_949_483_798,
-    214.205_944_009_057,
-    0.0,
-    0.0,
-    0.0,
-    0.0,
-    0.0,
-];
-
-/// Generic production discount risk reprices the tranche for every shock.
-fn full_discount_risk(
-    tranche: &CdsTranche,
-    market: &MarketContext,
-    as_of: Date,
-) -> (Money, f64, MetricContext) {
+/// The generic discount risk calculator reprices the tranche for every shock.
+fn full_discount_risk(tranche: &CdsTranche, market: &MarketContext, as_of: Date) -> MetricContext {
     let pv = tranche.value(market, as_of).expect("base tranche PV");
     let mut context = MetricContext::new(
         Arc::new(tranche.clone()),
@@ -727,21 +563,21 @@ fn full_discount_risk(
         pv,
         MetricContext::default_config(),
     );
-    let dv01 = UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_discount_only())
+    UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_discount_only())
         .calculate(&mut context)
         .expect("parallel discount risk");
     UnifiedDv01Calculator::new(Dv01CalculatorConfig::triangular_discount_only())
         .calculate(&mut context)
         .expect("bucketed discount risk");
-    (pv, dv01, context)
+    context
 }
 
-fn check_key_rates(count: usize, get: impl Fn(&MetricId) -> f64) {
-    assert_eq!(count, KEY_RATES_USD.len());
-    for (label, expected) in STANDARD_BUCKET_LABELS.iter().zip(KEY_RATES_USD) {
-        let key = MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS", label]);
-        assert!((get(&key) - expected).abs() < 5e-6, "{label}");
-    }
+/// Every standard bucket must be present, so that no skipped risk run is timed.
+fn assert_all_buckets<'a>(ids: impl Iterator<Item = &'a MetricId>) {
+    let buckets = ids
+        .filter(|id| id.as_str().starts_with("bucketed_dv01::USD-OIS::"))
+        .count();
+    assert_eq!(buckets, STANDARD_BUCKET_LABELS.len());
 }
 
 fn bench_cds_tranche_direct_dv01(c: &mut Criterion) {
@@ -766,24 +602,8 @@ fn bench_cds_tranche_direct_dv01(c: &mut Criterion) {
                         .expect("direct discount risk")
                 },
                 |result| {
-                    validate_price(&result.value);
-                    assert!((result.value.amount() - PV_USD).abs() < 0.01);
-                    if metrics.contains(&MetricId::Dv01) {
-                        assert!(
-                            (result.metric(MetricId::Dv01).expect("parallel DV01") - DV01_USD)
-                                .abs()
-                                < 5e-6
-                        );
-                    }
                     if metrics.contains(&MetricId::BucketedDv01) {
-                        check_key_rates(
-                            result
-                                .get_measures()
-                                .keys()
-                                .filter(|id| id.as_str().starts_with("bucketed_dv01::USD-OIS::"))
-                                .count(),
-                            |key| result.get_measures()[key],
-                        );
+                        assert_all_buckets(result.get_measures().keys());
                     }
                 },
             );
@@ -793,19 +613,7 @@ fn bench_cds_tranche_direct_dv01(c: &mut Criterion) {
         support::bench(
             b,
             || full_discount_risk(&tranche, black_box(&market), as_of),
-            |(pv, dv01, context)| {
-                validate_price(pv);
-                assert!((pv.amount() - PV_USD).abs() < 0.01);
-                assert!((dv01 - DV01_USD).abs() < 5e-6);
-                check_key_rates(
-                    context
-                        .computed
-                        .keys()
-                        .filter(|id| id.as_str().starts_with("bucketed_dv01::USD-OIS::"))
-                        .count(),
-                    |key| context.computed[key],
-                );
-            },
+            |context| assert_all_buckets(context.computed.keys()),
         );
     });
     group.finish();
@@ -818,30 +626,12 @@ fn bench_cds_tranche_correlation_delta(c: &mut Criterion) {
     group.bench_function("correlation_delta", |b| {
         let market = create_market();
         let tranche = create_tranche(3.0, 7.0, 5);
-        let pricer = CdsTranchePricer::gaussian();
-        support::bench(
-            b,
-            || {
-                pricer
-                    .calculate_correlation_delta(&tranche, black_box(&market), black_box(as_of))
-                    .expect("CDS tranche correlation delta")
-            },
-            |value| {
-                assert!(value.is_finite());
-                capture_case(
-                    CaptureSpec {
-                        case_id: "cds_tranche_correlation_delta/correlation_delta",
-                        entry_point: "CdsTranchePricer::calculate_correlation_delta",
-                        requested_metrics: &["correlation_delta"],
-                    },
-                    &tranche,
-                    &market,
-                    as_of,
-                    &CopulaSpec::Gaussian,
-                    || json!({"scalar": value, "unit": "USD per 0.01 absolute correlation"}),
-                );
-            },
-        );
+        let pricer = CdsTranchePricer::new();
+        b.iter(|| {
+            pricer
+                .calculate_correlation_delta(&tranche, black_box(&market), black_box(as_of))
+                .expect("CDS tranche correlation delta")
+        });
     });
 
     group.finish();
@@ -854,30 +644,12 @@ fn bench_cds_tranche_jump_to_default(c: &mut Criterion) {
     group.bench_function("jump_to_default", |b| {
         let market = create_market();
         let tranche = create_tranche(3.0, 7.0, 5);
-        let pricer = CdsTranchePricer::gaussian();
-        support::bench(
-            b,
-            || {
-                pricer
-                    .calculate_jump_to_default(&tranche, black_box(&market), black_box(as_of))
-                    .expect("CDS tranche jump to default")
-            },
-            |value| {
-                assert!(value.is_finite());
-                capture_case(
-                    CaptureSpec {
-                        case_id: "cds_tranche_jump_to_default/jump_to_default",
-                        entry_point: "CdsTranchePricer::calculate_jump_to_default",
-                        requested_metrics: &["jump_to_default"],
-                    },
-                    &tranche,
-                    &market,
-                    as_of,
-                    &CopulaSpec::Gaussian,
-                    || json!({"scalar": value, "unit": "USD"}),
-                );
-            },
-        );
+        let pricer = CdsTranchePricer::new();
+        b.iter(|| {
+            pricer
+                .calculate_jump_to_default(&tranche, black_box(&market), black_box(as_of))
+                .expect("CDS tranche jump to default")
+        });
     });
 
     group.finish();
@@ -890,30 +662,12 @@ fn bench_cds_tranche_par_spread(c: &mut Criterion) {
     group.bench_function("par_spread", |b| {
         let market = create_market();
         let tranche = create_tranche(3.0, 7.0, 5);
-        let pricer = CdsTranchePricer::gaussian();
-        support::bench(
-            b,
-            || {
-                pricer
-                    .calculate_par_spread(&tranche, black_box(&market), black_box(as_of))
-                    .expect("CDS tranche par spread")
-            },
-            |value| {
-                assert!(value.is_finite());
-                capture_case(
-                    CaptureSpec {
-                        case_id: "cds_tranche_par_spread/par_spread",
-                        entry_point: "CdsTranchePricer::calculate_par_spread",
-                        requested_metrics: &["par_spread"],
-                    },
-                    &tranche,
-                    &market,
-                    as_of,
-                    &CopulaSpec::Gaussian,
-                    || json!({"scalar": value, "unit": "basis_points"}),
-                );
-            },
-        );
+        let pricer = CdsTranchePricer::new();
+        b.iter(|| {
+            pricer
+                .calculate_par_spread(&tranche, black_box(&market), black_box(as_of))
+                .expect("CDS tranche par spread")
+        });
     });
 
     group.finish();
@@ -926,30 +680,12 @@ fn bench_cds_tranche_student_t_npv(c: &mut Criterion) {
         let market = create_market();
         let copula = CopulaSpec::student_t(48.0).unwrap();
         let tranche = tranche_case(3.0, 7.0, 5, 500.0, copula.clone(), vec![]);
-        let pricer = CdsTranchePricer::with_copula(copula.clone()).unwrap();
-        support::bench(
-            b,
-            || {
-                pricer
-                    .price_tranche(black_box(&tranche), black_box(&market), black_box(as_of))
-                    .expect("Student-t CDS tranche PV")
-            },
-            |value| {
-                validate_price(value);
-                capture_case(
-                    CaptureSpec {
-                        case_id: "cds_tranche_student_t_npv/junior_mezz_3_7_df48",
-                        entry_point: "CdsTranchePricer::price_tranche",
-                        requested_metrics: &[],
-                    },
-                    &tranche,
-                    &market,
-                    as_of,
-                    &copula,
-                    || json!({"value": value}),
-                );
-            },
-        );
+        let pricer = CdsTranchePricer::with_copula(copula).unwrap();
+        b.iter(|| {
+            pricer
+                .price_tranche(black_box(&tranche), black_box(&market), black_box(as_of))
+                .expect("Student-t CDS tranche PV")
+        });
     });
     group.finish();
 }
@@ -958,47 +694,18 @@ fn bench_cds_tranche_heterogeneous(c: &mut Criterion) {
     let mut group = c.benchmark_group("cds_tranche_heterogeneous");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
-    let pool_sizes = [10, 16, 17, 18, 50, 125];
-
-    for &pool_size in &pool_sizes {
+    for pool_size in [10, 16, 17, 18, 50, 125] {
         group.bench_with_input(
             BenchmarkId::new("npv_hetero", pool_size),
             &pool_size,
-            |b, _| {
+            |b, &pool_size| {
                 let market = create_market_with_issuers(pool_size);
                 let tranche = create_tranche(3.0, 7.0, 5);
-                let index = market
-                    .get_credit_index("CDX.NA.IG.42")
-                    .expect("credit index fixture");
-                assert_eq!(
-                    index.members().expect("heterogeneous issuer curves").len(),
-                    pool_size
-                );
-                support::bench(
-                    b,
-                    || {
-                        tranche
-                            .value(black_box(&market), black_box(as_of))
-                            .expect("heterogeneous CDS tranche PV")
-                    },
-                    |value| {
-                        validate_price(value);
-                        capture_case(
-                            CaptureSpec {
-                                case_id: &format!(
-                                    "cds_tranche_heterogeneous/npv_hetero/{pool_size}"
-                                ),
-                                entry_point: "Instrument::value",
-                                requested_metrics: &[],
-                            },
-                            &tranche,
-                            &market,
-                            as_of,
-                            &CopulaSpec::Gaussian,
-                            || json!({"value": value}),
-                        );
-                    },
-                );
+                b.iter(|| {
+                    tranche
+                        .value(black_box(&market), black_box(as_of))
+                        .expect("heterogeneous CDS tranche PV")
+                });
             },
         );
     }
@@ -1009,229 +716,110 @@ fn bench_cds_tranche_heterogeneous(c: &mut Criterion) {
             |b, &pool_size| {
                 let market = create_market_with_issuers(pool_size);
                 let tranche = create_tranche(3.0, 7.0, 5);
-                let pricer = CdsTranchePricer::gaussian();
-                support::bench(
-                    b,
-                    || pricer.calculate_correlation_delta(
-                        black_box(&tranche), black_box(&market), black_box(as_of),
-                    ).expect("heterogeneous correlation delta"),
-                    |value| {
-                        assert!(value.is_finite());
-                        capture_case(
-                            CaptureSpec { case_id: &format!("cds_tranche_heterogeneous/correlation_delta/{pool_size}"), entry_point: "CdsTranchePricer::calculate_correlation_delta", requested_metrics: &["correlation_delta"] },
-                            &tranche, &market, as_of, &CopulaSpec::Gaussian,
-                            || json!({"scalar": value, "unit": "USD per 0.01 absolute correlation"}),
-                        );
-                    },
-                );
+                let pricer = CdsTranchePricer::new();
+                b.iter(|| {
+                    pricer
+                        .calculate_correlation_delta(
+                            black_box(&tranche),
+                            black_box(&market),
+                            black_box(as_of),
+                        )
+                        .expect("heterogeneous correlation delta")
+                });
             },
         );
     }
     group.finish();
 }
 
-#[derive(Clone, Copy)]
-enum Workload {
-    Standard,
-    Senior125,
-    StudentT4,
-}
-
-struct TrancheControl {
-    workload: Workload,
+struct PoolCase {
     name: &'static str,
     market: fn() -> MarketContext,
     attach_pct: f64,
     detach_pct: f64,
     coupon_bp: f64,
     copula: CopulaSpec,
-    names: usize,
-    exact_equal_exposure: bool,
 }
 
-fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
+/// Pools that differ in size, concentration, recovery and hazard level.
+fn bench_cds_tranche_pools(c: &mut Criterion) {
     let mut group = c.benchmark_group("cds_tranche_p5_controls");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let controls = [
-        TrancheControl {
-            workload: Workload::Standard,
+    let cases = [
+        PoolCase {
             name: "gaussian_heterogeneous_four_3_7",
             market: create_four_name_market,
             attach_pct: 3.0,
             detach_pct: 7.0,
             coupon_bp: 500.0,
             copula: CopulaSpec::Gaussian,
-            names: 4,
-            exact_equal_exposure: false,
         },
-        TrancheControl {
-            workload: Workload::Standard,
+        PoolCase {
             name: "gaussian_concentrated_50_3_7",
             market: create_concentrated_market,
             attach_pct: 3.0,
             detach_pct: 7.0,
             coupon_bp: 500.0,
             copula: CopulaSpec::Gaussian,
-            names: 50,
-            exact_equal_exposure: false,
         },
-        TrancheControl {
-            workload: Workload::Standard,
+        PoolCase {
             name: "gaussian_recovery_dispersion_50_3_7",
             market: create_recovery_dispersion_market,
             attach_pct: 3.0,
             detach_pct: 7.0,
             coupon_bp: 500.0,
             copula: CopulaSpec::Gaussian,
-            names: 50,
-            exact_equal_exposure: false,
         },
-        TrancheControl {
-            workload: Workload::Senior125,
-            name: "gaussian_equal_exposure_125_40_80_extended",
+        PoolCase {
+            name: "gaussian_equal_exposure_125_40_80",
             market: create_high_hazard_equal_market,
             attach_pct: 40.0,
             detach_pct: 80.0,
             coupon_bp: 500.0,
             copula: CopulaSpec::Gaussian,
-            names: 125,
-            exact_equal_exposure: true,
         },
-        TrancheControl {
-            workload: Workload::Standard,
+        PoolCase {
             name: "gaussian_homogeneous_125_40_80",
             market: create_high_hazard_homogeneous_market,
             attach_pct: 40.0,
             detach_pct: 80.0,
             coupon_bp: 500.0,
             copula: CopulaSpec::Gaussian,
-            names: 125,
-            exact_equal_exposure: true,
         },
-        TrancheControl {
-            workload: Workload::Standard,
+        PoolCase {
             name: "gaussian_homogeneous_125_60_100",
             market: create_high_hazard_homogeneous_market,
             attach_pct: 60.0,
             detach_pct: 100.0,
             coupon_bp: 25.0,
             copula: CopulaSpec::Gaussian,
-            names: 125,
-            exact_equal_exposure: true,
         },
-        TrancheControl {
-            workload: Workload::StudentT4,
-            name: "student_t_equal_exposure_4_3_7_df48_extended",
-            market: create_student_t_equal_market,
+        PoolCase {
+            name: "student_t_equal_exposure_4_3_7_df48",
+            market: || create_market_with_issuers(4),
             attach_pct: 3.0,
             detach_pct: 7.0,
             coupon_bp: 500.0,
-            copula: CopulaSpec::student_t(48.0).expect("Student-t control"),
-            names: 4,
-            exact_equal_exposure: true,
+            copula: CopulaSpec::student_t(48.0).expect("Student-t copula"),
         },
     ];
-    for control in controls {
-        group.bench_function(control.name, |b| {
-            let market = (control.market)();
-            let mut tranche = tranche_case(
-                control.attach_pct,
-                control.detach_pct,
+    for case in cases {
+        group.bench_function(case.name, |b| {
+            let market = (case.market)();
+            let tranche = tranche_case(
+                case.attach_pct,
+                case.detach_pct,
                 5,
-                control.coupon_bp,
-                control.copula.clone(),
+                case.coupon_bp,
+                case.copula.clone(),
                 vec![],
             );
-            let index = market
-                .get_credit_index(&tranche.credit_index_id)
-                .expect("control index");
-            assert_eq!(usize::from(index.num_constituents()), control.names);
-            if let Some(curves) = index.members() {
-                let positive: Vec<_> = curves
-                    .keys()
-                    .filter_map(|id| {
-                        let weight = index.get_issuer_weight(id).expect("known pool member");
-                        (weight > 0.0).then_some((
-                            weight,
-                            index.get_issuer_recovery(id).expect("known pool member"),
-                        ))
-                    })
-                    .collect();
-                assert_eq!(positive.len(), control.names);
-                assert_eq!(
-                    positive.iter().all(|entry| *entry == positive[0]),
-                    control.exact_equal_exposure,
-                );
-            }
-            let pricer =
-                CdsTranchePricer::with_copula(control.copula.clone()).expect("control pricer");
-            // Only the explicitly named extended runs request more work.
-            // The senior default rejection also has a sealed-input regression.
-            match control.workload {
-                Workload::Standard => {}
-                Workload::Senior125 => {
-                    tranche.settlement.limits.max_state_visits = 200_000_000_000;
-                }
-                Workload::StudentT4 => {
-                    use finstack_quant_core::{Error, InputError};
-                    assert_eq!(tranche.settlement.limits.max_factor_evaluations, 100_000_000);
-                    let err = pricer.price_tranche(&tranche, &market, as_of)
-                        .expect_err("daily Student-t quadrature exceeds the standard factor budget");
-                    assert!(matches!(&err,
-                        Error::Input(InputError::SolverConvergenceFailed { reason, .. })
-                            if reason.contains("evaluation limit") && reason.contains("root comparison")
-                    ), "{err}");
-                    // Both loss caps integrate separately. Two caps × 1,825
-                    // closes × 96 scales × up to 32 panels × 24 evaluations
-                    // require up to 269,107,200 initial samples, plus marginal
-                    // checks and any adaptive panel subdivisions.
-                    tranche.settlement.limits.max_factor_evaluations = 300_000_000;
-                }
-            }
-            support::bench(
-                b,
-                || {
-                    pricer
-                        .price_tranche(black_box(&tranche), black_box(&market), black_box(as_of))
-                        .expect("tranche control PV")
-                },
-                |value| {
-                    validate_price(value);
-                    match control.workload {
-                        Workload::Standard => {}
-                        Workload::Senior125 => {
-                            // Sealed daily reference and unchanged USD uncertainty allowance.
-                            assert!((value.amount() - 2_149_562.253_457_125_3).abs()
-                                + 1e-5 <= 0.380_647_087_448_275_36, "{value:?}");
-                        }
-                        Workload::StudentT4 => {
-                            // Each loss exceeds detachment. Offline SciPy integration of
-                            // the four conditional survivals (df 48, correlation 0.25)
-                            // gave USD 1,975,252.567649 in premium and 2,352,729.759879
-                            // in protection. Laguerre 80 × Hermite 96 and Laguerre 112 ×
-                            // Legendre 192 on [-11,11] agreed within USD 0.000001.
-                            // CREDIT-18 §4 uses the prior close for each accrual day.
-                            // Separate enumeration by first default date, with the default
-                            // day included in earned premium, reproduced the premium leg.
-                            // The 1e-8 loss allowance on USD 10m, including the full
-                            // 1,838 days of premium at 500 bp ACT/360, is below USD 0.13.
-                            assert!((value.amount() + 377_477.192_230).abs() <= 0.13, "{value:?}");
-                        }
-                    }
-                    capture_case(
-                        CaptureSpec {
-                            case_id: &format!("cds_tranche_p5_controls/{}", control.name),
-                            entry_point: "CdsTranchePricer::price_tranche",
-                            requested_metrics: &[],
-                        },
-                        &tranche,
-                        &market,
-                        as_of,
-                        &control.copula,
-                        || json!({"value": value}),
-                    );
-                },
-            );
+            let pricer = CdsTranchePricer::with_copula(case.copula.clone()).expect("pool pricer");
+            b.iter(|| {
+                pricer
+                    .price_tranche(black_box(&tranche), black_box(&market), black_box(as_of))
+                    .expect("tranche pool PV")
+            });
         });
     }
     group.finish();
@@ -1246,10 +834,6 @@ fn bench_cds_tranche_prepared(c: &mut Criterion) {
     let prepared = pricer.prepare(&tranche, &market, as_of).unwrap();
     let index = market.get_credit_index("CDX.NA.IG.42").unwrap();
     let correlation = index.base_correlation_curve();
-    assert_eq!(
-        prepared.price(correlation).unwrap(),
-        pricer.price_tranche(&tranche, &market, as_of).unwrap()
-    );
     group.bench_function("prepare_only_3_7", |b| {
         b.iter(|| {
             pricer
@@ -1271,18 +855,8 @@ fn bench_cds_tranche_prepared(c: &mut Criterion) {
                 .unwrap()
         })
         .collect();
-    for trial in &trials {
-        assert_eq!(
-            prepared_noncontiguous.price(trial).unwrap(),
-            pricer
-                .prepare(&noncontiguous, &market, as_of)
-                .unwrap()
-                .price(trial)
-                .unwrap()
-        );
-    }
-    // Alternate the detachment knot so the actual interpolated attachment
-    // correlation changes on every trial: this is a cache-invalidation control.
+    // Alternate the detachment knot, so the interpolated attachment correlation
+    // changes on every call and its cached value never fits.
     group.bench_function("reuse_interpolated_4_7", |b| {
         let mut trial = 0usize;
         b.iter(|| {
@@ -1315,7 +889,7 @@ criterion_group!(
     bench_cds_tranche_par_spread,
     bench_cds_tranche_student_t_npv,
     bench_cds_tranche_heterogeneous,
-    bench_cds_tranche_p5_controls,
+    bench_cds_tranche_pools,
     bench_cds_tranche_prepared
 );
 criterion_main!(benches);

@@ -14,15 +14,11 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::instruments::{Instrument, PayReceive, PricingOptions};
 use finstack_quant_valuations_core::market::conventions::CdsConvention;
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_core::results::ValuationResult;
 use finstack_quant_valuations_credit::cds::{CdsTradeParams, CreditDefaultSwap, PreparedCds};
 use finstack_quant_valuations_credit::constants::isda::STANDARD_RECOVERY_SENIOR;
 use rust_decimal::Decimal;
 use std::hint::black_box;
 use time::Month;
-
-#[path = "../../benches/support/mod.rs"]
-mod support;
 
 fn create_cds(tenor_years: i32) -> CreditDefaultSwap {
     let start = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -83,23 +79,6 @@ fn create_market() -> MarketContext {
         .expect("insert market curve")
 }
 
-fn validate_metrics(result: &ValuationResult, metrics: &[MetricId]) {
-    assert_eq!(result.value.currency(), Currency::USD);
-    assert!(result.value.amount().is_finite());
-    assert!(
-        result
-            .get_measures()
-            .values()
-            .all(|value| value.is_finite())
-    );
-    for metric in metrics {
-        assert!(
-            result.get_measures().contains_key(metric),
-            "missing {metric}"
-        );
-    }
-}
-
 fn bench_cds_pv(c: &mut Criterion) {
     let mut group = c.benchmark_group("cds_pv");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -111,17 +90,10 @@ fn bench_cds_pv(c: &mut Criterion) {
             |b, _| {
                 let market = create_market();
                 let cds = create_cds(*tenor);
-                support::bench(
-                    b,
-                    || {
-                        cds.value(black_box(&market), black_box(as_of))
-                            .expect("CDS PV")
-                    },
-                    |value| {
-                        assert_eq!(value.currency(), Currency::USD);
-                        assert!(value.amount().is_finite());
-                    },
-                );
+                b.iter(|| {
+                    cds.value(black_box(&market), black_box(as_of))
+                        .expect("CDS PV")
+                });
             },
         );
     }
@@ -139,19 +111,15 @@ fn bench_cds_par_spread(c: &mut Criterion) {
             |b, _| {
                 let market = create_market();
                 let cds = create_cds(*tenor);
-                support::bench(
-                    b,
-                    || {
-                        cds.price_with_metrics(
-                            black_box(&market),
-                            black_box(as_of),
-                            black_box(&[MetricId::ParSpread]),
-                            PricingOptions::default(),
-                        )
-                        .expect("CDS par spread")
-                    },
-                    |result| validate_metrics(result, &[MetricId::ParSpread]),
-                );
+                b.iter(|| {
+                    cds.price_with_metrics(
+                        black_box(&market),
+                        black_box(as_of),
+                        black_box(&[MetricId::ParSpread]),
+                        PricingOptions::default(),
+                    )
+                    .expect("CDS par spread")
+                });
             },
         );
     }

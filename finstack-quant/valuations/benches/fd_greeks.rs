@@ -12,30 +12,24 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
-use finstack_quant_core::market_data::surfaces::{
-    VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
-};
+use finstack_quant_core::market_data::surfaces::VolSurface;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::math::interp::InterpStyle;
+use finstack_quant_core::math::Compounding;
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{BarrierType, CurveId, InstrumentId, PriceId};
-use finstack_quant_models::types::OptionType;
+use finstack_quant_models::types::{ExerciseStyle, OptionType};
+use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
 use finstack_quant_valuations::instruments::exotics::asian_option::AsianOption;
 use finstack_quant_valuations::instruments::exotics::barrier_option::BarrierOption;
-use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations::instruments::{Instrument, PricingOptions, SettlementType};
 use finstack_quant_valuations::pricer::{ModelKey, STANDARD};
 use finstack_quant_valuations::results::ValuationResult;
-use finstack_quant_valuations_test_support::volatility::act365f_clock;
-#[allow(dead_code, unused_imports, clippy::expect_used, clippy::unwrap_used)]
-#[path = "../equity/tests/support/options.rs"]
-mod option_support;
+use finstack_quant_valuations_test_support::volatility::{act365f_clock, flat_vol_surface};
 use std::hint::black_box;
 use time::Month;
 
 mod support;
-
-#[path = "../tests/performance/context_bump_fixture.rs"]
-mod context_bump_fixture;
 
 fn as_of() -> Date {
     Date::from_calendar_date(2025, Month::January, 1).unwrap()
@@ -52,60 +46,94 @@ fn discount_curve(id: &str) -> DiscountCurve {
             (5.0, 0.80),
         ])
         .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .day_count(DayCount::Act365F)
+        .extrapolation(ExtrapolationPolicy::Extend)
         .build()
         .unwrap()
 }
 
-fn flat_vol_surface(id: &str) -> VolSurface {
-    VolSurface::from_grid(
-        id,
-        &[0.25, 0.5, 1.0, 2.0],
-        &[80.0, 90.0, 100.0, 110.0, 120.0],
-        &[0.25; 20],
-        VolGridOpts {
-            secondary_axis: VolSurfaceAxis::Strike,
-            quote_type: VolQuoteType::BlackLognormal,
-            interpolation_mode: VolInterpolationMode::Vol,
-        },
-        None,
-    )
-    .unwrap()
-    .with_expiry_clock(act365f_clock(as_of()))
+/// Flat 25% volatility on the given expiry and strike grid.
+fn equity_vol(id: &str, expiries: &[f64], strikes: &[f64]) -> VolSurface {
+    flat_vol_surface(id, expiries, strikes, 0.25, Some(act365f_clock(as_of())))
 }
 
-/// Single market covering every fixture's curve/surface/price IDs.
-fn create_market() -> MarketContext {
-    MarketContext::new()
-        .insert(discount_curve("USD-OIS"))
-        .expect("insert market curve")
-        .insert(discount_curve("USD_DISC"))
-        .expect("insert market curve")
-        .insert_surface(flat_vol_surface("EQUITY-VOL"))
-        .insert_surface(flat_vol_surface("SPX_VOL"))
+const EXPIRIES: [f64; 4] = [0.25, 0.5, 1.0, 2.0];
+const STRIKES: [f64; 5] = [80.0, 90.0, 100.0, 110.0, 120.0];
+
+/// Spot and dividend yield of the equity call.
+fn with_equity_quotes(market: MarketContext) -> MarketContext {
+    market
         .insert_price(
             "EQUITY-SPOT",
-            MarketScalar::price(Money::new(100.0, Currency::USD).expect("valid money fixture")),
+            MarketScalar::price(Money::from((100_i64, Currency::USD))),
         )
         .insert_price(
             "EQUITY-DIVYIELD",
             MarketScalar::unitless(0.02).expect("valid scalar"),
         )
+}
+
+/// One market with the curves, surfaces and prices of every instrument.
+fn create_market() -> MarketContext {
+    let market = MarketContext::new()
+        .insert(discount_curve("USD-OIS"))
+        .expect("insert market curve")
+        .insert(discount_curve("USD_DISC"))
+        .expect("insert market curve")
+        .insert_surface(equity_vol("EQUITY-VOL", &EXPIRIES, &STRIKES))
+        .insert_surface(equity_vol("SPX_VOL", &EXPIRIES, &STRIKES))
         .insert_price(
             "SPX",
-            MarketScalar::price(Money::new(100.0, Currency::USD).expect("valid money fixture")),
+            MarketScalar::price(Money::from((100_i64, Currency::USD))),
         )
         .insert_price(
             "SPX_DIV",
             MarketScalar::unitless(0.02).expect("valid scalar"),
-        )
+        );
+    with_equity_quotes(market)
 }
 
-fn create_equity_option()
--> finstack_quant_valuations::instruments::equity::equity_option::EquityOption {
-    let expiry = as_of() + time::Duration::days(365);
-    option_support::equity_option_european_call("GREEKS-EQ-CALL", "EQUITY", 100.0, expiry, 100.0)
+/// The curve of the equity call and `unrelated` curves that no pricer reads, each
+/// with 40 knots. It shows what a bumped market costs as the number of curves grows.
+fn create_wide_market(unrelated: usize) -> MarketContext {
+    let points: Vec<_> = (0..40).map(|i| (f64::from(i) * 0.5, 0.05)).collect();
+    let mut market = MarketContext::new();
+    let unrelated_ids = (0..unrelated).map(|i| format!("UNUSED-{i}"));
+    for id in unrelated_ids.chain(["USD-OIS".to_string()]) {
+        let curve = DiscountCurve::from_zero_rates(
+            id,
+            as_of(),
+            &points,
+            Compounding::Continuous,
+            DayCount::Act365F,
+            InterpStyle::LogLinear,
+            ExtrapolationPolicy::Extend,
+        )
+        .expect("valid curve");
+        market.insert_mut(curve).expect("insert market curve");
+    }
+    let surface = equity_vol("EQUITY-VOL", &[0.25, 1.0, 2.0], &[80.0, 100.0, 120.0]);
+    with_equity_quotes(market.insert_surface(surface))
+}
+
+fn create_equity_option() -> EquityOption {
+    EquityOption::builder()
+        .id(InstrumentId::new("GREEKS-EQ-CALL"))
+        .underlying_ticker("EQUITY".to_string())
+        .strike(100.0)
+        .option_type(OptionType::Call)
+        .exercise_style(ExerciseStyle::European)
+        .expiry(as_of() + time::Duration::days(365))
+        .quantity(100.0)
+        .currency(Currency::USD)
+        .day_count(DayCount::Act365F)
+        .settlement(SettlementType::Cash)
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .spot_id("EQUITY-SPOT".into())
+        .vol_surface_id(CurveId::new("EQUITY-VOL"))
+        .div_yield_id_opt(Some(PriceId::new("EQUITY-DIVYIELD")))
+        .attributes(Default::default())
+        .build()
         .expect("equity option should build in benchmarks")
 }
 
@@ -179,27 +207,10 @@ const FD_GREEK_SET: [finstack_quant_valuations::metrics::MetricId; 5] = [
     finstack_quant_valuations::metrics::MetricId::Volga,
 ];
 
-fn assert_greeks(result: &ValuationResult, model: ModelKey) {
-    assert!(result.value.amount().is_finite());
-    assert_eq!(result.value.currency(), Currency::USD);
-    assert_eq!(
-        result
-            .provenance
-            .as_ref()
-            .expect("pricing provenance")
-            .model,
-        model
-    );
-    for metric in &FD_GREEK_SET {
-        assert!(
-            result
-                .get_measures()
-                .get(metric)
-                .expect("requested FD Greek")
-                .is_finite(),
-            "non-finite {metric}"
-        );
-    }
+/// The result must come from the expected model.
+fn assert_model(result: &ValuationResult, model: ModelKey) {
+    let provenance = result.provenance.as_ref().expect("pricing provenance");
+    assert_eq!(provenance.model, model);
 }
 
 fn bench_full_greek_set<I: Instrument>(
@@ -211,7 +222,6 @@ fn bench_full_greek_set<I: Instrument>(
     c.bench_function(name, |b| {
         let market = create_market();
         let instrument = make_instrument();
-        assert_eq!(instrument.default_model(), model);
         support::bench(
             b,
             || {
@@ -224,7 +234,7 @@ fn bench_full_greek_set<I: Instrument>(
                     )
                     .expect("full FD Greek set")
             },
-            |result| assert_greeks(result, model),
+            |result| assert_model(result, model),
         );
     });
 }
@@ -246,14 +256,6 @@ fn bench_fd_greeks(c: &mut Criterion) {
         let market = create_market();
         let instrument = create_asian_option();
         let registry = STANDARD.pricers();
-        assert_eq!(instrument.expiry(), Some(instrument.expiry));
-        assert_eq!(
-            instrument
-                .instrument_pricing_overrides
-                .model_config
-                .mc_paths,
-            Some(200)
-        );
         support::bench(
             b,
             || {
@@ -268,7 +270,7 @@ fn bench_fd_greeks(c: &mut Criterion) {
                     )
                     .expect("Monte Carlo full FD Greek set")
             },
-            |result| assert_greeks(result, ModelKey::MonteCarloGBM),
+            |result| assert_model(result, ModelKey::MonteCarloGBM),
         );
     });
 }
@@ -280,48 +282,18 @@ fn bench_context_bump_vanna(c: &mut Criterion) {
         c.bench_function(
             &format!("context_bump_consumer/equity_vanna/curves_{unrelated}"),
             |b| {
-                let market = context_bump_fixture::market(unrelated);
-                let instrument = context_bump_fixture::option();
-                assert!(
+                let market = create_wide_market(unrelated);
+                let instrument = create_equity_option();
+                b.iter(|| {
                     instrument
-                        .instrument_pricing_overrides
-                        .market_quotes
-                        .implied_volatility
-                        .is_none()
-                );
-                let (_, reference) = context_bump_fixture::REFERENCE_GREEKS;
-                let metrics = [MetricId::Vanna];
-                support::bench(
-                    b,
-                    || {
-                        instrument
-                            .price_with_metrics(
-                                black_box(&market),
-                                context_bump_fixture::as_of(),
-                                black_box(&metrics),
-                                PricingOptions::default(),
-                            )
-                            .expect("surface-backed native Vanna")
-                    },
-                    |result| {
-                        assert_eq!(result.value.currency(), Currency::USD);
-                        assert!(result.value.amount().is_finite());
-                        let actual = *result
-                            .get_measures()
-                            .get(&MetricId::Vanna)
-                            .expect("Vanna output");
-                        assert!(actual.is_finite());
-                        assert!((actual - reference).abs() <= 1e-9 * reference.abs().max(1.0));
-                        assert_eq!(
-                            result
-                                .provenance
-                                .as_ref()
-                                .expect("native model provenance")
-                                .model,
-                            instrument.default_model()
-                        );
-                    },
-                );
+                        .price_with_metrics(
+                            black_box(&market),
+                            as_of(),
+                            black_box(&[MetricId::Vanna]),
+                            PricingOptions::default(),
+                        )
+                        .expect("equity vanna")
+                });
             },
         );
     }

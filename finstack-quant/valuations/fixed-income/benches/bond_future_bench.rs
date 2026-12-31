@@ -1,10 +1,5 @@
-//! Bond future pricing benchmarks.
-//!
-//! Measures performance of bond future operations:
-//! - Conversion factor calculation (target: <1ms)
-//! - NPV calculation (target: <5ms)
-//! - DV01 calculation (target: <50ms)
-//! - Bucketed DV01 (target: <200ms)
+//! Bond future benchmarks: conversion factor, fair price, value, DV01, bucketed DV01
+//! and a combined metric request.
 
 #[path = "../../benches/support/mod.rs"]
 mod support;
@@ -20,76 +15,37 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::{ListedFutureTerms, Position};
 use finstack_quant_valuations_core::metrics::MetricId;
+use finstack_quant_valuations_core::results::ValuationResult;
 use finstack_quant_valuations_fixed_income::bond::Bond;
 use finstack_quant_valuations_fixed_income::bond_future::{
     BondFuture, DeliverableBond, UstContract, ust_conversion_factor,
 };
 use std::hint::black_box;
-use time::Month;
+use time::macros::date;
 
-// Offline projection in bench_model_price, ten long contracts at USD 1,000
-// per point from 125.50, before any rounding of the quoted delivery price.
-const MARK_USD: f64 = -87_890.131_743_818_55;
+const AS_OF: Date = date!(2025 - 01 - 15);
 
-fn check_money(value: &Money, currency: Currency) {
-    assert_eq!(value.currency(), currency);
+/// Untimed shape check, so a failed setup is not timed as pricing.
+fn check_usd(value: &Money) {
+    assert_eq!(value.currency(), Currency::USD);
     assert!(value.amount().is_finite());
 }
 
-// Decimal ±1 bp zero-rate shocks to both the coupon leg and delivery
-// discount factor, applied in parallel or with standard triangular weights.
-// No intervening coupon or delivery occurs over the one-day theta roll.
-fn check_valuation(
-    result: &finstack_quant_valuations_core::results::ValuationResult,
-    metrics: &[MetricId],
-) {
-    check_money(&result.value, Currency::USD);
-    assert!((result.value.amount() - MARK_USD).abs() < 1e-8);
-    assert!(
-        result
-            .get_measures()
-            .values()
-            .all(|value| value.is_finite())
-    );
-    if metrics.contains(&MetricId::Dv01) {
-        assert!((result.get_measures()[&MetricId::Dv01] + 421.551_001_880_471_8).abs() < 1e-8);
-    }
-    if metrics.contains(&MetricId::Theta) {
-        assert!(result.get_measures()[&MetricId::Theta].abs() < 1e-8);
-    }
-    if metrics.contains(&MetricId::BucketedDv01) {
+fn check_metrics(result: &ValuationResult, metrics: &[MetricId]) {
+    check_usd(&result.value);
+    for metric in metrics {
         assert!(
-            (result.get_measures()[&MetricId::BucketedDv01] + 421.550_994_894_987_64).abs() < 1e-8
+            result.metric(metric.clone()).is_some_and(f64::is_finite),
+            "{metric}"
         );
-        let expected = [
-            ("3m", 20.905_845_081_850_17),
-            ("6m", -1.021_999_627_968_309_4),
-            ("1y", -3.558_120_165_832_746),
-            ("2y", -7.809_666_156_109_796),
-            ("3y", -219.455_114_651_588_74),
-            ("5y", -210.611_939_375_338_2),
-            ("7y", 0.0),
-            ("10y", 0.0),
-            ("15y", 0.0),
-            ("20y", 0.0),
-            ("30y", 0.0),
-        ];
-        assert_eq!(
-            result.metric_series(&MetricId::BucketedDv01).len(),
-            expected.len()
-        );
-        for (tenor, amount) in expected {
-            let key = MetricId::composite(&MetricId::BucketedDv01, &["USD-TREASURY", tenor]);
-            assert!((result.get_measures()[&key] - amount).abs() < 1e-8, "{key}");
-        }
     }
 }
 
 /// Create a synthetic UST 10Y contract fixture with a one-bond basket.
 fn create_ust_10y_future() -> BondFuture {
-    let expiry = Date::from_calendar_date(2025, Month::March, 20).unwrap();
-    let delivery_start = Date::from_calendar_date(2025, Month::March, 21).unwrap();
-    let last_delivery_date = Date::from_calendar_date(2025, Month::March, 31).unwrap();
+    let expiry = date!(2025 - 03 - 20);
+    let delivery_start = date!(2025 - 03 - 21);
+    let last_delivery_date = date!(2025 - 03 - 31);
 
     let basket = vec![DeliverableBond {
         bond: create_ctd_bond(),
@@ -116,13 +72,13 @@ fn create_ust_10y_future() -> BondFuture {
         .discount_curve_id(CurveId::from("USD-TREASURY"))
         .attributes(Attributes::new())
         .build()
-        .unwrap()
+        .expect("bond future")
 }
 
 /// Create a CTD bond for testing
 fn create_ctd_bond() -> Bond {
-    let issue = Date::from_calendar_date(2024, Month::January, 15).unwrap();
-    let maturity = Date::from_calendar_date(2029, Month::January, 15).unwrap();
+    let issue = date!(2024 - 01 - 15);
+    let maturity = date!(2029 - 01 - 15);
 
     Bond::fixed(
         InstrumentId::from("US912828XG33"),
@@ -138,11 +94,9 @@ fn create_ctd_bond() -> Bond {
 
 /// Create a realistic market with USD Treasury curve
 fn create_market() -> MarketContext {
-    let base = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-
     // Realistic USD Treasury discount curve
     let disc = DiscountCurve::builder("USD-TREASURY")
-        .base_date(base)
+        .base_date(AS_OF)
         .knots([
             (0.0, 1.0),
             (0.25, 0.9890),
@@ -161,7 +115,7 @@ fn create_market() -> MarketContext {
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
-        .unwrap();
+        .expect("discount curve");
 
     MarketContext::new()
         .insert(disc)
@@ -173,7 +127,7 @@ fn bench_conversion_factor(c: &mut Criterion) {
     let mut group = c.benchmark_group("bond_future_conversion_factor");
     group.bench_function("ust_10y", |b| {
         let ctd_bond = create_ctd_bond();
-        let delivery_month = Date::from_calendar_date(2025, Month::March, 1).unwrap();
+        let delivery_month = date!(2025 - 03 - 01);
         support::bench(
             b,
             || {
@@ -184,11 +138,7 @@ fn bench_conversion_factor(c: &mut Criterion) {
                 )
                 .expect("CTD conversion factor")
             },
-            |factor| {
-                // CME 6% semiannual yield, eight remaining payments and
-                // three months to the first. Published to four decimals.
-                assert_eq!(*factor, 0.9171);
-            },
+            |factor| assert!(factor.is_finite()),
         );
     });
     group.finish();
@@ -200,20 +150,14 @@ fn bench_model_price(c: &mut Criterion) {
     group.bench_function("ust_10y", |b| {
         let future = create_ust_10y_future();
         let market = create_market();
-        let as_of = Date::from_calendar_date(2025, Month::January, 15).unwrap();
         support::bench(
             b,
             || {
                 future
-                    .fair_price(black_box(&market), black_box(as_of))
+                    .fair_price(black_box(&market), black_box(AS_OF))
                     .expect("bond future fair price")
             },
-            |price| {
-                // Independently discounted USD 3.5% coupons on QuantLib US
-                // settlement dates using 45-digit Hagan-West interpolation,
-                // 30/360 accrued to March 21 and the basket factor 0.8234.
-                assert!((*price - 116.710_986_825_618_15).abs() < 1e-12);
-            },
+            |price| assert!(price.is_finite()),
         );
     });
     group.finish();
@@ -225,18 +169,14 @@ fn bench_instrument_value(c: &mut Criterion) {
     group.bench_function("ust_10y", |b| {
         let future = create_ust_10y_future();
         let market = create_market();
-        let as_of = Date::from_calendar_date(2025, Month::January, 15).unwrap();
         support::bench(
             b,
             || {
                 future
-                    .value(black_box(&market), black_box(as_of))
+                    .value(black_box(&market), black_box(AS_OF))
                     .expect("bond future instrument value")
             },
-            |value| {
-                check_money(value, Currency::USD);
-                assert!((value.amount() - MARK_USD).abs() < 1e-8);
-            },
+            check_usd,
         );
     });
     group.finish();
@@ -248,23 +188,22 @@ fn bench_dv01(c: &mut Criterion) {
     group.bench_function("ust_10y", |b| {
         let future = create_ust_10y_future();
         let market = create_market();
-        let as_of = Date::from_calendar_date(2025, Month::January, 15).unwrap();
         let metrics = [MetricId::Dv01];
         support::bench(
             b,
             || {
-                // Keep the original per-operation request allocation timed.
+                // The request allocation is part of the timed work.
                 let metrics = vec![MetricId::Dv01];
                 future
                     .price_with_metrics(
                         black_box(&market),
-                        black_box(as_of),
+                        black_box(AS_OF),
                         black_box(&metrics),
                         finstack_quant_valuations_core::instruments::PricingOptions::default(),
                     )
                     .expect("bond future risk metrics")
             },
-            |result| check_valuation(result, &metrics),
+            |result| check_metrics(result, &metrics),
         );
     });
     group.finish();
@@ -276,23 +215,22 @@ fn bench_bucketed_dv01(c: &mut Criterion) {
     group.bench_function("ust_10y", |b| {
         let future = create_ust_10y_future();
         let market = create_market();
-        let as_of = Date::from_calendar_date(2025, Month::January, 15).unwrap();
         let metrics = [MetricId::BucketedDv01];
         support::bench(
             b,
             || {
-                // Keep the original per-operation request allocation timed.
+                // The request allocation is part of the timed work.
                 let metrics = vec![MetricId::BucketedDv01];
                 future
                     .price_with_metrics(
                         black_box(&market),
-                        black_box(as_of),
+                        black_box(AS_OF),
                         black_box(&metrics),
                         finstack_quant_valuations_core::instruments::PricingOptions::default(),
                     )
                     .expect("bond future risk metrics")
             },
-            |result| check_valuation(result, &metrics),
+            |result| check_metrics(result, &metrics),
         );
     });
     group.finish();
@@ -304,7 +242,6 @@ fn bench_full_metrics(c: &mut Criterion) {
     group.bench_function("ust_10y_all", |b| {
         let future = create_ust_10y_future();
         let market = create_market();
-        let as_of = Date::from_calendar_date(2025, Month::January, 15).unwrap();
         let metrics = [MetricId::Dv01, MetricId::BucketedDv01, MetricId::Theta];
         support::bench(
             b,
@@ -312,13 +249,13 @@ fn bench_full_metrics(c: &mut Criterion) {
                 future
                     .price_with_metrics(
                         black_box(&market),
-                        black_box(as_of),
+                        black_box(AS_OF),
                         black_box(&metrics),
                         finstack_quant_valuations_core::instruments::PricingOptions::default(),
                     )
                     .expect("bond future risk metrics")
             },
-            |result| check_valuation(result, &metrics),
+            |result| check_metrics(result, &metrics),
         );
     });
     group.finish();

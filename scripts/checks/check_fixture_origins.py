@@ -89,12 +89,7 @@ BENCH_SUFFIXES = frozenset({".md", ".rs"})
 BENCH_READ_RE = re.compile(r"\b(include_str!|include_bytes!|fs::read\w*|File::open|read_to_string)")
 BENCH_MODULE_RE = re.compile(r'#\[path\s*=\s*"([^"]+)"\]')
 # Bench directories that still hold or read data files. This list only shrinks.
-UNCONVERTED_BENCHES = frozenset({
-    "finstack-quant/valuations/benches",
-    "finstack-quant/valuations/equity/benches",
-    "finstack-quant/valuations/exotics/benches",
-    "finstack-quant/valuations/fx/benches",
-})
+UNCONVERTED_BENCHES: frozenset[str] = frozenset()
 
 
 def validate_repo_path(path: str, origin: str) -> str:

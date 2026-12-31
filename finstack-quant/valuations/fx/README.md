@@ -139,7 +139,7 @@ target (`mise run rust-test-crate -- finstack-quant-valuations-fx`):
 `test_fx_option_parity`), `fx_barrier_option`, `fx_variance_swap`,
 `quanto_option`, and `fx_settlement`. Shared FX option builders live in
 `tests/support/options.rs` and are also `#[path]`-included by umbrella
-cross-family tests and benches. Tests that round-trip `InstrumentJson` or reach
+cross-family tests. Tests that round-trip `InstrumentJson` or reach
 another family stay in the umbrella's `../tests/` (`fx_barrier_option/
 theta_observed_state.rs`, `fx_dependency_completeness`, cross-family metrics).
 `fx_digital_option` and `fx_touch_option` are covered by colocated

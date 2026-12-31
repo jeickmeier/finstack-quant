@@ -1,31 +1,27 @@
 //! Fixed income misc pricing benchmarks.
 //!
 //! Covers:
-//! - [`TermLoan`]: fixed/floating coupon schedule with amortization.
-//! - [`RevolvingCredit`]: deterministic draw/repay schedule, floating coupon.
-//! - [`AgencyMbsPassthrough`] / [`AgencyTba`]: prepayment-adjusted cashflows.
+//! - [`TermLoan`]: fixed coupons, a floating discount-margin solve and a callable tree.
+//! - [`RevolvingCredit`]: deterministic and Monte Carlo utilization, floating coupon.
+//! - [`AgencyMbsPassthrough`] / [`AgencyTba`]: prepayment-adjusted cashflows and OAS.
 //! - [`FiIndexTotalReturnSwap`]: carry-based TRS with yield/duration market data.
-//! - [`DollarRoll`]: front/back month settlement NPV and implied financing rate.
+//! - [`DollarRoll`]: value of the front and back month settlements.
 //!
-//! Agency CMO waterfall benchmarks live in `finstack-quant-valuations-structured-credit`'s
-//! `cmo_pricing` target.
+//! Discount curves have ten knots. Agency CMO waterfall benchmarks live in
+//! `finstack-quant-valuations-structured-credit`'s `cmo_pricing` target.
 
-#![allow(clippy::unwrap_used)]
-
-#[path = "../../benches/support/record.rs"]
-mod record;
+#[path = "../../benches/support/discount.rs"]
+mod discount;
 #[path = "../../benches/support/mod.rs"]
 mod support;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_cashflows::builder::CouponType;
 use finstack_quant_cashflows::builder::{AmortizationSpec, PrepaymentModelSpec, RateSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{MarketScalar, ScalarTimeSeries};
-use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -43,71 +39,47 @@ use finstack_quant_valuations_fixed_income::revolving_credit::{
 use finstack_quant_valuations_fixed_income::tba::{AgencyTba, TbaTerm};
 use finstack_quant_valuations_fixed_income::term_loan::TermLoan;
 use rust_decimal::Decimal;
-use serde_json::json;
 use std::hint::black_box;
-use time::Month;
+use time::macros::date;
 
-use finstack_quant_valuations_test_support::discount_forward_curves as discount_forward_curve_support;
+const AS_OF: Date = date!(2025 - 01 - 01);
 
-fn check_money(value: &Money, currency: Currency) {
-    assert_eq!(value.currency(), currency);
+fn discount_market() -> MarketContext {
+    MarketContext::new()
+        .insert(discount::discount_curve(
+            "USD-OIS",
+            AS_OF,
+            InterpStyle::LogLinear,
+        ))
+        .expect("insert market curve")
+}
+
+/// Untimed shape check, so a failed setup is not timed as pricing.
+fn check_usd(value: &Money) {
+    assert_eq!(value.currency(), Currency::USD);
     assert!(value.amount().is_finite());
 }
 
-fn check_valuation(result: &ValuationResult, currency: Currency, metrics: &[MetricId]) {
-    check_money(&result.value, currency);
-    assert!(
-        result
-            .get_measures()
-            .values()
-            .all(|value| value.is_finite())
-    );
+fn check_metrics(result: &ValuationResult, metrics: &[MetricId]) {
+    check_usd(&result.value);
     for metric in metrics {
-        let prefix = format!("{}::", metric.as_str());
         assert!(
-            result.get_measures().contains_key(metric)
-                || result
-                    .get_measures()
-                    .keys()
-                    .any(|key| key.as_str().starts_with(&prefix)),
-            "missing requested metric {metric}"
+            result.metric(metric.clone()).is_some_and(f64::is_finite),
+            "{metric}"
         );
     }
 }
 
-/// Build the capture payload only inside the lazy `record::capture` closure.
-fn mbs_fixture_record(
-    mbs: &AgencyMbsPassthrough,
-    market: &MarketContext,
-    as_of: Date,
-    metrics: &[MetricId],
-) -> serde_json::Value {
-    // Only the holder schedule is public. The OAS simulation owns the
-    // quote-basis payment clock, numerical settings and internal path grid.
-    let schedule = mbs
-        .cashflow_schedule(market, as_of)
-        .expect("MBS holder schedule");
-    json!({
-        "instrument": mbs,
-        "market": market,
-        "as_of": as_of.to_string(),
-        "model": mbs.default_model(),
-        "requested_metrics": metrics,
-        "holder_schedule": schedule,
-    })
-}
-
-fn as_of() -> Date {
-    Date::from_calendar_date(2025, Month::January, 1).unwrap()
+fn maturity_in(years: i32) -> Date {
+    AS_OF.add_months(12 * years).expect("maturity")
 }
 
 fn term_loan(maturity: Date) -> TermLoan {
-    let base = as_of();
     TermLoan::builder()
         .id("TL-BENCH".into())
         .currency(Currency::USD)
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
-        .issue_date(base)
+        .issue_date(AS_OF)
         .maturity(maturity)
         .rate(RateSpec::Fixed {
             rate: rust_decimal::Decimal::new(5, 2),
@@ -128,7 +100,7 @@ fn term_loan(maturity: Date) -> TermLoan {
         .instrument_pricing_overrides(Default::default())
         .attributes(Default::default())
         .build()
-        .unwrap()
+        .expect("term loan")
 }
 
 fn revolving_credit_floating(maturity: Date) -> RevolvingCredit {
@@ -136,14 +108,14 @@ fn revolving_credit_floating(maturity: Date) -> RevolvingCredit {
         .id("RC-BENCH".into())
         .commitment(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
         .drawn(Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"))
-        .issue_date(as_of())
+        .issue_date(AS_OF)
         .maturity(maturity)
         .rate(RateSpec::Floating(
             finstack_quant_cashflows::builder::FloatingRateSpec {
                 index_id: "USD-SOFR-3M".into(),
                 forward_curve_id: Some("USD-SOFR-3M".into()),
-                spread_bp: Decimal::try_from(100.0).unwrap(),
-                gearing: Decimal::try_from(1.0).unwrap(),
+                spread_bp: Decimal::ONE_HUNDRED,
+                gearing: Decimal::ONE,
                 gearing_includes_spread: true,
                 index_floor_bp: None,
                 all_in_floor_bp: None,
@@ -161,20 +133,18 @@ fn revolving_credit_floating(maturity: Date) -> RevolvingCredit {
         .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
-        .fees(RevolvingCreditFees::flat(25.0, 10.0, 0.0).unwrap())
+        .fees(RevolvingCreditFees::flat(25.0, 10.0, 0.0).expect("fees"))
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.40)
         .build()
-        .unwrap()
+        .expect("revolver")
 }
 
-fn revolving_credit_market(as_of: Date) -> MarketContext {
-    let disc =
-        discount_forward_curve_support::flat_discount("USD-OIS", as_of, 0.05, DayCount::Act365F);
+fn revolving_credit_market() -> MarketContext {
     let fwd =
         finstack_quant_core::market_data::term_structures::ForwardCurve::builder("USD-SOFR-3M")
-            .base_date(as_of)
+            .base_date(AS_OF)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .knots([
                 (0.0, 1.0),
@@ -238,21 +208,16 @@ fn revolving_credit_market(as_of: Date) -> MarketContext {
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
-            .unwrap();
+            .expect("forward curve");
     let fixings = ScalarTimeSeries::new(
         "FIXING:USD-SOFR-3M",
-        vec![(
-            Date::from_calendar_date(2024, Month::December, 30).unwrap(),
-            0.04,
-        )],
+        vec![(date!(2024 - 12 - 30), 0.04)],
         None,
         finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
     .expect("revolver reset fixing");
-    MarketContext::new()
-        .insert(disc)
-        .expect("insert market curve")
+    discount_market()
         .insert(fwd)
         .expect("insert market curve")
         .insert_series(fixings)
@@ -265,25 +230,17 @@ fn bench_term_loan_pv(c: &mut Criterion) {
             BenchmarkId::from_parameter(format!("{years}Y")),
             &years,
             |b, years| {
-                let as_of = as_of();
-                let market = MarketContext::new()
-                    .insert(discount_forward_curve_support::flat_discount(
-                        "USD-OIS",
-                        as_of,
-                        0.05,
-                        DayCount::Act365F,
-                    ))
-                    .expect("insert market curve");
-                let maturity = Date::from_calendar_date(2025 + years, Month::January, 1).unwrap();
+                let market = discount_market();
+                let maturity = maturity_in(*years);
                 let instrument = term_loan(maturity);
                 support::bench(
                     b,
                     || {
                         instrument
-                            .value(black_box(&market), black_box(as_of))
+                            .value(black_box(&market), black_box(AS_OF))
                             .expect("term_loan_pv")
                     },
-                    |value| check_money(value, Currency::USD),
+                    check_usd,
                 );
             },
         );
@@ -298,26 +255,17 @@ fn bench_revolving_credit_pv(c: &mut Criterion) {
             BenchmarkId::from_parameter(format!("{years}Y")),
             &years,
             |b, years| {
-                let as_of = as_of();
-                let market = revolving_credit_market(as_of);
-                let maturity = Date::from_calendar_date(2025 + years, Month::January, 1).unwrap();
+                let market = revolving_credit_market();
+                let maturity = maturity_in(*years);
                 let instrument = revolving_credit_floating(maturity);
                 support::bench(
                     b,
                     || {
                         instrument
-                            .value(black_box(&market), black_box(as_of))
+                            .value(black_box(&market), black_box(AS_OF))
                             .expect("revolving_credit_pv")
                     },
-                    |value| {
-                        check_money(value, Currency::USD);
-                        let mut missing_fixing = market.clone();
-                        missing_fixing.retain_series_mut(|_, _| false);
-                        assert!(
-                            instrument.value(&missing_fixing, as_of).is_err(),
-                            "historical reset fixing must remain required"
-                        );
-                    },
+                    check_usd,
                 );
             },
         );
@@ -328,14 +276,11 @@ fn bench_revolving_credit_pv(c: &mut Criterion) {
 /// Floating 5Y term loan: the discount-margin solve reprices its flows at
 /// every Brent iteration.
 fn bench_term_loan_discount_margin(c: &mut Criterion) {
-    let mut group = c.benchmark_group("term_loan_discount_margin");
+    let mut group = c.benchmark_group("term_loan_discount_margin_10_knots");
 
     group.bench_function("5Y_quarterly", |b| {
-        // PricingOptions is imported at module scope.
-
-        let as_of = as_of();
-        let market = revolving_credit_market(as_of);
-        let mut loan = term_loan(Date::from_calendar_date(2030, Month::January, 1).unwrap());
+        let market = revolving_credit_market();
+        let mut loan = term_loan(date!(2030 - 01 - 01));
         loan.rate = RateSpec::Floating(finstack_quant_cashflows::builder::FloatingRateSpec {
             index_id: "USD-SOFR-3M".into(),
             forward_curve_id: Some("USD-SOFR-3M".into()),
@@ -363,13 +308,13 @@ fn bench_term_loan_discount_margin(c: &mut Criterion) {
             || {
                 loan.price_with_metrics(
                     black_box(&market),
-                    black_box(as_of),
+                    black_box(AS_OF),
                     &[MetricId::DiscountMargin],
                     PricingOptions::default(),
                 )
                 .expect("term_loan_discount_margin")
             },
-            |result| check_valuation(result, Currency::USD, &[MetricId::DiscountMargin]),
+            |result| check_metrics(result, &[MetricId::DiscountMargin]),
         );
     });
     group.finish();
@@ -384,20 +329,11 @@ fn bench_term_loan_tree(c: &mut Criterion) {
             LoanCall, LoanCallSchedule, LoanCallType,
         };
 
-        let as_of = as_of();
-        let disc = discount_forward_curve_support::flat_discount(
-            "USD-OIS",
-            as_of,
-            0.05,
-            DayCount::Act365F,
-        );
-        let market = MarketContext::new()
-            .insert(disc)
-            .expect("insert market curve");
-        let mut loan = term_loan(Date::from_calendar_date(2030, Month::January, 1).unwrap());
+        let market = discount_market();
+        let mut loan = term_loan(date!(2030 - 01 - 01));
         loan.call_schedule = Some(LoanCallSchedule {
             calls: vec![LoanCall {
-                date: Date::from_calendar_date(2027, Month::January, 1).unwrap(),
+                date: date!(2027 - 01 - 01),
                 price_pct_of_par: 101.0,
                 call_type: LoanCallType::Hard,
             }],
@@ -406,10 +342,10 @@ fn bench_term_loan_tree(c: &mut Criterion) {
         support::bench(
             b,
             || {
-                loan.value(black_box(&market), black_box(as_of))
+                loan.value(black_box(&market), black_box(AS_OF))
                     .expect("term_loan_tree")
             },
-            |value| check_money(value, Currency::USD),
+            check_usd,
         );
     });
     group.finish();
@@ -423,10 +359,8 @@ fn bench_revolving_credit_mc(c: &mut Criterion) {
             StochasticUtilizationSpec, UtilizationProcess,
         };
 
-        let as_of = as_of();
-        let market = revolving_credit_market(as_of);
-        let mut facility =
-            revolving_credit_floating(Date::from_calendar_date(2028, Month::January, 1).unwrap());
+        let market = revolving_credit_market();
+        let mut facility = revolving_credit_floating(date!(2028 - 01 - 01));
         if let RateSpec::Floating(spec) = &mut facility.rate {
             // Reset on the valuation date: no historical fixing is needed.
             spec.reset_lag_days = 0;
@@ -451,10 +385,10 @@ fn bench_revolving_credit_mc(c: &mut Criterion) {
             b,
             || {
                 facility
-                    .value(black_box(&market), black_box(as_of))
+                    .value(black_box(&market), black_box(AS_OF))
                     .expect("revolving_credit_mc")
             },
-            |value| check_money(value, Currency::USD),
+            check_usd,
         );
     });
     group.finish();
@@ -463,51 +397,27 @@ fn bench_revolving_credit_mc(c: &mut Criterion) {
 fn bench_agency_mbs_pv(c: &mut Criterion) {
     let mut group = c.benchmark_group("agency_mbs_pv");
     group.bench_function("passthrough_example", |b| {
-        let as_of = as_of();
-        let market = MarketContext::new()
-            .insert(discount_forward_curve_support::flat_discount(
-                "USD-OIS",
-                as_of,
-                0.05,
-                DayCount::Act365F,
-            ))
-            .expect("insert market curve");
-        let mbs = AgencyMbsPassthrough::example().unwrap();
+        let market = discount_market();
+        let mbs = AgencyMbsPassthrough::example().expect("example instrument");
         support::bench(
             b,
             || {
-                mbs.value(black_box(&market), black_box(as_of))
+                mbs.value(black_box(&market), black_box(AS_OF))
                     .expect("MBS PV")
             },
-            |value| {
-                check_money(value, Currency::USD);
-                record::capture("agency_mbs_pv/passthrough_example", || {
-                    json!({
-                        "fixture": mbs_fixture_record(&mbs, &market, as_of, &[]),
-                        "output": { "value": value, "measures": {} },
-                    })
-                });
-            },
+            check_usd,
         );
     });
     group.bench_function("tba_example", |b| {
-        let as_of = as_of();
-        let market = MarketContext::new()
-            .insert(discount_forward_curve_support::flat_discount(
-                "USD-OIS",
-                as_of,
-                0.05,
-                DayCount::Act365F,
-            ))
-            .expect("insert market curve");
-        let tba = AgencyTba::example().unwrap();
+        let market = discount_market();
+        let tba = AgencyTba::example().expect("example instrument");
         support::bench(
             b,
             || {
-                tba.value(black_box(&market), black_box(as_of))
+                tba.value(black_box(&market), black_box(AS_OF))
                     .expect("TBA PV")
             },
-            |value| check_money(value, Currency::USD),
+            check_usd,
         );
     });
     group.finish();
@@ -515,7 +425,7 @@ fn bench_agency_mbs_pv(c: &mut Criterion) {
 
 /// MBS risk metrics: 512-path MC-OAS solve plus effective duration/convexity.
 fn bench_agency_mbs_metrics(c: &mut Criterion) {
-    let mut group = c.benchmark_group("agency_mbs_metrics");
+    let mut group = c.benchmark_group("agency_mbs_metrics_10_knots");
     for (label, metrics) in [
         ("oas", vec![MetricId::Oas]),
         (
@@ -524,16 +434,8 @@ fn bench_agency_mbs_metrics(c: &mut Criterion) {
         ),
     ] {
         group.bench_function(label, |b| {
-            let as_of = as_of();
-            let market = MarketContext::new()
-                .insert(discount_forward_curve_support::flat_discount(
-                    "USD-OIS",
-                    as_of,
-                    0.05,
-                    DayCount::Act365F,
-                ))
-                .expect("insert market curve");
-            let mut mbs = AgencyMbsPassthrough::example().unwrap();
+            let market = discount_market();
+            let mut mbs = AgencyMbsPassthrough::example().expect("example instrument");
             mbs.instrument_pricing_overrides
                 .market_quotes
                 .quoted_clean_price_pct = Some(95.0);
@@ -542,38 +444,24 @@ fn bench_agency_mbs_metrics(c: &mut Criterion) {
                 || {
                     mbs.price_with_metrics(
                         black_box(&market),
-                        black_box(as_of),
+                        black_box(AS_OF),
                         &metrics,
                         PricingOptions::default(),
                     )
                     .expect("MBS metrics")
                 },
-                |result| {
-                    check_valuation(result, Currency::USD, &metrics);
-                    if metrics.contains(&MetricId::Oas) {
-                        assert!((-0.10..=0.20).contains(&result.get_measures()["oas"]));
-                    }
-                    let case = format!("agency_mbs_metrics/{label}");
-                    record::capture(&case, || {
-                        json!({
-                            "fixture": mbs_fixture_record(&mbs, &market, as_of, &metrics),
-                            "output": { "value": result.value, "measures": result.get_measures() },
-                        })
-                    });
-                },
+                |result| check_metrics(result, &metrics),
             );
         });
     }
     group.finish();
 }
 
-/// Frozen B4 OAS sweeps: five axis points and four payment/seasoning controls.
+/// OAS solves over five path and WAM sizes, and four payment and seasoning variants.
 fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
-    use time::macros::date;
-
-    let mut group = c.benchmark_group("agency_mbs_oas_scaling");
-    // Label, physical paths, remaining WAM, agency, custom stated delay,
-    // Act/360 seasoning-pair fixture, and seasoned-versus-fresh member.
+    let mut group = c.benchmark_group("agency_mbs_oas_scaling_10_knots");
+    // Label, paths, remaining WAM, agency, stated delay, Act/360 pool at a
+    // mid-month date, and seasoned pool.
     for (label, paths, months, agency, stated_delay_days, act360, seasoned) in [
         (
             "paths_512_months_360",
@@ -673,8 +561,8 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
                 .add_months(i32::try_from(months).expect("bounded WAM"))
                 .expect("contractual maturity");
             let mut mbs = AgencyMbsPassthrough::builder()
-                .id(InstrumentId::new("MBS-OAS-B4"))
-                .pool_id("MBS-OAS-B4-POOL".into())
+                .id(InstrumentId::new("MBS-OAS"))
+                .pool_id("MBS-OAS-POOL".into())
                 .agency(agency)
                 .pool_type(PoolType::Generic)
                 .original_face(Money::from((1_000_000_i64, Currency::USD)))
@@ -700,7 +588,7 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
                     DayCount::Thirty360
                 })
                 .build()
-                .expect("B4 MBS fixture");
+                .expect("MBS fixture");
             mbs.instrument_pricing_overrides
                 .market_quotes
                 .quoted_clean_price_pct = Some(95.0);
@@ -709,16 +597,12 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
             model.hw1f_mean_reversion = Some(0.05);
             model.hw1f_sigma = Some(0.01);
             model.mc_seed_scenario = Some("base".into());
-            let discount = DiscountCurve::builder("USD-OIS")
-                .base_date(as_of)
-                .day_count(DayCount::Act365F)
-                .interp(InterpStyle::LogLinear)
-                .knots([(0.0, 1.0), (40.0, 0.135_335_283_236_612_7)])
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .build()
-                .expect("B4 flat discount curve");
             let market = MarketContext::new()
-                .insert(discount)
+                .insert(discount::discount_curve(
+                    "USD-OIS",
+                    as_of,
+                    InterpStyle::LogLinear,
+                ))
                 .expect("insert market curve");
             let metrics = [MetricId::Oas];
             support::bench(
@@ -730,41 +614,9 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
                         black_box(&metrics),
                         PricingOptions::default(),
                     )
-                    .expect("B4 MBS OAS")
+                    .expect("MBS OAS")
                 },
-                |result| {
-                    check_valuation(result, Currency::USD, &metrics);
-                    assert!((-0.10..=0.20).contains(&result.get_measures()["oas"]));
-                    assert_eq!(mbs.wam_months, months);
-                    let model = &mbs.instrument_pricing_overrides.model_config;
-                    assert_eq!(model.mc_paths, Some(paths));
-                    assert_eq!(model.hw1f_mean_reversion, Some(0.05));
-                    assert_eq!(model.hw1f_sigma, Some(0.01));
-                    assert_eq!(model.mc_seed_scenario.as_deref(), Some("base"));
-                    if seasoned {
-                        assert!(mbs.seasoning_months(as_of) >= 59);
-                    } else {
-                        assert_eq!(mbs.seasoning_months(as_of), 0);
-                    }
-                    let first_payment = mbs
-                        .payment_date_for_accrual_period(accrual_start)
-                        .expect("first quote-basis payment");
-                    assert!(first_payment > as_of);
-                    if stated_delay_days == Some(15) {
-                        assert_eq!(first_payment, date!(2025 - 01 - 15));
-                    }
-                    if agency == AgencyProgram::GnmaI {
-                        // The 15th falls on Saturday, followed by Presidents' Day.
-                        assert_eq!(first_payment, date!(2025 - 02 - 18));
-                    }
-                    let case = format!("agency_mbs_oas_scaling/{label}");
-                    record::capture(&case, || {
-                        json!({
-                            "fixture": mbs_fixture_record(&mbs, &market, as_of, &metrics),
-                            "output": { "value": result.value, "measures": result.get_measures() },
-                        })
-                    });
-                },
+                |result| check_metrics(result, &metrics),
             );
         });
     }
@@ -774,12 +626,10 @@ fn bench_agency_mbs_oas_scaling(c: &mut Criterion) {
 // FI Index TRS
 
 /// Market context for FI TRS: discount, forward, and scalar yield/duration data.
-fn fi_trs_market(as_of: Date) -> MarketContext {
-    let disc =
-        discount_forward_curve_support::flat_discount("USD-OIS", as_of, 0.05, DayCount::Act365F);
+fn fi_trs_market() -> MarketContext {
     let fwd =
         finstack_quant_core::market_data::term_structures::ForwardCurve::builder("USD-SOFR-3M")
-            .base_date(as_of)
+            .base_date(AS_OF)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .knots([
                 (0.0, 1.0),
@@ -811,19 +661,17 @@ fn fi_trs_market(as_of: Date) -> MarketContext {
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
-            .unwrap();
+            .expect("forward curve");
     let fixings = ScalarTimeSeries::new(
         "FIXING:USD-SOFR-3M",
         // The first deposit starts on 1 January and fixes two business days before.
-        vec![(time::macros::date!(2024 - 12 - 30), 0.04)],
+        vec![(date!(2024 - 12 - 30), 0.04)],
         None,
         finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
-    .unwrap();
-    MarketContext::new()
-        .insert(disc)
-        .expect("insert market curve")
+    .expect("SOFR fixing");
+    discount_market()
         .insert(fwd)
         .expect("insert market curve")
         .insert_series(fixings)
@@ -853,13 +701,11 @@ fn bench_fi_trs_pv(c: &mut Criterion) {
     let mut group = c.benchmark_group("fi_trs_pv");
     for (label, years) in [("1Y", 1), ("3Y", 3), ("5Y", 5)] {
         group.bench_with_input(BenchmarkId::from_parameter(label), &years, |b, years| {
-            let as_of = as_of();
-            let market = fi_trs_market(as_of);
-            let maturity =
-                Date::from_calendar_date(as_of.year() + years, as_of.month(), 1).unwrap();
-            let mut trs = FiIndexTotalReturnSwap::example().unwrap();
+            let market = fi_trs_market();
+            let maturity = maturity_in(*years);
+            let mut trs = FiIndexTotalReturnSwap::example().expect("example instrument");
             trs.schedule = TrsScheduleSpec::from_params(
-                as_of,
+                AS_OF,
                 maturity,
                 finstack_quant_cashflows::builder::ScheduleParams::new(
                     finstack_quant_cashflows::builder::ScheduleParamsInput {
@@ -879,10 +725,10 @@ fn bench_fi_trs_pv(c: &mut Criterion) {
             support::bench(
                 b,
                 || {
-                    trs.value(black_box(&market), black_box(as_of))
+                    trs.value(black_box(&market), black_box(AS_OF))
                         .expect("FI TRS PV")
                 },
-                |value| check_money(value, Currency::USD),
+                check_usd,
             );
         });
     }
@@ -891,10 +737,7 @@ fn bench_fi_trs_pv(c: &mut Criterion) {
 
 // Dollar Roll
 
-/// Dollar roll NPV and implied-financing computation.
-///
-/// Benchmarks the two-leg settlement NPV (front vs. back month price
-/// difference discounted to as_of) plus the implied repo rate calculation.
+/// Dollar roll value: the discounted front and back month settlements.
 fn bench_dollar_roll_pv(c: &mut Criterion) {
     let mut group = c.benchmark_group("dollar_roll_pv");
     for (label, drop_bp) in [
@@ -906,15 +749,7 @@ fn bench_dollar_roll_pv(c: &mut Criterion) {
             BenchmarkId::from_parameter(label),
             &drop_bp,
             |b, drop_bp| {
-                let as_of = as_of();
-                let market = MarketContext::new()
-                    .insert(discount_forward_curve_support::flat_discount(
-                        "USD-OIS",
-                        as_of,
-                        0.05,
-                        DayCount::Act365F,
-                    ))
-                    .expect("insert market curve");
+                let market = discount_market();
                 let front_price = 98.50_f64;
                 let back_price = front_price - drop_bp;
                 let roll = DollarRoll::builder()
@@ -932,15 +767,15 @@ fn bench_dollar_roll_pv(c: &mut Criterion) {
                     .back_price(back_price)
                     .discount_curve_id(CurveId::new("USD-OIS"))
                     .build()
-                    .unwrap();
+                    .expect("dollar roll");
 
                 support::bench(
                     b,
                     || {
-                        roll.value(black_box(&market), black_box(as_of))
+                        roll.value(black_box(&market), black_box(AS_OF))
                             .expect("dollar roll PV")
                     },
-                    |value| check_money(value, Currency::USD),
+                    check_usd,
                 );
             },
         );

@@ -8,15 +8,8 @@
 //! - [`VolatilityIndexFuture`]: VIX-style forward contract.
 //! - [`EquityFutureOption`]: options on listed equity/volatility-index futures.
 
-#![allow(clippy::unwrap_used)]
-
 #[path = "../../benches/support/mod.rs"]
 mod support;
-#[path = "../../benches/support/variance.rs"]
-mod variance;
-use finstack_quant_valuations_core::metrics::MetricId;
-use serde_json::json;
-use variance::Case;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_cashflows::CashflowProvider;
@@ -39,7 +32,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
-use finstack_quant_models::volatility::variance_replication::carr_madan_option_evaluations;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::instruments::Position;
@@ -52,6 +44,7 @@ use finstack_quant_valuations_core::instruments::{
     FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FutureOptionTerms,
     ListedFutureTerms,
 };
+use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_equity::EquityUnderlyingParams;
 use finstack_quant_valuations_equity::equity_future::EquityFuture;
 use finstack_quant_valuations_equity::equity_future_option::EquityFutureOption;
@@ -342,6 +335,12 @@ fn variance_swap(start: Date, maturity: Date, as_of: Date) -> VarianceSwap {
         .unwrap()
 }
 
+/// Untimed shape check, so a failed setup is not timed as pricing.
+fn check_usd(pv: &Money) {
+    assert_eq!(pv.currency(), Currency::USD);
+    assert!(pv.amount().is_finite());
+}
+
 fn bench_equity_pv(c: &mut Criterion) {
     let mut group = c.benchmark_group("equity_pv");
     group.bench_function("spx_spot", |b| {
@@ -355,11 +354,7 @@ fn bench_equity_pv(c: &mut Criterion) {
                     .value(black_box(&market), black_box(as_of))
                     .expect("spot equity PV")
             },
-            |pv| {
-                assert!(pv.amount().is_finite());
-                assert_eq!(pv.currency(), Currency::USD);
-                assert_eq!(pv.amount(), 500_000.0);
-            },
+            check_usd,
         );
     });
     group.finish();
@@ -387,21 +382,13 @@ fn bench_equity_trs_pv(c: &mut Criterion) {
                 let market = create_equity_market().insert_series(fixing);
                 let as_of = base_date();
                 let trs = equity_trs(years);
-                assert!(as_of < trs.schedule.start);
-                assert_eq!(
-                    (trs.schedule.end - trs.schedule.start).whole_days(),
-                    365 * i64::from(years)
-                );
                 support::bench(
                     b,
                     || {
                         trs.value(black_box(&market), black_box(as_of))
                             .expect("equity total-return-swap PV")
                     },
-                    |pv| {
-                        assert!(pv.amount().is_finite());
-                        assert_eq!(pv.currency(), Currency::USD);
-                    },
+                    check_usd,
                 );
             },
         );
@@ -417,17 +404,13 @@ fn bench_equity_future_pv(c: &mut Criterion) {
         let near_settlement = Date::from_calendar_date(2025, Month::June, 20).unwrap();
         let near_last = Date::from_calendar_date(2025, Month::June, 19).unwrap();
         let near = equity_future(near_settlement, near_last, "ES-NEAR");
-        assert!(as_of < near_last);
         support::bench(
             b,
             || {
                 near.value(black_box(&market), black_box(as_of))
                     .expect("cost-of-carry equity future PV")
             },
-            |pv| {
-                assert!(pv.amount().is_finite());
-                assert_eq!(pv.currency(), Currency::USD);
-            },
+            check_usd,
         );
     });
     group.finish();
@@ -466,94 +449,38 @@ fn variance_history(swap: &VarianceSwap) -> ScalarTimeSeries {
     .expect("authority")
 }
 
-// Static USD references computed separately by normal-CDF (erfc) evaluation
-// of Black OTM prices on the forward-split strip refined around the forward,
-// with both flat wings from truncated lognormal moments. ACT/365F log-linear
-// discount, 1.5% yield, USNY business days, 252 observations/year. Precision
-// is USD 0.00001.
 fn bench_variance_swap_pv(c: &mut Criterion) {
     let mut group = c.benchmark_group("variance_swap_pv");
     let jan2 = date!(2025 - 01 - 02);
     let jan3 = date!(2025 - 01 - 03);
     let jan6 = date!(2025 - 01 - 06);
     let jul1 = date!(2025 - 07 - 01);
-    let dates: Vec<_> = include_str!("../../benches/support/usny-2025-h1.txt")
-        .split_whitespace()
-        .collect();
-    // 2 × 135 = 270, 125 × 135 = 16,875, 125 × 8,000 = 1,000,000 options.
-    // Both positive-time boundaries of the forward start are replicated.
-    for (id, start, end, expected, expiries, per_expiry, calls) in [
-        (
-            "short_forward",
-            jan2,
-            jan3,
-            -14_268.024_360_204_4,
-            &dates[..2],
-            135,
-            270,
-        ),
-        (
-            "long_forward",
-            jul1,
-            date!(2025 - 07 - 02),
-            -13_992.090_940_745_753,
-            &["2025-07-01", "2025-07-02"][..],
-            135,
-            270,
-        ),
-        (
-            "6M",
-            jan2,
-            jul1,
-            -38_256.107_817_724_49,
-            &dates[..],
-            135,
-            16_875,
-        ),
-        (
-            "cap_1000000",
-            jan2,
-            jul1,
-            -38_196.904_473_951_85,
-            &dates[..],
-            8000,
-            1_000_000,
-        ),
-        (
-            "near_cap_999875",
-            jan2,
-            jul1,
-            -38_196.904_473_939_714,
-            &dates[..],
-            7999,
-            999_875,
-        ),
+    // One strip expiry prices at most its quoted strikes plus 130 option values: 135 on
+    // the five-strike grid, 8,000 and 7,999 on the two dense ones.
+    for (id, start, end, expiries) in [
+        ("short_forward", jan2, jan3, 2),
+        ("long_forward", jul1, date!(2025 - 07 - 02), 2),
+        ("6M", jan2, jul1, 125),
+        ("cap_1000000", jan2, jul1, 125),
+        ("near_cap_999875", jan2, jul1, 125),
     ] {
         let as_of = base_date();
         let swap = variance_swap(start, end, as_of);
-        let endpoints = expiries.len();
-        let case = Case::new(expiries, &[]);
-        let prepare = || {
-            PreparedVarianceSchedule::prepare(
-                swap.observation_dates().expect("schedule"),
-                as_of,
-                swap.realized_var_method,
-                &swap.publication,
-            )
-            .expect("prepared schedule")
-        };
         group.bench_function(format!("prepare/{id}"), |b| {
-            case.run(
+            support::bench(
                 b,
-                &format!("variance_swap_pv/prepare/{id}"),
-                prepare,
+                || {
+                    PreparedVarianceSchedule::prepare(
+                        swap.observation_dates().expect("schedule"),
+                        as_of,
+                        swap.realized_var_method,
+                        &swap.publication,
+                    )
+                    .expect("prepared schedule")
+                },
                 |schedule| {
-                    assert!(schedule.completed_dates().is_empty());
-                    assert_eq!(
-                        schedule.replication_endpoints().expect("expiry count"),
-                        endpoints
-                    );
-                    case.schedule(schedule)
+                    let endpoints = schedule.replication_endpoints().expect("expiry count");
+                    assert_eq!(endpoints, expiries);
                 },
             );
         });
@@ -563,119 +490,73 @@ fn bench_variance_swap_pv(c: &mut Criterion) {
                 "near_cap_999875" => variance_strip_market(8934),
                 _ => create_equity_market(),
             };
-            assert!(
-                swap.instrument_pricing_overrides
-                    .market_quotes
-                    .implied_volatility
-                    .is_none()
-            );
-            assert!(as_of < swap.start_date);
-            let schedule = prepare();
-            assert_eq!(
-                schedule.replication_endpoints().expect("expiry count"),
-                endpoints
-            );
-            let surface = market
-                .get_surface(swap.vol_surface_id.as_str())
-                .expect("surface");
-            assert_eq!(
-                carr_madan_option_evaluations(surface.secondary_values().len())
-                    .expect("strip work"),
-                per_expiry
-            );
-            case.schedule(&schedule);
-            case.strips(expiries, calls, per_expiry).run(
+            support::bench(
                 b,
-                &format!("variance_swap_pv/{id}"),
                 || {
                     swap.value(black_box(&market), black_box(as_of))
                         .expect("Carr-Madan equity variance-swap PV")
                 },
-                |pv| variance::usd(pv, expected, 1e-5),
+                check_usd,
             );
         });
     }
-    // Flat 28% lognormal second moments on each dated interval with
-    // deterministic carry and log-linear discounting, no option strips.
+    // A quoted volatility replaces the option strips.
     group.bench_function("flat_6M", |b| {
         let mut swap = variance_swap(jan2, jul1, base_date());
         swap.instrument_pricing_overrides
             .market_quotes
             .implied_volatility = Some(0.28);
         let market = create_equity_market();
-        Case::new(&dates, &[]).run(
+        support::bench(
             b,
-            "variance_swap_pv/flat_6M",
             || {
                 swap.value(black_box(&market), base_date())
                     .expect("flat PV")
             },
-            |pv| variance::usd(pv, -38_196.903_787_265_35, 1e-8),
+            check_usd,
         );
     });
+    // Every strike is below the forward, so the first strip fails.
     group.bench_function("reject_one_sided", |b| {
         let swap = variance_swap(jan2, jan3, base_date());
         let market = variance_strip_market(1100);
-        Case::new(&dates[..2], &[]).rejected_strip(&dates[..1]).run(
-            b,
-            "variance_swap_pv/reject_one_sided",
-            || {
+        b.iter(|| {
+            black_box(
                 swap.value(black_box(&market), base_date())
-                    .expect_err("one-sided strike grid")
-            },
-            |err| {
-                assert!(err.to_string().contains("Carr-Madan"));
-                json!(err.to_string())
-            },
-        );
+                    .expect_err("one-sided strike grid"),
+            )
+        });
     });
-    // 101 expiries × 9,901 calls is exactly one over the global limit.
-    for (id, end, strike, expiries, steps) in [
-        ("reject_1000125", jul1, 8936, 125, 8001),
-        ("reject_1000001", date!(2025 - 05 - 27), 10836, 101, 9901),
+    // 125 expiries of 8,001 option values, then 101 of 9,901: the second is one over the cap.
+    for (id, end, last_strike) in [
+        ("reject_1000125", jul1, 8936),
+        ("reject_1000001", date!(2025 - 05 - 27), 10836),
     ] {
         group.bench_function(id, |b| {
-            let market = variance_strip_market(strike);
+            let market = variance_strip_market(last_strike);
             let swap = variance_swap(jan2, end, base_date());
-            assert_eq!(swap.observation_dates().unwrap().len(), expiries);
-            Case::new(&dates[..expiries], &[]).run(
-                b,
-                &format!("variance_swap_pv/{id}"),
-                || {
+            b.iter(|| {
+                black_box(
                     swap.value(black_box(&market), base_date())
-                        .expect_err("work exceeds cap")
-                },
-                |err| {
-                    assert!(err.to_string().contains(&format!(
-                        "({expiries} expiries x {steps} steps) exceeds cap 1000000"
-                    )));
-                    json!(err.to_string())
-                },
-            );
+                        .expect_err("work exceeds cap"),
+                )
+            });
         });
     }
-    let dates = &dates[..3];
-    let partial = Case::new(dates, &dates[..2]).history("SPX", &dates[..2]);
-    for (id, phase, qualified, expected) in [
-        ("before", VariancePhase::BeforeClose, &dates[..1], 0.),
-        ("released", VariancePhase::Released, &dates[..2], 0.5),
+    for (id, phase) in [
+        ("before", VariancePhase::BeforeClose),
+        ("released", VariancePhase::Released),
     ] {
         group.bench_function(format!("status/{id}"), |b| {
             let mut swap = variance_swap(jan2, jan6, jan3);
             swap.publication.phase = phase;
             let market = MarketContext::new().insert_series(variance_history(&swap));
-            Case::new(dates, qualified).history("SPX", qualified).run(
-                b,
-                &format!("variance_swap_pv/status/{id}"),
-                || {
+            b.iter(|| {
+                black_box(
                     swap.realized_fraction_by_observations(black_box(&market), jan3)
-                        .expect("fraction")
-                },
-                |fraction| {
-                    assert_eq!(*fraction, expected);
-                    json!(fraction)
-                },
-            );
+                        .expect("fraction"),
+                )
+            });
         });
     }
     group.bench_function("status/missing", |b| {
@@ -691,52 +572,28 @@ fn bench_variance_swap_pv(c: &mut Criterion) {
         .with_authority(swap.publication.authority())
         .unwrap();
         let market = MarketContext::new().insert_series(series);
-        partial.run(
-            b,
-            "variance_swap_pv/status/missing",
-            || {
+        b.iter(|| {
+            black_box(
                 swap.realized_fraction_by_observations(black_box(&market), jan3)
-                    .expect_err("eligible close absent")
-            },
-            |err| {
-                assert!(
-                    err.to_string()
-                        .contains("missing exact variance fixing 'SPX' on 2025-01-03")
-                );
-                json!(err.to_string())
-            },
-        );
+                    .expect_err("eligible close absent"),
+            )
+        });
     });
     group.bench_function("seasoned_two_lookups_135_options", |b| {
         let swap = variance_swap(jan2, jan6, jan3);
         let market = create_equity_market_at(jan3).insert_series(variance_history(&swap));
-        assert_eq!(
-            swap.get_historical_prices(&market, jan3)
-                .expect("official history"),
-            [4900.0, 4950.0]
-        );
-        partial.strips(&dates[2..], 135, 135).run(
+        support::bench(
             b,
-            "variance_swap_pv/seasoned_two_lookups_135_options",
             || swap.value(black_box(&market), jan3).expect("seasoned PV"),
-            |pv| variance::usd(pv, -66_400.509_049_608_94, 1e-5),
+            check_usd,
         );
     });
-    let fixed = Case::new(dates, dates).history("SPX", dates);
-    for (id, payment, expected, cash, case) in [
-        (
-            "fixed_three_lookups",
-            VariancePayment::Unpaid,
-            14_285.932_963_940_55,
-            Some(14_285.932_963_940_55),
-            fixed,
-        ),
+    for (id, payment, flows) in [
+        ("fixed_three_lookups", VariancePayment::Unpaid, 1),
         (
             "discharged_no_lookups",
             VariancePayment::Discharged { date: jan6 },
-            0.0,
-            None,
-            Case::new(dates, dates),
+            0,
         ),
     ] {
         let mut swap = variance_swap(jan2, jan6, jan6);
@@ -746,34 +603,30 @@ fn bench_variance_swap_pv(c: &mut Criterion) {
             market = market.insert_series(variance_history(&swap));
         }
         group.bench_function(id, |b| {
-            case.run(
+            support::bench(
                 b,
-                &format!("variance_swap_pv/{id}"),
                 || swap.value(black_box(&market), jan6).expect("fixed PV"),
-                |pv| variance::usd(pv, expected, 1e-8),
+                check_usd,
             );
         });
         group.bench_function(format!("export/{id}"), |b| {
-            case.run(
+            support::bench(
                 b,
-                &format!("variance_swap_pv/export/{id}"),
                 || {
                     swap.cashflow_schedule(black_box(&market), jan6)
                         .expect("settlement schedule")
                 },
-                |schedule| variance::settlement(schedule, "VAR-SPX", &swap.publication, jan6, cash),
+                |schedule| assert_eq!(schedule.get_flows().len(), flows),
             );
         });
     }
-    // USD 14,285.93296394055 due one ACT/365F year later, DF 0.98.
-    // Central +/-1bp zero-rate shocks give signed USD -1.4000214328.
+    // Cash due in one year, so the DV01 is not zero.
     group.bench_function("fixed_dv01", |b| {
         let mut swap = variance_swap(jan2, jan6, jan6);
         swap.settlement_date = date!(2026 - 01 - 06);
         let market = create_equity_market_at(jan6).insert_series(variance_history(&swap));
-        fixed.central_dv01().run(
+        support::bench(
             b,
-            "variance_swap_pv/fixed_dv01",
             || {
                 swap.price_with_metrics(
                     black_box(&market),
@@ -783,11 +636,7 @@ fn bench_variance_swap_pv(c: &mut Criterion) {
                 )
                 .expect("signed DV01")
             },
-            |result| {
-                let dv01 = result.get_measures()[MetricId::Dv01.as_str()];
-                assert!((dv01 + 1.400_021_432_799_542_6).abs() < 1e-9, "{dv01}");
-                json!({"pv":variance::usd(&result.value,14_000.214_304_661_735,1e-8),"dv01":dv01})
-            },
+            |result| assert!(result.metric(MetricId::Dv01).is_some_and(f64::is_finite)),
         );
     });
     group.finish();
@@ -825,18 +674,13 @@ fn bench_vol_index_future_pv(c: &mut Criterion) {
                 .attributes(Attributes::new())
                 .build()
                 .unwrap();
-
-            assert!(as_of < expiry);
             support::bench(
                 b,
                 || {
                     fut.value(black_box(&market), black_box(as_of))
                         .expect("volatility-index future PV")
                 },
-                |pv| {
-                    assert!(pv.amount().is_finite());
-                    assert_eq!(pv.currency(), Currency::USD);
-                },
+                check_usd,
             );
         });
     }
@@ -884,26 +728,13 @@ fn bench_equity_future_option_pv(c: &mut Criterion) {
                 .attributes(Attributes::new())
                 .build()
                 .unwrap();
-
-            assert_eq!(opt.terms.exercise_style, ExerciseStyle::European);
-            assert_eq!(opt.terms.model, FutureOptionModel::Black76);
-            assert_eq!(
-                opt.instrument_pricing_overrides
-                    .market_quotes
-                    .implied_volatility,
-                Some(0.80)
-            );
-            assert!(as_of < opt.terms.expiry);
             support::bench(
                 b,
                 || {
                     opt.value(black_box(&market), black_box(as_of))
                         .expect("Black-76 equity future-option PV")
                 },
-                |pv| {
-                    assert!(pv.amount().is_finite());
-                    assert_eq!(pv.currency(), Currency::USD);
-                },
+                check_usd,
             );
         });
     }

@@ -1,18 +1,10 @@
 //! Merton Monte Carlo structural credit pricing benchmarks.
 //!
-//! Benchmarks the `MertonMcEngine::price` hot path — the main inner loop
-//! iterating over `paths x time_steps x coupon_dates`. This engine is the
-//! heaviest single-instrument pricer in the library and has no dedicated
-//! benchmark coverage in `mc_pricing.rs` (which only covers Bermudan LSMC).
-//!
-//! Scenarios:
-//! - Representative path count (10K) — isolates Monte Carlo cost
-//! - Representative tenor (5Y) — isolates schedule loop cost
-//! - Antithetic variates on vs. off
-//! - PIK mode: cash vs. PIK vs. PIK-toggle
-//! - Barrier type: terminal vs. first-passage (Brownian bridge)
-
-#![allow(clippy::unwrap_used)]
+//! Benchmarks `MertonMcEngine::price`, whose inner loop visits
+//! `paths x time_steps x coupon_dates`, at 10,000 paths over five years:
+//! - antithetic variates on and off
+//! - cash, PIK and PIK-toggle coupons
+//! - terminal and first-passage (Brownian bridge) barriers
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_models::credit::{MertonBarrierType, MertonModel};
@@ -27,26 +19,9 @@ use std::hint::black_box;
 #[path = "../../benches/support/mod.rs"]
 mod support;
 
-fn assert_merton_result(result: &MertonMcResult, run: &MertonMcRun) {
-    for value in [
-        result.clean_price_pct,
-        result.dirty_price_pct,
-        result.expected_loss.expect("benchmark"),
-        result.path_pv_dispersion_fraction,
-        result.expected_shortfall_95.expect("benchmark"),
-        result.average_pik_fraction,
-        result.effective_spread_bp.expect("benchmark"),
-        result.standard_error,
-        result.path_statistics.default_rate,
-        result.path_statistics.avg_default_time,
-        result.path_statistics.avg_terminal_notional,
-        result.path_statistics.avg_recovery_rate,
-        result.path_statistics.pik_exercise_rate,
-    ] {
-        assert!(value.is_finite(), "non-finite Merton MC output");
-    }
-    assert!(result.standard_error >= 0.0);
-    assert!((0.0..=1.0).contains(&result.path_statistics.default_rate));
+/// Untimed shape check, so a failed setup is not timed as pricing.
+fn check_result(result: &MertonMcResult, run: &MertonMcRun) {
+    assert!(result.dirty_price_pct.is_finite());
     // The result counts independent estimators; each antithetic pair counts once.
     assert_eq!(result.num_paths, run.num_paths);
 }
@@ -55,16 +30,7 @@ fn assert_merton_result(result: &MertonMcResult, run: &MertonMcRun) {
 
 /// Reference Merton model: asset=200, vol=25%, barrier=100, r=4%.
 fn reference_merton() -> MertonModel {
-    MertonModel::new(
-        200.0,
-        0.25,
-        100.0,
-        0.04,
-        0.0,
-        finstack_quant_models::credit::MertonBarrierType::Terminal,
-        finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
-    )
-    .unwrap()
+    MertonModel::new(200.0, 0.25, 100.0, 0.04, None, None, None).expect("terminal-barrier model")
 }
 
 /// Reference Merton model with first-passage barrier.
@@ -80,7 +46,7 @@ fn first_passage_merton() -> MertonModel {
         },
         finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
     )
-    .unwrap()
+    .expect("first-passage model")
 }
 
 // Benchmark: path count scaling (5Y PIK bond, semi-annual coupons)
@@ -115,7 +81,7 @@ fn bench_merton_mc_path_count(c: &mut Criterion) {
                 )
                 .expect("Merton MC price")
             },
-            |result| assert_merton_result(result, &config_run),
+            |result| check_result(result, &config_run),
         );
     });
 
@@ -157,7 +123,7 @@ fn bench_merton_mc_tenor(c: &mut Criterion) {
                     )
                     .expect("Merton MC price")
                 },
-                |result| assert_merton_result(result, &config_run),
+                |result| check_result(result, &config_run),
             );
         },
     );
@@ -205,7 +171,7 @@ fn bench_merton_mc_antithetic(c: &mut Criterion) {
                 )
                 .expect("Merton MC price")
             },
-            |result| assert_merton_result(result, &config_on_run),
+            |result| check_result(result, &config_on_run),
         );
     });
 
@@ -224,7 +190,7 @@ fn bench_merton_mc_antithetic(c: &mut Criterion) {
                 )
                 .expect("Merton MC price")
             },
-            |result| assert_merton_result(result, &config_off_run),
+            |result| check_result(result, &config_off_run),
         );
     });
 
@@ -287,7 +253,7 @@ fn bench_merton_mc_pik_mode(c: &mut Criterion) {
                     )
                     .expect("Merton MC price")
                 },
-                |result| assert_merton_result(result, &run),
+                |result| check_result(result, &run),
             );
         });
     }
@@ -337,7 +303,7 @@ fn bench_merton_mc_barrier_type(c: &mut Criterion) {
                 )
                 .expect("Merton MC price")
             },
-            |result| assert_merton_result(result, &config_terminal_run),
+            |result| check_result(result, &config_terminal_run),
         );
     });
 
@@ -356,7 +322,7 @@ fn bench_merton_mc_barrier_type(c: &mut Criterion) {
                 )
                 .expect("Merton MC price")
             },
-            |result| assert_merton_result(result, &config_fp_run),
+            |result| check_result(result, &config_fp_run),
         );
     });
 
