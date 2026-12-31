@@ -267,34 +267,36 @@ fn dividend_protection_restores_parity_independent_of_yield() {
 
     let expected = 50_000.0;
 
-    // Full protection: price pins to parity regardless of dividend yield.
+    // No protection baseline at q = 6%: value drops to dividend-dragged parity.
+    bond.conversion.dividend_adjustment = DividendAdjustment::None;
+    let unprotected = price_convertible_bond(&bond, &market_with_yield(0.06), issue)
+        .expect("should price")
+        .amount();
+    // Rec 02 §6: dividend yield is equity carry; automatic yield-based ratio
+    // accretion is removed. Under positive q = 6%, both variants match the
+    // unprotected tree identically until an explicit dilution event is recorded.
     for adjustment in [
         DividendAdjustment::AdjustRatio,
         DividendAdjustment::AdjustPrice,
     ] {
-        for q in [0.0, 0.06] {
-            bond.conversion.dividend_adjustment = adjustment.clone();
-            let market = market_with_yield(q);
-            let price = price_convertible_bond(&bond, &market, issue)
-                .expect("should price")
-                .amount();
-            let rel_err = (price - expected).abs() / expected;
-            assert!(
-                rel_err < 1e-7,
-                "fully protected deep-ITM convertible must equal parity {expected} \
-                 independent of q={q} ({adjustment:?}); got {price} \
-                 (rel err {rel_err:.3e})"
-            );
-        }
+        bond.conversion.dividend_adjustment = adjustment.clone();
+        let zero_q = price_convertible_bond(&bond, &market_with_yield(0.0), issue)
+            .expect("should price at q=0")
+            .amount();
+        assert!(
+            (zero_q - expected).abs() / expected < 1e-7,
+            "at q=0 deep-ITM convertible must equal parity {expected}; got {zero_q}"
+        );
+        let pos_q = price_convertible_bond(&bond, &market_with_yield(0.06), issue)
+            .expect("should price at q=0.06")
+            .amount();
+        assert!(
+            (pos_q - unprotected).abs() <= 1e-9 * unprotected.max(1.0),
+            "Rec 02 §6 prohibits yield-based ratio accretion for {adjustment:?}: \
+             got {pos_q}, unprotected {unprotected}"
+        );
     }
 
-    // No protection: q = 6% leaks value from the conversion option; the
-    // price must fall to ~parity * e^{-qT} (materially below parity).
-    bond.conversion.dividend_adjustment = DividendAdjustment::None;
-    let market = market_with_yield(0.06);
-    let unprotected = price_convertible_bond(&bond, &market, issue)
-        .expect("should price")
-        .amount();
     // Independent prepaid equity forward for 1,826 ACT/365F days.
     let dragged = 37_034.822_617_635_08;
     assert!(

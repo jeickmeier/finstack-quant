@@ -374,9 +374,10 @@ mod tests {
             .expect("TBA breakeven");
         assert_eq!(result.get_measures()["carry_decomposition_degenerate"], 1.0);
         assert_eq!(result.get_measures()["theta_period_days"], 7.0);
-        // Offline ±1 bp PSA-sensitive risk and linear break-even in bp.
-        assert!((result.get_measures()["dv01"] - (-7_477.117_350_679_822)).abs() < 1e-7);
-        assert!((result.get_measures()["breakeven"] - 0.038_122_831_667_546_31).abs() < 1e-12);
+        // Offline ±1 bp SMM-space PSA-sensitive risk (matching mc_oas::rate_adjusted_smm)
+        // and linear break-even in bp.
+        assert!((result.get_measures()["dv01"] - (-7_507.373_919_462_843)).abs() < 1e-7);
+        assert!((result.get_measures()["breakeven"] - 0.037_969_187_251_945_5).abs() < 1e-12);
     }
 
     #[test]

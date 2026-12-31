@@ -1,0 +1,139 @@
+{
+  "schema": "finstack_quant.golden/1",
+  "metadata": {
+    "name": "fnma_30y_4pct_tba_ref",
+    "domain": "fixed_income.tba",
+    "description": "FNMA 30Y 4.0% TBA forward with explicit 0% CPR assumed pool discounted on a flat 4.5% continuous ACT/365F curve.",
+    "valuation_date": "2025-01-15",
+    "source": "formula",
+    "source_detail": "Forward NPV = DF(as_of, settle) * (PoolPV(settle) - (trade_price/100 * N + AI(settle))) using explicit 0% CPR FNMA 30Y pool issued 2025-08-01, settling 2025-08-14 with 13/360 accrued interest at flat 4.5% continuous ACT/365F.",
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-12-31",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-12-31",
+    "review_interval_months": 6,
+    "regen_command": "uv run --no-sync python goldens/generators/academic/other_fi_reference.py --write",
+    "screenshots": []
+  },
+  "kind": "pricing",
+  "model": "discounting",
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "agency_tba",
+      "spec": {
+        "id": "FN30-4.0-202508-REF",
+        "agency": "fnma",
+        "coupon": 0.04,
+        "term": "thirty_year",
+        "settlement_class": "a",
+        "settlement_year": 2025,
+        "settlement_month": 8,
+        "settlement_date": "2025-08-14",
+        "notional": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "trade_price": 98.5,
+        "discount_curve_id": "USD-OIS",
+        "assumed_pool": {
+          "id": "FNMA-30Y-4PCT-TBA-POOL",
+          "pool_id": "REF001",
+          "agency": "fnma",
+          "pool_type": "generic",
+          "original_face": {
+            "amount": "10000000",
+            "currency": "USD"
+          },
+          "current_face": {
+            "amount": "10000000",
+            "currency": "USD"
+          },
+          "wac": 0.045,
+          "coupon": 0.04,
+          "servicing_fee_bp": 25.0,
+          "guarantee_fee_bp": 25.0,
+          "wam_months": 360,
+          "issue_loan_age_months": 0,
+          "issue_date": "2025-08-01",
+          "maturity": "2055-08-01",
+          "day_count": "30_360",
+          "discount_curve_id": "USD-OIS",
+          "prepayment_spec": {
+            "curve": "constant",
+            "cpr": 0.0
+          },
+          "attributes": {
+            "meta": {},
+            "tags": [
+              "golden",
+              "formula"
+            ]
+          }
+        },
+        "attributes": {
+          "meta": {},
+          "tags": [
+            "golden",
+            "formula"
+          ]
+        }
+      }
+    }
+  },
+  "market": {
+    "kind": "snapshot",
+    "data": {
+      "schema_version": 1,
+      "curves": [
+        {
+          "base": "2025-01-15",
+          "day_count": "act_365f",
+          "extrapolation": "extend",
+          "id": "USD-OIS",
+          "interp_style": "log_linear",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              0.9559974818331
+            ],
+            [
+              35.0,
+              0.20700755268115265
+            ]
+          ],
+          "rate_calibration": null,
+          "type": "discount"
+        }
+      ],
+      "credit_indices": [],
+      "dividends": [],
+      "fx": null,
+      "fx_delta_vol_surfaces": [],
+      "hierarchy": null,
+      "inflation_indices": [],
+      "prices": {},
+      "series": [],
+      "surfaces": [],
+      "vol_cubes": []
+    }
+  },
+  "expected": {
+    "npv": -464844.13634292217,
+    "dv01": -10934.914333074033
+  },
+  "tolerances": {
+    "npv": {
+      "abs": 0.5,
+      "tolerance_reason": "Exact forward pool PV less trade invoice discounted to as_of on flat continuous ACT/365F curve; allows 50 cents on $10M notional."
+    },
+    "dv01": {
+      "abs": 0.5,
+      "tolerance_reason": "Central +/-1 bp continuous parallel shift on the flat ACT/365F discount curve (0% CPR invariant under rate shifts)."
+    }
+  }
+}

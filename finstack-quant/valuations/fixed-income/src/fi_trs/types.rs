@@ -203,9 +203,9 @@ impl FiIndexTotalReturnSwap {
             id.as_str(),
             "FI TRS index duration",
         )?;
-        if !duration.is_finite() {
+        if !duration.is_finite() || duration < 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "Index duration '{id}' must be finite, got {duration}"
+                "Index duration '{id}' must be finite and non-negative, got {duration}"
             )));
         }
 

@@ -234,6 +234,34 @@ fn h24_constant_spread_has_zero_diffusion_and_expected_loss_handles_mc_credit() 
         el > 0.0,
         "stochastic MC credit spread must produce positive expected loss without credit_curve_id, got {el}"
     );
+
+    // Regression: ExpectedLoss must succeed when spread_sensitivity != 0.0 and
+    // preserve the exact utilization paths rather than zeroing spread_0.
+    let mut linked = facility;
+    if let DrawRepaySpec::Stochastic(spec) = &mut linked.draw_repay_spec {
+        spec.utilization_process = UtilizationProcess::MeanReverting {
+            theta: 0.5,
+            kappa: 1.0,
+            sigma: 0.1,
+            spread_sensitivity: 0.5,
+        };
+    }
+    let linked_priced = linked
+        .price_with_metrics(
+            &market,
+            start,
+            &[MetricId::ExpectedLoss],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .expect("expected loss with spread_sensitivity != 0 must not error");
+    let linked_el = *linked_priced
+        .get_measures()
+        .get(&MetricId::ExpectedLoss)
+        .expect("linked expected loss metric");
+    assert!(
+        linked_el.is_finite() && linked_el > 0.0,
+        "expected finite positive EL with spread_sensitivity != 0, got {linked_el}"
+    );
 }
 
 /// M2.8: a deterministic draw/repay event dated on the commitment date is

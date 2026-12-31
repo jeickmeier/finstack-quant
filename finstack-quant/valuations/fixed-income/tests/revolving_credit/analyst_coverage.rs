@@ -1455,7 +1455,9 @@ fn percentage_upfront_fee_equals_the_equivalent_amount() {
 #[test]
 fn oid_effective_rate_exceeds_the_running_rate_with_an_upfront_fee() {
     let m = market();
-    let with_fee = origination_facility(Some(UpfrontFee::FractionOfCommitment(0.02)), 0.0);
+    let mut with_fee = origination_facility(Some(UpfrontFee::FractionOfCommitment(0.02)), 0.0);
+    with_fee.oid_eir =
+        Some(finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec { include_fees: true });
     let run = |facility: &RevolvingCredit| {
         finstack_quant_valuations_fixed_income::FIXED_INCOME
             .pricers()

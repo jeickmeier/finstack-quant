@@ -18,8 +18,8 @@ use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
 use serde::{Deserialize, Serialize};
 
 use super::engine::{
-    ConvertibleModel, compute_conversion_value, prepare_for_pricing, price_bond_floor,
-    price_convertible_bond_with_model, spot_bump_prices,
+    ConvertibleModel, prepare_for_pricing, price_bond_floor, price_convertible_bond_with_model,
+    spot_bump_prices,
 };
 use crate::convertible::ConvertibleBond;
 use finstack_quant_valuations_core::pricer::ModelKey;
@@ -325,7 +325,7 @@ pub fn convertible_spot_ladder(
     let fixed_ratio = match bond.conversion.policy {
         ConversionPolicy::MandatoryVariable { .. } => None,
         _ => bond
-            .effective_conversion_ratio()
+            .effective_conversion_ratio_as_of(as_of)
             .filter(|ratio| *ratio > 0.0),
     };
 
@@ -368,7 +368,8 @@ pub fn convertible_spot_ladder(
                 .map(|(delta, ratio)| delta / ratio)
                 .filter(|hedge_ratio| hedge_ratio.is_finite());
             let hedge_pnl = base_delta.map(|delta| delta * (market_spot - spot));
-            let conversion_value = compute_conversion_value(bond, spot)?;
+            let conversion_value =
+                super::engine::compute_conversion_value_as_of(bond, spot, as_of)?;
             let conversion_premium = if conversion_value > 0.0 {
                 Some(bond.conversion_premium(&moved, price)?).filter(|value| value.is_finite())
             } else {

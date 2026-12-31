@@ -260,20 +260,20 @@ pub(super) fn exercisable_call_candidates(
     let Some(cs) = &loan.call_schedule else {
         return Ok(Vec::new());
     };
+    let settlement = loan.settlement_date(as_of)?;
 
     let mut candidates = cs
         .calls
         .iter()
-        .filter(|c| c.date > as_of && c.date <= loan.maturity)
+        .filter(|c| c.date > settlement && c.date <= loan.maturity)
         .map(|c| (c.date, c))
         .collect::<Vec<_>>();
 
     // Active standing provision: only relevant when some entry is already
-    // effective (`date <= as_of`). The candidate exercise date is the first
+    // effective (`date <= settlement`). The candidate exercise date is the first
     // coupon date after settlement; the price is the provision active AT that
     // exercise date (a later entry may have replaced the one active today).
-    if cs.calls.iter().any(|c| c.date <= as_of) {
-        let settlement = loan.settlement_date(as_of)?;
+    if cs.calls.iter().any(|c| c.date <= settlement) {
         let first_coupon_after_settlement = schedule
             .get_flows()
             .iter()

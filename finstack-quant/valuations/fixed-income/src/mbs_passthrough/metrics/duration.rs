@@ -28,20 +28,31 @@ fn rate_shift_prepayment(
     rate_shift: f64,
 ) -> Result<PrepaymentModelSpec> {
     let multiplier = (-PREPAY_RATE_SENSITIVITY * rate_shift).exp();
-    let shift = |rate: f64| (rate * multiplier).clamp(0.0, 1.0);
+    // Apply the exact same SMM-space exponential multiplier and safety cap as `mc_oas::rate_adjusted_smm`.
+    let shift_cpr = |cpr: f64| -> f64 {
+        let base_smm = 1.0 - (1.0 - cpr.clamp(0.0, 1.0)).powf(1.0 / 12.0);
+        let adj_smm = (base_smm * multiplier).clamp(0.0, super::mc_oas::SMM_SAFETY_CAP);
+        1.0 - (1.0 - adj_smm).powi(12)
+    };
+    let shift_abs = |rate: f64| (rate * multiplier).clamp(0.0, super::mc_oas::SMM_SAFETY_CAP);
     match model.curve() {
-        PrepaymentCurve::Psa { speed_multiplier } => {
-            PrepaymentModelSpec::psa(speed_multiplier * multiplier)
+        PrepaymentCurve::Psa { .. } => {
+            // Expand the 30-month PSA ramp to a vector and apply the exact same
+            // SMM-space exponential multiplier and safety cap as `mc_oas::rate_adjusted_smm`.
+            let ramp = (1..=30_u32)
+                .map(|month| Ok(shift_cpr(model.annual_cpr(month)?)))
+                .collect::<Result<Vec<f64>>>()?;
+            PrepaymentModelSpec::vector(ramp)
         }
-        PrepaymentCurve::Abs { speed } => PrepaymentModelSpec::abs(shift(*speed)),
+        PrepaymentCurve::Abs { speed } => PrepaymentModelSpec::abs(shift_abs(*speed)),
         PrepaymentCurve::Vector { annual_cpr } => {
-            PrepaymentModelSpec::vector(annual_cpr.iter().copied().map(shift).collect())
+            PrepaymentModelSpec::vector(annual_cpr.iter().copied().map(shift_cpr).collect())
         }
-        PrepaymentCurve::Constant { cpr } => PrepaymentModelSpec::constant_cpr(shift(*cpr)),
+        PrepaymentCurve::Constant { cpr } => PrepaymentModelSpec::constant_cpr(shift_cpr(*cpr)),
         PrepaymentCurve::Lockout {
             lockout_months,
             post_lockout_cpr,
-        } => PrepaymentModelSpec::lockout(*lockout_months, shift(*post_lockout_cpr)),
+        } => PrepaymentModelSpec::lockout(*lockout_months, shift_cpr(*post_lockout_cpr)),
     }
 }
 
@@ -106,11 +117,11 @@ pub(crate) fn duration_convexity(
 
     let base_price = price_mbs(mbs, market, as_of)?.amount();
 
-    if base_price.abs() < 1e-10 {
-        return Ok(DurationResult {
-            duration: 0.0,
-            convexity: 0.0,
-        });
+    if !base_price.is_finite() || base_price.abs() < 1e-10 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "MBS '{}': effective duration and convexity require a non-zero finite base price, got {base_price}",
+            mbs.id
+        )));
     }
 
     // Create bumped markets using shared calibration bump helpers (parallel bump in bp).
@@ -302,11 +313,11 @@ mod tests {
 
         let result = duration_convexity(&mbs, &market, as_of, Some(50.0)).expect("result");
 
-        // Offline annuity-ratio projection with 200 PSA, the USNY
-        // payment calendar and ±50 bp shocks, the accrual month starting on
-        // the issue date being PSA month 1.
-        // Units are years squared.
-        assert!((result.convexity - (-338.424_154_622_414)).abs() < 1e-6);
+        // Offline annuity-ratio projection with 200 PSA, SMM-space rate scaling
+        // matching mc_oas::rate_adjusted_smm, the USNY payment calendar and
+        // ±50 bp shocks; the accrual month starting on the issue date is PSA
+        // month 1. Units are years squared.
+        assert!((result.convexity - (-306.174_523_681_399)).abs() < 1e-6);
         // A premium agency MBS exhibits negative effective convexity.
         assert!(
             result.convexity < 0.0,
@@ -409,11 +420,12 @@ mod production_mortgage_audit {
         // including the December receivable and full principal at Jan 2052 maturity.
         // Pool age counts calendar months from the January 2022 issue month
         // to each accrual month's end.
-        // A ±1 bp shift on the flat 4% curve scales PSA by 2^(∓0.01).
+        // A ±1 bp shift on the flat 4% curve scales monthly SMM by 2^(∓0.01),
+        // matching mc_oas::rate_adjusted_smm.
         // Compare years and USD per bp separately, allowing only rounding
         // in the price differences.
-        assert!((dynamic.duration - 7.517_038_619_905_503).abs() < 1e-9);
-        assert!((result.get_measures()["dv01"] - (-715.191_099_541_960_3)).abs() < 1e-7);
+        assert!((dynamic.duration - 7.516_485_993_034_288).abs() < 1e-9);
+        assert!((result.get_measures()["dv01"] - (-715.138_521_147_775_5)).abs() < 1e-7);
     }
 
     #[test]
@@ -471,5 +483,24 @@ mod production_mortgage_audit {
                 .duration
                 > 0.0
         );
+    }
+
+    #[test]
+    fn psa_rate_shift_matches_mc_oas_smm_scaling() {
+        let psa = PrepaymentModelSpec::psa(1.5).expect("psa");
+        let rate_shift = -0.005;
+        let shifted = rate_shift_prepayment(&psa, rate_shift).expect("shifted");
+        let multiplier = (-PREPAY_RATE_SENSITIVITY * rate_shift).exp();
+        for month in [1_u32, 10, 30, 60] {
+            let base_cpr = psa.annual_cpr(month).expect("base cpr");
+            let base_smm = 1.0 - (1.0 - base_cpr).powf(1.0 / 12.0);
+            let expected_smm =
+                (base_smm * multiplier).clamp(0.0, super::super::mc_oas::SMM_SAFETY_CAP);
+            let actual_smm = shifted.smm(month).expect("shifted smm");
+            assert!(
+                (actual_smm - expected_smm).abs() < 1e-12,
+                "month {month}: actual={actual_smm}, expected={expected_smm}"
+            );
+        }
     }
 }

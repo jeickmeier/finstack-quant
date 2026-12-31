@@ -671,7 +671,7 @@
     "real_yield": 0.009932285187926633,
     "breakeven_inflation": 0.030557382160386393,
     "index_ratio": 1.0416393040407212,
-    "real_duration": 4.825167336952283,
+    "real_duration": 4.825167077651,
     "dv01": -488.192628447548
   },
   "tolerances": {

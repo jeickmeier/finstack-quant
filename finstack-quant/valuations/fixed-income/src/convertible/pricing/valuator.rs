@@ -59,11 +59,6 @@ pub(super) struct ConvertibleBondValuator {
     /// Per-step credit discount of the cash part of the claim
     /// ([`ConvertibleModel::credit_discount`]).
     pub(super) credit_step_dfs: Vec<f64>,
-    /// Whether the bond carries dividend protection (`AdjustPrice` or
-    /// `AdjustRatio`). When set, the conversion ratio accretes at the
-    /// dividend yield: `ratio(t) = ratio_0 * exp(q * t)`; see
-    /// [`ConvertibleBondValuator::conversion_value`].
-    pub(super) dividend_protected: bool,
     /// Whether rights exercisable today are live. The OAS search withholds
     /// them to price the bond held through today.
     pub(super) exercise_today: bool,
@@ -132,10 +127,14 @@ impl ConvertibleBondValuator {
     ) -> Result<Self> {
         let cashflow_schedule = &inputs.cashflow_schedule;
         let volatility = inputs.volatility;
-        // Use effective conversion ratio (includes anti-dilution adjustments)
-        let conversion_ratio = bond.effective_conversion_ratio().ok_or_else(|| {
-            Error::Internal("convertible tree pricer requires effective conversion ratio".into())
-        })?;
+        // Use effective conversion ratio as of the valuation date (excludes future dilution events).
+        let conversion_ratio = bond
+            .effective_conversion_ratio_as_of(base_date)
+            .ok_or_else(|| {
+                Error::Internal(
+                    "convertible tree pricer requires effective conversion ratio".into(),
+                )
+            })?;
 
         let balance_path = cashflow_schedule.outstanding_by_date()?;
         let entitlements = entitlement_dates(cashflow_schedule)?;
@@ -526,7 +525,6 @@ impl ConvertibleBondValuator {
             rf_step_dfs,
             survival_factors,
             credit_step_dfs,
-            dividend_protected: bond.conversion.dividend_adjustment.is_protected(),
             exercise_today: true,
         })
     }

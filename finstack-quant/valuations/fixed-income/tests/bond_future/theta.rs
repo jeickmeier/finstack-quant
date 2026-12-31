@@ -118,11 +118,10 @@ fn theta_result(
     )
 }
 
-// Independent ACT/365F funding worksheet for ten contracts. A QuantLib
-// 1.43 US banking calendar supplies the semiannual CTD payment dates.
-// Each price uses log-linear Treasury DFs and the separate 98% repo DF.
+// Independent ACT/365F funding worksheet for ten contracts, carrying each bond
+// from its T+1 USNY settlement date on the 98% repo DF.
 // USD per two calendar days, with a 1e-8 USD roundoff budget.
-const LONG_TWO_DAY_THETA: f64 = 135.168_608_761_377_98;
+const LONG_TWO_DAY_THETA: f64 = 133.799_115_689_6;
 
 #[test]
 fn theta_matches_held_market_repricing_across_ctd_coupon() {
@@ -144,13 +143,13 @@ fn theta_matches_held_market_repricing_across_ctd_coupon() {
         .value(&rolled_market, rolled_date)
         .expect("rolled future PV");
     assert!(
-        (rolled.amount() + 79_658.696_424_568_95).abs() < 1e-8,
+        (rolled.amount() + 79_591.794_977_106_1).abs() < 1e-8,
         "rolled={rolled:?}"
     );
     let result = theta_result(&long, &market, as_of).expect("pre-delivery theta");
     assert_eq!(result.value.currency(), Currency::USD);
     assert!(
-        (result.value.amount() + 79_793.865_033_330_32).abs() < 1e-8,
+        (result.value.amount() + 79_725.594_092_795_7).abs() < 1e-8,
         "base={:?}",
         result.value
     );
@@ -326,12 +325,12 @@ fn pre_delivery_carry_embeds_ctd_financing_without_receiving_its_coupon() {
     // Independent symmetric 1 bp parallel Treasury and repo shift.
     // Linear breakeven in bp has a separate 1e-11 bp roundoff budget.
     assert!(
-        (metrics["dv01"] + 882.608_507_785_320_3).abs() < 1e-8,
+        (metrics["dv01"] + 882.658_344_281_284_4).abs() < 1e-8,
         "dv01={}",
         metrics["dv01"]
     );
     assert!(
-        (metrics["breakeven"] - 0.153_146_732_179_762_18).abs() < 1e-11,
+        (metrics["breakeven"] - 0.151_586_530_118_341_1).abs() < 1e-11,
         "breakeven={}",
         metrics["breakeven"]
     );

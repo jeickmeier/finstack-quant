@@ -271,6 +271,13 @@ impl BondFuture {
         self.delivery_start.max(as_of)
     }
 
+    /// Financing curve identifier (`repo_curve_id`, else `discount_curve_id`).
+    pub(super) fn financing_curve_id(&self) -> &CurveId {
+        self.repo_curve_id
+            .as_ref()
+            .unwrap_or(&self.discount_curve_id)
+    }
+
     /// Forward clean price of every deliverable at the model delivery date, in
     /// points per 100 face and basket order.
     pub(super) fn forward_clean_prices(
@@ -279,10 +286,7 @@ impl BondFuture {
         as_of: Date,
     ) -> finstack_quant_core::Result<Vec<f64>> {
         let delivery_date = self.model_delivery_date(as_of);
-        let financing_curve_id = self
-            .repo_curve_id
-            .as_ref()
-            .unwrap_or(&self.discount_curve_id);
+        let financing_curve_id = self.financing_curve_id();
         self.deliverable_basket
             .iter()
             .map(|deliverable| {
@@ -418,6 +422,15 @@ impl BondFuture {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "conversion_factor must be positive and finite for bond {}, got {}",
                     bond.id, deliverable.conversion_factor
+                )));
+            }
+            let expected_multiplier = bond.notional.amount() / 100.0;
+            if (self.terms.multiplier - expected_multiplier).abs()
+                > 1e-9 * self.terms.multiplier.max(expected_multiplier).max(1.0)
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "terms.multiplier ({}) must equal deliverable bond {} face / 100 ({})",
+                    self.terms.multiplier, bond.id, expected_multiplier
                 )));
             }
         }

@@ -25,7 +25,10 @@ impl MetricCalculator for ImpliedVolCalculator {
         let bond: &ConvertibleBond = context.instrument_as()?;
         let as_of = context.as_of;
         let Some(target_dirty) = super::quoted_dirty_target(bond, &context.curves, as_of)? else {
-            return Ok(0.0);
+            return Err(Error::Validation(format!(
+                "Convertible '{}': implied volatility is undefined on or after maturity ({})",
+                bond.id, bond.maturity
+            )));
         };
         if !target_dirty.is_finite() || target_dirty <= 0.0 {
             return Err(Error::Validation(
@@ -275,5 +278,29 @@ mod tests {
         super::ImpliedVolCalculator
             .calculate(&mut ctx)
             .expect("implied vol from market quote")
+    }
+
+    #[test]
+    fn implied_vol_and_oas_reject_matured_bond() {
+        let bond = make_bond_with_quote(1_000.0, 100.0);
+        let as_of = bond.maturity;
+        let market = make_market(as_of);
+        let instrument: Arc<dyn Instrument> = Arc::new(bond.clone());
+        let base_value = Money::from((1_000_i64, bond.notional.currency()));
+        let mut ctx = MetricContext::new(
+            instrument,
+            Arc::new(market),
+            as_of,
+            base_value,
+            Arc::new(FinstackConfig::default()),
+        );
+        let iv_err = super::ImpliedVolCalculator
+            .calculate(&mut ctx)
+            .expect_err("implied vol must error at maturity");
+        assert!(iv_err.to_string().contains("maturity"), "{iv_err}");
+        let oas_err = super::super::oas::OasCalculator
+            .calculate(&mut ctx)
+            .expect_err("oas must error at maturity");
+        assert!(oas_err.to_string().contains("maturity"), "{oas_err}");
     }
 }

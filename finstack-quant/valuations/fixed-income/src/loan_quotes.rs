@@ -104,11 +104,6 @@ pub(crate) fn floating_margin(
     })? * 1e-4)
 }
 
-/// Absolute sanity bound on a solved discount margin, decimal (±5000 bp).
-/// Distressed loans legitimately solve well above 2000 bp; the bound only
-/// guards against solver divergence.
-pub const DISCOUNT_MARGIN_BOUND: f64 = 0.50;
-
 /// Present value of `flows` at `settlement` with `dm` added to the zero rate
 /// of each discount factor in the instrument's quote compounding.
 ///
@@ -167,7 +162,7 @@ pub fn pv_with_discount_margin(
 /// # Errors
 ///
 /// Returns the first error `pv` raised, an error when the solver fails, or an
-/// error when the solution leaves [`DISCOUNT_MARGIN_BOUND`].
+/// error when the repriced dirty price fails to match `target`.
 pub fn solve_discount_margin(
     pv: impl Fn(f64) -> Result<f64>,
     target: f64,
@@ -178,21 +173,44 @@ pub fn solve_discount_margin(
             "Discount margin initial guess must be finite, got {guess}"
         )));
     }
-    let search_bound = (guess.abs() * 2.0).max(2.0);
-    // The first repricing error aborts the solve and is reported as-is.
-    let dm = BrentSolver::new(1e-10, 100)?.solve(
-        |dm| Ok(pv(dm)? - target),
-        guess,
-        -search_bound,
-        search_bound,
-        0.05,
-        20,
-    )?;
-    if dm.abs() > DISCOUNT_MARGIN_BOUND {
+    if !target.is_finite() {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "Discount margin {} bp exceeds sanity bounds (±{} bp)",
-            dm * 1e4,
-            DISCOUNT_MARGIN_BOUND * 1e4
+            "Discount margin target dirty price must be finite, got {target}"
+        )));
+    }
+    let f_guess = pv(guess)? - target;
+    let dm = if f_guess == 0.0 {
+        guess
+    } else {
+        // PV is strictly decreasing in the discount margin: bracket on the
+        // monotone half-line so widening never probes invalid negative spreads
+        // when the solution lies above `guess` (or vice versa).
+        let span = (guess.abs() * 2.0).max(2.0);
+        let (min_bound, max_bound) = if f_guess > 0.0 {
+            (guess, guess + span)
+        } else {
+            (guess - span, guess)
+        };
+        // The first repricing error aborts the solve and is reported as-is.
+        BrentSolver::new(1e-10, 100)?.solve(
+            |dm| Ok(pv(dm)? - target),
+            guess,
+            min_bound,
+            max_bound,
+            0.05,
+            20,
+        )?
+    };
+    if !dm.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Solved discount margin must be finite, got {dm}"
+        )));
+    }
+    let residual = (pv(dm)? - target).abs();
+    let tol = 1e-4 * target.abs().max(1.0);
+    if !residual.is_finite() || residual > tol {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Discount margin {dm} failed dirty-price residual gate: |PV - target| = {residual} > {tol}"
         )));
     }
     Ok(dm)
@@ -262,8 +280,10 @@ pub fn all_in_rate_from_schedule(
         let yf = day_count.year_fraction(prev_date, maturity, DayCountContext::default())?;
         time_weighted_outstanding += prev_outstanding * yf;
     }
-    if time_weighted_outstanding <= 0.0 {
-        return Ok(0.0);
+    if !time_weighted_outstanding.is_finite() || time_weighted_outstanding <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "all_in_rate requires positive time-weighted outstanding principal over ({as_of}, {maturity}], got {time_weighted_outstanding}"
+        )));
     }
     Ok(cash_cost / time_weighted_outstanding)
 }
@@ -836,5 +856,54 @@ mod tests {
         )
         .expect("solve");
         assert!((dm - 0.0125).abs() < 1e-9, "{dm}");
+    }
+
+    #[test]
+    fn solve_discount_margin_accepts_distressed_spread_and_all_in_rate_rejects_zero_balance_time() {
+        let base = date!(2025 - 01 - 01);
+        let mat = date!(2026 - 01 - 01);
+        let disc = finstack_quant_core::market_data::term_structures::DiscountCurve::builder("D")
+            .base_date(base)
+            .day_count(DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .knots([(0.0, 1.0), (1.0, 0.96)])
+            .build()
+            .expect("disc");
+        let flows = vec![(mat, 100.0)];
+        // Independent rational target for ANNUAL zero rate r=1/24 and dm=0.65:
+        // 100 / (1 + 1/24 + 0.65) = 12000 / 203 = 59.113_300_492_610_84 (> 5000 bp cap).
+        let target = 59.113_300_492_610_84;
+        let dm = solve_discount_margin(
+            |spread| {
+                pv_with_discount_margin(
+                    &flows,
+                    base,
+                    &disc,
+                    finstack_quant_core::math::Compounding::ANNUAL,
+                    spread,
+                )
+            },
+            target,
+            0.05,
+        )
+        .expect("must solve above 5000 bp");
+        assert!((dm - 0.65).abs() < 1e-9, "{dm}");
+
+        let zero_balance = CashFlowSchedule::from_flows(
+            Vec::new(),
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: base,
+                balance: Money::from((0_i64, finstack_quant_core::currency::Currency::USD)),
+                through_date: mat,
+            }),
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
+        )
+        .expect("zero-balance schedule");
+        let err = all_in_rate_from_schedule(&zero_balance, base, DayCount::Act360, mat)
+            .expect_err("zero balance-time must fail");
+        assert!(err.to_string().contains("positive"), "{err}");
     }
 }

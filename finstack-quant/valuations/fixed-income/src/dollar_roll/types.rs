@@ -220,7 +220,8 @@ impl DollarRoll {
                 "{context} explicit back settlement must follow explicit front settlement"
             )));
         }
-        if let (Some(trade), Ok(front)) = (self.trade_date, self.effective_front_settlement_date())
+        let front = self.effective_front_settlement_date()?;
+        if let Some(trade) = self.trade_date
             && trade > front
         {
             return Err(finstack_quant_core::Error::Validation(format!(

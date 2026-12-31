@@ -141,11 +141,12 @@ fn model_price_and_npv_use_the_special_repo_curve() {
         )
         .expect("insert market curve");
     let price = future.fair_price(&market, AS_OF).expect("model price");
-    assert!((price - 115.650_454_960_861_03).abs() < 1e-10, "{price}");
+    // Bond settles T+1 (2025-01-16); forward is carried from settlement on the repo curve.
+    assert!((price - 115.662_422_610_055_67).abs() < 1e-10, "{price}");
     // Ten contracts at USD 1,000 per point.
     let npv = future.value(&market, AS_OF).expect("npv");
     assert!(
-        (npv.amount() + 43_495.450_391_389_735).abs() < 1e-6,
+        (npv.amount() + 43_375.773_899_443_3).abs() < 1e-6,
         "npv={npv:?}"
     );
 }

@@ -1,0 +1,149 @@
+{
+  "schema": "finstack_quant.golden/1",
+  "metadata": {
+    "name": "usd_rcf_fixed_1y_ref",
+    "domain": "fixed_income.revolving_credit",
+    "description": "Deterministic 1Y quarterly fixed-rate revolving credit facility with flat commitment, usage, and facility fees discounted on a flat 4% continuous ACT/365F curve.",
+    "valuation_date": "2025-01-01",
+    "source": "formula",
+    "source_detail": "Exact quarterly ACT/360 discounted cashflow sum of drawn interest (5%), undrawn commitment fee (25 bp), drawn usage fee (10 bp), facility fee (5 bp), and maturity principal repayment on ModifiedFollowing weekends_only dates, discounted at flat 4% continuous ACT/365F.",
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-12-31",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-12-31",
+    "review_interval_months": 6,
+    "regen_command": "uv run --no-sync python goldens/generators/academic/other_fi_reference.py --write",
+    "screenshots": []
+  },
+  "kind": "pricing",
+  "model": "discounting",
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "revolving_credit",
+      "spec": {
+        "id": "RCF-FIXED-1Y-REF",
+        "commitment": {
+          "amount": "10000000",
+          "currency": "USD"
+        },
+        "drawn": {
+          "amount": "5000000",
+          "currency": "USD"
+        },
+        "issue_date": "2025-01-01",
+        "maturity": "2026-01-01",
+        "rate": {
+          "fixed": {
+            "rate": "0.05"
+          }
+        },
+        "day_count": "act_360",
+        "yield_basis": "act_360",
+        "frequency": {
+          "count": 3,
+          "unit": "months"
+        },
+        "quote_compounding": {
+          "periodic": 4
+        },
+        "business_day_convention": "modified_following",
+        "calendar_id": "weekends_only",
+        "stub": "short_front",
+        "payment_lag_days": 0,
+        "settlement_days": 0,
+        "fees": {
+          "upfront_fee": null,
+          "commitment_fee_tiers": [
+            {
+              "threshold": "0",
+              "bp": "25"
+            }
+          ],
+          "usage_fee_tiers": [
+            {
+              "threshold": "0",
+              "bp": "10"
+            }
+          ],
+          "facility_fee_bp": 5.0,
+          "steps": []
+        },
+        "draw_repay_spec": {
+          "deterministic": []
+        },
+        "discount_curve_id": "USD-OIS",
+        "credit_curve_id": null,
+        "recovery_rate": 0.0,
+        "leq": 0.0,
+        "commitment_steps": [],
+        "margin_steps": [],
+        "scheduled_fees": [],
+        "lc": null,
+        "oid_eir": null,
+        "attributes": {
+          "meta": {},
+          "tags": [
+            "golden",
+            "formula"
+          ]
+        }
+      }
+    }
+  },
+  "market": {
+    "kind": "snapshot",
+    "data": {
+      "schema_version": 1,
+      "curves": [
+        {
+          "base": "2025-01-01",
+          "day_count": "act_365f",
+          "extrapolation": "extend",
+          "id": "USD-OIS",
+          "interp_style": "log_linear",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              0.9607894391523232
+            ],
+            [
+              35.0,
+              0.24659696394160643
+            ]
+          ],
+          "rate_calibration": null,
+          "type": "discount"
+        }
+      ],
+      "credit_indices": [],
+      "dividends": [],
+      "fx": null,
+      "fx_delta_vol_surfaces": [],
+      "hierarchy": null,
+      "inflation_indices": [],
+      "prices": {},
+      "series": [],
+      "surfaces": [],
+      "vol_cubes": []
+    }
+  },
+  "expected": {
+    "npv": 5073427.283465451,
+    "dv01": -497.15264741517603
+  },
+  "tolerances": {
+    "npv": {
+      "abs": 0.01,
+      "tolerance_reason": "Exact closed-form quarterly ACT/360 DCF on flat continuous ACT/365F discount curve; allows 1 cent rounding across Decimal/f64 boundaries."
+    },
+    "dv01": {
+      "abs": 0.01,
+      "tolerance_reason": "Central +/-1 bp continuous parallel shift on the flat ACT/365F discount curve."
+    }
+  }
+}

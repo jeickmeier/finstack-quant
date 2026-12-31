@@ -52,6 +52,7 @@ fn loan() -> TermLoan {
     loan.calendar_id = None;
     loan.amortization = AmortizationSpec::None;
     loan.upfront_fee = Some(UpfrontFee::Amount(usd(200_000)));
+    loan.oid_eir = Some(OidEirSpec { include_fees: true });
     loan
 }
 
@@ -280,4 +281,48 @@ fn the_effective_rate_counts_a_cash_sweep_as_cash_received() {
         oid_eir_schedule_from_flows(&schedule, &[], None, loan.yield_basis, loan.currency, true)
             .expect("effective rate");
     assert!((eir.effective_rate - 0.091_627_797_913_229).abs() < 1e-10);
+}
+
+#[test]
+fn ddtl_commitment_fee_splits_across_off_grid_repayment() {
+    let mut loan = loan();
+    loan.maturity = date!(2026 - 01 - 01);
+    loan.rate = RateSpec::Fixed { rate: dec!(0.05) };
+    loan.upfront_fee = None;
+    loan.ddtl = Some(DdtlSpec {
+        commitment: usd(10_000_000),
+        availability_start: ISSUE,
+        availability_end: date!(2026 - 01 - 01),
+        draws: vec![DrawEvent {
+            date: ISSUE,
+            amount: usd(10_000_000),
+        }],
+        commitment_steps: Vec::new(),
+        usage_fee_bp: Decimal::ZERO,
+        commitment_fee_bp: dec!(100),
+        fee_base: CommitmentFeeBase::CommitmentMinusOutstanding,
+        oid_policy: None,
+    });
+    // Mid-year off-grid sweep of 5,000,000 frees 5,000,000 undrawn for H2.
+    loan.covenants = Some(TermLoanCovenantEvents {
+        cash_sweeps: vec![CashSweepEvent {
+            date: date!(2025 - 07 - 01),
+            amount: usd(5_000_000),
+        }],
+        ..TermLoanCovenantEvents::default()
+    });
+    let schedule = loan
+        .raw_cashflow_schedule(&MarketContext::new(), ISSUE)
+        .expect("schedule");
+    let fee_total: f64 = schedule
+        .get_flows()
+        .iter()
+        .filter(|cf| cf.get_kind() == finstack_quant_core::cashflow::CFKind::CommitmentFee)
+        .map(|cf| cf.get_amount().amount())
+        .sum();
+    // H1 (180/360) undrawn=0 -> $0; H2 (180/360) undrawn=5,000,000 @ 100 bp -> $25,000.
+    assert!(
+        (fee_total - 25_000.0).abs() < 1.0,
+        "off-grid sweep must accrue H2 commitment fee on freed undrawn, got {fee_total}"
+    );
 }

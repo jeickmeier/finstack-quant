@@ -1,0 +1,116 @@
+{
+  "schema": "finstack_quant.golden/1",
+  "metadata": {
+    "name": "fnma_30y_4pct_0cpr_ref",
+    "domain": "fixed_income.mbs_passthrough",
+    "description": "Newly issued FNMA 30Y 4.0% pass-through MBS at 0% CPR (exact level-payment amortizing mortgage) discounted on a flat 4.5% continuous ACT/365F curve.",
+    "valuation_date": "2025-01-01",
+    "source": "formula",
+    "source_detail": "Textbook 360-month level-payment amortization at WAC 4.5%, net coupon 4.0% (25 bp servicing + 25 bp g-fee), 0% CPR, paid on the 25th of M+1 adjusted Following on USNY, discounted at flat 4.5% continuous ACT/365F.",
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-12-31",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-12-31",
+    "review_interval_months": 6,
+    "regen_command": "uv run --no-sync python goldens/generators/academic/other_fi_reference.py --write",
+    "screenshots": []
+  },
+  "kind": "pricing",
+  "model": "discounting",
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "agency_mbs_passthrough",
+      "spec": {
+        "id": "FNMA-30Y-4PCT-0CPR-REF",
+        "pool_id": "REF001",
+        "agency": "fnma",
+        "pool_type": "generic",
+        "original_face": {
+          "amount": "1000000",
+          "currency": "USD"
+        },
+        "current_face": {
+          "amount": "1000000",
+          "currency": "USD"
+        },
+        "wac": 0.045,
+        "coupon": 0.04,
+        "servicing_fee_bp": 25.0,
+        "guarantee_fee_bp": 25.0,
+        "wam_months": 360,
+        "issue_loan_age_months": 0,
+        "issue_date": "2025-01-01",
+        "maturity": "2055-01-01",
+        "day_count": "30_360",
+        "discount_curve_id": "USD-OIS",
+        "prepayment_spec": {
+          "curve": "constant",
+          "cpr": 0.0
+        },
+        "attributes": {
+          "meta": {},
+          "tags": [
+            "golden",
+            "formula"
+          ]
+        }
+      }
+    }
+  },
+  "market": {
+    "kind": "snapshot",
+    "data": {
+      "schema_version": 1,
+      "curves": [
+        {
+          "base": "2025-01-01",
+          "day_count": "act_365f",
+          "extrapolation": "extend",
+          "id": "USD-OIS",
+          "interp_style": "log_linear",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              0.9559974818331
+            ],
+            [
+              35.0,
+              0.20700755268115265
+            ]
+          ],
+          "rate_calibration": null,
+          "type": "discount"
+        }
+      ],
+      "credit_indices": [],
+      "dividends": [],
+      "fx": null,
+      "fx_delta_vol_surfaces": [],
+      "hierarchy": null,
+      "inflation_indices": [],
+      "prices": {},
+      "series": [],
+      "surfaces": [],
+      "vol_cubes": []
+    }
+  },
+  "expected": {
+    "npv": 937354.9090761119,
+    "dv01": -1126.4752674266929
+  },
+  "tolerances": {
+    "npv": {
+      "abs": 0.05,
+      "tolerance_reason": "Exact 360-month level-payment amortization on USNY Following payment dates; allows 5 cents across float/Decimal rounding."
+    },
+    "dv01": {
+      "abs": 0.05,
+      "tolerance_reason": "Central +/-1 bp continuous parallel shift on the flat ACT/365F discount curve (0% CPR invariant under rate shifts)."
+    }
+  }
+}

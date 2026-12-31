@@ -14,6 +14,7 @@ mod draw_option_cost;
 pub mod error_propagation;
 mod fixings;
 pub mod metrics;
+mod oid_schedule;
 mod pricing;
 mod review_fixes;
 mod revolving_credit_acceptance;

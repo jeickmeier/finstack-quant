@@ -50,8 +50,11 @@ impl MetricCalculator for ApproxWeightedAverageCostCalculator {
         let as_of = context.as_of;
         let commitment = facility.commitment_at(as_of).amount();
 
-        if commitment == 0.0 {
-            return Ok(0.0);
+        if commitment <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RevolvingCredit '{}': weighted_average_cost requires a positive commitment at {as_of}, got {commitment}",
+                facility.id
+            )));
         }
 
         let drawn_amt = drawn_at(facility, context.as_of, context.as_of)?.amount();

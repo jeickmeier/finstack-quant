@@ -361,7 +361,7 @@ fn mc_step_schedule(
 /// Do not raise to 1.0 (degenerate balance) and do not lower below ~0.99 (real
 /// pool data, e.g. burnout-adjusted refi waves, can plausibly clear ≥ 99% in a
 /// single month under extreme rate moves).
-const SMM_SAFETY_CAP: f64 = 0.9999;
+pub(super) const SMM_SAFETY_CAP: f64 = 0.9999;
 
 /// Compute rate-dependent SMM (Single Monthly Mortality) from the base PSA model.
 ///
@@ -410,7 +410,7 @@ fn accumulate_zero_oas_cashflows_slices(
     let num_steps = rates.len().min(wam).min(steps.len());
 
     for (month, coefficient) in coefficients.iter_mut().enumerate().take(num_steps) {
-        if balance < 0.01 {
+        if balance <= 0.0 {
             break;
         }
 

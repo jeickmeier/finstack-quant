@@ -418,19 +418,13 @@ pub struct MarginStep {
 ///
 /// When enabled, EIR amortization schedules are computed for reporting using
 /// the loan's full cashflow schedule (including OID effects).
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields, default)]
 pub struct OidEirSpec {
     /// Include fee cashflows (upfront, commitment, usage) in the EIR schedule.
     ///
-    /// Defaults to true because these fees are typically part of the effective yield.
+    /// Defaults to `false` (explicit opt-in per Rec 06).
     pub include_fees: bool,
-}
-
-impl Default for OidEirSpec {
-    fn default() -> Self {
-        Self { include_fees: true }
-    }
 }
 
 /// A scheduled change of a facility's commitment.

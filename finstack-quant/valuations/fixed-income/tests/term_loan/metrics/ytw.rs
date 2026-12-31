@@ -474,19 +474,34 @@ fn yields(loan: &TermLoan, as_of: Date) -> (f64, f64, f64) {
     let market = MarketContext::new()
         .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
         .expect("insert market curve");
+    let ids: &[MetricId] = if loan.call_schedule.is_some() {
+        &[MetricId::Ytm, MetricId::Ytw, MetricId::Ytc]
+    } else {
+        // Non-callable loans have no yield-to-call candidate (Rec 09).
+        assert!(
+            loan.price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::Ytc],
+                finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            )
+            .is_err(),
+            "ytc must fail on non-callable loan"
+        );
+        &[MetricId::Ytm, MetricId::Ytw]
+    };
     let result = loan
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::Ytm, MetricId::Ytw, MetricId::Ytc],
+            ids,
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .expect("pricing should succeed");
-    (
-        *result.get_measures().get("ytm").expect("ytm"),
-        *result.get_measures().get("ytw").expect("ytw"),
-        *result.get_measures().get("ytc").expect("ytc"),
-    )
+    let ytm = *result.get_measures().get("ytm").expect("ytm");
+    let ytw = *result.get_measures().get("ytw").expect("ytw");
+    let ytc = result.get_measures().get("ytc").copied().unwrap_or(ytm);
+    (ytm, ytw, ytc)
 }
 
 #[test]
