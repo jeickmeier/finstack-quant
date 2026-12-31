@@ -23,6 +23,9 @@ fn test_basic_construction() {
         .start_date(base)
         .maturity(date(2025, 7, 1))
         .day_count(DayCount::Act360)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .discount_curve_id(CurveId::new("USD-OIS"))
         .build()
         .unwrap();
@@ -50,6 +53,9 @@ fn test_construction_with_quote_rate() {
         .start_date(base)
         .maturity(date(2025, 7, 1))
         .day_count(DayCount::Act360)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .discount_curve_id(CurveId::new("USD-OIS"))
         .build()
         .unwrap();
@@ -81,6 +87,9 @@ fn test_construction_with_different_day_counts() {
             .start_date(base)
             .maturity(date(2025, 7, 1))
             .day_count(day_count)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build()
             .unwrap();
@@ -103,6 +112,9 @@ fn test_construction_with_different_currencies() {
             .start_date(base)
             .maturity(date(2025, 7, 1))
             .day_count(DayCount::Act360)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .discount_curve_id(CurveId::new(format!("{}-OIS", ccy)))
             .build()
             .unwrap();

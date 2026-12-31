@@ -63,27 +63,6 @@ fn test_term_repo_factory() {
 }
 
 #[test]
-fn test_open_repo_factory() {
-    let collateral = treasury_collateral();
-    let start_date = date(2025, 1, 15);
-    let initial_maturity = date(2025, 12, 15);
-
-    let repo = Repo::open(
-        "REPO_OPEN_001",
-        Money::new(1_500_000.0, Currency::USD).expect("valid money fixture"),
-        collateral,
-        0.05,
-        start_date,
-        initial_maturity,
-        "USD-OIS",
-    )
-    .expect("Repo construction should succeed");
-
-    assert_eq!(repo.start_date, start_date);
-    assert_eq!(repo.maturity, initial_maturity);
-}
-
-#[test]
 fn test_builder_with_all_fields() {
     let collateral = treasury_collateral();
 

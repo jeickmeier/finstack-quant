@@ -1,7 +1,9 @@
-//! FRA quote risk and direct curve sensitivities. With short-rate quotes,
-//! PV01 moves the separate term cash and basis quotes (BR01), while DV01
-//! and gamma move primary quotes and refit projection. Forward PV01 and
-//! bucketed DV01 always describe direct curve shifts.
+//! FRA quote risk and direct curve sensitivities. Market-quote replay is
+//! explicit opt-in via `ForwardRateAgreement::use_quote_replay`. When enabled
+//! with short-rate quotes, PV01 moves the separate term cash and basis quotes
+//! (BR01), while DV01 and gamma move primary quotes and refit projection.
+//! All `dv01` and `pv01` signs report the PV change for a **+1 bp** rate
+//! increase. Forward PV01 and bucketed DV01 always describe direct curve shifts.
 
 use crate::fra::ForwardRateAgreement;
 use finstack_quant_core::Result;
@@ -59,6 +61,9 @@ impl FraRisk {
         fra: &ForwardRateAgreement,
         market: &MarketContext,
     ) -> Option<ShortRateAxis> {
+        if !fra.use_quote_replay {
+            return None;
+        }
         let quotes = market
             .curve(&fra.forward_curve_id)?
             .forward()?
@@ -102,9 +107,8 @@ impl FraRisk {
         if matches!(self, Self::Gamma) {
             return curvature(reprice(0.0)?, up, down, h);
         }
-        // Market convention quotes the gain on a decline. Keep the signed
-        // difference so the pay-fixed position has the opposite exposure.
-        sensitivity_central_diff(down, up, h)
+        // Unified sign convention (Decision #8B): signed PV change per +1 bp rate increase.
+        sensitivity_central_diff(up, down, h)
     }
 }
 
@@ -123,8 +127,7 @@ impl MetricCalculator for FraRisk {
     ) -> Option<ShockBasis> {
         let fra = instrument.as_any().downcast_ref::<ForwardRateAgreement>()?;
         Some(match self.quote_axis(fra, market) {
-            Some(ShortRateAxis::Basis) => ShockBasis::BasisQuoteDown,
-            Some(ShortRateAxis::Primary) => ShockBasis::PrimaryQuoteDown,
+            Some(ShortRateAxis::Primary | ShortRateAxis::Basis) => ShockBasis::RateQuote,
             None if matches!(self, Self::Projection | Self::Basis) => ShockBasis::ForwardRate,
             None => ShockBasis::DirectRate,
         })

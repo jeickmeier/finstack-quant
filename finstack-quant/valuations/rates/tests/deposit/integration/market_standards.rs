@@ -245,6 +245,9 @@ fn test_usd_deposit_friday_trade_with_nyse_calendar() {
         .start_date(expected_spot_date) // Spot date computed by the caller (T+2 NYSE)
         .maturity(date(2025, 2, 7)) // 1 month maturity from spot
         .day_count(DayCount::Act360)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .fixed_rate_opt(Some(Decimal::try_from(0.02).expect("valid decimal")))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(finstack_quant_core::types::Attributes::new())
@@ -315,6 +318,9 @@ fn test_deposit_without_spot_lag_uses_raw_dates() {
         .start_date(trade_date)
         .maturity(date(2025, 2, 3))
         .day_count(DayCount::Act360)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .fixed_rate_opt(Some(Decimal::try_from(0.02).expect("valid decimal")))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(finstack_quant_core::types::Attributes::new())
@@ -399,6 +405,9 @@ fn test_modified_following_eom_adjustment() {
         .start_date(trade_date)
         .maturity(date(2026, 1, 31)) // Saturday - should roll back to Friday Jan 30
         .day_count(DayCount::Act360)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .fixed_rate_opt(Some(Decimal::try_from(0.02).expect("valid decimal")))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(finstack_quant_core::types::Attributes::new())

@@ -276,7 +276,8 @@ fn normal_delta_and_vega_match_bachelier() {
     let delta = result.get_measures()["delta"];
     let vega = result.get_measures()["vega"];
     assert!((delta - 140_800.724_270_582_4).abs() < 1e-6, "{delta}");
-    assert!((vega - 399.574_139_316_091_6).abs() < 1e-6, "{vega}");
+    // Normal vega is reported per 1 bp (0.0001) absolute volatility increment (Rec 06 Cl. 4).
+    assert!((vega - 3.995_741_393_160_916).abs() < 1e-8, "{vega}");
 }
 
 #[test]
@@ -317,9 +318,9 @@ fn normal_vega_reflects_new_year_fixing_roll() {
         .price_with_metrics(&market, as_of, &[MetricId::Vega], Default::default())
         .unwrap();
     // January 1 rolls to January 2 on the Federal Reserve calendar.
-    // Offline one-day option vega in USD per 0.01 vol, to sub-cent precision.
+    // Offline one-day option vega in USD per 1 bp (0.0001) Normal vol (Rec 06 Cl. 4).
     let vega = result.get_measures()["vega"];
-    assert!((vega - 24.992_496_462_970_73).abs() < 1e-6, "{vega}");
+    assert!((vega - 0.249_924_964_629_707_3).abs() < 1e-8, "{vega}");
 }
 
 #[test]

@@ -163,7 +163,6 @@ fn test_basis_swap_pricing() {
 #[test]
 fn test_basis_swap_requires_calendar_by_default() {
     let base_date = date(2024, 1, 1);
-    let start_date = date(2024, 1, 3);
     let maturity = date(2025, 1, 3);
 
     let discount_curve = DiscountCurve::builder("OIS")
@@ -197,52 +196,62 @@ fn test_basis_swap_requires_calendar_by_default() {
         .insert(forward_6m)
         .expect("insert market curve");
 
-    let primary_leg = FloatLegSpec {
-        end_of_month: false,
-        fixing_calendar_id: None,
+    let mut primary_leg = FloatLegSpec {
         index_id: "3M-SOFR".into(),
         forward_curve_id: CurveId::new("3M-SOFR"),
         discount_curve_id: CurveId::new("OIS"),
-        start: start_date,
+        start: base_date,
         end: maturity,
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
+        fixing_calendar_id: None,
+        end_of_month: false,
         stub: StubKind::ShortFront,
-        spread_bp: Decimal::ZERO,
+        spread_bp: Decimal::from(5),
         payment_lag_days: 0,
         reset_lag_days: 0,
         compounding: Default::default(),
     };
-    let reference_leg = FloatLegSpec {
-        end_of_month: false,
-        fixing_calendar_id: None,
+    let mut reference_leg = FloatLegSpec {
         index_id: "6M-SOFR".into(),
         forward_curve_id: CurveId::new("6M-SOFR"),
         discount_curve_id: CurveId::new("OIS"),
-        start: start_date,
+        start: base_date,
         end: maturity,
         frequency: Tenor::semi_annual(),
         day_count: DayCount::Act360,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
         calendar_id: None,
+        fixing_calendar_id: None,
+        end_of_month: false,
         stub: StubKind::ShortFront,
         spread_bp: Decimal::ZERO,
         payment_lag_days: 0,
         reset_lag_days: 0,
         compounding: Default::default(),
     };
+    let err = BasisSwap::builder()
+        .id("TEST_BASIS_NO_CAL".into())
+        .notional(Money::from((1_000_000_i64, Currency::USD)))
+        .primary_leg(primary_leg.clone())
+        .reference_leg(reference_leg.clone())
+        .attributes(Default::default())
+        .build()
+        .expect_err("missing calendar_id must be rejected without fallback");
+    assert!(err.to_string().contains("calendar_id"), "{err}");
 
+    primary_leg.calendar_id = Some("weekends_only".into());
+    reference_leg.calendar_id = Some("weekends_only".into());
     let swap = BasisSwap::builder()
         .id("TEST_BASIS_NO_CAL".into())
         .notional(Money::from((1_000_000_i64, Currency::USD)))
         .primary_leg(primary_leg)
         .reference_leg(reference_leg)
-        .allow_calendar_fallback(true)
         .attributes(Default::default())
         .build()
-        .expect("should succeed");
+        .expect("explicit weekends_only should succeed");
 
     let pv = swap.value(&context, base_date).expect("should succeed");
     assert!(
@@ -827,6 +836,8 @@ fn test_basis_swap_cashflow_provider_emits_signed_leg_flows() {
         reset_lag_days: 0,
         compounding: Default::default(),
     };
+    let mut primary_leg = primary_leg;
+    primary_leg.calendar_id = Some("weekends_only".into());
     let reference_leg = FloatLegSpec {
         index_id: "6M-SOFR".into(),
         forward_curve_id: CurveId::new("6M-SOFR"),
@@ -838,7 +849,6 @@ fn test_basis_swap_cashflow_provider_emits_signed_leg_flows() {
         .notional(Money::from((1_000_000_i64, Currency::USD)))
         .primary_leg(primary_leg)
         .reference_leg(reference_leg)
-        .allow_calendar_fallback(true)
         .attributes(Default::default())
         .build()
         .expect("should succeed");

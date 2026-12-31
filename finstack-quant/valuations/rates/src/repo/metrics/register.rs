@@ -28,7 +28,6 @@ pub(crate) fn register_repo_metrics(
             (FundingRisk, FundingRiskCalculator),
             (EffectiveRate, EffectiveRateCalculator),
             (TimeToMaturity, TimeToMaturityCalculator),
-            (ImpliedCollateralReturn, super::implied_collateral_return::ImpliedCollateralReturnCalculator),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
             // Repo-specific risk metrics (custom metrics)
         ]
@@ -77,47 +76,30 @@ impl MetricCalculator for CollateralCoverageCalculator {
             ));
         }
 
-        let collateral_in_cash = collateral_in_cash_currency(repo, context, collateral_value)?;
+        let collateral_in_cash =
+            require_collateral_in_cash_currency(repo, context, collateral_value)?;
         Ok(collateral_in_cash / required_value)
     }
 }
 
-/// Convert collateral market value into the repo's cash currency via `MarketContext::fx`.
-pub(super) fn collateral_in_cash_currency(
+/// Enforce that collateral quotes are denominated in the repo's cash currency (Rec 15 Cl. 5).
+pub(super) fn require_collateral_in_cash_currency(
     repo: &crate::repo::Repo,
     context: &MetricContext,
     collateral_amount: f64,
 ) -> Result<f64> {
     let collateral_money = repo.collateral.market_value(&context.curves)?;
     let cash_currency = repo.cash_amount.currency();
-    if collateral_money.currency() == cash_currency {
-        return Ok(collateral_amount);
-    }
-    let fx = context.curves.fx().ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "Repo '{}' collateral currency {} differs from cash currency {}; FxMatrix is required",
+    if collateral_money.currency() != cash_currency {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Repo '{}' collateral currency {} differs from cash currency {}; \
+             cross-currency collateral quotes are rejected on this single-currency repo profile",
             repo.id,
             collateral_money.currency(),
             cash_currency
-        ))
-    })?;
-    let rate = fx
-        .rate(finstack_quant_core::money::fx::FxQuery::new(
-            collateral_money.currency(),
-            cash_currency,
-            context.as_of,
-            finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-        ))
-        .map_err(|err| {
-            finstack_quant_core::Error::Validation(format!(
-                "Repo '{}' cannot convert collateral from {} to cash currency {}: {err}",
-                repo.id,
-                collateral_money.currency(),
-                cash_currency
-            ))
-        })?
-        .rate;
-    Ok(collateral_amount * rate)
+        )));
+    }
+    Ok(collateral_amount)
 }
 
 /// Calculate the market value of collateral.

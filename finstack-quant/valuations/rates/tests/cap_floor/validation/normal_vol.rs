@@ -252,7 +252,8 @@ fn normal_caplet_delta_and_vega_match_bachelier() {
     let delta = result.get_measures()["delta"];
     let vega = result.get_measures()["vega"];
     assert!((delta - 127_131.175_048_914_08).abs() < 1e-6, "{delta}");
-    assert!((vega - 501.091_303_618_221_8).abs() < 1e-6, "{vega}");
+    // Normal vega is reported per 1 bp (0.0001) absolute volatility increment (Rec 06 Cl. 4).
+    assert!((vega - 5.010_913_036_182_218).abs() < 1e-8, "{vega}");
 }
 
 /// Differentiating caplet minus floorlet PV by the forward rate gives

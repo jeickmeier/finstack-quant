@@ -40,21 +40,13 @@ fn test_general_collateral_creation() {
 
 #[test]
 fn test_special_collateral_creation() {
-    let collateral = CollateralSpec::special(
-        "TREASURY_10Y",
-        1_000_000.0,
-        "TREASURY_10Y_PRICE",
-        Some(-25.0),
-    );
+    let collateral = CollateralSpec::special("TREASURY_10Y", 1_000_000.0, "TREASURY_10Y_PRICE");
 
     assert_eq!(collateral.instrument_id.as_str(), "TREASURY_10Y");
-
-    match &collateral.collateral_type {
-        CollateralType::Special { rate_adjustment_bp } => {
-            assert_eq!(*rate_adjustment_bp, Some(-25.0));
-        }
-        _ => panic!("Expected special collateral type"),
-    }
+    assert!(matches!(
+        collateral.collateral_type,
+        CollateralType::Special
+    ));
 }
 
 #[test]
@@ -290,14 +282,14 @@ fn test_overcollateralized() {
 }
 
 #[test]
-fn test_special_collateral_rate_adjustment_negative() {
-    let collateral = special_collateral(-25.0); // 25bp lower
+fn test_special_collateral_uses_contractual_repo_rate() {
+    let collateral = special_collateral();
 
     let repo = Repo::term(
         "SPECIAL_NEGATIVE",
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         collateral,
-        0.05, // Base 5%
+        0.0475, // Final agreed rate (special basis already resolved before construction)
         date(2025, 1, 15),
         date(2025, 4, 15),
         "USD-OIS",
@@ -305,20 +297,18 @@ fn test_special_collateral_rate_adjustment_negative() {
     .expect("Repo construction should succeed");
 
     let effective_rate = repo.effective_rate().expect("effective rate");
-
-    // 5% - 25bp = 4.75%
     approx_eq(effective_rate, 0.0475, 1e-9, "effective_rate");
 }
 
 #[test]
-fn test_special_collateral_rate_adjustment_positive() {
-    let collateral = special_collateral(10.0); // 10bp higher
+fn test_special_collateral_rate_positive_no_overlay() {
+    let collateral = special_collateral();
 
     let repo = Repo::term(
         "SPECIAL_POSITIVE",
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         collateral,
-        0.05, // Base 5%
+        0.0510,
         date(2025, 1, 15),
         date(2025, 4, 15),
         "USD-OIS",
@@ -326,8 +316,6 @@ fn test_special_collateral_rate_adjustment_positive() {
     .expect("Repo construction should succeed");
 
     let effective_rate = repo.effective_rate().expect("effective rate");
-
-    // 5% + 10bp = 5.10%
     approx_eq(effective_rate, 0.0510, 1e-9, "effective_rate");
 }
 
@@ -375,8 +363,9 @@ fn test_collateral_currency_safety() {
     )
     .expect("Repo construction should succeed");
 
-    let err = coverage(&repo, &context).expect_err("EUR collateral needs an FX matrix");
-    assert!(err.to_string().contains("FxMatrix is required"), "{err}");
+    let err = coverage(&repo, &context)
+        .expect_err("EUR collateral must be rejected on single-currency USD repo");
+    assert!(err.to_string().contains("cross-currency"), "{err}");
     let provider = finstack_quant_core::money::fx::SimpleFxProvider::new();
     provider
         .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
@@ -385,10 +374,10 @@ fn test_collateral_currency_safety() {
         std::sync::Arc::new(provider),
         None,
     ));
-    approx_eq(
-        coverage(&repo, &context).unwrap(),
-        1.078,
-        1e-12,
-        "EUR collateral, USD cash",
+    let err_with_fx = coverage(&repo, &context)
+        .expect_err("cross-currency collateral must be rejected even with FX matrix");
+    assert!(
+        err_with_fx.to_string().contains("cross-currency"),
+        "{err_with_fx}"
     );
 }

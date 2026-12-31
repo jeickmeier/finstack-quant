@@ -244,6 +244,9 @@ fn test_missing_quote_rate_defaults_to_zero() {
         .start_date(base)
         .maturity(date(2025, 7, 1))
         .day_count(DayCount::Act360)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .discount_curve_id(CurveId::new("USD-OIS"))
         .build()
         .unwrap();

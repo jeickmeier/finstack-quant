@@ -101,7 +101,6 @@ use crate::irs::cashflow::float_leg_coupon_spec;
 ///     .notional(Money::from((1_000_000_i64, Currency::USD)))
 ///     .primary_leg(primary_leg)
 ///     .reference_leg(reference_leg)
-///     .allow_calendar_fallback(true)
 ///     .attributes(Default::default())
 ///     .build().expect("valid basis swap");
 /// ```
@@ -123,13 +122,6 @@ pub struct BasisSwap {
     pub primary_leg: FloatLegSpec,
     /// Reference leg that typically pays flat.
     pub reference_leg: FloatLegSpec,
-    /// Allow calendar-day fallback when the calendar cannot be resolved.
-    ///
-    /// When `false` (default), missing calendars are treated as an input error to
-    /// avoid silently misaligning schedule and payment-lag conventions.
-    #[builder(default)]
-    #[serde(default)]
-    pub allow_calendar_fallback: bool,
     /// Allow both legs to reference the same forward curve.
     ///
     /// When `false` (default), having identical forward curves on both legs produces
@@ -183,8 +175,7 @@ impl BasisSwap {
     ///   `BasisSwap::builder().allow_same_curve(true)` or set the JSON field `allow_same_curve`
     ///   for an intentional same-index spread trade)
     /// - Any lag is negative
-    /// - A leg calendar is absent or unknown; explicit fallback must be set on
-    ///   `BasisSwap::builder()` before construction
+    /// - A leg calendar is absent or unknown
     /// - A simple-compounded leg references an overnight index
     ///
     /// # Arguments
@@ -207,7 +198,6 @@ impl BasisSwap {
             notional,
             primary_leg,
             reference_leg,
-            allow_calendar_fallback: false,
             allow_same_curve: false,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
@@ -355,11 +345,8 @@ impl BasisSwap {
         {
             return Ok(id);
         }
-        if self.allow_calendar_fallback {
-            return Ok(finstack_quant_core::dates::WEEKENDS_ONLY_ID);
-        }
         Err(finstack_quant_core::Error::Validation(format!(
-            "BasisSwap '{}' {} leg requires a resolvable calendar_id; set allow_calendar_fallback=true to opt into weekends_only",
+            "BasisSwap '{}' {} leg requires a resolvable calendar_id",
             self.id, leg_name
         )))
     }
@@ -458,12 +445,11 @@ impl BasisSwap {
                 )? {
                 fixing
             } else {
-                fwd.term_rate(
+                let fixing_cal = finstack_quant_cashflows::builder::index_fixing_calendar_id(
                     leg.index_id.as_str(),
-                    reset_date,
-                    &period,
-                    leg.fixing_calendar_id.as_deref().unwrap_or(calendar_id),
-                )?
+                    leg.fixing_calendar_id.as_deref(),
+                )?;
+                fwd.term_rate(leg.index_id.as_str(), reset_date, &period, fixing_cal)?
             };
             let coupon = self.notional.amount()
                 * (index_rate + spread_bp * finstack_quant_core::math::units::ONE_BASIS_POINT)
@@ -511,7 +497,7 @@ impl BasisSwap {
         let overnight_calendar = if overnight {
             Some(
                 finstack_quant_valuations_core::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
-                    Some(leg.fixing_calendar_id.as_deref().unwrap_or(calendar_id)),
+                    leg.fixing_calendar_id.as_deref(),
                     leg.index_id.as_str(),
                     "BasisSwap",
                 )?,
@@ -569,14 +555,7 @@ impl BasisSwap {
             annuity += year_fraction * df;
         }
 
-        use finstack_quant_valuations_core::constants::ANNUITY_EPSILON;
-        if annuity < ANNUITY_EPSILON {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "BasisSwap annuity ({:.2e}) is below minimum threshold ({:.2e}). \
-                 This may indicate all periods have expired or extreme discounting scenarios.",
-                annuity, ANNUITY_EPSILON
-            )));
-        }
+        validation::validate_f64_positive(annuity, "BasisSwap annuity")?;
 
         Ok(annuity)
     }
@@ -615,7 +594,7 @@ impl BasisSwap {
         let accrual_calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
         let calendar =
             finstack_quant_valuations_core::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
-                Some(leg.fixing_calendar_id.as_deref().unwrap_or(calendar_id)),
+                leg.fixing_calendar_id.as_deref(),
                 leg.index_id.as_str(),
                 "BasisSwap",
             )?;

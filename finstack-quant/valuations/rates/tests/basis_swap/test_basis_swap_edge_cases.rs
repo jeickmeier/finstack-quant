@@ -321,16 +321,16 @@ fn very_large_notional() {
         .price_with_metrics(
             &ctx,
             as_of,
-            &[MetricId::Dv01],
+            &[MetricId::Dv01, MetricId::Pv01],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
 
     let dv01 = res
         .get_measures()
-        .get("bucketed_dv01::USD-SOFR-3M")
+        .get("pv01::USD-SOFR-3M")
         .copied()
-        .expect("primary-forward bucketed DV01 must be present");
+        .expect("primary-forward PV01 must be present");
 
     assert!(dv01.is_finite());
     assert!(

@@ -29,10 +29,6 @@ use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::instruments::{NotionalExchange, ResettingSide};
 use rust_decimal::Decimal;
 
-/// Threshold for extremely negative forward rates that warrant a warning.
-/// Even JPY/CHF/EUR rarely go below -1%, so -5% indicates potential curve issues.
-const EXTREME_NEGATIVE_RATE_THRESHOLD: f64 = -0.05;
-
 /// Projected economics of one XCCY floating period.
 ///
 /// Overnight legs store the shared projector's compound factor and
@@ -132,13 +128,6 @@ pub struct XccySwap {
     pub notional_exchange: NotionalExchange,
     /// PV reporting currency (output currency of `value`/`npv`).
     pub reporting_currency: Currency,
-    /// Allow a weekends-only calendar when either leg's `leg.calendar_id` is
-    /// missing or cannot be resolved.
-    ///
-    /// When `false` (default), missing calendars are treated as input errors.
-    #[builder(default)]
-    #[serde(default)]
-    pub allow_calendar_fallback: bool,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -209,7 +198,6 @@ impl XccySwap {
             leg2,
             notional_exchange,
             reporting_currency,
-            allow_calendar_fallback: false,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
             scenario_pricing_overrides: Default::default(),
@@ -236,7 +224,7 @@ impl XccySwap {
                 frequency: Tenor::quarterly(),
                 day_count: DayCount::Act360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: None,
+                calendar_id: Some("usny".into()),
                 stub: StubKind::ShortFront,
                 reset_lag_days: 0,
                 fixing_calendar_id: None,
@@ -259,7 +247,7 @@ impl XccySwap {
                 frequency: Tenor::quarterly(),
                 day_count: DayCount::Act360,
                 business_day_convention: BusinessDayConvention::ModifiedFollowing,
-                calendar_id: None,
+                calendar_id: Some("target2".into()),
                 stub: StubKind::ShortFront,
                 reset_lag_days: 0,
                 fixing_calendar_id: None,
@@ -271,15 +259,13 @@ impl XccySwap {
             },
         };
 
-        let mut swap = Self::new(
+        Ok(Self::new(
             "XCCY-USDEUR-5Y",
             usd_leg,
             eur_leg,
             NotionalExchange::InitialAndFinal,
             Currency::USD,
-        );
-        swap.allow_calendar_fallback = true;
-        Ok(swap)
+        ))
     }
 
     /// Set notional exchange convention.
@@ -497,9 +483,9 @@ impl XccySwap {
             .calendar_id
             .as_deref()
             .is_some_and(|id| finstack_quant_core::dates::calendar_by_id_strict(id).is_ok());
-        if !calendar_resolves && !self.allow_calendar_fallback {
+        if !calendar_resolves {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "XccySwap '{}' leg {} requires a resolvable calendar_id; set allow_calendar_fallback=true to opt into weekends_only",
+                "XccySwap '{}' leg {} requires a resolvable calendar_id",
                 self.id,
                 leg.notional.currency()
             )));
@@ -508,18 +494,16 @@ impl XccySwap {
         Ok(())
     }
 
-    /// Resolve the payment schedule calendar. Unresolved IDs error unless `allow_calendar_fallback`.
+    /// Resolve the payment schedule calendar. Unresolved or missing IDs error.
     ///
     /// # Arguments
     ///
-    /// * `leg` - XCCY leg whose `calendar_id` is resolved; the swap-level
-    ///   `allow_calendar_fallback` decides whether an unresolved ID falls back.
+    /// * `leg` - XCCY leg whose `calendar_id` is resolved strictly.
     pub(crate) fn resolve_leg_calendar_id<'a>(&self, leg: &'a XccySwapLeg) -> Result<&'a str> {
         match leg.leg.calendar_id.as_deref() {
             Some(id) if finstack_quant_core::dates::calendar_by_id_strict(id).is_ok() => Ok(id),
-            _ if self.allow_calendar_fallback => Ok(finstack_quant_core::dates::WEEKENDS_ONLY_ID),
             _ => Err(finstack_quant_core::Error::Validation(format!(
-                "XccySwap leg {} requires a resolvable calendar_id; set allow_calendar_fallback=true to opt into weekends_only",
+                "XccySwap leg {} requires a resolvable calendar_id",
                 leg.notional.currency()
             ))),
         }
@@ -541,11 +525,11 @@ impl XccySwap {
         &self,
         leg: &XccySwapLeg,
     ) -> Result<&'static dyn finstack_quant_core::dates::HolidayCalendar> {
-        if let Some(id) = &leg.leg.fixing_calendar_id {
-            finstack_quant_core::dates::calendar_by_id_strict(id.as_str())
-        } else {
-            self.resolve_leg_calendar(leg)
-        }
+        finstack_quant_valuations_core::instruments::pricing::overnight::resolve_overnight_fixing_calendar(
+            leg.leg.fixing_calendar_id.as_deref(),
+            leg.leg.index_id.as_str(),
+            &format!("XccySwap '{}'", self.id),
+        )
     }
 
     pub(crate) fn adjusted_leg_start(&self, leg: &XccySwapLeg) -> Result<Date> {
@@ -705,13 +689,11 @@ impl XccySwap {
             let forward_rate = if let Some(fixing) = observed {
                 fixing
             } else {
-                let calendar_id = self.resolve_leg_calendar_id(leg)?;
-                fwd.term_rate(
+                let fixing_cal = finstack_quant_cashflows::builder::index_fixing_calendar_id(
                     leg.leg.index_id.as_str(),
-                    fixing_date,
-                    period,
-                    leg.leg.fixing_calendar_id.as_deref().unwrap_or(calendar_id),
-                )?
+                    leg.leg.fixing_calendar_id.as_deref(),
+                )?;
+                fwd.term_rate(leg.leg.index_id.as_str(), fixing_date, period, fixing_cal)?
             };
             if observed.is_none()
                 && let Some(out) = projected_fixings
@@ -985,18 +967,6 @@ impl XccySwap {
                     projected_fixings: None,
                 },
             )?;
-            // Warn about extremely negative forward rates which may indicate curve issues.
-            // Even in negative rate environments (JPY/CHF/EUR), rates below -5% are unusual.
-            if projected.rate < EXTREME_NEGATIVE_RATE_THRESHOLD {
-                tracing::warn!(
-                    instrument_id = %self.id.as_str(),
-                    period_start = %period.get_accrual_start(),
-                    period_end = %period.get_accrual_end(),
-                    forward_rate = projected.rate,
-                    threshold = EXTREME_NEGATIVE_RATE_THRESHOLD,
-                    "Forward rate is highly negative; verify curve construction"
-                );
-            }
 
             let spread = leg.leg.spread_bp.as_f64() / 10_000.0;
             let coupon = leg.side.sign() * projected.unsigned_coupon(leg.notional.amount(), spread);

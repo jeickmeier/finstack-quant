@@ -165,6 +165,7 @@ fn dv01_metrics() {
             as_of,
             &[
                 MetricId::Dv01,
+                MetricId::Pv01,
                 MetricId::BasisParSpread,
                 MetricId::PvPrimary,
                 MetricId::PvReference,
@@ -174,36 +175,22 @@ fn dv01_metrics() {
         .unwrap();
 
     let dv01 = res.get_measures()[MetricId::Dv01.as_str()];
-    let bases = s
-        .family()
-        .metrics()
-        .metric_bases_in_market(res.get_measures().keys(), &s, &ctx);
-    let curve = MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS"]);
-    assert_eq!(bases[&curve], bases[&MetricId::Dv01]);
-    assert_eq!(
-        bases[&curve].shock,
-        finstack_quant_valuations_core::metrics::ShockBasis::PerCurveRate
-    );
-
-    // Dv01 is now configured in PerCurve mode, so it returns the sum of individual curve sensitivities
-    // and stores the breakdown in measures with reversible composite curve keys.
-
-    // Extract per-curve DV01s from measures using composite keys
+    // Combined DV01 sums every curve; typed PV01 reports each curve separately (Rec 04).
     let dv01_discount = res
         .get_measures()
-        .get("bucketed_dv01::USD-OIS")
+        .get("pv01::USD-OIS")
         .copied()
-        .expect("discount-curve bucketed DV01 must be present");
+        .expect("discount-curve PV01 must be present");
     let dv01_primary_fwd = res
         .get_measures()
-        .get("bucketed_dv01::USD-SOFR-3M")
+        .get("pv01::USD-SOFR-3M")
         .copied()
-        .expect("primary-forward bucketed DV01 must be present");
+        .expect("primary-forward PV01 must be present");
     let dv01_reference_fwd = res
         .get_measures()
-        .get("bucketed_dv01::USD-SOFR-1M")
+        .get("pv01::USD-SOFR-1M")
         .copied()
-        .expect("reference-forward bucketed DV01 must be present");
+        .expect("reference-forward PV01 must be present");
 
     // Total DV01 should equal sum of individual curve sensitivities
     assert!((dv01 - (dv01_discount + dv01_primary_fwd + dv01_reference_fwd)).abs() < 1e-6);

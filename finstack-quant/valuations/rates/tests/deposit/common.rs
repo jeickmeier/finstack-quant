@@ -104,6 +104,9 @@ pub fn standard_deposit(base: Date) -> Deposit {
         .start_date(base)
         .maturity(base.add_months(6).expect("six-month maturity"))
         .day_count(DayCount::Act360)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .fixed_rate_opt(Some(Decimal::try_from(0.0).expect("valid decimal")))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .build()
@@ -176,6 +179,9 @@ impl DepositBuilder {
             .start_date(self.start_date)
             .maturity(self.maturity)
             .day_count(self.day_count)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .fixed_rate_opt(self.fixed_rate)
             .discount_curve_id(CurveId::new(&self.discount_curve_id))
             .build()

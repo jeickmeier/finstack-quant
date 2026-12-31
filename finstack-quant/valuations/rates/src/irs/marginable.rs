@@ -34,6 +34,7 @@ fn repriced_bucketed_dv01(
         finstack_quant_valuations_core::instruments::PricingOptions::default(),
     )?;
     let mut out = Vec::new();
+    let mut missing = Vec::new();
     for curve_id in curve_ids {
         for (&tenor, label) in finstack_quant_valuations_core::metrics::STANDARD_BUCKETS_YEARS
             .iter()
@@ -45,13 +46,22 @@ fn repriced_bucketed_dv01(
             );
             if let Some(&dv01) = result.get_measures().get(key.as_str()) {
                 out.push((tenor, dv01));
+            } else {
+                missing.push(key.as_str().to_string());
             }
         }
     }
-    if out.is_empty() {
+    if out.is_empty() || !missing.is_empty() {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "SIMM IR delta for '{}': pricing produced no bucketed DV01 on its rate curves",
-            instrument.id()
+            "SIMM IR delta for '{}': incomplete bucketed DV01 on rate curves (missing {} bucket(s): {})",
+            instrument.id(),
+            missing.len(),
+            missing
+                .iter()
+                .take(5)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", ")
         )));
     }
     Ok(out)

@@ -18,14 +18,12 @@
 //!
 //! # Pricing Models
 //!
-//! `CapFloorVolType` defaults to `Auto`: the volatility source's own quote
-//! convention metadata selects the model, and quotes are never converted
-//! between conventions. A source without convention metadata is rejected, and
-//! a lognormal quote with a non-positive forward or strike returns an error
-//! instead of falling back to a normal model. `Lognormal` uses Black (1976),
-//! `ShiftedLognormal` applies Black to `F + shift` and `K + shift`,
-//! and `Normal` uses Bachelier; each overrides the source convention. Normal
-//! pricing supports zero and negative forwards.
+//! `CapFloorVolType` must be selected explicitly: `Lognormal` uses Black (1976),
+//! `ShiftedLognormal` applies Black to `F + shift` and `K + shift`, and `Normal`
+//! uses Bachelier. Quotes are never converted between conventions, and a
+//! lognormal quote with a non-positive forward or strike returns an error
+//! instead of falling back to a normal model. Normal pricing supports zero and
+//! negative forwards.
 //!
 //! For Black (1976), each caplet/floorlet is priced as:
 //!

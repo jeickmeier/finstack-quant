@@ -14,9 +14,7 @@ use rust_decimal::Decimal;
 use time::Month;
 
 fn no_fallback_swap() -> XccySwap {
-    let mut swap = XccySwap::example().expect("example");
-    swap.allow_calendar_fallback = false;
-    swap
+    XccySwap::example().expect("example")
 }
 
 fn date(year: i32, month: Month, day: u8) -> Date {
@@ -561,7 +559,10 @@ fn scenario_price_shock_applies_through_the_override_channel() {
         .expect("insert market curve")
         .insert_fx(FxMatrix::new(provider, None));
 
-    let swap = XccySwap::example().expect("example");
+    let mut swap = XccySwap::example().expect("example");
+    // Preserve the test's weekends_only offline reference calendar.
+    swap.leg1.leg.calendar_id = Some("weekends_only".into());
+    swap.leg2.leg.calendar_id = Some("weekends_only".into());
     let unshocked = swap.value(&market, base).expect("unshocked value");
     let mut shocked_swap = swap.clone();
     shocked_swap

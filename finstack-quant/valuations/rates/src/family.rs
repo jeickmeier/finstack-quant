@@ -41,6 +41,7 @@ fn register_pricers(registry: &mut PricerRegistry) -> Result<(), PricingError> {
 
     // Caps/floors and European swaptions.
     registry.register(crate::cap_floor::pricing::pricer::SimpleCapFloorBlackPricer)?;
+    registry.register(crate::cap_floor::pricing::pricer::SimpleCapFloorNormalPricer)?;
     registry.register(crate::cap_floor::hw_pricer::CapFloorHullWhitePricer)?;
     registry.register(crate::swaption::SimpleSwaptionBlackPricer)?;
     registry.register(crate::swaption::SimpleSwaptionNormalPricer)?;

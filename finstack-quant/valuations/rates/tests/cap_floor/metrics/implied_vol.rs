@@ -441,16 +441,16 @@ fn same_day_caplet_does_not_synthesize_option_time() {
         .market_quotes
         .quoted_premium = Some(intrinsic.amount());
 
-    let result = caplet
+    let err = caplet
         .price_with_metrics(
             &market,
             as_of,
             &[MetricId::ImpliedVol],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("fixed implied vol");
+        .expect_err("fixed/same-day caplet must not return 0.0 sentinel per Rec 06 Cl. 8-9");
 
-    assert_eq!(result.get_measures()["implied_vol"], 0.0);
+    assert!(err.to_string().contains("time_to_fixing"), "{err}");
 }
 
 #[test]
@@ -484,8 +484,8 @@ fn auto_implied_vol_round_trips_negative_rate_normal_quote() {
         vol_surface_id: "USD_CAP_VOL".into(),
     })
     .expect("caplet");
-    caplet.vol_type = CapFloorVolType::Auto;
-    let pv = caplet.value(&market, as_of).expect("auto normal price");
+    caplet.vol_type = CapFloorVolType::Normal;
+    let pv = caplet.value(&market, as_of).expect("normal price");
     caplet
         .instrument_pricing_overrides
         .market_quotes
@@ -498,10 +498,10 @@ fn auto_implied_vol_round_trips_negative_rate_normal_quote() {
             &[MetricId::ImpliedVol],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("auto implied vol");
+        .expect("normal implied vol");
 
     assert!(
         (result.get_measures()["implied_vol"] - surface_vol).abs() < 1.0e-4,
-        "Auto implied vol must invert the original normal quote"
+        "Implied vol must invert the original normal quote"
     );
 }

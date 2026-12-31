@@ -239,6 +239,8 @@ pub fn create_standard_fra() -> ForwardRateAgreement {
         observed_fixing: None,
         discount_curve_id: "USD_OIS".into(),
         forward_curve_id: "USD_LIBOR_3M".into(),
+        index_id: None,
+        use_quote_replay: false,
         side: PayReceive::Receive, // receive fixed rate, pay floating
         instrument_pricing_overrides: Default::default(),
         metric_pricing_overrides: Default::default(),
@@ -345,6 +347,8 @@ impl TestFraBuilder {
             observed_fixing: None,
             discount_curve_id: self.discount_curve_id.into(),
             forward_curve_id: self.forward_curve_id.into(),
+            index_id: None,
+            use_quote_replay: false,
             side: self.side,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),

@@ -102,6 +102,9 @@ fn deposit_builder_rejects_equal_start_and_maturity_without_rate() {
         .start_date(base)
         .maturity(base)
         .day_count(DayCount::Act360)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
         .build()
         .expect_err("Zero period deposit should fail construction");

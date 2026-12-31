@@ -209,7 +209,6 @@ fn test_time_to_maturity_and_implied_collateral_return() {
                 MetricId::TimeToMaturity,
                 MetricId::CollateralValue,
                 MetricId::RequiredCollateral,
-                MetricId::ImpliedCollateralReturn,
             ],
             &mut mctx,
         )
@@ -220,15 +219,11 @@ fn test_time_to_maturity_and_implied_collateral_return() {
     let req = *res
         .get(&MetricId::RequiredCollateral)
         .expect("should succeed");
-    let implied = *res
-        .get(&MetricId::ImpliedCollateralReturn)
-        .expect("should succeed");
-    // Offline annualization for USD 1,020 collateral, 2% haircut and
-    // 95 days ACT/360 until repayment. Rates are in decimal units.
+    // Offline values for USD 1,020 collateral, 2% haircut and
+    // 95 days ACT/360 until repayment.
     assert!((ttm - 0.263_888_888_888_888_9).abs() < 1e-12);
     assert_eq!(cv, 1_020.0);
     assert!((req - 1_020_408.163_265_306_2).abs() < 1e-9);
-    assert!((implied - (-3.785_685_726_315_789_7)).abs() < 1e-9);
 }
 
 #[test]
@@ -257,7 +252,7 @@ fn test_funding_risk_sign() {
 }
 
 #[test]
-fn test_cross_currency_collateral_coverage_and_expired_repo_zero() {
+fn test_cross_currency_collateral_rejected_and_expired_repo_zero() {
     use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
     use finstack_quant_valuations_core::metrics::MetricId;
     use std::sync::Arc;
@@ -278,7 +273,7 @@ fn test_cross_currency_collateral_coverage_and_expired_repo_zero() {
     let pv = repo.value(&base_ctx, as_of).expect("pv");
     let reg = crate::RATES.metrics();
 
-    // Missing FX fails loudly instead of dividing EUR by USD.
+    // Cross-currency collateral quotes are rejected even when FX is available (Rec 15 Cl. 5).
     let mut no_fx_ctx = finstack_quant_valuations_core::metrics::MetricContext::new(
         Arc::new(repo.clone()),
         Arc::new(base_ctx.clone()),
@@ -291,7 +286,6 @@ fn test_cross_currency_collateral_coverage_and_expired_repo_zero() {
             .is_err()
     );
 
-    // EUR 100,000 of collateral at EURUSD 1.10.
     let fx = SimpleFxProvider::new();
     fx.set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
         .expect("FX quote");
@@ -303,27 +297,18 @@ fn test_cross_currency_collateral_coverage_and_expired_repo_zero() {
         pv,
         MetricContext::default_config(),
     );
-    let res = reg
-        .compute(
-            &[
-                MetricId::CollateralCoverage,
-                MetricId::ImpliedCollateralReturn,
-            ],
-            &mut fx_mctx,
-        )
-        .expect("fx coverage");
-    // USD 110,000 of collateral, 2% haircut, USD 1m cash.
-    let expected_cov = 0.1078;
-    assert!((res[&MetricId::CollateralCoverage] - expected_cov).abs() < 1e-9);
-    assert!(res[&MetricId::ImpliedCollateralReturn].is_finite());
+    let err = reg
+        .compute(&[MetricId::CollateralCoverage], &mut fx_mctx)
+        .expect_err("cross-currency collateral must be rejected per Rec 15 Cl. 5");
+    assert!(err.to_string().contains("cross-currency"), "{err}");
 
-    // Expired repo returns 0.0 for TimeToMaturity & ImpliedCollateralReturn instead of DateRange error,
-    // and simm_sensitivities honors adjusted maturity (still live between raw 18th and adj 20th).
+    // SIMM sensitivities require an authorized agreement rather than a 3M/6M proxy (Rec 15 Cl. 8).
     let between = test_date(2025, 1, 19);
-    let simm_live = finstack_quant_margin::Marginable::simm_sensitivities(&repo, &ctx_fx, between)
-        .expect("simm live");
-    assert!(!simm_live.ir_delta.is_empty());
+    assert!(
+        finstack_quant_margin::Marginable::simm_sensitivities(&repo, &ctx_fx, between).is_err()
+    );
 
+    // Expired repo returns 0.0 for TimeToMaturity.
     let after = test_date(2025, 1, 25);
     let pv_after = repo.value(&ctx_fx, after).expect("expired pv");
     let mut after_ctx = finstack_quant_valuations_core::metrics::MetricContext::new(
@@ -334,11 +319,7 @@ fn test_cross_currency_collateral_coverage_and_expired_repo_zero() {
         MetricContext::default_config(),
     );
     let expired_res = reg
-        .compute(
-            &[MetricId::TimeToMaturity, MetricId::ImpliedCollateralReturn],
-            &mut after_ctx,
-        )
+        .compute(&[MetricId::TimeToMaturity], &mut after_ctx)
         .expect("expired metrics");
     assert_eq!(expired_res[&MetricId::TimeToMaturity], 0.0);
-    assert_eq!(expired_res[&MetricId::ImpliedCollateralReturn], 0.0);
 }

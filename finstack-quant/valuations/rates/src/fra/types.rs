@@ -17,7 +17,6 @@ use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
 use finstack_quant_core::validation;
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::PayReceive;
-use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 use rust_decimal::Decimal;
 use time::macros::date;
 
@@ -93,6 +92,18 @@ pub struct ForwardRateAgreement {
     pub discount_curve_id: CurveId,
     /// Forward curve identifier
     pub forward_curve_id: CurveId,
+    /// Optional explicit benchmark index identifier (defaults to `forward_curve_id`).
+    ///
+    /// Separates the fixing-series / convention lookup key from the projection curve ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index_id: Option<IndexId>,
+    /// Explicitly opt into short-rate quote replay for `dv01`, `pv01`, and `gamma`.
+    ///
+    /// When `false` (default), rate risk always uses direct curve bumps even if
+    /// the forward curve carries `short_rate_quotes`.
+    #[builder(default)]
+    #[serde(default)]
+    pub use_quote_replay: bool,
     /// Direction of the FRA: Pay means paying the fixed rate (receiving floating),
     /// Receive means receiving the fixed rate (paying floating).
     pub side: PayReceive,
@@ -147,16 +158,11 @@ impl ForwardRateAgreement {
             validation::validate_f64_finite(observed, "FRA observed_fixing")?;
         }
 
-        // Guard against negative lags and unit mistakes (e.g., passing years as days).
         validation::require_with(self.reset_lag_days >= 0, || {
             format!(
                 "FRA '{}' reset_lag_days must be non-negative, got {}",
                 self.id, self.reset_lag_days
             )
-        })?;
-        validation::require_with(self.reset_lag_days <= 31, || {
-            "FRA reset_lag_days has an unexpectedly large magnitude (expected business days)"
-                .to_string()
         })?;
 
         if let Some(fixing_date) = self.fixing_date {
@@ -171,18 +177,19 @@ impl ForwardRateAgreement {
         Ok(())
     }
 
-    fn resolved_fixing_calendar_id(&self) -> Option<CalendarId> {
-        if let Some(id) = &self.fixing_calendar_id {
-            return Some(id.clone());
-        }
-        let Ok(registry) = ConventionRegistry::try_global() else {
-            return None;
-        };
-        let index_id = IndexId::new(self.forward_curve_id.as_str());
-        registry
-            .require_rate_index(&index_id)
-            .ok()
-            .map(|conv| conv.market_calendar_id.clone().into())
+    /// Benchmark index identifier used for fixing series and index conventions.
+    pub(super) fn benchmark_index_id(&self) -> &str {
+        self.index_id
+            .as_ref()
+            .map_or(self.forward_curve_id.as_str(), IndexId::as_str)
+    }
+
+    fn resolved_fixing_calendar_id(&self) -> finstack_quant_core::Result<CalendarId> {
+        let id = finstack_quant_cashflows::builder::index_fixing_calendar_id(
+            self.benchmark_index_id(),
+            self.fixing_calendar_id.as_deref(),
+        )?;
+        Ok(id.into())
     }
 
     /// Create a canonical example FRA for testing and documentation.
@@ -211,14 +218,9 @@ impl ForwardRateAgreement {
         if let Some(date) = self.fixing_date {
             return Ok(date);
         }
-        let calendar = self.resolved_fixing_calendar_id().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "FRA '{}': fixing calendar is required to apply business-day reset lag",
-                self.id
-            ))
-        })?;
+        let calendar = self.resolved_fixing_calendar_id()?;
         let fixing = term_reset_date(
-            self.forward_curve_id.as_str(),
+            self.benchmark_index_id(),
             self.start_date,
             self.reset_lag_days,
             Some(
@@ -239,7 +241,7 @@ impl ForwardRateAgreement {
         as_of: Date,
         fixing_date: Date,
     ) -> finstack_quant_core::Result<bool> {
-        let index = self.forward_curve_id.as_str();
+        let index = self.benchmark_index_id();
         let publication = rate_publication_date(index, fixing_date)?;
         Ok(publication > as_of
             || (publication == as_of && !market.get_fixing_published(index, as_of)))
@@ -250,7 +252,7 @@ impl ForwardRateAgreement {
         market: &MarketContext,
         fixing_date: Date,
     ) -> finstack_quant_core::Result<f64> {
-        let index = self.forward_curve_id.as_str();
+        let index = self.benchmark_index_id();
         let series = crate::swap_legs::optional_fixing_series(market, index)?;
         let Some(observed) = self.observed_fixing else {
             return require_fixing_value_exact(series, index, fixing_date);
@@ -286,15 +288,12 @@ impl ForwardRateAgreement {
                 .year_fraction(self.start_date, self.maturity, Default::default())?;
         validation::validate_f64_positive(accrual, "FRA accrual year fraction")?;
 
-        let index = self.forward_curve_id.as_str();
         let projected = self.is_projected(market, as_of, fixing_date)?;
         let rate = if projected {
             market.validate_term_projection(&self.forward_curve_id)?;
-            market.get_forward(index)?.rate_between_dates(
-                self.start_date,
-                self.maturity,
-                accrual,
-            )?
+            market
+                .get_forward(self.forward_curve_id.as_str())?
+                .rate_between_dates(self.start_date, self.maturity, accrual)?
         } else {
             self.published_rate(market, fixing_date)?
         };
@@ -374,7 +373,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for ForwardRateAgre
         deps.add_discount_curve(self.discount_curve_id.clone());
         // Before publication even an explicitly supplied fixing cannot replace projection.
         deps.add_forward_curve(self.forward_curve_id.clone());
-        deps.add_series_id(fixing_series_id(self.forward_curve_id.as_str()));
+        deps.add_series_id(fixing_series_id(self.benchmark_index_id()));
         Ok(deps)
     }
 
@@ -434,7 +433,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for ForwardRateAgreement {
         if let Some(cash) = self.settlement(curves, as_of)? {
             meta.representation = if cash.projected {
                 meta.projected_fixings.push(ProjectedFixing::new(
-                    self.forward_curve_id.as_str(),
+                    self.benchmark_index_id(),
                     cash.fixing_date,
                     cash.rate,
                     as_of,

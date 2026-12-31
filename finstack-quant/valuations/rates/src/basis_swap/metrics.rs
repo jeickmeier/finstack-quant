@@ -29,9 +29,12 @@ pub(crate) fn register_basis_swap_metrics(
             (AnnuityReference, AnnuityCalculator::reference()),
             (PvPrimary, PvCalculator::primary()),
             (PvReference, PvCalculator::reference()),
-            // DV01 in per-curve mode bumps each curve individually (discount,
-            // primary forward, reference forward).
-            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_per_curve())),
+            // Combined DV01 sums every curve (discount, primary forward, reference
+            // forward); per-curve risk is reported separately as `pv01::{curve}`
+            // (matching IRS and XCCY).
+            (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
+            (Pv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_per_curve()
+                .with_series_id(MetricId::Pv01))),
             (BasisParSpread, ParSpreadCalculator),
             (IncrementalParSpread, IncrementalParSpreadCalculator),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),

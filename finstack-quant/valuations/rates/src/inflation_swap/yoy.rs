@@ -301,6 +301,9 @@ impl YoYInflationSwap {
                 return Err(finstack_quant_core::InputError::NonPositiveValue.into());
             }
             let cpi_end = self.cpi_value(market, as_of, end)?;
+            if !cpi_end.is_finite() || cpi_end <= 0.0 {
+                return Err(finstack_quant_core::InputError::NonPositiveValue.into());
+            }
 
             let inflation_leg = self.notional.amount() * (cpi_end / cpi_start - 1.0);
             let fixed_rate = self.fixed_rate.as_f64();
@@ -360,6 +363,9 @@ impl YoYInflationSwap {
                 return Err(finstack_quant_core::InputError::NonPositiveValue.into());
             }
             let cpi_end = self.cpi_value(market, as_of, end)?;
+            if !cpi_end.is_finite() || cpi_end <= 0.0 {
+                return Err(finstack_quant_core::InputError::NonPositiveValue.into());
+            }
 
             let df = disc.as_ref().df_between_dates(as_of, pay)?;
 
@@ -370,12 +376,10 @@ impl YoYInflationSwap {
             sum_annuity += df * accrual;
         }
 
-        if !sum_annuity.is_finite() || sum_annuity.abs() < 1e-15 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "YoYInflationSwap '{}' par_rate requires positive remaining annuity, got {sum_annuity}",
-                self.id
-            )));
-        }
+        finstack_quant_core::validation::validate_f64_positive(
+            sum_annuity,
+            "YoYInflationSwap par_rate remaining annuity",
+        )?;
 
         Ok(sum_infl_pv / sum_annuity)
     }
@@ -407,6 +411,9 @@ impl YoYInflationSwap {
                 return Err(finstack_quant_core::InputError::NonPositiveValue.into());
             }
             let cpi_end = self.cpi_value(curves, as_of, end)?;
+            if !cpi_end.is_finite() || cpi_end <= 0.0 {
+                return Err(finstack_quant_core::InputError::NonPositiveValue.into());
+            }
 
             let fixed_leg = self.notional.amount() * fixed_rate * accrual;
             let inflation_leg = self.notional.amount() * (cpi_end / cpi_start - 1.0);

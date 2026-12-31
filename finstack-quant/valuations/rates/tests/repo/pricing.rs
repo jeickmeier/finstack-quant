@@ -348,11 +348,11 @@ fn test_pv_currency_matches_cash_currency() {
 }
 
 #[test]
-fn test_special_collateral_affects_interest_not_pv_directly() {
+fn test_special_collateral_uses_contractual_repo_rate_without_overlay() {
     let context = create_standard_market_context();
 
     let general_collateral = treasury_collateral();
-    let special_collateral = special_collateral(-50.0); // 50bp lower
+    let special_collateral = special_collateral();
 
     let repo_general = Repo::term(
         "GENERAL",
@@ -369,7 +369,7 @@ fn test_special_collateral_affects_interest_not_pv_directly() {
         "SPECIAL",
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         special_collateral,
-        0.05, // Same base rate
+        0.045, // Special basis already resolved into final contractual rate (Rec 15 Cl. 1)
         date(2025, 1, 15),
         date(2025, 4, 15),
         "USD-OIS",
@@ -379,10 +379,9 @@ fn test_special_collateral_affects_interest_not_pv_directly() {
     let interest_general = repo_general.interest_amount().unwrap();
     let interest_special = repo_special.interest_amount().unwrap();
 
-    // Special collateral should have lower interest due to rate adjustment
     assert!(
         interest_special.amount() < interest_general.amount(),
-        "Special collateral should yield lower interest"
+        "Lower contractual repo rate should yield lower interest"
     );
 
     // This should affect PV as well

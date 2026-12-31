@@ -59,7 +59,7 @@ fn build_market(as_of: Date, vol: f64) -> MarketContext {
         .insert_surface(flat_vol_surface(
             "US-CPI-VOL",
             &[1.0, 5.0],
-            &[0.025],
+            &[0.02, 0.03],
             vol,
             None,
         ))

@@ -307,12 +307,7 @@ fn test_repo_with_multiple_currencies() {
 
 #[test]
 fn test_special_collateral_without_rate_adjustment() {
-    let collateral = CollateralSpec::special(
-        "SPECIAL_BOND",
-        500_000.0,
-        "SPECIAL_BOND_PRICE",
-        None, // No rate adjustment
-    );
+    let collateral = CollateralSpec::special("SPECIAL_BOND", 500_000.0, "SPECIAL_BOND_PRICE");
 
     let repo = Repo::term(
         "SPECIAL_NO_ADJ",

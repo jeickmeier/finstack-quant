@@ -68,7 +68,12 @@ impl MetricCalculator for ImpliedVolCalculator {
                 )
             })?;
         if period.get_payment_date() <= context.as_of {
-            return Ok(0.0);
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CapFloor '{}' implied_vol unavailable: payment date {} <= as_of {}",
+                option.id,
+                period.get_payment_date(),
+                context.as_of
+            )));
         }
         let resolved_inputs = resolve_optioned_caplet_inputs(
             option,
@@ -81,7 +86,10 @@ impl MetricCalculator for ImpliedVolCalculator {
         let time_to_fixing = resolved_inputs.time_to_fixing;
 
         if time_to_fixing <= 0.0 {
-            return Ok(0.0); // Expired/seasoned option has no implied vol
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CapFloor '{}' implied_vol unavailable: time_to_fixing {time_to_fixing} <= 0",
+                option.id
+            )));
         }
 
         // Use curve-consistent helpers for forward rate and discount factor

@@ -18,6 +18,7 @@ pub(super) struct CapletInputs {
     log_level: f64,
     log_sd: f64,
     sqrt_time: f64,
+    vega_increment: f64,
     forward_sensitivity: f64,
     forward_second_sensitivity: f64,
 }
@@ -49,9 +50,12 @@ impl CapletInputs {
     }
 
     pub(super) fn vega(&self) -> Result<f64> {
-        // A 0.01 absolute move in the resolved quote convention.
-        let vega =
-            (self.log_weighted_density() + self.log_level + (0.01 * self.sqrt_time).ln()).exp();
+        // Explicit reporting increment: 1 bp (0.0001) for Normal vol, 1 vol point (0.01)
+        // for Black / shifted Black (Rec 06 Cl. 4).
+        let vega = (self.log_weighted_density()
+            + self.log_level
+            + (self.vega_increment * self.sqrt_time).ln())
+        .exp();
         validate_f64_finite(vega, "caplet cash vega")?;
         Ok(vega)
     }
@@ -117,6 +121,10 @@ pub(super) fn aggregate_over_caplets(
                 (m / sd + 0.5 * sd, level.ln())
             }
         };
+        let vega_increment = match quote.convention {
+            VolatilityConvention::Normal => finstack_quant_core::math::units::ONE_BASIS_POINT,
+            VolatilityConvention::Lognormal | VolatilityConvention::ShiftedLognormal { .. } => 0.01,
+        };
         sum += measure(&CapletInputs {
             d,
             side,
@@ -124,6 +132,7 @@ pub(super) fn aggregate_over_caplets(
             log_level,
             log_sd: sd.ln(),
             sqrt_time,
+            vega_increment,
             forward_sensitivity: projection.parallel_forward_sensitivity,
             forward_second_sensitivity: projection.parallel_forward_second_sensitivity,
         })?;
@@ -148,6 +157,7 @@ mod tests {
             log_level: 0.0,
             log_sd: 0.0,
             sqrt_time: 1.0,
+            vega_increment: 0.01,
             forward_sensitivity: 1.0,
             forward_second_sensitivity: 0.0,
         };

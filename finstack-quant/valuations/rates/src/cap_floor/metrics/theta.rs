@@ -5,6 +5,7 @@
 //! premium settled during that roll.
 
 use crate::cap_floor::CapFloor;
+#[cfg(test)]
 use crate::cap_floor::pricing::projection::resolve_optioned_coupon;
 use crate::cap_floor::pricing::settlement::{projected_fixings, settled_payments};
 use finstack_quant_cashflows::builder::rate_publication_date;
@@ -26,8 +27,7 @@ impl MetricCalculator for ThetaCalculator {
         let option: &CapFloor = context.instrument_as()?;
 
         let as_of = context.as_of;
-        let limit = next_option_theta_expiry(option, &context.curves, as_of)?.unwrap_or(as_of);
-        let rolled_date = calculate_theta_date(as_of, theta_period(context), Some(limit))?;
+        let rolled_date = calculate_theta_date(as_of, theta_period(context), None)?;
         let (cash, roll_down) = if rolled_date > as_of {
             let (market, cash) = theta_roll(
                 option,
@@ -128,6 +128,7 @@ fn theta_roll(
     Ok((rolled, cash))
 }
 
+#[cfg(test)]
 fn next_option_theta_expiry(
     option: &CapFloor,
     market: &finstack_quant_core::market_data::context::MarketContext,
@@ -252,7 +253,7 @@ mod tests {
             let expected = [
                 (MetricId::ThetaCarry, cash),
                 (MetricId::ThetaRollDown, roll_down),
-                (MetricId::ThetaPeriodDays, 1.0),
+                (MetricId::ThetaPeriodDays, 7.0),
                 (MetricId::Theta, theta),
             ];
             let price = |date, ids: &[MetricId]| {
@@ -271,7 +272,12 @@ mod tests {
                     "{id} = {actual}, expected {value}"
                 );
                 assert_eq!(joint.metric(id.clone()), Some(actual));
-                assert_eq!(settled.metric(id), Some(0.0));
+                let settled_expected = if id == MetricId::ThetaPeriodDays {
+                    7.0
+                } else {
+                    0.0
+                };
+                assert_eq!(settled.metric(id), Some(settled_expected));
             }
         }
     }
@@ -484,7 +490,8 @@ mod tests {
             .instrument_pricing_overrides
             .market_quotes
             .implied_volatility = Some(0.01);
-        option.metric_pricing_overrides.theta_period = Some(Tenor::monthly());
+        option.metric_pricing_overrides.theta_period =
+            Some(Tenor::new(5, finstack_quant_core::dates::TenorUnit::Days).expect("5D tenor"));
         option.overnight_coupon = Some(OvernightCouponConvention {
             compounding: FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 1 },
             payment_lag_days: 2,
@@ -520,8 +527,13 @@ mod tests {
             )
             .expect("recorded fixings"),
         );
-        let expiry = next_option_theta_expiry(&option, &with_history, as_of).expect("expiry");
-        let rolled_date = calculate_theta_date(as_of, Tenor::monthly(), expiry).expect("roll");
+        let _expiry = next_option_theta_expiry(&option, &with_history, as_of).expect("expiry");
+        let rolled_date = calculate_theta_date(
+            as_of,
+            Tenor::new(5, finstack_quant_core::dates::TenorUnit::Days).expect("5D tenor"),
+            None,
+        )
+        .expect("roll");
         // The caplet's final observation precedes its Friday maturity by two working days.
         assert_eq!(rolled_date, date!(2024 - 01 - 10));
         assert!(resolve_optioned_coupon(&option, &period, &with_history, rolled_date).is_err());

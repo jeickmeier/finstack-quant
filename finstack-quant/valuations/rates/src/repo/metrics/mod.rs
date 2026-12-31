@@ -10,13 +10,11 @@
 //! - Repo interest amount
 //! - DV01 (discount curve parallel bp)
 //! - Funding risk (sensitivity to repo rate)
-//! - Effective rate (with special collateral adj.)
+//! - Effective rate (contractual repo rate)
 //! - Time to maturity (years)
-//! - Implied collateral return
 //! - Accrued interest (currency amount)
 
 mod accrued_interest;
-mod implied_collateral_return;
 mod register;
 #[cfg(test)]
 mod tests;

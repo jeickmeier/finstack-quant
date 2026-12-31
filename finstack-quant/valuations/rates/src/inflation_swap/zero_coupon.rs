@@ -245,6 +245,9 @@ impl InflationSwap {
         }
 
         let i_maturity_projected = self.cpi_value(curves, discount_base, self.maturity)?;
+        if !i_maturity_projected.is_finite() || i_maturity_projected <= 0.0 {
+            return Err(finstack_quant_core::InputError::NonPositiveValue.into());
+        }
 
         Ok((i_start, i_maturity_projected))
     }
@@ -426,7 +429,19 @@ impl InflationSwap {
             )));
         }
 
-        growth::annualize_positive_ratio(start, end, tau, "InflationSwap par_rate")
+        let par = growth::annualize_positive_ratio(start, end, tau, "InflationSwap par_rate")?;
+        // Verify repricing residual at the solved par rate in f64 (avoids Decimal overflow on extreme/tiny ratios).
+        let fixed_growth = growth::compound_rate(par, tau)?;
+        let infl_growth = proportional_change(start, end)?;
+        let residual = self.notional.amount() * (fixed_growth - infl_growth);
+        let scale = self.notional.amount().max(1.0);
+        if !residual.is_finite() || residual.abs() > 1e-8 * scale {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "InflationSwap '{}' par_rate {par} failed repricing residual check: {residual}",
+                self.id
+            )));
+        }
+        Ok(par)
     }
 
     /// Raw (unrounded `f64`) present value of the swap from the holder's
