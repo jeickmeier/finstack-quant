@@ -6,6 +6,8 @@
 
 #[path = "support/discount.rs"]
 mod discount;
+#[path = "support/forward_plan.rs"]
+mod forward_plan;
 #[path = "support/fra_quotes.rs"]
 mod fra_quotes;
 #[path = "support/ois_quotes.rs"]
@@ -33,8 +35,8 @@ use finstack_quant_core::types::{CurveId, IndexId, InstrumentId};
 use finstack_quant_valuations_core::instruments::{Instrument, PayReceive, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_rates::fra::ForwardRateAgreement;
-use fra_quotes::{forward_step, fra_quote, fra_strip};
-use ois_quotes::{BASE_DATE, discount_quotes};
+use forward_plan::discount_then_forward_plan;
+use fra_quotes::{forward_step, fra_quote};
 use plan::{calibrate, plan};
 use rust_decimal::Decimal;
 use std::hint::black_box;
@@ -42,27 +44,10 @@ use std::sync::Arc;
 use time::macros::date;
 use usd_strip::{AS_OF, rate_quotes};
 
-fn ois_step() -> StepParams {
-    discount_step(
-        "USD-OIS",
-        "USD-OIS",
-        BASE_DATE,
-        CalibrationMethod::Bootstrap,
-        InterpStyle::Linear,
-    )
-}
-
 fn bench_discount_then_forward_steps(c: &mut Criterion) {
     let mut group = c.benchmark_group("calibration_discount_then_forward_steps");
     for (swaps, fras) in [(8, 4), (16, 8), (22, 12)] {
-        let forward = forward_step(BASE_DATE, InterpStyle::Linear);
-        let envelope = plan(
-            "discount_then_forward",
-            [
-                ("discount", discount_quotes(swaps), ois_step()),
-                ("forward", fra_strip(fras), forward),
-            ],
-        );
+        let envelope = discount_then_forward_plan(swaps, fras);
         group.bench_function(format!("{swaps}_{fras}"), |b| {
             b.iter(|| calibrate(black_box(&envelope)))
         });

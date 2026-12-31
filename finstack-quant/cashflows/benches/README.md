@@ -1,14 +1,16 @@
 # finstack-quant-cashflows benchmarks
 
-Three Criterion targets, registered in [`../Cargo.toml`](../Cargo.toml) with
-`harness = false`. The crate sets `autobenches = false`, so a new file here is
-inert until it is added as a `[[bench]]` target.
+Three Criterion targets and one heap target, `memory`, registered in
+[`../Cargo.toml`](../Cargo.toml) with `harness = false`. The crate sets
+`autobenches = false`, so a new file here is inert until it is added as a
+`[[bench]]` target.
 
 | Target | Measures |
 | --- | --- |
 | `cashflow_hot_paths` | Complete calls: schedule builds, structured programs, aggregation, merges, the JSON bridge and the steps in a schedule's life |
 | `cashflow_scaling` | Growth with the number of coupons, rows and queries |
 | `cashflow_workflows` | Debt sculpting, fixing rolls, overnight and term replay, registered indices and the credit calculators |
+| `memory` | [Peak heap and allocations](#memory) of the large cases |
 
 ```sh
 mise run rust-bench-crate -- finstack-quant-cashflows cashflow_hot_paths
@@ -76,13 +78,46 @@ super-linear term. The unit is coupons, flows or queries, by group.
 | `replay/registered_index_*` | SOFR and Euribor schedules on their registered conventions, and the lookups alone | 5, 10 and 30 years |
 | `credit_calculators` | Prepayment, default, recovery, rate conversion and fee tiers, one evaluation a month | 360 months; the vector and cumulative cases also 60 and 120 |
 
+## Memory
+
+`memory` reports the peak heap bytes and the number of allocations of six large
+cases. Each has the id and the input of the timed case.
+
+| Case | Measured call |
+| --- | --- |
+| `cashflow_build_floating/overnight_lookback5_30y_q_curve25` | Building 30 years of quarterly overnight coupons |
+| `cashflow_json_bridge/validate_30y_q` | Decoding, validating and encoding a 30-year quarterly schedule |
+| `cashflow_merge_schedules_heterogeneous/500` | Merging 500 schedules, which the call consumes |
+| `scaling_to_table_and_from_rows/to_table_with_outstanding/720` | `to_table`, 720 flows with their balances |
+| `sculpting/floating_30y_q_fee_grace_balloon_curve25` | `sculpt_debt`, 120 quarters at a floating rate |
+| `fixings/materialize_500_schedules/extra_2500` | `roll_fixings`, 500 schedules and 2,500 past fixings of each index |
+
+To compare two revisions, save the output of each and compare the files:
+
+```sh
+mise run rust-bench-memory -- finstack-quant-cashflows > before.txt
+# change the code
+mise run rust-bench-memory -- finstack-quant-cashflows > after.txt
+diff before.txt after.txt
+```
+
+The peak includes the result of the call but not its input. The task runs on one
+thread, so an unchanged revision prints the same numbers again. The target's
+allocator is slow, so it measures no time.
+
 ## Fixtures
 
 | File | Contents |
 | --- | --- |
 | [`support/common.rs`](support/common.rs) | Dates, schedule terms and the projection curve |
-| [`support/schedules.rs`](support/schedules.rs) | Schedule builders of the hot-path and scaling targets |
-| [`support/usd_market.rs`](support/usd_market.rs) | The discount curve and weekday fixings |
+| [`support/loans.rs`](support/loans.rs) | Builders of fixed, floating and amortizing loans |
+| [`support/schedules.rs`](support/schedules.rs) | The loans and an installment schedule, for the hot-path and scaling targets |
+| [`support/merge_legs.rs`](support/merge_legs.rs) | Schedules in four currencies to merge |
+| [`support/usd_market.rs`](support/usd_market.rs) | The discount curve |
+| [`support/fixings.rs`](support/fixings.rs) | Weekday fixings |
+| [`support/floating_rates.rs`](support/floating_rates.rs) | Overnight and term coupon rates |
+| [`support/fixing_portfolio.rs`](support/fixing_portfolio.rs) | The portfolio and the market of a fixing roll |
+| [`support/sculpting.rs`](support/sculpting.rs) | Debt sizing requests |
 | [`support/accrual_workloads.rs`](support/accrual_workloads.rs) | `ccm_accrued_contractual_band` |
 
 Schedules start on January 15, 2025 with USD 1,000,000 and a 6% ACT/365F coupon

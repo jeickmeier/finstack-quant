@@ -8,11 +8,9 @@ use criterion::{Bencher, BenchmarkId, Criterion, Throughput, criterion_group, cr
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::rates::hull_white::hw1f_scalar_keys;
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
 use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
     Hw1fParamFamily, resolve_hw1f_params,
@@ -26,78 +24,23 @@ use finstack_quant_valuations_rates::swaption::{
 use std::hint::black_box;
 use time::Month;
 
+#[path = "support/bermudan.rs"]
+mod bermudan;
 #[path = "../../benches/support/mod.rs"]
 mod support;
+
+use bermudan::{build_market, build_swaption, lsmc_pricer};
 
 fn check_usd(value: &Money) {
     assert!(value.amount().is_finite());
     assert_eq!(value.currency(), Currency::USD);
 }
 
-fn build_swaption(as_of: Date) -> BermudanSwaption {
-    let swap_start = as_of;
-    let swap_end = Date::from_calendar_date(2030, Month::January, 1).expect("Valid date");
-    let first_exercise = Date::from_calendar_date(2026, Month::January, 1).expect("Valid date");
-
-    BermudanSwaption::new(BermudanSwaptionParams {
-        id: "BERM-LSMC-BENCH".into(),
-        option_type: OptionType::Call,
-        notional: Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-        strike: 0.03,
-        underlying_start_date: swap_start,
-        underlying_maturity: swap_end,
-        exercise_schedule: BermudanSchedule::co_terminal(
-            first_exercise,
-            swap_end,
-            Tenor::semi_annual(),
-        )
-        .expect("valid Bermudan schedule"),
-        discount_curve_id: "USD-OIS".into(),
-        forward_curve_id: "USD-OIS".into(),
-        vol_surface_id: "USD-VOL".into(),
-    })
-    .expect("valid Bermudan swaption")
-}
-
-fn build_market(as_of: Date) -> MarketContext {
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots([
-            (0.0, 1.0),
-            (0.5, 0.985),
-            (1.0, 0.97),
-            (2.0, 0.94),
-            (5.0, 0.85),
-            (10.0, 0.70),
-        ])
-        .interp(InterpStyle::LogLinear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("Valid curve");
-
-    let (kappa, sigma) = hw1f_scalar_keys("USD-OIS");
-    MarketContext::new()
-        .insert(curve)
-        .expect("insert market curve")
-        .insert_price(kappa, MarketScalar::unitless(0.03).expect("HW1F kappa"))
-        .insert_price(sigma, MarketScalar::unitless(0.01).expect("HW1F sigma"))
-}
-
 fn bench_lsmc_case(b: &mut Bencher<'_>, num_paths: usize, base_steps: Option<usize>) {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid date");
     let swaption = build_swaption(as_of);
     let market = build_market(as_of);
-    let config = BermudanSwaptionPricerConfig {
-        mc: Hw1fMcConfig {
-            num_paths,
-            seed: 42,
-            ..BermudanSwaptionPricerConfig::DEFAULT_MC
-        },
-        mc_base_steps: base_steps,
-        ..Default::default()
-    };
-    let pricer = BermudanSwaptionPricer::lsmc_with_config(config);
+    let pricer = lsmc_pricer(num_paths, base_steps);
     support::bench(
         b,
         || {

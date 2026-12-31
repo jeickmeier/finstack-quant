@@ -490,7 +490,7 @@ description = "Validate crate publish order and dry-run the first crate"
 run = "uv run --no-sync python scripts/release/cargo_publish_checks.py"
 
 [rust-bench]
-description = "Run every Criterion benchmark with reduced timing (FQ_BENCH_* to override)"
+description = "Run every benchmark, Criterion with reduced timing (FQ_BENCH_* to override)"
 run = "cargo bench --bench '*' -- --sample-size ${FQ_BENCH_SAMPLE_SIZE:-10} --warm-up-time ${FQ_BENCH_WARM_UP_TIME:-1} --measurement-time ${FQ_BENCH_MEASUREMENT_TIME:-1} --nresamples ${FQ_BENCH_NRESAMPLES:-1000} --noplot"
 
 [rust-bench-crate]
@@ -534,6 +534,13 @@ if [ -n "${usage_filter:-}" ]; then
 fi
 cargo bench -p "${usage_package?}" --bench "${usage_bench?}" -- "$@"
 '''
+
+[rust-bench-memory]
+description = "Report peak heap and allocation counts of one crate's large bench cases"
+usage = '''
+arg "<package>" help="Cargo package with a memory bench target (e.g. finstack-quant-portfolio)"
+'''
+run = 'cargo bench -p "${usage_package?}" --bench memory'
 
 [rust-check-schemas]
 description = "Verify the JSON schemas and serde coverage match the Rust types (a stage of gen-check)"

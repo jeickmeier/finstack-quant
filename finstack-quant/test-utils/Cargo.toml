@@ -6,11 +6,13 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Internal numerical assertions shared across Finstack Quant crates (not intended for public consumption)"
+description = "Internal numerical assertions and heap measurement shared across Finstack Quant crates (not intended for public consumption)"
 
 [dependencies]
+dhat = "0.3.3"
 num-bigint = { workspace = true }
 num-rational = { workspace = true }
+rayon = "1.12"
 # Build-graph alignment (see finstack-quant-py/Cargo.toml): unify shared
 # workspace features so single-crate `-p` test/lint builds, `--doctest`,
 # `rust-build`, and `rust-doc` reuse the same compiled artifacts as `rust-test`

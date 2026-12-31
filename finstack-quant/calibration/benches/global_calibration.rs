@@ -8,6 +8,8 @@
 mod cds;
 #[path = "support/discount.rs"]
 mod discount;
+#[path = "support/global_plan.rs"]
+mod global_plan;
 #[path = "support/ois_quotes.rs"]
 mod ois_quotes;
 #[path = "support/plan.rs"]
@@ -15,34 +17,19 @@ mod plan;
 
 use cds::{hazard_step, par_spreads};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use discount::discount_step;
 use finstack_quant_calibration::CalibrationMethod;
-use finstack_quant_calibration::api::schema::{CalibrationEnvelope, StepParams};
+use finstack_quant_calibration::api::schema::CalibrationEnvelope;
 use finstack_quant_calibration::quotes::Pillar;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::math::interp::InterpStyle;
+use global_plan::{NUMERICAL, discount_plan, ois_step};
 use ois_quotes::{BASE_DATE, discount_quotes};
 use plan::{calibrate, plan};
 use std::hint::black_box;
 use time::Month;
 
-const NUMERICAL: CalibrationMethod = CalibrationMethod::GlobalSolve {
-    use_analytical_jacobian: false,
-};
 const ANALYTICAL: CalibrationMethod = CalibrationMethod::GlobalSolve {
     use_analytical_jacobian: true,
 };
-
-fn ois_step(method: CalibrationMethod) -> StepParams {
-    discount_step("USD-OIS", "USD-OIS", BASE_DATE, method, InterpStyle::Linear)
-}
-
-fn discount_plan(quotes: usize, method: CalibrationMethod) -> CalibrationEnvelope {
-    plan(
-        "global_discount",
-        [("discount", discount_quotes(quotes), ois_step(method))],
-    )
-}
 
 fn hazard_plan(method: CalibrationMethod) -> CalibrationEnvelope {
     let spreads = [

@@ -8,22 +8,20 @@ use finstack_quant_core::FxHashMap;
 use finstack_quant_core::canonical::{content_hash, to_canonical_bytes};
 use finstack_quant_core::contract::{LoadLimits, check_json_limits, parse_json_value};
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DayCount, DayCountContextState, VolatilityClock,
+    BusinessDayConvention, DayCount, DayCountContextState, VolatilityClock,
 };
-use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
-use finstack_quant_core::market_data::scalars::MarketScalar;
-use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+use finstack_quant_core::market_data::context::MarketContextState;
 use finstack_quant_core::types::{CurveId, Rate};
 use finstack_quant_core::wire::{serde_label, serde_parse};
 use std::fmt::Write as _;
 use std::hint::black_box;
 use std::str::FromStr;
-use time::Month;
 
 #[path = "support/curves.rs"]
 mod curves;
-use curves::flat_discount_knots;
+#[path = "support/market_state.rs"]
+mod market_state;
+use market_state::{base_date, build_market_state};
 
 /// Name, discount curves and scalar prices of each market payload.
 const MARKETS: [(&str, usize, usize); 3] = [
@@ -32,10 +30,6 @@ const MARKETS: [(&str, usize, usize); 3] = [
     ("large_market_128_curves", 128, 16),
 ];
 
-fn base_date() -> Date {
-    Date::from_calendar_date(2025, Month::January, 15).expect("valid fixture date")
-}
-
 fn small_clock() -> VolatilityClock {
     VolatilityClock::new(
         base_date(),
@@ -43,30 +37,6 @@ fn small_clock() -> VolatilityClock {
         DayCountContextState::default(),
     )
     .expect("valid clock")
-}
-
-fn build_market_state(n_curves: usize, n_prices: usize) -> MarketContextState {
-    let mut ctx = MarketContext::new();
-    for c in 0..n_curves {
-        // Twenty rate levels from 3%, 5 bp apart.
-        let rate = 0.03 + 0.0005 * (c % 20) as f64;
-        let curve = DiscountCurve::builder(format!("CURVE_{c:03}"))
-            .base_date(base_date())
-            .day_count(DayCount::Act365F)
-            .interp(InterpStyle::LogLinear)
-            .extrapolation(ExtrapolationPolicy::Extend)
-            .knots(flat_discount_knots(rate, 40))
-            .build()
-            .expect("valid curve");
-        ctx.insert_mut(curve).expect("insert curve");
-    }
-    for p in 0..n_prices {
-        ctx = ctx.insert_price(
-            format!("SCALAR_{p:02}"),
-            MarketScalar::unitless(100.0 + p as f64 * 1.25).expect("valid unitless scalar"),
-        );
-    }
-    MarketContextState::try_from(&ctx).expect("state snapshot")
 }
 
 fn bench_canonical_bytes(c: &mut Criterion) {

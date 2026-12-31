@@ -3,14 +3,19 @@
 //! Read the time per element across sizes: flat is linear, rising means a
 //! super-linear term.
 
+#[path = "support/covariance.rs"]
+mod covariance;
 #[path = "support/credit_book.rs"]
 mod credit_book;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "support/sensitivity.rs"]
+mod sensitivity;
 
 use std::collections::BTreeMap;
 use std::hint::black_box;
 
+use covariance::{factor_ids, psd_matrix};
 use credit_book::{ISSUER_COUNTS, MONTHS, credit_config, credit_inputs, issuer_id};
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::types::{Attributes, IssuerId};
@@ -20,13 +25,9 @@ use finstack_quant_factor::credit::calibration::{
 };
 use finstack_quant_factor::credit::decomposition::decompose_levels;
 use finstack_quant_factor::credit::hierarchy::{IssuerBetaOverride, IssuerBetaPolicy};
-use finstack_quant_factor::{
-    CurveType, FactorCovarianceMatrix, MarketDependency, MatchingConfig, SensitivityMatrix,
-};
-use fixtures::{
-    credit_dependency, credit_hierarchical_config, factor_ids, known_issuer_attrs, mapping_rules,
-    psd_matrix,
-};
+use finstack_quant_factor::{CurveType, FactorCovarianceMatrix, MarketDependency, MatchingConfig};
+use fixtures::{credit_dependency, credit_hierarchical_config, known_issuer_attrs, mapping_rules};
+use sensitivity::zero_sensitivity_matrix;
 
 fn scaling_covariance_construction(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_covariance_construction");
@@ -228,14 +229,6 @@ fn scaling_decompose_levels(c: &mut Criterion) {
     }
 
     group.finish();
-}
-
-/// Zero matrix with `P{i}` positions and `F{i}` factors.
-fn zero_sensitivity_matrix(n_positions: usize, n_factors: usize) -> SensitivityMatrix {
-    SensitivityMatrix::zeros(
-        (0..n_positions).map(|i| format!("P{i}")).collect(),
-        factor_ids(n_factors),
-    )
 }
 
 fn scaling_sensitivity_matrix(c: &mut Criterion) {

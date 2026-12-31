@@ -1,8 +1,9 @@
 # finstack-quant-statements benchmarks
 
-Two Criterion targets, registered in [`../Cargo.toml`](../Cargo.toml) with
-`harness = false`. The crate sets `autobenches = false`, so a new file here is
-inert until it is added as a `[[bench]]` target.
+Two Criterion targets and one heap target, `memory`, registered in
+[`../Cargo.toml`](../Cargo.toml) with `harness = false`. The crate sets
+`autobenches = false`, so a new file here is inert until it is added as a
+`[[bench]]` target.
 
 | Target | Measures |
 | --- | --- |
@@ -15,8 +16,9 @@ mise run rust-bench-crate -- finstack-quant-statements statements_operations --f
 mise run rust-bench-crate -- finstack-quant-statements statements_scale --test
 ```
 
-Every input is built in the bench. The formula check cases confirm before timing
-that the check covers every period. The results are checked in the crate's tests.
+Every input is built in code. `support/` holds the models that `memory` shares
+with the timed cases. The formula check cases confirm before timing that the check
+covers every period. The results are checked in the crate's tests.
 
 ## `statements_operations`
 
@@ -47,6 +49,31 @@ already evaluated.
 
 Throughput counts paths, formula cells, model cells and checked periods, in the
 order of the table.
+
+## Memory
+
+`memory` reports the peak heap bytes and the number of allocations of four large
+cases. Each has the id and the input of the timed case.
+
+| Case | Measured call |
+| --- | --- |
+| `monte_carlo_scaling/1000` | `evaluate_monte_carlo`, 1,000 paths over eight quarters |
+| `rolling_window_scaling/long_history/120` | `evaluate`, 25 rolling means over 120 quarters |
+| `large_lbo_model/evaluate/100x60` | `evaluate`, 100 nodes over 60 months |
+| `results_export/export_large_to_long_table` | `to_table_long`, 21 nodes over 24 months |
+
+To compare two revisions, save the output of each and compare the files:
+
+```sh
+mise run rust-bench-memory -- finstack-quant-statements > before.txt
+# change the code
+mise run rust-bench-memory -- finstack-quant-statements > after.txt
+diff before.txt after.txt
+```
+
+The peak includes the result of the call but not its input. The task runs on one
+thread, so an unchanged revision prints the same numbers again. The target's
+allocator is slow, so it measures no time.
 
 ## Timings
 

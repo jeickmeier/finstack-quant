@@ -9,8 +9,7 @@
 //! 256-point series and 3x3 surface are the ones the context-bump work test uses.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::bumps::{
     BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump, MarketDataTarget,
 };
@@ -18,13 +17,6 @@ use finstack_quant_core::market_data::context::{MarketContext, MarketContextStat
 use finstack_quant_core::market_data::hierarchy::{
     HierarchyTarget, MarketDataHierarchy, TagFilter, TagPredicate,
 };
-use finstack_quant_core::market_data::scalars::{
-    MarketScalar, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
-};
-use finstack_quant_core::market_data::surfaces::VolSurface;
-use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use std::hint::black_box;
 
@@ -35,37 +27,11 @@ use time::Month;
 
 #[path = "../tests/performance/context_bump_inputs.rs"]
 mod inputs;
-use inputs::{DISCOUNT_KNOTS, SERIES, VOLS};
+use inputs::VOLS;
 
-fn base_date() -> Date {
-    Date::from_calendar_date(2025, Month::January, 1).expect("valid fixture date")
-}
-
-fn discount_curve(id: &str) -> DiscountCurve {
-    DiscountCurve::builder(id)
-        .base_date(base_date())
-        .day_count(DayCount::Act365F)
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .knots(DISCOUNT_KNOTS)
-        .build()
-        .expect("valid discount curve fixture")
-}
-
-/// Build a context with `n_curves` discount curves.
-fn build_context(n_curves: usize) -> (MarketContext, CurveId) {
-    let mut ctx = MarketContext::new();
-    let mut first = None;
-    for i in 0..n_curves {
-        let id = format!("CURVE_{i}");
-        if first.is_none() {
-            first = Some(CurveId::from(id.as_str()));
-        }
-        ctx.insert_mut(discount_curve(&id))
-            .expect("insert market curve");
-    }
-    (ctx, first.expect("at least one curve"))
-}
+#[path = "support/mixed_context.rs"]
+mod mixed_context;
+use mixed_context::{build_context, mixed_context};
 
 fn require_bumped_curve(ctx: &MarketContext, bumped: &MarketContext, target: &CurveId, n: usize) {
     assert_eq!(ctx.len(), n);
@@ -111,50 +77,12 @@ fn benchmark_bump(c: &mut Criterion) {
     group.finish();
 }
 
-const EXPIRIES: [f64; 3] = [0.25, 1.0, 2.0];
-const STRIKES: [f64; 3] = [80.0, 100.0, 120.0];
 #[derive(Clone, Copy)]
 enum MixedTarget {
     Money,
     Surface,
     Series,
     TypedVol,
-}
-
-fn mixed_context(n_curves: usize) -> MarketContext {
-    use finstack_quant_core::market_data::surfaces::{
-        VolInterpolationMode, VolQuoteType, VolSurfaceAxis,
-    };
-    let (ctx, _) = build_context(n_curves);
-    let surface = VolSurface::builder("EQ-VOL")
-        .expiries(&EXPIRIES)
-        .secondary_values(&STRIKES)
-        .secondary_axis(VolSurfaceAxis::Strike)
-        .quote_type(VolQuoteType::BlackLognormal)
-        .interpolation_mode(VolInterpolationMode::Vol)
-        .row(&VOLS[..3])
-        .row(&VOLS[3..6])
-        .row(&VOLS[6..])
-        .build()
-        .expect("fixed varied-vol surface");
-    let series = ScalarTimeSeries::new(
-        "SPX-CLOSE",
-        SERIES
-            .into_iter()
-            .enumerate()
-            .map(|(i, value)| (base_date() + time::Duration::days(i as i64), value))
-            .collect(),
-        Some(Currency::USD),
-        SeriesInterpolation::Step,
-        SeriesExtrapolation::Error,
-    )
-    .expect("fixed close series");
-    ctx.insert_surface(surface)
-        .insert_price(
-            "SPX-SPOT",
-            MarketScalar::price(Money::from((100_i64, Currency::USD))),
-        )
-        .insert_series(series)
 }
 
 fn mixed_bump(target: MixedTarget) -> MarketBump {

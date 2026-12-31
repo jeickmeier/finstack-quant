@@ -16,8 +16,12 @@ use finstack_quant_valuations_fixed_income::{
 };
 use std::hint::black_box;
 
+#[path = "support/merton.rs"]
+mod merton;
 #[path = "../../benches/support/mod.rs"]
 mod support;
+
+use merton::{mc_run, pik_config, reference_merton};
 
 /// Untimed shape check, so a failed setup is not timed as pricing.
 fn check_result(result: &MertonMcResult, run: &MertonMcRun) {
@@ -27,11 +31,6 @@ fn check_result(result: &MertonMcResult, run: &MertonMcRun) {
 }
 
 // Shared fixtures
-
-/// Reference Merton model: asset=200, vol=25%, barrier=100, r=4%.
-fn reference_merton() -> MertonModel {
-    MertonModel::new(200.0, 0.25, 100.0, 0.04, None, None, None).expect("terminal-barrier model")
-}
 
 /// Reference Merton model with first-passage barrier.
 fn first_passage_merton() -> MertonModel {
@@ -55,15 +54,8 @@ fn bench_merton_mc_path_count(c: &mut Criterion) {
     let mut group = c.benchmark_group("merton_mc_paths");
 
     let n_paths = 10_000;
-    let config = MertonMcConfig::new(reference_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
-    let config_run = MertonMcRun {
-        capture: None,
-        num_paths: 5_000, // independent antithetic pairs
-        seed: 42,
-        antithetic: true,
-    };
+    let config = pik_config();
+    let config_run = mc_run(5_000, true); // independent antithetic pairs
 
     group.throughput(Throughput::Elements(n_paths as u64));
     group.bench_with_input(BenchmarkId::from_parameter(n_paths), &n_paths, |b, _| {
@@ -95,15 +87,8 @@ fn bench_merton_mc_tenor(c: &mut Criterion) {
 
     let label = "5Y";
     let maturity_years = 5.0;
-    let config = MertonMcConfig::new(reference_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
-    let config_run = MertonMcRun {
-        capture: None,
-        num_paths: 5_000, // independent antithetic pairs
-        seed: 42,
-        antithetic: true,
-    };
+    let config = pik_config();
+    let config_run = mc_run(5_000, true); // independent antithetic pairs
 
     group.bench_with_input(
         BenchmarkId::from_parameter(label),
@@ -136,25 +121,11 @@ fn bench_merton_mc_tenor(c: &mut Criterion) {
 fn bench_merton_mc_antithetic(c: &mut Criterion) {
     let mut group = c.benchmark_group("merton_mc_antithetic");
 
-    let config_on = MertonMcConfig::new(reference_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
-    let config_on_run = MertonMcRun {
-        capture: None,
-        num_paths: 5000,
-        seed: 42,
-        antithetic: true,
-    };
+    let config_on = pik_config();
+    let config_on_run = mc_run(5_000, true);
 
-    let config_off = MertonMcConfig::new(reference_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
-    let config_off_run = MertonMcRun {
-        capture: None,
-        num_paths: 10_000,
-        seed: 42,
-        antithetic: false,
-    };
+    let config_off = pik_config();
+    let config_off_run = mc_run(10_000, false);
 
     group.bench_function("antithetic_on", |b| {
         support::bench(
@@ -205,9 +176,7 @@ fn bench_merton_mc_pik_mode(c: &mut Criterion) {
     let config_cash =
         MertonMcConfig::new(reference_merton(), 0.40).expect("0.40 recovery should be valid");
 
-    let config_pik = MertonMcConfig::new(reference_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
+    let config_pik = pik_config();
 
     let config_toggle = MertonMcConfig::new(reference_merton(), 0.40)
         .expect("0.40 recovery should be valid")
@@ -226,12 +195,7 @@ fn bench_merton_mc_pik_mode(c: &mut Criterion) {
         .benchmark_pik_schedule(PikSchedule::Uniform(PikMode::Cash))
         .expect("deterministic benchmark");
 
-    let run = MertonMcRun {
-        capture: None,
-        num_paths: 5_000,
-        seed: 42,
-        antithetic: true,
-    };
+    let run = mc_run(5_000, true);
 
     for (label, config) in [
         ("cash", &config_cash),
@@ -266,27 +230,14 @@ fn bench_merton_mc_pik_mode(c: &mut Criterion) {
 fn bench_merton_mc_barrier_type(c: &mut Criterion) {
     let mut group = c.benchmark_group("merton_mc_barrier");
 
-    let config_terminal = MertonMcConfig::new(reference_merton(), 0.40)
-        .expect("0.40 recovery should be valid")
-        .pik_schedule(PikSchedule::Uniform(PikMode::Pik))
-        .barrier_crossing(BarrierCrossing::Discrete);
-    let config_terminal_run = MertonMcRun {
-        capture: None,
-        num_paths: 5000,
-        seed: 42,
-        antithetic: true,
-    };
+    let config_terminal = pik_config().barrier_crossing(BarrierCrossing::Discrete);
+    let config_terminal_run = mc_run(5_000, true);
 
     let config_fp = MertonMcConfig::new(first_passage_merton(), 0.40)
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Pik))
         .barrier_crossing(BarrierCrossing::BrownianBridge);
-    let config_fp_run = MertonMcRun {
-        capture: None,
-        num_paths: 5000,
-        seed: 42,
-        antithetic: true,
-    };
+    let config_fp_run = mc_run(5_000, true);
 
     group.bench_function("terminal_discrete", |b| {
         support::bench(

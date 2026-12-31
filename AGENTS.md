@@ -39,6 +39,7 @@
   - `mise run rust-test-integration -- <package> <test>` — one integration binary (e.g. `valuations`)
   - `mise run rust-test-filter -- <package> <filter>` — tests matching a name
   - `mise run rust-bench-crate -- <package> <bench>` — one Criterion target
+  - `mise run rust-bench-memory -- <package>` — peak heap and allocation counts of the crate's large bench cases
   - Path → package mapping lives in `.agents/rules/selective-test-running.mdc`
 - **Goldens** (public API against external reference values) live in `goldens/`, with one shared fixture tree and a Rust, Python and WASM suite; the rules are in `goldens/README.md`. `rust-test-crate` does not run them: use `mise run goldens` (`--rust`, `--python`, `--wasm`, `--slow`, `--filter <domain or test>`). The gate runs them inside `rust-test`, `python-test` and `wasm-test`.
 - **The slice gate (before committing a slice):** `mise run slice-gate` runs only the stages of `mise run all` the uncommitted diff can affect, cheapest first, stops at the first failure and prints each stage's time; logs are in `target/slice-gate/`. After fixing a failure, resume with `mise run slice-gate --from <stage>`. `--dry-run` prints the selection, `--base <ref>` widens the diff. It never regenerates: run `mise run gen-write` first when a wire type, generator, binding or facade changed. Do not write ad hoc gate scripts or run the full gate per slice.

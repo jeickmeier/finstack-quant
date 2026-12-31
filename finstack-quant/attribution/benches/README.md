@@ -1,8 +1,9 @@
 # finstack-quant-attribution benchmarks
 
-Two Criterion targets, registered in [`../Cargo.toml`](../Cargo.toml) with
-`harness = false`. The crate sets `autobenches = false`, so a new file here is
-inert until it is added as a `[[bench]]` target.
+Two Criterion targets and one heap target, `memory`, registered in
+[`../Cargo.toml`](../Cargo.toml) with `harness = false`. The crate sets
+`autobenches = false`, so a new file here is inert until it is added as a
+`[[bench]]` target.
 
 | Target | Measures |
 | --- | --- |
@@ -15,7 +16,7 @@ mise run rust-bench-crate -- finstack-quant-attribution attribution_scale --filt
 mise run rust-bench-crate -- finstack-quant-attribution attribution_scale --test
 ```
 
-Every input is built in the bench, outside the timed loop unless the table says
+Every input is built in code, outside the timed loop unless the table says
 otherwise. A bench checks no results. Those checks are in the crate's
 [tests](../tests).
 
@@ -58,6 +59,33 @@ The first three ids have no group. The others are in `attribution_hot_paths`.
 
 `simple_bridge` is the baseline for the methods. `metrics_based` includes the two
 valuations of each bond. The first two groups take 10 samples and the others 20.
+
+## Memory
+
+`memory` reports the peak heap bytes and the number of allocations of three large
+cases. Each has the id and the input of the timed case.
+
+| Case | Measured call |
+| --- | --- |
+| `attribution_credit/parallel_with_credit_model/200` | The parallel method on 200 bond specs with a credit factor model |
+| `return_contribution/brinson/10000` | `attribute_return_contribution`, 10,000 positions with Brinson effects |
+| `attribution_hot_paths/return_contribution_json_1k` | The same call without Brinson effects on 1,000 positions, from and to JSON |
+
+The first case attributes one bond after the other and keeps no result, so its peak
+is that of one bond and its allocation count covers all 200.
+
+To compare two revisions, save the output of each and compare the files:
+
+```sh
+mise run rust-bench-memory -- finstack-quant-attribution > before.txt
+# change the code
+mise run rust-bench-memory -- finstack-quant-attribution > after.txt
+diff before.txt after.txt
+```
+
+The peak includes the result of the call but not its input. The task runs on one
+thread, so an unchanged revision prints the same numbers again. The target's
+allocator is slow, so it measures no time.
 
 ## Timings
 

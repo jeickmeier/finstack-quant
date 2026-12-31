@@ -5,6 +5,8 @@
 
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "support/lsmc.rs"]
+mod lsmc;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
@@ -17,7 +19,6 @@ use finstack_quant_models::monte_carlo::discretization::lmm_predictor_corrector:
 use finstack_quant_models::monte_carlo::discretization::rough_heston::RoughHestonHybrid;
 use finstack_quant_models::monte_carlo::engine::McPricingInputs;
 use finstack_quant_models::monte_carlo::pricer::european::EuropeanPricer;
-use finstack_quant_models::monte_carlo::pricer::lsmc::{LsmcPricer, LsmcSettings};
 use finstack_quant_models::monte_carlo::pricer::lsq::solve_least_squares;
 use finstack_quant_models::monte_carlo::process::gbm::{GbmParams, MultiGbmProcess};
 use finstack_quant_models::monte_carlo::process::lmm::{LmmParams, LmmProcess};
@@ -25,7 +26,6 @@ use finstack_quant_models::monte_carlo::process::rough_heston::{
     RoughHestonParams, RoughHestonProcess,
 };
 use finstack_quant_models::monte_carlo::rng::volterra::RiemannLiouvilleVolterra;
-use finstack_quant_models::monte_carlo::simulate::TimeGridSpec;
 use finstack_quant_models::monte_carlo::traits::{Discretization, RandomStream, StochasticProcess};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::heston::HestonParams;
@@ -33,6 +33,7 @@ use fixtures::{
     DIV, RATE, SEED, SPOT, VOL, discount, european_call, exact_gbm, gbm, heston, heston_discount,
     philox, qe_heston, serial_engine,
 };
+use lsmc::{atm_put, bermudan_pricer};
 use std::hint::black_box;
 
 fn scaling_european_paths(c: &mut Criterion) {
@@ -144,30 +145,8 @@ fn scaling_lsmc_paths(c: &mut Criterion) {
         group.throughput(Throughput::Elements((4 * n) as u64));
         let id = format!("{n}_per_stage_{}_physical_paths", 4 * n);
         group.bench_with_input(BenchmarkId::from_parameter(id), &n, |b, &n| {
-            let pricer = LsmcPricer::new(LsmcSettings {
-                training_paths: n,
-                num_paths: n,
-                use_parallel: false,
-                basis_degree: 2,
-                ..LsmcSettings::new(
-                    TimeGridSpec::Uniform {
-                        expiry: 1.0,
-                        num_steps: 12,
-                    },
-                    false,
-                    Currency::USD,
-                )
-            })
-            .expect("monthly Bermudan grid");
-            let market = finstack_quant_models::types::OptionMarketParams {
-                spot: 100.0,
-                strike: 100.0,
-                rate: 0.05,
-                dividend_yield: 0.02,
-                volatility: 0.20,
-                time_to_expiry: 1.0,
-                option_type: OptionType::Put,
-            };
+            let pricer = bermudan_pricer(n);
+            let market = atm_put();
             let price = || {
                 pricer
                     .price_american(&market)

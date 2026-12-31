@@ -6,6 +6,8 @@
 
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "support/panel_requests.rs"]
+mod panel_requests;
 
 use std::hint::black_box;
 
@@ -19,7 +21,7 @@ use finstack_quant_features::{
 use fixtures::{
     FeaturePanel, HOT_FACTORS, HOT_OBS, HOT_WINDOW, feature_panel, span_params, window_params,
 };
-use serde::Serialize;
+use panel_requests::{cross_section_step, typed_request, wire};
 use serde_json::{Value, json};
 
 /// Names in the panels of the cross-sectional benches.
@@ -75,23 +77,6 @@ fn price_levels(panel: &FeaturePanel) -> Vec<Option<f64>> {
             })
         })
         .collect()
-}
-
-fn cross_section_step(name: &str, op: CrossSectionalOp, input: Option<&str>) -> PanelOperation {
-    PanelOperation::CrossSectional {
-        name: name.to_string(),
-        op,
-        params: None,
-        input: input.map(str::to_string),
-    }
-}
-
-/// Rank the raw values, then turn the ranks into weights.
-fn rank_to_weights() -> Vec<PanelOperation> {
-    vec![
-        cross_section_step("rank", CrossSectionalOp::Rank, None),
-        cross_section_step("weights", CrossSectionalOp::LongShortWeights, Some("rank")),
-    ]
 }
 
 /// Stop before timing unless both steps return one value per row.
@@ -255,13 +240,7 @@ fn bench_cross_sectional(c: &mut Criterion) {
                 )
             });
         });
-        let rank_weights_spec = PanelTransformSpec {
-            values: panel.values.clone(),
-            entity: None,
-            order: None,
-            time_key: Some(panel.time_key.clone()),
-            operations: rank_to_weights(),
-        };
+        let rank_weights_spec = typed_request(&panel);
         check_two_columns(&rank_weights_spec);
         c.bench_function(&format!("panel::rank_to_weights {size}"), |b| {
             b.iter(|| black_box(transform_panel(&rank_weights_spec).expect("rtw")));
@@ -398,11 +377,6 @@ fn bench_panel_pipeline(c: &mut Criterion) {
             b.iter(|| black_box(transform_panel_json(&spec_json).expect("panel json")));
         });
     }
-}
-
-/// The rank and weights request that a Python or WASM caller sends.
-fn wire(values: impl Serialize, time_key: &[String]) -> String {
-    json!({ "values": values, "time_key": time_key, "operations": rank_to_weights() }).to_string()
 }
 
 /// One, two and five years of 100 names, from typed input and from JSON.

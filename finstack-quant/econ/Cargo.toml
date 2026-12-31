@@ -52,6 +52,10 @@ name = "econ"
 path = "benches/econ.rs"
 harness = false
 
+[[bench]]
+name = "memory"
+harness = false
+
 [[test]]
 name = "econ"
 path = "tests/main.rs"

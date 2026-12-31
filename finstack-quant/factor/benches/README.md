@@ -1,8 +1,8 @@
 # Factor-model benchmarks
 
-Three Criterion targets for `finstack-quant-factor`, registered in
-[`../Cargo.toml`](../Cargo.toml) with `harness = false`. The crate sets
-`autobenches = false`, so a new file here is inert until it is added as a
+Three Criterion targets and a `memory` target for `finstack-quant-factor`,
+registered in [`../Cargo.toml`](../Cargo.toml) with `harness = false`. The crate
+sets `autobenches = false`, so a new file here is inert until it is added as a
 `[[bench]]` target.
 
 | Target | Measures | Sizes |
@@ -62,12 +62,47 @@ super-linear term.
 | `missing_dates` | A panel with a gap is rejected |
 | `stream_primary`, `stream_holdout` | Four requests in a row, one of them rejected |
 
+## Memory
+
+The `memory` target reports the peak heap bytes and the number of allocations of
+one call, for the largest size of five `factor_model_scale` groups. Each line
+has the id of the timed case.
+
+```sh
+mise run rust-bench-memory -- finstack-quant-factor
+```
+
+| Case | Measured call |
+| --- | --- |
+| `scaling_covariance_construction/200` | `FactorCovarianceMatrix::new` with its checks, 200 factors |
+| `scaling_calibration/full_sample_globally_off/500x36x3` | `calibrate`, 500 issuers over 36 months |
+| `scaling_calibration_json/500x36x3` | The same book, decoded from JSON first |
+| `scaling_decompose_levels/500x36x3` | `decompose_levels` on a checked model |
+| `scaling_sensitivity_matrix/zeros/5000x50` | `SensitivityMatrix::zeros` and its ids, 5,000 positions by 50 factors |
+
+The first two cases take ownership of their input, so its memory is not counted.
+
+To compare two revisions, save the output of each and compare the files:
+
+```sh
+mise run rust-bench-memory -- finstack-quant-factor > before.txt
+# change the code
+mise run rust-bench-memory -- finstack-quant-factor > after.txt
+diff before.txt after.txt
+```
+
+The peak includes the result of the call but not its input. The task runs on one
+thread, so an unchanged revision prints the same numbers again. The target's
+allocator is slow, so it measures no time.
+
 ## Fixtures
 
 | File | Contents |
 | --- | --- |
 | [`support/credit_book.rs`](support/credit_book.rs) | Seeded monthly spreads that move by a common factor, a rating, a region, a sector and issuer noise, and the base calibration |
-| [`support/fixtures.rs`](support/fixtures.rs) | Factor ids, a positive definite covariance and the matcher rules |
+| [`support/covariance.rs`](support/covariance.rs) | Factor ids and a positive definite covariance |
+| [`support/sensitivity.rs`](support/sensitivity.rs) | A zero sensitivity matrix |
+| [`support/fixtures.rs`](support/fixtures.rs) | Matcher rules, dependencies and attributes |
 | [`support/credit_lifecycle.rs`](support/credit_lifecycle.rs) | The `credit_lifecycle` and `credit_readers` groups |
 | [`support/bench_utils.rs`](support/bench_utils.rs) | `bench_iter`, a short form of `bench_function` |
 

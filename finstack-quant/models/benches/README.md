@@ -1,11 +1,11 @@
 # finstack-quant-models benchmarks
 
 Criterion suites for `finstack-quant-models`. The [manifest](../Cargo.toml)
-declares eleven targets with `harness = false` and turns off automatic benchmark
-discovery, so a new file needs a `[[bench]]` entry. The crate has no Cargo
-features; Monte Carlo is always built.
+declares eleven Criterion targets and one heap target, [`memory`](#memory), with
+`harness = false`. It turns off automatic benchmark discovery, so a new file needs a
+`[[bench]]` entry. The crate has no Cargo features; Monte Carlo is always built.
 
-The targets register 210 cases:
+The Criterion targets register 210 cases:
 
 | Target | Cases | Measures | Sizes |
 | --- | ---: | --- | --- |
@@ -25,8 +25,9 @@ List a target's case names with `cargo bench -p finstack-quant-models --bench <t
 
 ## Inputs and checks
 
-Every input is built in code: by the bench itself, or by `support/fixtures.rs`,
-which `mc_extended` and `mc_scaling` share. A bench reads no file. What it asserts
+Every input is built in code: by the bench itself, or by a file in `support/`.
+`mc_extended` and `mc_scaling` share `support/fixtures.rs`. Each other file there
+holds the input of a case that `memory` also runs. A bench reads no file. What it asserts
 before timing is that the case is set up as intended: a call succeeds, a run has
 the requested paths and steps, a value is finite. It does not check results. Those
 checks are in the crate's tests and in [`goldens/`](../../../goldens/README.md) (see
@@ -90,3 +91,29 @@ idle machine.
 `mise run all` does not run the benches or lint them. After changing one, run it with
 `--test` and run `mise run rust-lint-crate -- finstack-quant-models --benches`.
 Make performance claims from a fresh baseline, not from this file.
+
+## Memory
+
+`memory` reports the peak heap bytes and the number of allocations of five large
+cases. Each has the id and the input of the timed case.
+
+| Case | Measured call |
+| --- | --- |
+| `mc_simulate_paths/gbm_5000x100` | `simulate_paths`, every state of 5,000 paths of 100 steps |
+| `scaling_lsmc_estimators/5000_per_stage_20000_physical_paths` | `price_american`, a one-year put with monthly exercise |
+| `migration/simulate_1000_paths_from_middle/22` | `simulate`, 1,000 recorded rating paths |
+| `rates_credit_2f_tree/calibrate_100_steps` | `calibrate`, a joint lattice of 100 steps |
+| `portfolio_loss_mc/125x5000_gaussian_parallel` | `simulate_portfolio_loss`, 125 names and 5,000 paths |
+
+To compare two revisions, save the output of each and compare the files:
+
+```sh
+mise run rust-bench-memory -- finstack-quant-models > before.txt
+# change the code
+mise run rust-bench-memory -- finstack-quant-models > after.txt
+diff before.txt after.txt
+```
+
+The peak includes the result of the call but not its input. The task runs on one
+thread, so an unchanged revision prints the same numbers again. The target's
+allocator is slow, so it measures no time.

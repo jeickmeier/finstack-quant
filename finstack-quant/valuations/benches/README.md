@@ -2,7 +2,8 @@
 
 Criterion benches for pricing, cashflows, risk and schema validation. The six umbrella
 targets are declared in [`Cargo.toml`](../Cargo.toml). The other 32 are in the
-`benches/` directory of the family crate that owns the product. All crates set
+`benches/` directory of the family crate that owns the product. Four family crates
+also have a heap target, `memory` (see [Memory](#memory)). All crates set
 `autobenches = false`, so a new file needs a `[[bench]]` entry.
 
 Related targets elsewhere:
@@ -106,7 +107,8 @@ List the ids of a target with
 Every input is built in code. A bench reads no file. `support/` holds what several
 crates share: the untimed first run (`mod.rs`), a ten-knot discount curve
 (`discount.rs`), the Monte Carlo market (`equity_mc.rs`) and the CPI history
-(`inflation.rs`).
+(`inflation.rs`). The `benches/support/` of a family crate holds the builders that its
+Criterion targets share with its `memory` target.
 
 Before timing, a case runs once and checks its shape: the currency, a finite value, the
 requested metrics, the number of rows. It does not check results. Those checks are in the
@@ -116,6 +118,44 @@ crates' tests and in [`goldens/`](../../../goldens/README.md) (see
 A name with `prepare` times the preparation alone, and `reuse` times pricing with a
 prepared model. Other cases prepare the model on every call. The cases named `reject`,
 `missing` or `one_sided` time how fast an invalid request fails.
+
+## Memory
+
+`memory` reports the peak heap bytes and the number of allocations of large cases. Each
+has the id and the input of the timed case. The rates and fixed-income crates hold the
+family's largest heaps, in their LSMC cases. The structured-credit target covers pool
+waterfalls, and the equity target long strips and path simulations.
+
+| Case | Crate | Measured call |
+| --- | --- | --- |
+| `mc_bermudan_lsmc/50000` | rates | `price_dyn`, Bermudan swaption, LSMC with 50,000 paths on the exercise dates |
+| `mc_bermudan_lsmc_axes/paths_50000/base_128` | rates | The same with 128 base time steps |
+| `structured_credit_cashflows/50assets` | structured-credit | `get_settlements`, CLO of 50 assets |
+| `structured_credit_scaling/100assets` | structured-credit | `value`, CLO of 100 assets |
+| `structured_credit_wal/Rmbs` | structured-credit | `price_with_metrics`, weighted average life of an RMBS deal of 20 assets |
+| `cmo_waterfall_pv/5t` | structured-credit | `value`, sequential CMO of five tranches over 360 months |
+| `agency_mbs_oas_scaling_10_knots/paths_8192_months_360` | fixed-income | `price_with_metrics`, MBS OAS with 8,192 paths over 360 months |
+| `bond_stochastic_hazard_lsmc_10_knots/fixed_daily_call_10Y_64paths` | fixed-income | `value`, 10-year bond with daily calls, LSMC with 64 paths |
+| `convertible_greeks_10_knots/100steps` | fixed-income | `calculate_convertible_greeks`, binomial tree |
+| `merton_mc_antithetic/antithetic_off` | fixed-income | `MertonMcEngine::price`, 10,000 paths |
+| `revolving_credit_mc/3Y_512_paths` | fixed-income | `value`, 3-year revolver with 512 paths |
+| `variance_swap_pv/cap_1000000` | equity | `value`, variance swap of 1,000,000 option values |
+| `pe_fund_waterfall_complexity/full_clawback` | equity | `run_waterfall`, fund of 30 events with a clawback |
+| `autocallable_mc_10_knots/2500` | equity | `value`, autocallable with 2,500 paths |
+| `cliquet_option_mc/12resets` | equity | `value`, cliquet with 12 resets |
+
+To compare two revisions, save the output of each and compare the files:
+
+```bash
+mise run rust-bench-memory -- finstack-quant-valuations-fixed-income > before.txt
+# change the code
+mise run rust-bench-memory -- finstack-quant-valuations-fixed-income > after.txt
+diff before.txt after.txt
+```
+
+The peak includes the result of the call but not its input. The task runs on one
+thread, so an unchanged revision prints the same numbers again. The target's allocator
+is slow, so it measures no time.
 
 ## Output and execution
 

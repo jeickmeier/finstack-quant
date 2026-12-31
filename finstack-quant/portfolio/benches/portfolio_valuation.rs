@@ -11,6 +11,8 @@
 
 #[path = "bench_common.rs"]
 mod bench_common;
+#[path = "support/options.rs"]
+mod options;
 
 use bench_common::{BookTerms, base_date, create_market_context, create_portfolio, maturity_2y};
 use criterion::{Bencher, BenchmarkId, Criterion, criterion_group, criterion_main};
@@ -41,6 +43,7 @@ use finstack_quant_valuations::instruments::equity::spot::Equity;
 use finstack_quant_valuations::instruments::rates::deposit::Deposit;
 use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
 use finstack_quant_valuations::metrics::MetricId;
+use options::only;
 use rust_decimal_macros::dec;
 use std::hint::black_box;
 use std::sync::Arc;
@@ -48,13 +51,6 @@ use time::macros::date;
 
 fn xl_benchmarks_enabled() -> bool {
     std::env::var("FINSTACK_PORTFOLIO_BENCH_XL").is_ok_and(|value| value == "1")
-}
-
-fn only(metrics: &[MetricId]) -> PortfolioValuationOptions {
-    PortfolioValuationOptions {
-        strict_risk: true,
-        metrics: RequestedMetrics::Only(metrics.to_vec()),
-    }
 }
 
 /// Whether some position reports each metric. A strict valuation succeeds without a

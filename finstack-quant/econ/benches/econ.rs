@@ -21,11 +21,19 @@ mod sparse_io;
 #[path = "econ/structural.rs"]
 mod structural;
 
+#[path = "support/households.rs"]
+mod households;
+#[path = "support/io_accounts.rs"]
+mod io_accounts;
+#[path = "support/panels.rs"]
+mod panels;
+
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_econ::{
-    BootstrapSpec, Covariance, FeSpec, PanelIndex, PcaSpec, QuantileSpec, RobustSpec,
-    WildClusterSpec, WildWeights, fixed_effects, pca, quantile, robust, wild_cluster,
+    BootstrapSpec, Covariance, QuantileSpec, RobustSpec, WildClusterSpec, WildWeights,
+    fixed_effects, pca, quantile, robust, wild_cluster,
 };
+use panels::{issuer_periods, wide_factors};
 use std::hint::black_box;
 
 fn panels(c: &mut Criterion) {
@@ -34,40 +42,7 @@ fn panels(c: &mut Criterion) {
         ("unbalanced_fe", false, Covariance::Cr1),
         ("two_way_fe", true, Covariance::Cr1TwoWay),
     ] {
-        let mut index = PanelIndex {
-            entities: vec![],
-            periods: vec![],
-            time_effects: true,
-        };
-        let mut x = Vec::new();
-        let mut y = Vec::new();
-        for i in 0..5000 {
-            for t in 0..20 {
-                if !balanced && (i + 3 * t) % 11 == 0 {
-                    continue;
-                }
-                index.entities.push(i);
-                index.periods.push(t);
-                let phase = f64::from(i * 20 + t + 1);
-                let mut value = f64::from(i % 9 + t) + (phase * 0.25).cos();
-                for j in 1..=10 {
-                    let loading = (phase * f64::from(j)).sin();
-                    x.push(loading);
-                    if covariance == Covariance::Cr1TwoWay {
-                        // Exposure shocks shared within each issuer and each period.
-                        value +=
-                            loading * (f64::from((i + 1) * j).sin() + f64::from((t + 1) * j).cos());
-                    }
-                }
-                y.push(value);
-            }
-        }
-        let spec = FeSpec {
-            names: (0..10).map(|j| format!("x{j}")).collect(),
-            covariance,
-            level: 0.95,
-            panel: index,
-        };
+        let (x, y, spec) = issuer_periods(balanced, covariance);
         c.bench_function(name, |b| {
             b.iter(|| {
                 fixed_effects(black_box(&x), black_box(&y), black_box(&spec))
@@ -195,25 +170,7 @@ fn bootstrap(c: &mut Criterion) {
 }
 
 fn wide_pca(c: &mut Criterion) {
-    let mut x = Vec::with_capacity(120 * 512);
-    for month in 1..=120 {
-        let t = f64::from(month);
-        for series in 1..=512 {
-            let j = f64::from(series);
-            x.push(
-                (t * 0.11).sin() * (j * 0.37).sin()
-                    + (t * 0.22).cos() * (j * 0.13).cos()
-                    + 0.5 * (t * 0.05).sin() * (j * 0.21).cos()
-                    + 0.2 * (t * j * 0.52).sin(),
-            );
-        }
-    }
-    let spec = PcaSpec {
-        names: (0..512).map(|j| format!("series{j}")).collect(),
-        standardize: true,
-        components: Some(3),
-        threshold: None,
-    };
+    let (x, spec) = wide_factors();
     c.bench_function("wide_pca", |b| {
         b.iter(|| pca(black_box(&x), black_box(&spec)).expect("three principal components"))
     });

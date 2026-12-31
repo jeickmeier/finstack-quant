@@ -1,8 +1,9 @@
 # finstack-quant-scenarios benchmarks
 
-Two Criterion targets, registered in [`../Cargo.toml`](../Cargo.toml) with
-`harness = false`. The crate sets `autobenches = false`, so a new file here is
-inert until it is added as a `[[bench]]` target.
+Two Criterion targets and one heap target, `memory`, registered in
+[`../Cargo.toml`](../Cargo.toml) with `harness = false`. The crate sets
+`autobenches = false`, so a new file here is inert until it is added as a
+`[[bench]]` target.
 
 | Target | Measures |
 | --- | --- |
@@ -15,9 +16,9 @@ mise run rust-bench-crate -- finstack-quant-scenarios scenarios --filter '^curve
 mise run rust-bench-crate -- finstack-quant-scenarios scenarios_scaling --test
 ```
 
-Every input is built in the bench. Before timing, a case that applies a scenario
-runs it once and checks that the engine reports no skipped operation. The results
-are checked in the crate's tests.
+Every input is built in code. `support/` holds what the targets share. Before
+timing, a case that applies a scenario runs it once and checks that the engine
+reports no skipped operation. The results are checked in the crate's tests.
 
 A timed run copies the market, and the model or bonds where there are any, and
 then applies the scenario. The composition cases copy their specs. Curves,
@@ -57,6 +58,34 @@ calibrated to four par CDS spreads each, and three equity prices.
 | `scaling_instrument_spread` | 50, 200 and 500 bonds | One spread shock by instrument type |
 | `scaling_time_roll_instruments` | 10, 40 and 80 bonds | A one-month roll. The carry of each bond is computed in parallel |
 | `scaling_compose` | 10, 50 and 200 specs | `compose_scenarios` |
+
+## Memory
+
+`memory` reports the peak heap bytes and the number of allocations of five large
+cases. Each has the id and the input of the timed case.
+
+| Case | Measured call |
+| --- | --- |
+| `scaling_hierarchy_curves/128` | One hierarchy shock over 128 discount curves |
+| `scaling_hierarchy_par_cds_10_knots/8` | One hierarchy shock over eight hazard curves, each calibrated again |
+| `scaling_instrument_spread/500` | One spread shock on 500 bonds |
+| `scaling_time_roll_instruments/80` | A one-month roll of 80 bonds |
+| `scaling_compose/200` | `compose_scenarios`, 200 specs |
+
+The copies of the inputs that a timed run makes are counted.
+
+To compare two revisions, save the output of each and compare the files:
+
+```sh
+mise run rust-bench-memory -- finstack-quant-scenarios > before.txt
+# change the code
+mise run rust-bench-memory -- finstack-quant-scenarios > after.txt
+diff before.txt after.txt
+```
+
+The peak includes the result of the call but not its input. The task runs on one
+thread, so an unchanged revision prints the same numbers again. The target's
+allocator is slow, so it measures no time.
 
 ## Timings
 

@@ -7,52 +7,17 @@
 //!
 //! Scales have 5 grouped, 10 letter and 22 notched ratings, with default last.
 
+#[path = "support/ratings.rs"]
+mod ratings;
+
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use finstack_quant_models::credit::migration::{
-    GeneratorMatrix, MigrationSimulator, RatingScale, project,
-};
+use finstack_quant_models::credit::migration::{GeneratorMatrix, MigrationSimulator, project};
+use ratings::{HORIZON, RECORDED_PATHS, build_generator};
 use std::hint::black_box;
 
 /// Rating states of the grouped, letter and notched scales, default included.
 const STATE_COUNTS: [usize; 3] = [5, 10, 22];
-const HORIZON: f64 = 5.0;
-const RECORDED_PATHS: usize = 1000;
 const PATHS_PER_STATE: usize = 500;
-
-fn rating_scale(n: usize) -> RatingScale {
-    match n {
-        5 => {
-            let labels = ["A", "BBB", "BB", "B", "D"].map(str::to_owned);
-            RatingScale::custom(labels.into(), None).expect("valid scale")
-        }
-        10 => RatingScale::standard(),
-        22 => RatingScale::notched(),
-        _ => unreachable!("no rating scale has {n} states"),
-    }
-}
-
-/// Annual intensities of one-notch moves and of default, which rises from 2 bp for
-/// the best rating to 30% for the worst.
-fn build_generator(n: usize) -> GeneratorMatrix {
-    let default = n - 1;
-    let worst = n - 2;
-    let mut data = vec![0.0; n * n];
-    for from in 0..default {
-        let weakness = from as f64 / worst as f64;
-        let mut moves = vec![(default, 0.000_2 * 1_500_f64.powf(weakness))];
-        if from > 0 {
-            moves.push((from - 1, 0.10 - 0.05 * weakness));
-        }
-        if from < worst {
-            moves.push((from + 1, 0.08 + 0.07 * weakness));
-        }
-        for (to, intensity) in moves {
-            data[from * n + to] = intensity;
-            data[from * n + from] -= intensity;
-        }
-    }
-    GeneratorMatrix::new(rating_scale(n), &data).expect("valid generator")
-}
 
 /// Each case must cover every state of its scale before it is timed.
 fn require_square(rows: &[Vec<f64>], n: usize) {

@@ -204,21 +204,16 @@ def test_only_the_harness_reads_golden_data(tmp_path: Path, source: str) -> None
         ),
     ],
 )
-def test_a_converted_bench_has_no_data_file(tmp_path: Path, name: str, content: str, message: str) -> None:
-    """A bench directory is clean, or listed as unconverted, and leaves the list once clean."""
+def test_a_bench_has_no_data_file(tmp_path: Path, name: str, content: str, message: str) -> None:
+    """Source and notes pass; a data file or a file read in a bench directory does not."""
     bench = "finstack-quant/valuations/credit/benches"
     _write(tmp_path, f"{bench}/README.md", 'Notes on include_str!("a.json")')
     _write(tmp_path, f"{bench}/evidence.rs", "std::fs::write(path, report)")
     _write(tmp_path, "finstack-quant/core/tests/data/market.json")
     _write(tmp_path, "finstack-quant/valuations/credit/tests/controls.rs", 'include_str!("a.json")')
-    listed = frozenset({bench})
-    assert _MODULE.bench_findings(tmp_path, unconverted=frozenset()) == []
-    assert _MODULE.bench_findings(tmp_path, unconverted=listed) == [
-        f"{bench}: bench is converted; remove it from UNCONVERTED_BENCHES"
-    ]
+    assert _MODULE.bench_findings(tmp_path) == []
     _write(tmp_path, f"{bench}/{name}", content)
-    assert _MODULE.bench_findings(tmp_path, unconverted=frozenset()) == [f"{bench}/{name}: {message}"]
-    assert _MODULE.bench_findings(tmp_path, unconverted=listed) == []
+    assert _MODULE.bench_findings(tmp_path) == [f"{bench}/{name}: {message}"]
 
 
 def test_the_repository_ledger_is_consistent() -> None:

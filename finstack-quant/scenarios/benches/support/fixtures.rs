@@ -1,6 +1,5 @@
-//! Bonds, scenarios and the timing loop shared by the scenarios benches.
+//! Bonds, scenarios and the scenario run shared by the scenarios benches.
 
-use criterion::Bencher;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -13,7 +12,6 @@ use finstack_quant_scenarios::{
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-use std::hint::black_box;
 use time::Month;
 use time::macros::date;
 
@@ -188,7 +186,12 @@ impl Inputs {
     }
 }
 
-fn apply(engine: &ScenarioEngine, scenario: &ScenarioSpec, inputs: &Inputs) -> ApplicationReport {
+/// Apply one scenario to copies of its inputs.
+pub fn apply(
+    engine: &ScenarioEngine,
+    scenario: &ScenarioSpec,
+    inputs: &Inputs,
+) -> ApplicationReport {
     let mut market = inputs.market.clone();
     let mut model = inputs.model.clone();
     let mut instruments = inputs.bonds.as_ref().map(|bonds| {
@@ -205,13 +208,4 @@ fn apply(engine: &ScenarioEngine, scenario: &ScenarioSpec, inputs: &Inputs) -> A
         as_of: AS_OF,
     };
     engine.apply(scenario, &mut ctx).expect("apply")
-}
-
-/// Time one scenario, copies of its inputs included.
-pub fn bench_apply(b: &mut Bencher<'_>, scenario: &ScenarioSpec, inputs: &Inputs) {
-    let engine = ScenarioEngine::default();
-    // The engine warns when it skips an operation or an instrument.
-    let report = apply(&engine, scenario, inputs);
-    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    b.iter(|| apply(&engine, black_box(scenario), inputs));
 }

@@ -1,6 +1,6 @@
 # Synthetic benches: spec and implementation plan
 
-**Split from the [goldens harness plan](GOLDENS-CONSOLIDATION.md) on 2026-12-29 · Inventoried on `master` at `7ce6581067` · Implementation has not started.**
+**Split from the [goldens harness plan](GOLDENS-CONSOLIDATION.md) on 2026-12-29 · Inventoried on `master` at `7ce6581067` · Slices 1–6 implemented by 2026-12-31.**
 
 Benches measure speed and memory on synthetic data and assert nothing about
 results. Correctness checks that benches make today move to goldens or crate
@@ -19,8 +19,9 @@ and `core/benches/data`, which slice 2 removed.
 
 ### Rules
 
-1. A bench is a Criterion target that measures time or memory on deterministic
-   input built in code, at sizes chosen to expose scaling.
+1. A bench measures time or memory on deterministic input built in code, at sizes
+   chosen to expose scaling. Criterion targets measure time, and a crate's `memory`
+   target measures peak heap.
 2. It makes no assertion about results. It may check a shape precondition, such
    as a non-empty result, so that a failed setup is not timed as work.
 3. It reads no data file from anywhere. That includes files outside `benches/`,
@@ -31,8 +32,8 @@ and `core/benches/data`, which slice 2 removed.
 
 [check_fixture_origins.py](../../../scripts/checks/check_fixture_origins.py)
 rejects any file other than `.rs` or `.md` under `benches/`, and any
-`include_str!`, `include_bytes!` or file read in a bench source. Crates not yet
-converted are on a list that may only shrink. The last slice deletes it.
+`include_str!`, `include_bytes!` or file read in a bench source. While the crates
+were converted, a list named the ones still to do. Slice 6 deleted it.
 
 ## Inventory
 
@@ -142,6 +143,19 @@ Settled on 2026-12-30, after slice 4:
 7. The tranche pricer keeps one average default intensity per period. The tranche
    goldens use the same convention.
 
+Made during slice 6, on 2026-12-31:
+
+8. Each crate with large cases has one bench target named `memory`, run with
+   `mise run rust-bench-memory -- <package>`. In the valuations family these are
+   rates, fixed-income, structured-credit and equity. The LSMC cases of rates
+   and fixed-income peak at 229 MB and 73 MB. The credit, FX and exotics crates have
+   no such target: their bench processes stay below 8 MB in total.
+9. A memory case has the id, the input and the call of a timed case, and both take
+   the input from `benches/support/`.
+10. The measured call runs on one thread, so that an unchanged revision prints the
+    same numbers. With a separate worker thread, the counts moved by up to 112 bytes
+    and two allocations between runs.
+
 ## Audit of checked controls
 
 Slice 1 result, taken on 2026-12-30 at `0b383b31a6`. Line numbers refer to that
@@ -201,8 +215,8 @@ with the check they served.
 
 **The unconverted list and the audit track different things**
 
-- `UNCONVERTED_BENCHES` tracks data files and file reads, including reads in a
-  module that a bench includes by `#[path]`. It does not look at assertions.
+- `UNCONVERTED_BENCHES`, which slice 6 deleted, tracked data files and file reads, including reads in a
+  module that a bench includes by `#[path]`. It did not look at assertions.
 - Seven bench directories were never on it, because they hold and read no data:
   valuations credit, fixed-income, rates and structured-credit, scenarios,
   statements and attribution. For them, only this audit shows what remains.

@@ -1,6 +1,7 @@
 # finstack-quant-core benchmarks
 
-Criterion suites for `finstack-quant-core`. The benchmark sources are the ground
+Criterion suites for `finstack-quant-core`, and a `memory` target that counts heap
+use (see [Memory](#memory)). The benchmark sources are the ground
 truth; this file says what each suite measures and how to run it. It carries no
 latency, allocation, or "target met" numbers — those belong in current Criterion
 output, not in a document that cannot be re-run.
@@ -11,7 +12,7 @@ keeps benchmark runtime an explicit decision.
 
 ## Suites
 
-The 21 targets register 582 cases. Each is `harness = false`
+The 21 Criterion targets register 582 cases. Each is `harness = false`
 (Criterion owns `main`). Registration counts do not establish successful
 execution or a timing baseline.
 
@@ -91,6 +92,38 @@ Named Criterion comparisons do not apply an automatic acceptance threshold.
 Ordinary Rust lint/test gates omit Criterion execution. Run the scoped smoke
 task for every changed target. The models crate has no `mc` feature; related
 model consumer checks use its declared targets and supported features.
+
+## Memory
+
+The `memory` target reports the peak heap bytes and the number of allocations of
+one call, for six large cases of the suites above. Each line has the id of the
+timed case.
+
+```sh
+mise run rust-bench-memory -- finstack-quant-core
+```
+
+| Case | Measured call |
+| --- | --- |
+| `context_condition/64_curves` | `MarketContext::condition` of 64 curves |
+| `context_state_roundtrip/json_roundtrip/64_curves` | Context to state, JSON and back, with 64 curves, a surface, a price and a series |
+| `canonical_bytes/large_market_128_curves` | `to_canonical_bytes` of a state with 128 curves |
+| `contract_parse_json_value/large_market_128_curves` | `parse_json_value` of the same state |
+| `ols/10000x10` | `ols`, 10,000 rows of 10 features |
+| `ledoit_wolf_shrinkage/252x100` | `ledoit_wolf_shrinkage`, 252 rows of 100 columns |
+
+To compare two revisions, save the output of each and compare the files:
+
+```sh
+mise run rust-bench-memory -- finstack-quant-core > before.txt
+# change the code
+mise run rust-bench-memory -- finstack-quant-core > after.txt
+diff before.txt after.txt
+```
+
+The peak includes the result of the call but not its input. The task runs on one
+thread, so an unchanged revision prints the same numbers again. The target's
+allocator is slow, so it measures no time.
 
 ## Reading results
 

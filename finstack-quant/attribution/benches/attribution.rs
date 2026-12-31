@@ -2,6 +2,8 @@
 
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "support/markets.rs"]
+mod markets;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_attribution::{
@@ -27,9 +29,9 @@ use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 use finstack_quant_valuations::metrics::MetricId;
 use fixtures::{
-    BASE_RATE, BondMarkets, USD_OIS, build_flat_curve, calendar_date, return_contribution_spec,
-    sample_bond,
+    BASE_RATE, USD_OIS, build_flat_curve, calendar_date, return_contribution_spec, sample_bond,
 };
+use markets::BondMarkets;
 use std::hint::black_box;
 use std::sync::Arc;
 use time::Month;

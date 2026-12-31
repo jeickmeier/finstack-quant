@@ -1,7 +1,7 @@
 # finstack-quant-analytics benchmarks
 
-Three Criterion targets, registered in [`../Cargo.toml`](../Cargo.toml) with
-`harness = false`. The crate sets `autobenches = false`, so a new file here is
+Three Criterion targets and a `memory` target, registered in
+[`../Cargo.toml`](../Cargo.toml) with `harness = false`. The crate sets `autobenches = false`, so a new file here is
 inert until it is added as a `[[bench]]` target.
 
 | Target | Measures | Sizes |
@@ -37,11 +37,43 @@ The cash fund costs many times an ordinary history of the same length. Its
 volatility is far below 1%, where the rolling kernels often fall back to exact
 arithmetic.
 
+## Memory
+
+The `memory` target reports the peak heap bytes and the number of allocations of
+one call, for five large cases of `analytics_scaling`. Each line has the id of
+the timed case.
+
+```sh
+mise run rust-bench-memory -- finstack-quant-analytics
+```
+
+| Case | Measured call |
+| --- | --- |
+| `scaling_from_returns/2520` | `Performance::new`, one ticker over ten years |
+| `scaling_rolling_risk/sharpe_w252/2520` | `rolling_sharpe` over one-year windows |
+| `scaling_rolling_greeks/2520` | `rolling_greeks` over 63-day windows |
+| `scaling_correlation_matrix/100` | `correlation_matrix` of 100 tickers over 1,000 days |
+| `scaling_constrained_least_squares/2000x8` | `constrained_least_squares`, 2,000 assets by 8 factors |
+
+To compare two revisions, save the output of each and compare the files:
+
+```sh
+mise run rust-bench-memory -- finstack-quant-analytics > before.txt
+# change the code
+mise run rust-bench-memory -- finstack-quant-analytics > after.txt
+diff before.txt after.txt
+```
+
+The peak includes the result of the call but not its input. The task runs on one
+thread, so an unchanged revision prints the same numbers again. The target's
+allocator is slow, so it measures no time.
+
 ## Fixtures
 
 | File | Contents |
 | --- | --- |
 | [`support/fixtures.rs`](support/fixtures.rs) | Seeded daily returns between -2% and 2%, consecutive calendar dates from 2020-01-01, and the panels built from them |
+| [`support/exposures.rs`](support/exposures.rs) | Exposures, returns and weights for constrained least squares |
 | [`support/histories.rs`](support/histories.rs) | The three history lengths |
 | [`support/prices.rs`](support/prices.rs) | Price paths compounded from the seeded returns |
 

@@ -3,7 +3,11 @@
 //!
 //! `statements_scale` measures larger models.
 
+#[path = "support/export.rs"]
+mod export;
+
 use criterion::{Criterion, criterion_group, criterion_main};
+use export::export_results;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::evaluator::Evaluator;
@@ -594,36 +598,7 @@ fn bench_results_export(c: &mut Criterion) {
         b.iter(|| black_box(small_results.to_table_wide().unwrap()))
     });
 
-    // Large model export
-    let mut large_builder = {
-        let mut model_builder = ModelBuilder::new("large");
-        model_builder.periods("2025M01..2026M12", None).unwrap();
-        model_builder
-    };
-
-    let mut monthly_values = Vec::new();
-    for m in 1..=24 {
-        monthly_values.push((
-            PeriodId::month(2025 + (m - 1) / 12, (((m - 1) % 12) + 1) as u8)
-                .expect("valid period fixture"),
-            AmountOrScalar::scalar(100_000.0 + m as f64 * 1000.0),
-        ));
-    }
-
-    large_builder.value("revenue", &monthly_values);
-
-    for i in 1..=20 {
-        large_builder
-            .compute(
-                format!("metric_{}", i),
-                format!("revenue * {}", 0.05 * i as f64),
-            )
-            .unwrap();
-    }
-
-    let large_model = large_builder.build().unwrap();
-    let mut evaluator = Evaluator::new();
-    let large_results = evaluator.evaluate(&large_model).unwrap();
+    let large_results = export_results();
 
     group.bench_function("export_large_to_long_table", |b| {
         b.iter(|| black_box(large_results.to_table_long().unwrap()))

@@ -7,6 +7,8 @@
 
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "support/path_matrix.rs"]
+mod path_matrix;
 
 use criterion::{Bencher, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
@@ -53,7 +55,6 @@ use finstack_quant_models::monte_carlo::process::credit_line::{
     CreditLineProcess, CreditLineProcessParams, CreditSpreadParams, InterestRateSpec,
     UtilizationParams,
 };
-use finstack_quant_models::monte_carlo::process::gbm::GbmParams;
 use finstack_quant_models::monte_carlo::process::heston::HestonProcessParams;
 use finstack_quant_models::monte_carlo::process::local_vol::{LocalVolParams, LocalVolProcess};
 use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
@@ -78,6 +79,7 @@ use fixtures::{
     DIV, RATE, SEED, SPOT, STRIKE, VOL, discount, european_call, exact_gbm, gbm, heston,
     heston_discount, philox, qe_heston, serial_engine,
 };
+use path_matrix::gbm_5000x100;
 use std::hint::black_box;
 
 /// Times one engine price per iteration.
@@ -665,19 +667,7 @@ fn bench_mc_simulate_paths(c: &mut Criterion) {
 
     group.throughput(Throughput::Elements(5_000));
     group.bench_function("gbm_5000x100", |b| {
-        let spec = PathSimulationSpec {
-            process: ProcessSpec::Gbm(GbmParams::new(RATE, DIV, VOL).expect("valid GBM")),
-            scheme: SchemeSpec::Exact,
-            initial_state: vec![SPOT],
-            time_grid: TimeGridSpec::Uniform {
-                expiry: 1.0,
-                num_steps: 100,
-            },
-            num_paths: 5_000,
-            seed: SEED,
-            antithetic: false,
-            use_parallel: false,
-        };
+        let spec = gbm_5000x100();
         let paths = simulate_paths(&spec).expect("simulated paths");
         assert_eq!(paths.validate().expect("valid summary"), [5_000, 101, 1]);
 

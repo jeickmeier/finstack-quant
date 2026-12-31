@@ -6,6 +6,8 @@
 
 #[path = "support/bench_utils.rs"]
 mod bench_utils;
+#[path = "support/covariance.rs"]
+mod covariance;
 #[path = "support/credit_book.rs"]
 mod credit_book;
 #[path = "support/credit_lifecycle.rs"]
@@ -17,6 +19,7 @@ use std::collections::BTreeMap;
 use std::hint::black_box;
 
 use bench_utils::bench_iter;
+use covariance::{factor_ids, psd_matrix};
 use credit_book::{ISSUER_COUNTS, MONTHS, credit_config, credit_inputs, issuer_tags};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::math::random::Pcg64Rng;
@@ -28,10 +31,7 @@ use finstack_quant_factor::{
     CurveType, DependencyFilter, FactorCovarianceMatrix, FactorId, FactorNode, HierarchicalConfig,
     ISSUER_ID_META_KEY, MarketDependency, MatchingConfig,
 };
-use fixtures::{
-    credit_dependency, credit_hierarchical_config, factor_ids, known_issuer_attrs, mapping_rules,
-    psd_matrix,
-};
+use fixtures::{credit_dependency, credit_hierarchical_config, known_issuer_attrs, mapping_rules};
 
 /// Three-level model with the shared configuration.
 fn calibrate(inputs: &CreditCalibrationInputs) -> CreditFactorModel {

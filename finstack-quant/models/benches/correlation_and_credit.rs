@@ -5,13 +5,16 @@
 //! The per-name default case runs pools of 25, 50 and 100 names. Inputs are built
 //! inside the selected case, before timing.
 
+#[path = "support/portfolio_loss.rs"]
+mod portfolio_loss;
+
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::integration::GaussHermiteQuadrature;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::correlation::{
-    CopulaSpec, CreditExposure, PortfolioLossConfig, PortfolioLossResult, PreparedMarginal,
-    RecoverySpec, simulate_portfolio_loss, student_t_mixing_quadrature,
+    CopulaSpec, PortfolioLossConfig, PortfolioLossResult, PreparedMarginal, RecoverySpec,
+    simulate_portfolio_loss, student_t_mixing_quadrature,
 };
 use finstack_quant_models::credit::entity_recovery::{
     ClaimLien, ClaimObligor, CollateralPool, EntityClaim, RecoveryEntity, RecoveryStructure,
@@ -31,23 +34,10 @@ use finstack_quant_models::credit::{
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
 use nalgebra::DVector;
+use portfolio_loss::{
+    PORTFOLIO_NAMES, PORTFOLIO_PATHS, SEED, build_portfolio_exposures, gaussian_loss_config,
+};
 use std::hint::black_box;
-
-const PORTFOLIO_NAMES: usize = 125;
-const PORTFOLIO_PATHS: usize = 5_000;
-const SEED: u64 = 42;
-
-fn build_portfolio_exposures() -> Vec<CreditExposure> {
-    (0..PORTFOLIO_NAMES)
-        .map(|i| CreditExposure {
-            id: format!("name_{i:03}"),
-            notional: 1_000_000.0 + (i % 5) as f64 * 250_000.0,
-            default_probability: 0.01 + 0.0006 * i as f64,
-            lgd: Some(0.60),
-            factor_loadings: vec![0.45, 0.25],
-        })
-        .collect()
-}
 
 fn require_every_path(result: &PortfolioLossResult) {
     assert_eq!(result.losses.len(), PORTFOLIO_PATHS);
@@ -192,13 +182,7 @@ fn bench_portfolio_loss_mc(c: &mut Criterion) {
 
     group.bench_function("125x5000_gaussian_serial", |b| {
         let exposures = build_portfolio_exposures();
-        let cfg = PortfolioLossConfig {
-            num_paths: PORTFOLIO_PATHS,
-            seed: SEED,
-            confidence: 0.99,
-            copula: CopulaSpec::gaussian(),
-            recovery_factor_index: None,
-        };
+        let cfg = gaussian_loss_config();
         let serial_pool = rayon::ThreadPoolBuilder::new()
             .num_threads(1)
             .build()
@@ -222,13 +206,7 @@ fn bench_portfolio_loss_mc(c: &mut Criterion) {
 
     group.bench_function("125x5000_gaussian_parallel", |b| {
         let exposures = build_portfolio_exposures();
-        let cfg = PortfolioLossConfig {
-            num_paths: PORTFOLIO_PATHS,
-            seed: SEED,
-            confidence: 0.99,
-            copula: CopulaSpec::gaussian(),
-            recovery_factor_index: None,
-        };
+        let cfg = gaussian_loss_config();
 
         let result = simulate_portfolio_loss(&exposures, &cfg, None).expect("parallel loss");
         require_every_path(&result);

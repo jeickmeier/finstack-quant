@@ -5,45 +5,19 @@
 
 #[path = "bench_common.rs"]
 mod bench_common;
+#[path = "support/cashflows.rs"]
+mod cashflows;
 
-use bench_common::{BookTerms, create_market_context, create_portfolio};
+use bench_common::create_market_context;
+use cashflows::{cashflow_book, ladder};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_portfolio::Portfolio;
-use finstack_quant_portfolio::cashflows::{PortfolioCashflows, aggregate_full_cashflows};
 use std::collections::HashMap;
 use std::hint::black_box;
-use time::macros::date;
 
 fn xl_benchmarks_enabled() -> bool {
     std::env::var("FINSTACK_PORTFOLIO_BENCH_XL").is_ok_and(|value| value == "1")
-}
-
-/// Mixed book without options, which have no cashflow schedule. Its variance swaps have
-/// fixed and wait for payment, so that their cash is known.
-fn cashflow_book(num_positions: usize) -> Portfolio {
-    create_portfolio(
-        num_positions,
-        &BookTerms {
-            variance_start: date!(2024 - 12 - 30),
-            variance_end: date!(2024 - 12 - 31),
-            variance_payment: date!(2025 - 01 - 02),
-            excluded: &["OPTION_", "SWAPTION_", "FXOPTION_", "CDSOPTION_"],
-        },
-    )
-}
-
-fn ladder(portfolio: &Portfolio, market: &MarketContext) -> PortfolioCashflows {
-    aggregate_full_cashflows(
-        black_box(portfolio),
-        black_box(market),
-        portfolio.as_of,
-        true,
-        &Default::default(),
-    )
-    .expect("cashflow ladder")
 }
 
 fn bench_aggregate_full_cashflows(c: &mut Criterion) {

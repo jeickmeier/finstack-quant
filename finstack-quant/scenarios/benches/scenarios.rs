@@ -5,6 +5,8 @@
 
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "support/timing.rs"]
+mod timing;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
@@ -27,9 +29,10 @@ use finstack_quant_scenarios::{
     CurveKind, OperationSpec, RateBindingSpec, ScenarioSpec, TenorMatchMode, compose_scenarios,
 };
 use finstack_quant_statements::types::{AmountOrScalar, FinancialModelSpec, NodeSpec, NodeType};
-use fixtures::{AS_OF, Inputs, bench_apply, calibrate_hazard, compose_specs, sample_bond, spec};
+use fixtures::{AS_OF, Inputs, calibrate_hazard, compose_specs, sample_bond, spec};
 use std::hint::black_box;
 use std::sync::Arc;
+use timing::bench_apply;
 
 /// Two discount curves, FX, two volatility surfaces, a base correlation curve, two
 /// calibrated hazard curves and three equity prices.

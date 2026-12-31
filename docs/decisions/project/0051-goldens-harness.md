@@ -47,8 +47,10 @@ version-pinning requirements stay in force, and so do
    independent, so its output is a pin.
 8. **Goldens run in the existing gate stages.** `rust-test`, `python-test` and
    `wasm-test` run them. `mise run goldens` runs the harness alone.
-9. **A bench measures speed or memory only.** A Criterion target runs on
-   deterministic input built in code, at sizes chosen to expose scaling. It makes
+9. **A bench measures speed or memory only.** Criterion targets measure time. A
+   `memory` target per crate with large cases measures peak heap, apart from them
+   because its allocator is slow. A bench runs on deterministic input built in
+   code, at sizes chosen to expose scaling. It makes
    no assertion about results. It may check a shape precondition, such as a
    non-empty result, so that a failed setup is not timed as work. It reads no data
    file, and a `benches/` directory holds only `.rs` and `.md` files. A correctness
@@ -133,6 +135,5 @@ is a unit test for the same reason. The scenario goldens call the public
 
 [check_fixture_origins.py](../../../scripts/checks/check_fixture_origins.py)
 enforces the ledger categories, the location of external data, the reader rule
-and the file rules of clause 9. Its `UNCONVERTED_BENCHES` list names the bench
-directories that still hold or read data, and it may only shrink. Reviewers check
-that a moved test keeps its fixed values and tolerances.
+and the file rules of clause 9. Reviewers check that a moved test keeps its fixed
+values and tolerances.

@@ -3,16 +3,14 @@
 //! Covers sequential and IO/PO waterfalls over monthly collateral cashflow
 //! projections. The discount curve has ten knots.
 
-#[path = "../../benches/support/discount.rs"]
-mod discount;
+#[path = "support/cmo.rs"]
+mod cmo;
 #[path = "../../benches/support/mod.rs"]
 mod support;
 
+use cmo::{AS_OF, discount_market, sequential_cmo};
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -22,18 +20,6 @@ use finstack_quant_valuations_structured_credit::cmo::{
 };
 use std::hint::black_box;
 use time::macros::date;
-
-const AS_OF: Date = date!(2025 - 01 - 01);
-
-fn discount_market() -> MarketContext {
-    MarketContext::new()
-        .insert(discount::discount_curve(
-            "USD-OIS",
-            AS_OF,
-            InterpStyle::LogLinear,
-        ))
-        .expect("insert market curve")
-}
 
 /// Untimed shape check, so a failed setup is not timed as pricing.
 fn check_usd(value: &Money) {
@@ -48,33 +34,7 @@ fn bench_cmo_waterfall_pv(c: &mut Criterion) {
     let mut group = c.benchmark_group("cmo_waterfall_pv");
     group.bench_function("5t", |b| {
         let market = discount_market();
-        let tranches: Vec<CmoTranche> = [0.03, 0.031, 0.032, 0.033, 0.034]
-            .into_iter()
-            .enumerate()
-            .map(|(i, coupon)| {
-                let balance = 10_000_000.0;
-                CmoTranche::sequential(
-                    format!("T{}", i).as_str(),
-                    Money::new(balance, Currency::USD).expect("valid money fixture"),
-                    coupon,
-                    (i + 1) as u32,
-                )
-            })
-            .collect();
-
-        let cmo = AgencyCmo::builder()
-            .id(InstrumentId::new("CMO-BENCH"))
-            .deal_name("BENCH-CMO".into())
-            .agency(AgencyProgram::Fnma)
-            .issue_date(date!(2024 - 01 - 01))
-            .waterfall(CmoWaterfall::new(tranches))
-            .reference_tranche_id("T0".to_string())
-            .collateral_wac(0.045)
-            .collateral_wam_months(360)
-            .collateral_issue_loan_age_months(0)
-            .discount_curve_id(CurveId::new("USD-OIS"))
-            .build()
-            .expect("CMO");
+        let cmo = sequential_cmo();
 
         support::bench(
             b,

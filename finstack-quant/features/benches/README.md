@@ -1,7 +1,7 @@
 # finstack-quant-features benchmarks
 
-Two Criterion targets, registered in [`../Cargo.toml`](../Cargo.toml) with
-`harness = false`. The crate sets `autobenches = false`, so a new file here is
+Two Criterion targets and a `memory` target, registered in
+[`../Cargo.toml`](../Cargo.toml) with `harness = false`. The crate sets `autobenches = false`, so a new file here is
 inert until it is added as a `[[bench]]` target.
 
 | Target | Measures |
@@ -63,6 +63,37 @@ Read the time per element across sizes. Flat is linear, and rising means a
 super-linear term. A window sweep may rise where the transform reads its whole
 window for each row.
 
+## Memory
+
+The `memory` target reports the peak heap bytes and the number of allocations of
+one call, for five large cases of `features_hot_paths`. Each line has the id of
+the timed case.
+
+```sh
+mise run rust-bench-memory -- finstack-quant-features
+```
+
+| Case | Measured call |
+| --- | --- |
+| `panel::rank_to_weights 2000x252` | `transform_panel`, rank and weights of 2,000 names |
+| `panel_transport/native/1260/json` | `transform_panel_json`, the same steps for 100 names over 1,260 days |
+| `neutralize::groups+weights 500x252 k=3 g=10` | `neutralize`, three factors with groups and weights |
+| `pairwise::ewma_corr 200x252 span=63` | `transform_timeseries_pairwise`, EWMA correlation |
+| `rolling_regression 60x126 w=63 k=3` | `rolling_regression` on three factors |
+
+To compare two revisions, save the output of each and compare the files:
+
+```sh
+mise run rust-bench-memory -- finstack-quant-features > before.txt
+# change the code
+mise run rust-bench-memory -- finstack-quant-features > after.txt
+diff before.txt after.txt
+```
+
+The peak includes the result of the call but not its input. The task runs on one
+thread, so an unchanged revision prints the same numbers again. The target's
+allocator is slow, so it measures no time.
+
 ## Fixtures
 
 [`support/fixtures.rs`](support/fixtures.rs) builds the panels with `feature_panel`
@@ -70,6 +101,9 @@ from a seed: returns between -2% and 2%, volatilities between 1% and 3%,
 exposures, group labels and ISO dates from 2020-01-01. Every 20th row is missing.
 When the number of names is a multiple of 20 the same names are always missing.
 Otherwise the gaps move from name to name, so more windows are incomplete.
+
+[`support/panel_requests.rs`](support/panel_requests.rs) builds the rank and
+weights requests, typed and as JSON.
 
 [`support/partition_sweep.rs`](support/partition_sweep.rs) holds the partition
 groups of `features_scaling`.

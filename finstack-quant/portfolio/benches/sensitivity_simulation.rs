@@ -5,6 +5,9 @@
 //! - parametric factor decomposition
 //! - an equity delta in a market with 1,024 unrelated curves
 
+#[path = "support/repricing.rs"]
+mod repricing;
+
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 
 use finstack_quant_core::currency::Currency;
@@ -25,70 +28,14 @@ use finstack_quant_factor::{
     RiskMeasure, SensitivityMatrix, UnmatchedPolicy,
 };
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
-use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::factor_model::FactorModel;
-use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::sensitivity::{compute_factor_sensitivities, compute_pnl_profiles};
-use finstack_quant_portfolio::types::DUMMY_ENTITY_ID;
 use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
-use finstack_quant_valuations::instruments::{Instrument, SettlementType, rates::deposit::Deposit};
-use std::sync::Arc;
+use finstack_quant_valuations::instruments::{SettlementType, rates::deposit::Deposit};
+use repricing::{
+    CURVE_ID, bench_portfolio, deposit, repricing_factors, repricing_instruments, repricing_market,
+};
 use time::{Duration, macros::date};
-
-// Zero-interest principal repaid at the one-, five- or ten-year curve knot.
-fn deposit(id: String, index: usize, curve: CurveId) -> Deposit {
-    let maturities = [
-        date!(2026 - 01 - 01),
-        date!(2029 - 12 - 31),
-        date!(2034 - 12 - 30),
-    ];
-    Deposit::builder()
-        .id(id.into())
-        .notional(Money::from((10000_i64, Currency::USD)))
-        .start_date(date!(2025 - 01 - 01))
-        .maturity(maturities[index % 3])
-        .day_count(DayCount::Act365F)
-        .fixed_rate_opt(Some(rust_decimal::Decimal::ZERO))
-        .discount_curve_id(curve)
-        .build()
-        .expect("benchmark deposit")
-}
-
-const CURVE_ID: &str = "USD-OIS";
-
-fn repricing_market(as_of: Date) -> MarketContext {
-    let curve = DiscountCurve::builder(CURVE_ID)
-        .base_date(as_of)
-        .interp(InterpStyle::MonotoneConvex)
-        .knots([(0.0, 1.0), (1.0, 0.97), (5.0, 0.80), (10.0, 0.60)])
-        .day_count(DayCount::Act365F)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .build()
-        .expect("bench: discount curve should build");
-    MarketContext::new()
-        .insert(curve)
-        .expect("insert market curve")
-}
-
-fn repricing_instruments(n: usize) -> Vec<Deposit> {
-    (0..n)
-        .map(|i| deposit(format!("POS_{i}"), i, CurveId::new(CURVE_ID)))
-        .collect()
-}
-
-fn repricing_factors(n_factors: usize) -> Vec<FactorDefinition> {
-    (0..n_factors)
-        .map(|i| FactorDefinition {
-            id: FactorId::new(format!("rates_{i}")),
-            factor_type: FactorType::Rates,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![CurveId::new(CURVE_ID)],
-                units: finstack_quant_core::market_data::bumps::BumpUnits::RateBp,
-            },
-            description: None,
-        })
-        .collect()
-}
 
 fn sparse_repricing_market(as_of: Date, n_factors: usize) -> MarketContext {
     (0..n_factors).fold(MarketContext::new(), |market, factor_index| {
@@ -128,33 +75,6 @@ fn sparse_repricing_factors(n_factors: usize) -> Vec<FactorDefinition> {
             description: None,
         })
         .collect()
-}
-
-fn bench_portfolio<I: Instrument + 'static>(instruments: Vec<I>, as_of: Date) -> Portfolio {
-    instruments
-        .into_iter()
-        .fold(
-            Portfolio::builder("SENS_BENCH")
-                .base_currency(Currency::USD)
-                .as_of(as_of),
-            |builder, instrument| {
-                let position_id = instrument.id().to_owned();
-                let instrument_id = instrument.id().to_owned();
-                builder.position(
-                    Position::new(
-                        position_id,
-                        DUMMY_ENTITY_ID,
-                        instrument_id,
-                        Arc::new(instrument),
-                        1.0,
-                        PositionUnit::Units,
-                    )
-                    .expect("bench: position should build"),
-                )
-            },
-        )
-        .build()
-        .expect("bench: portfolio should build")
 }
 
 fn bench_full_repricing(c: &mut Criterion) {

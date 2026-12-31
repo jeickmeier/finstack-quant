@@ -1,10 +1,11 @@
 # finstack-quant-portfolio benchmarks
 
-Criterion suites for `finstack-quant-portfolio`. The [manifest](../Cargo.toml)
-declares eleven targets with `harness = false` and turns off automatic benchmark
-discovery, so a new file needs a `[[bench]]` entry.
+Eleven Criterion targets and one heap target, `memory`, for
+`finstack-quant-portfolio`. The [manifest](../Cargo.toml) declares them with
+`harness = false` and turns off automatic benchmark discovery, so a new file needs a
+`[[bench]]` entry.
 
-By default the targets register 271 cases:
+By default the Criterion targets register 271 cases:
 
 | Target | Cases | Measures | Sizes |
 | --- | ---: | --- | --- |
@@ -20,7 +21,7 @@ By default the targets register 271 cases:
 | `parallel_thresholds` | 3 | Historical position risk report | 400, 500 and 600 positions by 4,000 scenarios |
 | `materialization` | 4 | `Portfolio::from_materialization` cold and warm, `validate_materialization` | 5,000 positions |
 
-List a target's case names with `cargo bench -p finstack-quant-portfolio --bench <target> -- --list`.
+List a Criterion target's case names with `cargo bench -p finstack-quant-portfolio --bench <target> -- --list`.
 
 ## Run
 
@@ -40,8 +41,9 @@ Two environment variables add large cases that take long to set up and measure:
 ## Inputs and checks
 
 Every input is built in code and a bench reads no file. `bench_common.rs` holds the
-market and the mixed book that six targets share. About 30% of the book is
-deposits, bonds, swaps, equities, equity options and CDS in equal numbers. Two or
+market and the mixed book that six Criterion targets and `memory` share. `support/`
+holds the other inputs that `memory` shares with a timed case. About 30% of the book
+is deposits, bonds, swaps, equities, equity options and CDS in equal numbers. Two or
 three positions of every other class follow: repos, FX spot and options, swaptions,
 CDS options and tranches, variance swaps, inflation-linked bonds and swaps, CLOs and
 convertibles. USD deposits fill the rest. Read the file before you quote a number.
@@ -109,6 +111,32 @@ scripts/benchmarks/materialization_bench.sh doc-check       # check the recorded
 
 [`benchmarks/MATERIALIZATION_BENCHMARKS.md`](../../../benchmarks/MATERIALIZATION_BENCHMARKS.md)
 holds the recorded results. Changing `materialization_fixtures.rs` changes its digests.
+
+## Memory
+
+`memory` reports the peak heap bytes and the number of allocations of five large
+cases. Each has the id and the input of the timed case.
+
+| Case | Measured call |
+| --- | --- |
+| `portfolio_pv_scaling/3000pos` | `value_portfolio`, prices of the mixed book of 3,000 positions |
+| `portfolio_metrics_qualified/3000pos` | `aggregate_metrics`, one spread risk key for each of 3,000 bonds |
+| `portfolio_cashflows_full/231pos` | `aggregate_full_cashflows`, 231 positions |
+| `full_repricing_pnl_profiles/compute_pnl_profiles/1024p_x_24f` | `compute_pnl_profiles`, 1,024 positions by 24 factors |
+| `portfolio_optimization/64bonds` | `optimize`, 64 bonds |
+
+To compare two revisions, save the output of each and compare the files:
+
+```sh
+mise run rust-bench-memory -- finstack-quant-portfolio > before.txt
+# change the code
+mise run rust-bench-memory -- finstack-quant-portfolio > after.txt
+diff before.txt after.txt
+```
+
+The peak includes the result of the call but not its input. The task runs on one
+thread, so an unchanged revision prints the same numbers again. The target's
+allocator is slow, so it measures no time.
 
 ## Timings
 

@@ -8,6 +8,8 @@
 //! mise run rust-bench-crate -- finstack-quant-analytics analytics_scaling
 //! ```
 
+#[path = "support/exposures.rs"]
+mod exposures;
 #[path = "support/fixtures.rs"]
 mod fixtures;
 #[path = "support/histories.rs"]
@@ -16,6 +18,7 @@ mod histories;
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
+use exposures::constrained_ls_inputs;
 use finstack_quant_analytics::Performance;
 use finstack_quant_analytics::regression::constrained_least_squares;
 use finstack_quant_core::dates::PeriodKind;
@@ -53,23 +56,6 @@ fn near_correlation_needs_repair(n: usize) -> Vec<f64> {
         input[2 * n + 1] = -0.9;
     }
     input
-}
-
-/// Full-rank exposure panel plus returns/weights for constrained LS.
-fn constrained_ls_inputs(n_assets: usize, n_factors: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
-    let mut exposures = Vec::with_capacity(n_assets * n_factors);
-    let mut returns = Vec::with_capacity(n_assets);
-    let mut weights = Vec::with_capacity(n_assets);
-    let w = 1.0 / n_assets as f64;
-    for i in 0..n_assets {
-        for j in 0..n_factors {
-            let base = if i % n_factors == j { 1.0 } else { 0.05 };
-            exposures.push(base + 0.01 * ((i * 17 + j * 13) % 7) as f64);
-        }
-        returns.push(0.01 + 0.001 * (i % 11) as f64);
-        weights.push(w);
-    }
-    (exposures, returns, weights)
 }
 
 fn scaling_value_at_risk(c: &mut Criterion) {

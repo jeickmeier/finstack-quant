@@ -1,7 +1,7 @@
 # finstack-quant-curve_fit benchmarks
 
-One Criterion target, `curve_fit_fit`, registered in
-[`../Cargo.toml`](../Cargo.toml) with `harness = false`. The crate sets
+One Criterion target, `curve_fit_fit`, and one heap target, `memory`, registered
+in [`../Cargo.toml`](../Cargo.toml) with `harness = false`. The crate sets
 `autobenches = false`, so a new file here is inert until it is added as a
 `[[bench]]` target.
 
@@ -36,6 +36,31 @@ Rows are interleaved across cohorts, so the multi-cohort cases include
 gathering each cohort's rows from across the table. Every fit case includes
 tabulating each converged cohort for publishing, which a fit does whether or
 not the result is published.
+
+## Memory
+
+`memory` reports the peak heap bytes and the number of allocations of four large
+cases. Each has the id and the input of the timed case.
+
+| Case | Measured call |
+| --- | --- |
+| `fit_rows_squared/16000` | `fit`, 16,000 pooled rows on 8 knots |
+| `fit_joint_cohorts/joint_huber/40` | `fit`, 40 cohorts of 500 rows as one dense system |
+| `fit_constrained_cohorts/ordered_huber/20` | `fit`, 20 cohorts of 500 rows held in order |
+| `predict_rows/100000` | `predict`, 100,000 rows over 20 cohorts |
+
+To compare two revisions, save the output of each and compare the files:
+
+```sh
+mise run rust-bench-memory -- finstack-quant-curve_fit > before.txt
+# change the code
+mise run rust-bench-memory -- finstack-quant-curve_fit > after.txt
+diff before.txt after.txt
+```
+
+The peak includes the result of the call but not its input. The task runs on one
+thread, so an unchanged revision prints the same numbers again. The target's
+allocator is slow, so it measures no time.
 
 ## Recorded numbers
 
