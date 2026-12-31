@@ -421,6 +421,63 @@ pub struct S { pub x: Option<i32> }
 "#,
         "mismatched types",
     );
+
+    h.assert_fail(
+        "validator_wrong_return_type",
+        r#"
+use finstack_quant_valuations_macros::FinancialBuilder;
+fn bad(_: &S) -> finstack_quant_core::Result<i32> { Ok(1) }
+#[derive(Clone, FinancialBuilder)]
+#[builder(validate = bad)]
+pub struct S { pub x: i32 }
+"#,
+        "mismatched types",
+    );
+
+    h.assert_fail(
+        "staged_on_option",
+        r#"
+use finstack_quant_valuations_macros::FinancialBuilder;
+#[derive(Default)]
+pub struct Draft;
+#[derive(Clone, FinancialBuilder)]
+pub struct S {
+    #[builder(staged = Draft)]
+    pub x: Option<i32>,
+}
+"#,
+        "#[builder(staged = <type>)] applies only to required non-skipped fields without a default",
+    );
+
+    h.assert_fail(
+        "staged_with_skip",
+        r#"
+use finstack_quant_valuations_macros::FinancialBuilder;
+#[derive(Default)]
+pub struct Draft;
+#[derive(Clone, FinancialBuilder)]
+pub struct S {
+    #[builder(staged = Draft, skip)]
+    pub x: i32,
+}
+"#,
+        "#[builder(staged = <type>)] applies only to required non-skipped fields without a default",
+    );
+
+    h.assert_fail(
+        "staged_with_default",
+        r#"
+use finstack_quant_valuations_macros::FinancialBuilder;
+#[derive(Default)]
+pub struct Draft;
+#[derive(Clone, FinancialBuilder)]
+pub struct S {
+    #[builder(staged = Draft, default = 1)]
+    pub x: i32,
+}
+"#,
+        "#[builder(staged = <type>)] applies only to required non-skipped fields without a default",
+    );
 }
 
 #[test]

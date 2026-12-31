@@ -428,7 +428,10 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
     let build_doc = "Builds the final instance.\n\n# Errors\n\nReturns a validation error naming every required field that was not set, or the validator's error for the assembled value.";
     let builder_method_doc = "Creates a new builder.";
     let validation = if let Some(validator) = custom_validator {
-        quote! { #validator(&__built)?; }
+        quote! {
+            let __validate: fn(&#struct_name) -> finstack_quant_core::Result<()> = #validator;
+            __validate(&__built)?;
+        }
     } else {
         quote! {
             finstack_quant_valuations_core::instruments::Instrument::validate_invariants(&__built)?;

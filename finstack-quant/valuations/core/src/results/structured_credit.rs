@@ -177,26 +177,25 @@ impl StochasticPricingResult {
                 self.unfunded_draw_path_fraction
             )));
         }
-        if self.pv_std_error.is_infinite() || self.pv_std_error < 0.0 {
+        if !self.pv_std_error.is_finite() || self.pv_std_error < 0.0 {
             return Err(Error::Validation(format!(
-                "structured credit pv_std_error must be non-negative and not infinite, got {}",
+                "structured credit pv_std_error must be finite and non-negative, got {}",
                 self.pv_std_error
             )));
         }
-        if self.draw_option_cost_std_error.is_infinite() || self.draw_option_cost_std_error < 0.0 {
+        if !self.draw_option_cost_std_error.is_finite() || self.draw_option_cost_std_error < 0.0 {
             return Err(Error::Validation(format!(
-                "structured credit draw_option_cost_std_error must be non-negative and not infinite, got {}",
+                "structured credit draw_option_cost_std_error must be finite and non-negative, got {}",
                 self.draw_option_cost_std_error
             )));
         }
         let (ci_lo, ci_hi) = self.pv_confidence_interval;
-        if ci_lo.is_infinite() || ci_hi.is_infinite() || (ci_lo.is_nan() != ci_hi.is_nan()) {
+        if !ci_lo.is_finite() || !ci_hi.is_finite() {
             return Err(Error::Validation(
-                "structured credit pv_confidence_interval bounds must both be finite or both NaN"
-                    .into(),
+                "structured credit pv_confidence_interval bounds must be finite".into(),
             ));
         }
-        if ci_lo.is_finite() && ci_lo > ci_hi {
+        if ci_lo > ci_hi {
             return Err(Error::Validation(format!(
                 "structured credit pv_confidence_interval lower bound ({ci_lo}) exceeds upper bound ({ci_hi})"
             )));
@@ -774,7 +773,7 @@ mod tests {
         ));
         assert!(serde_json::to_value(&r).is_err());
 
-        // Inverted CI bounds & half-NaN CI
+        // Inverted CI bounds, half-NaN CI, and all-NaN CI
         let mut r = base();
         r.pv_confidence_interval = (120.0, 80.0);
         assert!(serde_json::to_value(&r).is_err());
@@ -783,14 +782,45 @@ mod tests {
         r.pv_confidence_interval = (f64::NAN, 80.0);
         assert!(serde_json::to_value(&r).is_err());
 
-        // Negative standard error
+        let mut r = base();
+        r.pv_confidence_interval = (f64::NAN, f64::NAN);
+        assert!(serde_json::to_value(&r).is_err());
+
+        // Negative and NaN standard errors
         let mut r = base();
         r.pv_std_error = -1.0;
         assert!(serde_json::to_value(&r).is_err());
 
         let mut r = base();
+        r.pv_std_error = f64::NAN;
+        assert!(serde_json::to_value(&r).is_err());
+
+        let mut r = base();
         r.draw_option_cost_std_error = -0.1;
         assert!(serde_json::to_value(&r).is_err());
+
+        let mut r = base();
+        r.draw_option_cost_std_error = f64::NAN;
+        assert!(serde_json::to_value(&r).is_err());
+
+        // Deserialization restore-path rejects corrupted wire payloads
+        let valid_wire = serde_json::to_value(base()).expect("serialize valid base");
+        for (pointer, bad) in [
+            ("/pv_std_error", serde_json::json!(-0.5)),
+            ("/pv_std_error", serde_json::json!(null)),
+            ("/draw_option_cost_std_error", serde_json::json!(-0.1)),
+            ("/pv_confidence_interval", serde_json::json!([120.0, 80.0])),
+            ("/pv_confidence_interval", serde_json::json!([null, null])),
+            ("/expected_loss/currency", serde_json::json!("EUR")),
+            ("/es_confidence", serde_json::json!(1.0)),
+        ] {
+            let mut raw = valid_wire.clone();
+            *raw.pointer_mut(pointer).unwrap() = bad;
+            assert!(
+                serde_json::from_value::<StochasticPricingResult>(raw).is_err(),
+                "restore path must reject {pointer}"
+            );
+        }
 
         // Invalid probability domains
         let mut r = base();

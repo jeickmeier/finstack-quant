@@ -70,7 +70,7 @@ fn attr_has_word(attr: &str, macro_name: &str, word: &str) -> bool {
         return false;
     };
     let rest = &attr[start + needle.len()..];
-    let Some(end) = rest.find(')') else {
+    let Some(end) = rest.rfind(')') else {
         return false;
     };
     let body = &rest[..end];

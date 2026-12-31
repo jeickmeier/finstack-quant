@@ -340,7 +340,11 @@ impl ScenarioCollector {
             .map(|stats| stats.current_balance)
             .sum();
         set_headline_prices(&mut result, mean_pv, notional);
-        result.pv_std_error = pv_stats.get_stderr()?.unwrap_or(f64::NAN);
+        result.pv_std_error = pv_stats.get_stderr()?.ok_or_else(|| {
+            finstack_quant_core::Error::Internal(
+                "PV standard error unavailable for stochastic run".into(),
+            )
+        })?;
         result.pv_confidence_interval =
             match (pv_stats.get_mean()?, pv_stats.get_ci_half_width(0.05)?) {
                 (Some(m), Some(h)) => {
@@ -353,7 +357,11 @@ impl ScenarioCollector {
                     }
                     (lo, hi)
                 }
-                _ => (f64::NAN, f64::NAN),
+                _ => {
+                    return Err(finstack_quant_core::Error::Internal(
+                        "PV 95% confidence interval unavailable for stochastic run".into(),
+                    ));
+                }
             };
         result.unfunded_draw_path_fraction =
             self.unfunded_paths as f64 / self.num_paths.max(1) as f64;
@@ -364,7 +372,11 @@ impl ScenarioCollector {
             result.draw_option_cost_std_error =
                 independent_estimator_stats(&self.option_costs, self.antithetic)?
                     .get_stderr()?
-                    .unwrap_or(f64::NAN);
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Internal(
+                            "draw_option_cost standard error unavailable for stochastic run".into(),
+                        )
+                    })?;
         }
         result.tranche_results = self
             .tranche_stats

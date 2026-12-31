@@ -41,7 +41,6 @@ finstack-quant-core = { path = "../core", version = "0.11.0" }
     serde::Deserialize,
     schemars::JsonSchema,
 )]
-#[builder(validate = FxForward::validate)]
 #[serde(deny_unknown_fields, try_from = "FxForwardUnchecked")]
 pub struct FxForward { /* … */ }
 ```
