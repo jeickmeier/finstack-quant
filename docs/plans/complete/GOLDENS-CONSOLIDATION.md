@@ -1,6 +1,29 @@
 # Goldens harness: spec and implementation plan
 
-**Revised 2026-12-29 after review · Inventoried on `master` at `7ce6581067` · Implementation has not started.**
+**Status:** Complete. All nine slices were implemented on 29 and 30 December
+2026 and merged in `0b383b31a6`. Every stage of `mise run all --full` passed on
+the merged tree. The harness rules are in
+[goldens/README.md](../../../goldens/README.md) and
+[ADR 0051](../../decisions/project/0051-goldens-harness.md).
+
+The slow pricing goldens later failed after the model contract changes of
+30 December. Follow-up commits fixed them on 31 December:
+
+- `cd9de3d0fb`: the Hull-White tranche DV01s now have an independent reference.
+- `6ebc551077`: the Bermudan Monte Carlo golden runs on 400,000 paths.
+- `021adaebc8`: the SPX call PDE tolerance follows the current solver's grid
+  error. The maintainer approved the wider tolerance.
+- `7155615a3d`: the cliquet surface has a one-month quote, so its one-day and
+  one-month theta rolls stay inside the quoted range.
+
+One question is still open and does not affect the harness: the
+[theta decision](../../decisions/financial/valuations-framework/carry-theta-breakeven.md)
+and the [cliquet decision](../../decisions/financial/models-monte-carlo/21-cliquet.md)
+disagree on how volatility quotes move when the valuation date rolls.
+
+The original plan follows. It names files at the locations they had before the
+move. It was inventoried on `master` at `7ce6581067` and revised on 29 December
+2026 after review.
 
 A golden is a test that runs the engine's public API and compares the result
 with values produced outside this repository: vendor screens, third-party
@@ -18,8 +41,8 @@ internals. Benches move to synthetic data under a separate plan,
 
 External-source fixtures and their readers are spread across crate test trees,
 `src/` unit tests, and the Python and WASM suites. Generators live in
-[scripts/golden/](../../../scripts/golden/) and beside their data. Write-ups
-live in [docs/vendor-reconciliation/](../../vendor-reconciliation/). The Python
+[scripts/golden/](../../../goldens/generators/) and beside their data. Write-ups
+live in [docs/vendor-reconciliation/](../../../goldens/reconciliation/). The Python
 and WASM suites reach into crate test trees by relative path.
 
 Four practices blur what a golden is:
@@ -116,7 +139,7 @@ Rules:
 
 External fixtures embed the path or module of their generator. A scan matched
 such a string in 196 of 245 files, and
-[common.py](../../../scripts/golden/quantlib/common.py) writes `regen_command`
+[common.py](../../../goldens/generators/quantlib/common.py) writes `regen_command`
 into every QuantLib pricing fixture. A pure rename would therefore leave
 generators that no longer reproduce their output. Each slice that moves data or
 renames a generator module does two steps, each its own commit:
@@ -131,7 +154,7 @@ renames a generator module does two steps, each its own commit:
 
 `sifma_settlement_search.json` stores the path and hash of
 `sifma_settlement_source.json`, so refresh the source file first.
-[valuation_tranche_reference.py](../../../scripts/golden/academic/valuation_tranche_reference.py)
+[valuation_tranche_reference.py](../../../goldens/generators/academic/valuation_tranche_reference.py)
 has its hash recorded in a sealed fixture. Before changing it, check whether
 that hash is still live; a recorded historical hash is not rewritten.
 

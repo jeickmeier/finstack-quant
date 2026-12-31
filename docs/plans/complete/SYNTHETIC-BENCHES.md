@@ -1,6 +1,13 @@
 # Synthetic benches: spec and implementation plan
 
-**Split from the [goldens harness plan](GOLDENS-CONSOLIDATION.md) on 2026-12-29 · Inventoried on `master` at `7ce6581067` · Slices 1–6 implemented by 2026-12-31.**
+**Status:** Complete. All six slices were implemented on 30 and 31 December
+2026 and are in `master` as of `41e46b761f`. `mise run all` passed on that
+commit. The nightly tier (`mise run all --full`), full Criterion timings and the
+opt-in FULL and XL bench sizes were not run as part of this work.
+
+This plan was split from the [goldens harness plan](GOLDENS-CONSOLIDATION.md) on
+29 December 2026 and inventoried on `master` at `7ce6581067`. The original plan
+follows.
 
 Benches measure speed and memory on synthetic data and assert nothing about
 results. Correctness checks that benches make today move to goldens or crate
