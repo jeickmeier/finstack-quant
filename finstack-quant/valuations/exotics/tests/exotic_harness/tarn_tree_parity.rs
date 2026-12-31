@@ -222,15 +222,15 @@ fn tarn_zero_target_redeems_par_at_first_payment_with_zero_coupon() {
         })
         .price_dyn(&tarn, &market, as_of)
         .expect("zero-target tarn");
-    // At target == 0.0, TARN redeems 1,000,000 par on 2025-07-01 with zero
-    // coupon (DF(0.4958904109589041) = 0.9879247736683465).
+    // Exact deterministic redemption at T1: 1,000,000 * DF(181/365) = 987,924.7736683465.
+    // Pad of 25 USD allows HW1F finite-step stochastic-discounting discretization vs curve DF.
     let expected = 987_924.773_668_346_5;
     let stderr = *res
         .get_measures()
         .get(&MetricId::custom("mc_stderr"))
         .expect("mc_stderr");
     assert!(
-        (res.value.amount() - expected).abs() < 4.0 * stderr + 50.0,
+        (res.value.amount() - expected).abs() < 4.0 * stderr + 25.0,
         "zero-target PV {} vs expected {expected} (stderr {stderr})",
         res.value.amount()
     );
@@ -264,16 +264,18 @@ fn tarn_binding_target_and_binding_floor_cap_total_coupon_at_target() {
         })
         .price_dyn(&tarn, &market, as_of)
         .expect("binding-target tarn");
-    // Period 1 (181/365 * 0.04 = 0.0198356164): DF = 0.9879247736683465 -> 19,596.0968
-    // Period 2 (truncated to 0.03 - 0.0198356164 = 0.0101643836 + par 1.0): DF = 0.9721530784065027 -> 982,034.4150
-    // Total exact deterministic-floor PV = 1,001,630.5118 USD.
-    let expected = 1_001_630.511_8;
+    // Exact offline reference:
+    //   c1 = (181/365) * 0.04, c2 = 0.03 - c1
+    //   PV = 1,000,000 * (c1 * 0.9879247736683465 + (c2 + 1.0) * 0.9721530784065027)
+    //      = 1,001,630.5120564944 USD
+    // Pad of 50 USD covers HW1F 4-substep discretization and short-rate volatility sampling.
+    let expected = 1_001_630.512_056_494_4;
     let stderr = *res
         .get_measures()
         .get(&MetricId::custom("mc_stderr"))
         .expect("mc_stderr");
     assert!(
-        (res.value.amount() - expected).abs() < 4.0 * stderr + 150.0,
+        (res.value.amount() - expected).abs() < 4.0 * stderr + 50.0,
         "binding-target/floor PV {} vs expected {expected} (stderr {stderr})",
         res.value.amount()
     );

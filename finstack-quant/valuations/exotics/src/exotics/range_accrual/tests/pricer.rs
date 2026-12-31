@@ -992,3 +992,17 @@ fn theta_tests_a_crossed_observation_against_the_inception_band() {
         );
     }
 }
+
+#[test]
+fn static_replication_rejects_non_positive_call_spread_width() {
+    let as_of = date(2025, 1, 1);
+    let mut inst = deterministic_range(as_of);
+    inst.terms.lower_bound = 1e-13;
+    inst.terms.upper_bound = 2e-13;
+    let err = compute_pv(&inst, &market(as_of), as_of)
+        .expect_err("non-positive call-spread width must error instead of binary fallback");
+    assert!(
+        err.to_string().contains("call-spread width"),
+        "unexpected error: {err}"
+    );
+}

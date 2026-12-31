@@ -912,3 +912,26 @@ fn spot_fallback_enforces_currency_and_post_maturity_delta_is_zero() {
         0.0
     );
 }
+
+#[test]
+fn cash_commodity_forward_emits_derivative_settlement_without_principal_delta() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_core::cashflow::CFKind;
+
+    let as_of = date!(2025 - 01 - 15);
+    let market = test_market(as_of);
+    let mut forward = CommodityForward::example().expect("example");
+    forward.maturity = date!(2025 - 04 - 15);
+    forward.settlement = SettlementType::Cash;
+    forward.contract_price = Some(70.0);
+    let sched = forward
+        .raw_cashflow_schedule(&market, as_of)
+        .expect("cash schedule");
+    assert_eq!(sched.get_flows().len(), 1);
+    let flow = &sched.get_flows()[0];
+    assert_eq!(flow.get_kind(), CFKind::DerivativeSettlement);
+    assert!(
+        flow.get_principal_delta().is_none(),
+        "DerivativeSettlement must carry no principal_delta"
+    );
+}

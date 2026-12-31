@@ -149,7 +149,7 @@ def _build_spread_option(*, product: str, name: str, call: bool) -> dict[str, An
             )
         ),
         "kind": "pricing",
-        "model": "black76",
+        "model": "kirk",
         "market": market_snapshot(
             [flat_discount_curve("USD-OIS", RATE), _price_curve("RBOB-FORWARD", f1), _price_curve("WTI-FORWARD", f2)],
             surfaces=[

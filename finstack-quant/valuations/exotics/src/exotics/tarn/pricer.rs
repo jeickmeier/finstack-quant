@@ -85,8 +85,12 @@ impl TargetTracker {
         })
     }
 
-    fn cumulative_f64(&self) -> f64 {
-        self.cumulative_coupon.to_f64().unwrap_or(0.0)
+    fn cumulative_f64(&self) -> Result<f64> {
+        self.cumulative_coupon.to_f64().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "TARN cumulative coupon is not representable as f64".to_string(),
+            )
+        })
     }
 
     fn is_knocked_out(&self) -> bool {
@@ -204,10 +208,11 @@ impl Payoff for TarnPayoff {
         currency: finstack_quant_core::currency::Currency,
         path: &mut finstack_quant_models::monte_carlo::traits::PayoffCapture<'_>,
     ) -> finstack_quant_core::Result<()> {
-        let target = self
-            .tracker
-            .is_knocked_out()
-            .then_some(self.tracker.cumulative_f64());
+        let target = if self.tracker.is_knocked_out() {
+            Some(self.tracker.cumulative_f64()?)
+        } else {
+            None
+        };
         self.ledger.capture(state, currency, path, target)
     }
 

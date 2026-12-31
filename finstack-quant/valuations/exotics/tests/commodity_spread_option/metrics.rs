@@ -186,25 +186,70 @@ fn test_commodity_spread_kirk_model_key_and_domain_references() -> finstack_quan
     bad.strike = -80.0;
     assert!(bad.value(&market, as_of).is_err());
 
-    // Zero-strike Kirk == exact Margrabe exchange option (at exact T = 255/365).
-    // Offline check via Black-76 call/put with sigma_k = hypot(0.33 - 0.65*0.40, 0.40*sqrt(1-0.65^2)).
-    let call_pv = option.value(&market, as_of)?.amount();
-    let mut put_opt = option.clone();
-    put_opt.option_type = finstack_quant_models::types::OptionType::Put;
-    let put_pv = put_opt.value(&market, as_of)?.amount();
-    // Exact Margrabe put-call parity: C - P = Q * DF * (F1 - F2 - K) = 2000 * 0.987 * 15 = 29,610.0
+    // Bare `delta` is retired per COMMODITY-SPREAD Clause 5; requesting it must fail.
+    let registry = EXOTICS.metrics();
+    let pv = option.value(&market, as_of)?;
+    let mut ctx = MetricContext::new(
+        Arc::new(option.clone()),
+        Arc::new(market.clone()),
+        as_of,
+        pv,
+        MetricContext::default_config(),
+    );
+    let bare_err = registry.compute(&[MetricId::Delta], &mut ctx);
     assert!(
-        (call_pv - put_pv - 29_610.0).abs() < 1e-8,
-        "call={call_pv} put={put_pv}"
+        bare_err.is_err(),
+        "bare MetricId::Delta must be unregistered on CommoditySpreadOption"
     );
 
-    // Cancellation-free correlation endpoints rho = ±1 must succeed cleanly.
-    let mut rho_one = option.clone();
-    rho_one.correlation = 1.0;
-    assert!(rho_one.value(&market, as_of)?.amount().is_finite());
-    let mut rho_neg_one = option;
-    rho_neg_one.correlation = -1.0;
-    assert!(rho_neg_one.value(&market, as_of)?.amount().is_finite());
+    // Zero-strike Kirk == exact Margrabe exchange option (at T = 255/365).
+    // Offline Black-76 pins:
+    //   rho = 0.65: sk = 0.311929479209644, call = 36_443.941598040554, put = 6_833.941598040577
+    //   rho = 1.00: sk = 0.07,              call = 29_614.793937567796, put = 4.793937567787
+    //   rho = -1.0: sk = 0.73,              call = 57_783.014198191362, put = 28_173.014198191377
+    for (rho, expected_call, expected_put) in [
+        (0.65, 36_443.941_598_040_554, 6_833.941_598_040_577),
+        (1.0, 29_614.793_937_567_796, 4.793_937_567_787),
+        (-1.0, 57_783.014_198_191_36, 28_173.014_198_191_377),
+    ] {
+        let mut call_opt = option.clone();
+        call_opt.correlation = rho;
+        let call_pv = call_opt.value(&market, as_of)?.amount();
+        assert!(
+            (call_pv - expected_call).abs() < 1e-8,
+            "call rho={rho}: {call_pv} vs {expected_call}"
+        );
+        let mut put_opt = call_opt;
+        put_opt.option_type = finstack_quant_models::types::OptionType::Put;
+        let put_pv = put_opt.value(&market, as_of)?.amount();
+        assert!(
+            (put_pv - expected_put).abs() < 1e-8,
+            "put rho={rho}: {put_pv} vs {expected_put}"
+        );
+    }
+
+    // Exact cancellation boundary: sigma1 == w * sigma2 and rho == 1.0 -> sigma_kirk == 0.0 -> intrinsic.
+    let v_equal =
+        VolSurface::from_grid("V_EQ", &[0.1, 2.0], &[10.0, 200.0], &[0.33; 4], opts, None)?;
+    let cancel_market = market.clone().insert_surface(v_equal);
+    let mut cancel_opt = option.clone();
+    cancel_opt.leg2_vol_surface_id = finstack_quant_core::types::CurveId::new("V_EQ");
+    cancel_opt.correlation = 1.0;
+    cancel_opt.strike = 0.0;
+    let cancel_pv = cancel_opt.value(&cancel_market, as_of)?.amount();
+    // Intrinsic = 2000 * 0.987 * (95 - 80) = 29,610.0.
+    assert!(
+        (cancel_pv - 29_610.0).abs() < 1e-8,
+        "cancellation intrinsic={cancel_pv}"
+    );
+
+    // Tiny positive adjusted strike (F2 + K = 1e-12, previously rejected by removed 1e-10 floor).
+    let mut tiny_adj = option;
+    tiny_adj.strike = -80.0 + 1e-12;
+    assert!(
+        tiny_adj.value(&market, as_of).is_ok(),
+        "F2 + K = 1e-12 must be admitted after removing KIRK_DENOM_EPSILON"
+    );
     Ok(())
 }
 

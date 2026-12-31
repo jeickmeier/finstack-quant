@@ -769,3 +769,46 @@ fn sub_dollar_loglinear_delta_and_lag_validation() {
     bad_lag.index_lag_days = Some(3651);
     assert!(bad_lag.validate_invariants().is_err());
 }
+
+#[test]
+fn raw_cashflow_schedule_excludes_settled_periods() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+
+    let mut swap = CommoditySwap::example().expect("example");
+    swap.start_date = date!(2025 - 01 - 01);
+    swap.maturity = date!(2025 - 04 - 01);
+    swap.frequency = finstack_quant_core::dates::Tenor::monthly();
+    swap.business_day_convention = BusinessDayConvention::Unadjusted;
+    swap.calendar_id = None;
+    let as_of = date!(2025 - 02 - 15);
+    let market = MarketContext::new()
+        .insert(
+            PriceCurve::builder(swap.forward_curve_id.as_str())
+                .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
+                .base_date(swap.start_date)
+                .day_count(finstack_quant_core::dates::DayCount::Act365F)
+                .knots([(0.0, 5.0), (1.0, 5.0)])
+                .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+                .build()
+                .expect("price curve"),
+        )
+        .expect("insert price curve");
+    // Provide fixing for elapsed January period so projection succeeds.
+    let mut fixings = Vec::new();
+    let mut d = swap.start_date;
+    while d < as_of {
+        fixings.push((d, 5.0));
+        d += time::Duration::days(1);
+    }
+    swap.past_fixings = fixings;
+
+    let sched = swap
+        .raw_cashflow_schedule(&market, as_of)
+        .expect("raw cashflow schedule");
+    assert!(!sched.get_flows().is_empty());
+    assert!(
+        sched.get_flows().iter().all(|f| f.get_date() >= as_of),
+        "raw_cashflow_schedule must exclude periods with payment_date < as_of"
+    );
+}

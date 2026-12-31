@@ -333,14 +333,8 @@ impl CommoditySwaption {
             weight_total += weight;
         }
 
-        if !weight_total.is_finite() || weight_total <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "CommoditySwaption '{}': annuity must be finite and positive, got {weight_total}",
-                self.id
-            )));
-        }
-
-        Ok((weighted_fwd / weight_total, weight_total))
+        weighted_average_forward(&self.id, weighted_fwd, weight_total)
+            .map(|fwd| (fwd, weight_total))
     }
 
     /// Compute the annuity factor for the underlying swap.
@@ -577,3 +571,36 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for Commo
 }
 
 impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySwaption {}
+
+fn weighted_average_forward(
+    id: &InstrumentId,
+    weighted_fwd: f64,
+    weight_total: f64,
+) -> Result<f64> {
+    if !weight_total.is_finite() || weight_total <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "CommoditySwaption '{id}': annuity must be finite and positive, got {weight_total}"
+        )));
+    }
+    Ok(weighted_fwd / weight_total)
+}
+
+#[cfg(test)]
+mod annuity_guard_tests {
+    use super::*;
+
+    #[test]
+    fn non_positive_or_non_finite_annuity_is_rejected() {
+        let id = InstrumentId::new("TEST-SWAPTION");
+        for bad in [0.0, -0.5, f64::NAN, f64::INFINITY] {
+            let err = weighted_average_forward(&id, 10.0, bad)
+                .expect_err("degenerate annuity must error");
+            assert!(
+                err.to_string()
+                    .contains("annuity must be finite and positive"),
+                "unexpected error for {bad}: {err}"
+            );
+        }
+        assert!((weighted_average_forward(&id, 15.0, 3.0).expect("valid") - 5.0).abs() < 1e-15);
+    }
+}

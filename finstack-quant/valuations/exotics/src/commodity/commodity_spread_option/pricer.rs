@@ -11,13 +11,14 @@
 //!
 //! 1. Adjusted strike: K_adj = F2 + K
 //! 2. Weight: w = F2 / (F2 + K)
-//! 3. Kirk's vol: sigma_kirk = sqrt(sigma1^2 - 2*rho*sigma1*sigma2*w + (sigma2*w)^2)
+//! 3. Kirk's vol: `sigma_kirk = hypot(a - rho * b, b * sqrt((1 - rho)(1 + rho)))`
+//!    where `a = sigma1`, `b = sigma2 * w`, `w = F2 / (F2 + K)`
 //! 4. Call price = Black76(F1, K_adj, sigma_kirk, T, DF)
 //! 5. Put price (direct Black-76 put): P = DF * (K_adj * N(-d2) - F1 * N(-d1))
 //!
 //! # Guard Conditions
 //!
-//! - Kirk's approximation breaks down when `F2 + K <= KIRK_DENOM_EPSILON`.
+//! - Kirk's approximation requires a finite positive adjusted strike `F2 + K > 0`.
 //!   The pricer fails closed with a validation error rather than returning
 //!   intrinsic value.
 //! - Correlation must be in [-1, 1].

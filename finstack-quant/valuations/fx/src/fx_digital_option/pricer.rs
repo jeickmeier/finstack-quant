@@ -48,7 +48,6 @@ pub(crate) fn compute_pv(
         &fx_market(spot, inst.strike, r_d, r_f, sigma, t, inst.option_type),
         inst.payout_type,
         inst.payout_amount.amount(),
-        inst.payout_amount.amount(),
     )?;
 
     Money::from_model_value(price, inst.quote_currency)
@@ -78,7 +77,6 @@ pub(crate) fn compute_greeks(
     greeks_digital(
         &fx_market(spot, inst.strike, r_d, r_f, sigma, t, inst.option_type),
         inst.payout_type,
-        inst.payout_amount.amount(),
         inst.payout_amount.amount(),
         inst.metric_pricing_overrides.theta_days_per_year(),
     )
@@ -165,14 +163,13 @@ fn deterministic_moneyness(market: &OptionMarketParams) -> Result<f64> {
     })
 }
 
-/// Garman-Kohlhagen digital value in quote currency: `payout_amount` for
-/// cash-or-nothing, `notional` units of the base currency for
+/// Garman-Kohlhagen digital value in quote currency: `payout_amount` is in
+/// quote currency for cash-or-nothing and in base currency for
 /// asset-or-nothing (see [`fx_market`] for the rate mapping).
 fn price_digital(
     market: &OptionMarketParams,
     payout_type: DigitalPayoutType,
     payout_amount: f64,
-    notional: f64,
 ) -> Result<f64> {
     let &OptionMarketParams {
         spot,
@@ -199,7 +196,7 @@ fn price_digital(
     };
     Ok(match payout_type {
         DigitalPayoutType::CashOrNothing => (-r_d * t).exp() * probability * payout_amount,
-        DigitalPayoutType::AssetOrNothing => spot * (-r_f * t).exp() * probability * notional,
+        DigitalPayoutType::AssetOrNothing => spot * (-r_f * t).exp() * probability * payout_amount,
     })
 }
 
@@ -270,7 +267,6 @@ fn greeks_digital(
     market: &OptionMarketParams,
     payout_type: DigitalPayoutType,
     payout_amount: f64,
-    notional: f64,
     theta_days_per_year: f64,
 ) -> Result<FxDigitalOptionGreeks> {
     let &OptionMarketParams {
@@ -295,12 +291,11 @@ fn greeks_digital(
                 },
                 payout_type,
                 payout_amount,
-                notional,
             )?
         } else {
             match option_type {
-                OptionType::Call if spot > strike => spot * notional,
-                OptionType::Put if spot < strike => spot * notional,
+                OptionType::Call if spot > strike => spot * payout_amount,
+                OptionType::Put if spot < strike => spot * payout_amount,
                 _ => 0.0,
             }
         };
@@ -327,7 +322,7 @@ fn greeks_digital(
                 }
             }
             DigitalPayoutType::AssetOrNothing => {
-                let delta = if itm { exp_rf_t * notional } else { 0.0 };
+                let delta = if itm { exp_rf_t * payout_amount } else { 0.0 };
                 let pv = spot * delta;
                 FxDigitalOptionGreeks {
                     delta,
@@ -401,23 +396,27 @@ fn greeks_digital(
                 OptionType::Put => -1.0,
             };
             let delta = match option_type {
-                OptionType::Call => exp_rf_t * (cdf_d1 + pdf_d1 / sigma_sqrt_t) * notional,
-                OptionType::Put => exp_rf_t * ((1.0 - cdf_d1) - pdf_d1 / sigma_sqrt_t) * notional,
+                OptionType::Call => exp_rf_t * (cdf_d1 + pdf_d1 / sigma_sqrt_t) * payout_amount,
+                OptionType::Put => {
+                    exp_rf_t * ((1.0 - cdf_d1) - pdf_d1 / sigma_sqrt_t) * payout_amount
+                }
             };
             let pv_base = match option_type {
-                OptionType::Call => spot * exp_rf_t * cdf_d1 * notional,
-                OptionType::Put => spot * exp_rf_t * (1.0 - cdf_d1) * notional,
+                OptionType::Call => spot * exp_rf_t * cdf_d1 * payout_amount,
+                OptionType::Put => spot * exp_rf_t * (1.0 - cdf_d1) * payout_amount,
             };
             let gamma =
-                -delta_sign * exp_rf_t * pdf_d1 * d2 * notional / (spot * sigma * sigma * t);
-            let vega = -delta_sign * spot * exp_rf_t * pdf_d1 * (d2 / sigma) * notional / 100.0;
+                -delta_sign * exp_rf_t * pdf_d1 * d2 * payout_amount / (spot * sigma * sigma * t);
+            let vega =
+                -delta_sign * spot * exp_rf_t * pdf_d1 * (d2 / sigma) * payout_amount / 100.0;
             let dd1_dt = (r_d - r_f + 0.5 * sigma * sigma) / sigma_sqrt_t - d1 / (2.0 * t);
-            let dv_dt = -r_f * pv_base + delta_sign * spot * exp_rf_t * pdf_d1 * dd1_dt * notional;
+            let dv_dt =
+                -r_f * pv_base + delta_sign * spot * exp_rf_t * pdf_d1 * dd1_dt * payout_amount;
             let theta = -dv_dt / theta_days_per_year;
             let rho_domestic_bp =
-                delta_sign * spot * exp_rf_t * pdf_d1 * (t / sigma_sqrt_t) * notional * 0.0001;
+                delta_sign * spot * exp_rf_t * pdf_d1 * (t / sigma_sqrt_t) * payout_amount * 0.0001;
             let rho_foreign_bp = (-t * pv_base
-                - delta_sign * spot * exp_rf_t * pdf_d1 * (t / sigma_sqrt_t) * notional)
+                - delta_sign * spot * exp_rf_t * pdf_d1 * (t / sigma_sqrt_t) * payout_amount)
                 * 0.0001;
 
             FxDigitalOptionGreeks {
@@ -578,10 +577,12 @@ mod tests {
                 (1.10, Put, AssetOrNothing, [0.0; 4]),
             ] {
                 let market = fx_market(spot, strike, r_d, 0.01, 0.0, t, side);
-                let price =
-                    price_digital(&market, payout, 100_000.0, 1_000_000.0).expect("digital PV");
-                let greeks =
-                    greeks_digital(&market, payout, 100_000.0, 1_000_000.0, 365.0).expect("greeks");
+                let amount = match payout {
+                    CashOrNothing => 100_000.0,
+                    AssetOrNothing => 1_000_000.0,
+                };
+                let price = price_digital(&market, payout, amount).expect("digital PV");
+                let greeks = greeks_digital(&market, payout, amount, 365.0).expect("greeks");
                 assert!((price - pv).abs() < 1e-8);
                 assert!((greeks.delta - delta).abs() < 1e-4);
                 assert_eq!(greeks.gamma, 0.0);
@@ -605,7 +606,6 @@ mod tests {
             let greeks = greeks_digital(
                 &fx_market(spot, strike, 0.03, 0.01, 0.0, t, option_type),
                 DigitalPayoutType::AssetOrNothing,
-                100_000.0,
                 1_000_000.0,
                 365.0,
             )
@@ -702,9 +702,9 @@ mod tests {
         ] {
             let market = fx_market(1.20, 1.20, 0.03, 0.01, 0.15, 0.25, side);
             let payout = DigitalPayoutType::CashOrNothing;
-            let price = price_digital(&market, payout, 100_000.0, 1_000_000.0).expect("digital PV");
-            let greeks = greeks_digital(&market, payout, 100_000.0, 1_000_000.0, 365.0)
-                .expect("cash digital Greeks");
+            let price = price_digital(&market, payout, 100_000.0).expect("digital PV");
+            let greeks =
+                greeks_digital(&market, payout, 100_000.0, 365.0).expect("cash digital Greeks");
             assert!((price - pv).abs() < 1e-8);
             assert!((greeks.theta - theta).abs() < 1e-8);
         }
@@ -722,5 +722,48 @@ mod tests {
 
         assert!((via_pricer.amount() - via_instrument.amount()).abs() < 1e-10);
         assert_eq!(via_pricer.currency(), via_instrument.currency());
+    }
+
+    #[test]
+    fn asset_or_nothing_scales_strictly_with_payout_amount_not_notional() {
+        let as_of = date!(2024 - 01 - 01);
+        let expiry = date!(2024 - 12 - 31); // exact 365 days = 1.0 ACT/365F year
+        let market = build_market(as_of, 0.01);
+        let mut option = build_option(expiry);
+        option.payout_type = DigitalPayoutType::AssetOrNothing;
+        option.notional = Money::from((1_000_000_i64, Currency::EUR));
+        option.payout_amount = Money::from((250_000_i64, Currency::EUR));
+        option.strike = 1.10;
+
+        // Offline Garman-Kohlhagen asset call: S=1.20, K=1.10, r_d=0.03, r_f=0.01,
+        // sigma=0.15, T=1.0, payout_amount=250,000 EUR (not notional 1,000,000 EUR).
+        let pv = option.value(&market, as_of).expect("live pv").amount();
+        let expected_pv = 233_088.808_095_706_13;
+        assert!(
+            (pv - expected_pv).abs() < 1e-6,
+            "live asset digital pv={pv}, expected {expected_pv}"
+        );
+        let greeks = compute_greeks(&option, &market, as_of).expect("greeks");
+        let expected_delta = 676_676.472_020_041_2;
+        assert!(
+            (greeks.delta - expected_delta).abs() < 1e-5,
+            "asset digital delta={0}, expected {expected_delta}",
+            greeks.delta
+        );
+
+        // Expiry-day ITM (FX matrix 1.25 > 1.10) pays 1.25 * 250,000 EUR = 312,500 USD.
+        let expiry_provider = SimpleFxProvider::new();
+        expiry_provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.25)])
+            .expect("valid rate");
+        let expiry_market = market.insert_fx(FxMatrix::new(Arc::new(expiry_provider), None));
+        let expiry_pv = option
+            .value(&expiry_market, expiry)
+            .expect("expiry pv")
+            .amount();
+        assert!(
+            (expiry_pv - 312_500.0).abs() < 1e-8,
+            "expiry asset digital pv={expiry_pv}, expected 312500.0"
+        );
     }
 }
