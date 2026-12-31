@@ -138,7 +138,6 @@ pub struct FiIndexTotalReturnSwap {
     /// on contractual reset dates, including the final one. A reset on a non-business
     /// day of the schedule's calendar is read on the next business day. Historical
     /// endpoints require exact observations; no yield-based history is inferred.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixing_series_id: Option<String>,
     /// Optional OTC margin specification for VM/IM.
@@ -171,6 +170,8 @@ pub struct FiIndexTotalReturnSwap {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
     /// Opening index levels carried across reset boundaries for a held-market horizon roll.
     #[serde(skip)]

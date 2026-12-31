@@ -98,7 +98,6 @@ pub struct Autocallable {
     /// Strictly increasing discrete observation rows, including the final fixing.
     pub observations: Vec<AutocallRow>,
     /// Disposition of the called or maturity principal once payment is due.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub principal_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
     /// Explicit terminal expiry date for the structure.
@@ -134,12 +133,10 @@ pub struct Autocallable {
     /// barrier and payoff ratios.
     ///
     /// Required after inception, including before the first observation.
-    #[builder(default)]
     #[serde(default)]
     pub initial_level: Option<f64>,
     /// Inception date, strictly before every observation. On this date
     /// only, an omitted initial level selects the current spot.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub strike_setting_date: Option<Date>,
@@ -179,6 +176,8 @@ pub struct Autocallable {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and grouping
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

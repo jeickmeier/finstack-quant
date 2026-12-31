@@ -381,7 +381,8 @@ fn tranche_and_stochastic_pricing_apply_scenario_price_shock_once() {
         (&shocked_stochastic, ABS_DOWN_TEN, 97.457_455_374_284_42),
     ] {
         assert!((result.npv.amount() - expected).abs() < 1e-8);
-        assert!((result.clean_price - clean).abs() < 1e-8);
+        assert_eq!(result.clean_price, None);
+        assert!((result.dirty_price.expect("dirty price") - clean).abs() < 1e-8);
         assert_eq!(result.tranche_results.len(), 1);
         let tranche = &result.tranche_results[0];
         assert_eq!(tranche.tranche_id, "SENIOR");
@@ -823,11 +824,13 @@ fn hash_tranche(state: &mut u64, tranche: &TranchePricingResult) {
     ]
     .into_iter()
     .chain(tranche.wal)
+    .chain(tranche.price_pct)
     .chain([
         tranche.paths_with_principal as f64,
         tranche.principal_path_fraction,
-        tranche.credit_duration,
-    ]) {
+    ])
+    .chain(tranche.credit_duration)
+    {
         *state = state.rotate_left(7);
         *state ^= value.to_bits();
     }
@@ -837,14 +840,17 @@ fn hash_tranche(state: &mut u64, tranche: &TranchePricingResult) {
 fn result_bit_hash(result: &StochasticPricingResult) -> u64 {
     let mut state: u64 = 0xcbf2_9ce4_8422_2325;
     hash_money(&mut state, &result.npv);
-    for value in [
-        result.clean_price,
-        result.dirty_price,
-        result.pv_std_error,
-        result.pv_confidence_interval.0,
-        result.pv_confidence_interval.1,
-        result.es_confidence,
-    ] {
+    for value in result
+        .clean_price
+        .into_iter()
+        .chain(result.dirty_price)
+        .chain([
+            result.pv_std_error,
+            result.pv_confidence_interval.0,
+            result.pv_confidence_interval.1,
+            result.es_confidence,
+        ])
+    {
         state = state.rotate_left(7);
         state ^= value.to_bits();
     }

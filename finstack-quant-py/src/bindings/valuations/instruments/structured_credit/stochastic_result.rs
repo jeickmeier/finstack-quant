@@ -78,7 +78,7 @@ impl PyStochasticPricingResult {
 crate::bindings::macros::py_getters!(PyStochasticPricingResult("StochasticPricingResult", module = "finstack_quant.valuations.instruments._structured_credit.stochastic_result") |s| {
     npv -> PyMoney = PyMoney::from_inner(s.inner.npv);
 
-    dirty_price -> f64 = s.inner.dirty_price;
+    dirty_price -> Option<f64> = s.inner.dirty_price;
 
     expected_loss -> PyMoney = PyMoney::from_inner(s.inner.expected_loss);
 

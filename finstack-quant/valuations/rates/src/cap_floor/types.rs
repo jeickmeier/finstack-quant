@@ -287,7 +287,6 @@ pub struct CapFloor {
     /// Contractual index for coupon conventions, fixings and calibrated Hull-White parameters.
     /// When omitted the projection curve identifier is also the contractual index.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[builder(default)]
     pub index_id: Option<IndexId>,
     /// Volatility surface identifier
     pub vol_surface_id: CurveId,
@@ -325,7 +324,6 @@ pub struct CapFloor {
     /// Set this explicitly for caps on compounded SOFR, SONIA, €STR, or another
     /// overnight RFR coupon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[builder(default)]
     pub overnight_coupon: Option<OvernightCouponConvention>,
     /// Optional dated premium paid by the cap/floor holder.
     ///
@@ -333,7 +331,6 @@ pub struct CapFloor {
     /// the payment date is strictly after `as_of`. The premium currency must
     /// match the notional currency.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[builder(default)]
     #[schemars(with = "Option<(finstack_quant_core::wire::DateWire, Money)>")]
     pub premium: Option<(Date, Money)>,
     /// Instrument-owned pricing inputs.
@@ -361,6 +358,8 @@ pub struct CapFloor {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

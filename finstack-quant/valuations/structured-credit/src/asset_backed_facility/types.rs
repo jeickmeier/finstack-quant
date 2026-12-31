@@ -213,7 +213,6 @@ pub struct AssetBackedFacility {
     pub day_count: DayCount,
     /// Holiday calendar for the payment schedule (e.g. `"nyse"`); required
     /// for pricing.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calendar_id: Option<finstack_quant_core::types::CalendarId>,
     /// Events that end revolving early.
@@ -222,12 +221,10 @@ pub struct AssetBackedFacility {
     pub amortization_events: Vec<AmortizationEvent>,
     /// Term-out window after revolving; `None` lets the collateral run to
     /// `maturity`.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub term_out: Option<TermOutSpec>,
     /// Transaction fees paid through the synthetic deal's waterfall ahead of
     /// the facility's interest (trustee, servicing, ...); `None` for none.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fees: Option<DealFees>,
     /// Scheduled draws after closing, ascending by date; each funds on the
@@ -245,7 +242,6 @@ pub struct AssetBackedFacility {
     /// Price the collateral realizes when the term-out ends and the
     /// remaining collateral is liquidated to repay the facility, as a percent
     /// of par (`None` = par).
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub liquidation_price_pct: Option<f64>,
     /// Discount curve for the facility and residual cashflows.

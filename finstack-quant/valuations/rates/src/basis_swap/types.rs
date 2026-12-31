@@ -164,6 +164,8 @@ pub struct BasisSwap {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for instrument selection and tagging.
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: finstack_quant_core::types::Attributes,
 }
 

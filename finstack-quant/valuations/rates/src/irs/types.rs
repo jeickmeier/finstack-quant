@@ -138,6 +138,8 @@ pub struct InterestRateSwap {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

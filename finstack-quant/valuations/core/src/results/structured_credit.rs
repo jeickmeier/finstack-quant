@@ -22,19 +22,18 @@ finstack_quant_core::wire_fields! {
         pub npv: Money,
 
         /// Clean price (percent of the sum of current tranche balances),
-        /// UNADJUSTED for accrued interest.
+        /// absent when matched accrued cashflows are unavailable.
         ///
-        /// This equals [`Self::dirty_price`]. The deal-level stochastic
-        /// result carries no per-tranche interest flows, so accrued cannot be
-        /// computed here (the same constraint documented on the accrued
-        /// calculator). It is reported unadjusted rather than fabricated: the
-        /// error is at most one period's accrued interest, in a known direction.
-        /// Use `tranche_metrics` when an accrued-adjusted clean price is
-        /// required.
-        pub clean_price: f64,
+        /// The deal-level stochastic result carries no per-tranche interest
+        /// flows, so accrued cannot be computed here and `clean_price` is
+        /// reported as `None` rather than copying `dirty_price`. Use
+        /// `tranche_metrics` when an accrued-adjusted clean price is required.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub clean_price: Option<f64>,
 
         /// Dirty price (percent of the sum of current tranche balances),
-        /// including accrued interest.
+        /// including accrued interest; absent when the current note balance is
+        /// not positive or the price has not been computed.
         ///
         /// This is the authoritative price: it is the present value of all future
         /// cashflows from the valuation date, which by definition contains the
@@ -42,7 +41,8 @@ finstack_quant_core::wire_fields! {
         /// balance, the same basis as the deterministic `dirty_price` metric,
         /// so a deal whose notes total less than the pool prices near par rather
         /// than at the note-to-pool ratio.
-        pub dirty_price: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub dirty_price: Option<f64>,
 
         /// Expected loss (probability-weighted average loss)
         pub expected_loss: Money,
@@ -147,7 +147,121 @@ impl StochasticPricingResult {
                 "structured credit physical count conflicts with the estimator design".into(),
             ));
         }
+        let currency = self.npv.currency();
+        for amount in [
+            self.expected_loss,
+            self.unexpected_loss,
+            self.expected_shortfall,
+            self.expected_collateral_draws,
+            self.draw_option_cost,
+        ] {
+            if amount.currency() != currency {
+                return Err(Error::CurrencyMismatch {
+                    expected: currency,
+                    actual: amount.currency(),
+                });
+            }
+        }
+        if !self.es_confidence.is_finite() || self.es_confidence <= 0.0 || self.es_confidence >= 1.0
+        {
+            return Err(Error::Validation(format!(
+                "structured credit es_confidence must be finite and in (0, 1), got {}",
+                self.es_confidence
+            )));
+        }
+        if !self.unfunded_draw_path_fraction.is_finite()
+            || !(0.0..=1.0).contains(&self.unfunded_draw_path_fraction)
+        {
+            return Err(Error::Validation(format!(
+                "structured credit unfunded_draw_path_fraction must be finite and in [0, 1], got {}",
+                self.unfunded_draw_path_fraction
+            )));
+        }
+        if self.pv_std_error.is_infinite() || self.pv_std_error < 0.0 {
+            return Err(Error::Validation(format!(
+                "structured credit pv_std_error must be non-negative and not infinite, got {}",
+                self.pv_std_error
+            )));
+        }
+        if self.draw_option_cost_std_error.is_infinite() || self.draw_option_cost_std_error < 0.0 {
+            return Err(Error::Validation(format!(
+                "structured credit draw_option_cost_std_error must be non-negative and not infinite, got {}",
+                self.draw_option_cost_std_error
+            )));
+        }
+        let (ci_lo, ci_hi) = self.pv_confidence_interval;
+        if ci_lo.is_infinite() || ci_hi.is_infinite() || (ci_lo.is_nan() != ci_hi.is_nan()) {
+            return Err(Error::Validation(
+                "structured credit pv_confidence_interval bounds must both be finite or both NaN"
+                    .into(),
+            ));
+        }
+        if ci_lo.is_finite() && ci_lo > ci_hi {
+            return Err(Error::Validation(format!(
+                "structured credit pv_confidence_interval lower bound ({ci_lo}) exceeds upper bound ({ci_hi})"
+            )));
+        }
+        for (name, price) in [
+            ("clean_price", self.clean_price),
+            ("dirty_price", self.dirty_price),
+        ] {
+            if price.is_some_and(|v| !v.is_finite()) {
+                return Err(Error::Validation(format!(
+                    "structured credit {name} must be finite when present"
+                )));
+            }
+        }
+        let mut seen_tranches =
+            std::collections::HashSet::with_capacity(self.tranche_results.len());
         for tranche in &self.tranche_results {
+            if tranche.tranche_id.trim().is_empty() {
+                return Err(Error::Validation(
+                    "structured credit tranche_id must not be empty".into(),
+                ));
+            }
+            if !seen_tranches.insert(tranche.tranche_id.as_str()) {
+                return Err(Error::Validation(format!(
+                    "duplicate structured credit tranche_id '{}'",
+                    tranche.tranche_id
+                )));
+            }
+            for amount in [
+                tranche.npv,
+                tranche.expected_loss,
+                tranche.unexpected_loss,
+                tranche.expected_shortfall,
+                tranche.draw_option_cost,
+            ] {
+                if amount.currency() != currency {
+                    return Err(Error::CurrencyMismatch {
+                        expected: currency,
+                        actual: amount.currency(),
+                    });
+                }
+            }
+            if !tranche.attach_pct.is_finite()
+                || !tranche.detach_pct.is_finite()
+                || tranche.attach_pct < 0.0
+                || tranche.detach_pct > 100.0
+                || tranche.attach_pct > tranche.detach_pct
+            {
+                return Err(Error::Validation(format!(
+                    "structured credit tranche '{}' subordination [{}, {}] must be finite within [0, 100] with attach <= detach",
+                    tranche.tranche_id, tranche.attach_pct, tranche.detach_pct
+                )));
+            }
+            if tranche.price_pct.is_some_and(|v| !v.is_finite()) {
+                return Err(Error::Validation(format!(
+                    "structured credit tranche '{}' price_pct must be finite when present",
+                    tranche.tranche_id
+                )));
+            }
+            if tranche.credit_duration.is_some_and(|v| !v.is_finite()) {
+                return Err(Error::Validation(format!(
+                    "structured credit tranche '{}' credit_duration must be finite when present",
+                    tranche.tranche_id
+                )));
+            }
             tranche.validate_wal(self.num_paths)?;
         }
         if let Some(capture) = &self.capture {
@@ -194,8 +308,8 @@ impl StochasticPricingResult {
         let currency = npv.currency();
         Self {
             npv,
-            clean_price: 0.0,
-            dirty_price: 0.0,
+            clean_price: None,
+            dirty_price: None,
             expected_loss,
             unexpected_loss: Money::from((0_i64, currency)),
             expected_shortfall: Money::from((0_i64, currency)),
@@ -281,7 +395,15 @@ impl StochasticPricingResult {
             strings("tranche_id", |row| row.tranche_id.clone()),
             strings("seniority", |row| row.seniority.to_string()),
             numeric("npv", |row| row.npv.amount()),
-            numeric("price_pct", |row| row.price_pct),
+            TableColumn::new(
+                "price_pct",
+                TableColumnData::NullableFloat64(
+                    tranches
+                        .iter()
+                        .map(|row| row.price_pct.filter(|v| v.is_finite()))
+                        .collect(),
+                ),
+            ),
             numeric("expected_loss", |row| row.expected_loss.amount()),
             numeric("unexpected_loss", |row| row.unexpected_loss.amount()),
             numeric("expected_shortfall", |row| row.expected_shortfall.amount()),
@@ -296,7 +418,15 @@ impl StochasticPricingResult {
                 TableColumnData::NullableInt64(paths_with_principal),
             ),
             numeric("principal_path_fraction", |row| row.principal_path_fraction),
-            numeric("credit_duration", |row| row.credit_duration),
+            TableColumn::new(
+                "credit_duration",
+                TableColumnData::NullableFloat64(
+                    tranches
+                        .iter()
+                        .map(|row| row.credit_duration.filter(|v| v.is_finite()))
+                        .collect(),
+                ),
+            ),
             numeric("draw_option_cost", |row| row.draw_option_cost.amount()),
         ];
         TableEnvelope::new(columns, Default::default())
@@ -317,8 +447,10 @@ pub struct TranchePricingResult {
     pub npv: Money,
 
     /// Mean present value as a percent of the tranche's current balance at
-    /// the valuation date (100 = par); `0.0` for a fully retired tranche.
-    pub price_pct: f64,
+    /// the valuation date (100 = par); absent when the balance is zero or the
+    /// price has not been computed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub price_pct: Option<f64>,
 
     /// Expected loss
     pub expected_loss: Money,
@@ -348,8 +480,10 @@ pub struct TranchePricingResult {
     /// Fraction of physical paths contributing to WAL, in [0, 1].
     pub principal_path_fraction: f64,
 
-    /// Credit duration (price sensitivity to credit spread)
-    pub credit_duration: f64,
+    /// Credit duration (price sensitivity to credit spread); absent when
+    /// uncomputed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit_duration: Option<f64>,
 
     /// This tranche's share of the deal's draw option cost: the mean over
     /// paths of its present value on the actual run less that on the
@@ -372,7 +506,7 @@ impl TranchePricingResult {
             tranche_id,
             seniority,
             npv,
-            price_pct: 0.0,
+            price_pct: None,
             expected_loss: Money::from((0_i64, currency)),
             unexpected_loss: Money::from((0_i64, currency)),
             expected_shortfall: Money::from((0_i64, currency)),
@@ -381,7 +515,7 @@ impl TranchePricingResult {
             wal: None,
             principal_path_fraction: 0.0,
             paths_with_principal: 0,
-            credit_duration: 0.0,
+            credit_duration: None,
             draw_option_cost: Money::from((0_i64, currency)),
         }
     }
@@ -391,7 +525,7 @@ impl TranchePricingResult {
     /// # Arguments
     ///
     /// * `price_pct` - Mean present value over the current balance, times 100.
-    pub fn with_price_pct(mut self, price_pct: f64) -> Self {
+    pub fn with_price_pct(mut self, price_pct: Option<f64>) -> Self {
         self.price_pct = price_pct;
         self
     }
@@ -465,7 +599,11 @@ impl TranchePricingResult {
     }
 
     /// Set credit duration.
-    pub fn with_credit_duration(mut self, duration: f64) -> Self {
+    ///
+    /// # Arguments
+    ///
+    /// * `duration` - Spread duration when computed, or `None` when unavailable.
+    pub fn with_credit_duration(mut self, duration: Option<f64>) -> Self {
         self.credit_duration = duration;
         self
     }
@@ -600,7 +738,85 @@ mod tests {
         );
 
         assert_eq!(result.num_paths, 1000);
+        assert_eq!(result.clean_price, None);
+        assert_eq!(result.dirty_price, None);
         assert!(result.expected_loss.amount() > 0.0);
+    }
+
+    #[test]
+    fn validate_owner_enforces_currency_ci_order_and_tranche_invariants() {
+        let usd = Currency::USD;
+        let eur = Currency::EUR;
+        let base = || {
+            StochasticPricingResult::new(
+                Money::from((100_i64, usd)),
+                Money::from((10_i64, usd)),
+                4,
+                StructuredCreditPricingMode::monte_carlo(2).unwrap(),
+            )
+        };
+
+        // Cross-currency deal fields
+        let mut r = base();
+        r.expected_loss = Money::from((10_i64, eur));
+        assert!(serde_json::to_value(&r).is_err());
+
+        let mut r = base();
+        r.draw_option_cost = Money::from((0_i64, eur));
+        assert!(serde_json::to_value(&r).is_err());
+
+        // Cross-currency tranche field
+        let mut r = base();
+        r.tranche_results.push(TranchePricingResult::new(
+            "A".to_string(),
+            TrancheSeniority::Senior,
+            Money::from((100_i64, eur)),
+        ));
+        assert!(serde_json::to_value(&r).is_err());
+
+        // Inverted CI bounds & half-NaN CI
+        let mut r = base();
+        r.pv_confidence_interval = (120.0, 80.0);
+        assert!(serde_json::to_value(&r).is_err());
+
+        let mut r = base();
+        r.pv_confidence_interval = (f64::NAN, 80.0);
+        assert!(serde_json::to_value(&r).is_err());
+
+        // Negative standard error
+        let mut r = base();
+        r.pv_std_error = -1.0;
+        assert!(serde_json::to_value(&r).is_err());
+
+        let mut r = base();
+        r.draw_option_cost_std_error = -0.1;
+        assert!(serde_json::to_value(&r).is_err());
+
+        // Invalid probability domains
+        let mut r = base();
+        r.es_confidence = 1.0;
+        assert!(serde_json::to_value(&r).is_err());
+
+        let mut r = base();
+        r.unfunded_draw_path_fraction = 1.1;
+        assert!(serde_json::to_value(&r).is_err());
+
+        // Duplicate tranche IDs and invalid subordination
+        let mut r = base();
+        let t = || {
+            TranchePricingResult::new(
+                "A".to_string(),
+                TrancheSeniority::Senior,
+                Money::from((50_i64, usd)),
+            )
+        };
+        r.tranche_results.push(t());
+        r.tranche_results.push(t());
+        assert!(serde_json::to_value(&r).is_err());
+
+        let mut r = base();
+        r.tranche_results.push(t().with_subordination(80.0, 20.0));
+        assert!(serde_json::to_value(&r).is_err());
     }
 
     #[test]

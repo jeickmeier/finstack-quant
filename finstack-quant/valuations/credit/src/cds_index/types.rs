@@ -135,11 +135,9 @@ pub struct CdsIndex {
     /// it via `CdsIndex::from_preset`; set it directly with
     /// `with_num_constituents` for custom indices.
     #[serde(default)]
-    #[builder(default)]
     pub num_constituents: Option<u32>,
     /// Confirmed exposure and cash state at valuation close for this series
     /// and version. Required for valuation even at full exposure.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settlement: Option<super::CdsIndexSettlement>,
     /// Contractual upfront payment `(payment date, amount)` on the index
@@ -149,7 +147,6 @@ pub struct CdsIndex {
     /// the valuation date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<(finstack_quant_core::wire::DateWire, Money)>")]
-    #[builder(default)]
     pub upfront: Option<(Date, Money)>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]

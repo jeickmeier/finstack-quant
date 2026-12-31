@@ -173,6 +173,8 @@ pub struct InflationCapFloor {
     pub volatility_expiry: InflationVolatilityExpiry,
 
     /// Attributes for scenario selection and tagging.
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

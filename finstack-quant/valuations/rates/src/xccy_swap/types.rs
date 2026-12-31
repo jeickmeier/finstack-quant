@@ -129,7 +129,6 @@ pub struct XccySwap {
     /// Second leg.
     pub leg2: XccySwapLeg,
     /// Whether and when principal is exchanged.
-    #[serde(default)]
     pub notional_exchange: NotionalExchange,
     /// PV reporting currency (output currency of `value`/`npv`).
     pub reporting_currency: Currency,
@@ -165,6 +164,8 @@ pub struct XccySwap {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for instrument selection and tagging.
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: finstack_quant_core::types::Attributes,
 }
 

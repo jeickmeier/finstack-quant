@@ -145,7 +145,6 @@ impl CollateralSpec {
     schemars::JsonSchema,
 )]
 #[serde(deny_unknown_fields, remote = "Self")]
-#[builder(validate = Repo::validate)]
 pub struct Repo {
     /// Unique instrument identifier
     pub id: InstrumentId,
@@ -200,6 +199,8 @@ pub struct Repo {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

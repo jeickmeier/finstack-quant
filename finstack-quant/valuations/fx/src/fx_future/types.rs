@@ -35,7 +35,6 @@ use finstack_quant_valuations_core::instruments::ListedFutureTerms;
     schemars::JsonSchema,
 )]
 #[serde(deny_unknown_fields, remote = "Self")]
-#[builder(validate = FxFuture::validate)]
 pub struct FxFuture {
     /// Unique instrument identifier.
     pub id: InstrumentId,

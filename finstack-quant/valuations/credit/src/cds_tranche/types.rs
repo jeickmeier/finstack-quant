@@ -13,6 +13,10 @@ use super::parameters::CdsTrancheParams;
 use super::pricing;
 use finstack_quant_valuations_core::impl_instrument_base;
 
+fn default_index_version() -> u16 {
+    1
+}
+
 /// Synthetic credit-index tranche with explicit coverage, coupon and settlement terms.
 #[derive(
     PartialEq,
@@ -33,6 +37,7 @@ pub struct CdsTranche {
     pub series: u16,
     /// Published version of this index series, starting at one.
     #[builder(default = 1)]
+    #[serde(default = "default_index_version")]
     pub index_version: u16,
     /// Attachment point in percent (e.g., 0.0 for equity)
     pub attach_pct: f64,
@@ -92,6 +97,8 @@ pub struct CdsTranche {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

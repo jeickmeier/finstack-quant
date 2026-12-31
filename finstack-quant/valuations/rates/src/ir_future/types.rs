@@ -79,7 +79,6 @@ pub(crate) struct RateFutureProjection {
     schemars::JsonSchema,
 )]
 #[serde(deny_unknown_fields, remote = "Self")]
-#[builder(validate = InterestRateFuture::validate)]
 pub struct InterestRateFuture {
     /// Unique identifier
     pub id: InstrumentId,
@@ -159,6 +158,8 @@ pub struct InterestRateFuture {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

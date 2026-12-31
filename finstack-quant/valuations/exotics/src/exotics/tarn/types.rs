@@ -102,6 +102,8 @@ pub struct Tarn {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection.
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

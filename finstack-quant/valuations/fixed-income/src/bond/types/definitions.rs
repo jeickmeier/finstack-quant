@@ -79,7 +79,6 @@ pub struct Bond {
     pub credit_curve_id: Option<CurveId>,
     /// Optional repo (financing) discount curve for carry cost computation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[builder(default)]
     pub repo_curve_id: Option<CurveId>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
@@ -109,7 +108,6 @@ pub struct Bond {
     ///
     /// Used when pricing this bond with the `"merton_mc"` model key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[builder(default)]
     pub merton_mc_config: Option<Box<crate::MertonMcConfig>>,
     /// Optional call/put schedule (dates and redemption prices as % of par amount).
     pub call_put: Option<CallPutSchedule>,
@@ -121,13 +119,14 @@ pub struct Bond {
     /// rates-credit pricing evaluates it against each simulated distribution
     /// and balance path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[builder(default)]
     pub return_floor: Option<super::return_floor::ReturnFloorSpec>,
     /// Optional pre-built cashflow schedule. If provided, this will be used instead of
     /// generating cashflows from the cashflow_spec.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_cashflows: Option<CashFlowSchedule>,
     /// Attributes for scenario selection and tagging.
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
     /// Settlement and ex-coupon conventions.
     #[serde(flatten, default, skip_serializing_if = "Option::is_none")]

@@ -259,9 +259,16 @@ impl Default for PikSchedule {
 }
 
 fn validate_step_times(steps: &[(f64, PikMode)]) -> Result<()> {
-    if steps.iter().any(|(t, _)| !t.is_finite()) || !steps.windows(2).all(|w| w[0].0 < w[1].0) {
+    if steps.first().is_none_or(|(t, _)| *t != 0.0) {
         return Err(Error::Validation(
-            "PIK step times must be finite and strictly ascending".into(),
+            "PIK stepped schedule must start with an explicit knot at time 0.0".into(),
+        ));
+    }
+    if steps.iter().any(|(t, _)| !t.is_finite() || *t < 0.0)
+        || !steps.windows(2).all(|w| w[0].0 < w[1].0)
+    {
+        return Err(Error::Validation(
+            "PIK step times must be finite, non-negative, and strictly ascending".into(),
         ));
     }
     Ok(())
@@ -285,12 +292,13 @@ fn deserialize_steps<'de, D: serde::Deserializer<'de>>(
 }
 
 impl PikSchedule {
-    /// Build a schedule that pays cash before the first step.
+    /// Build a stepped schedule starting at time `0.0`.
     ///
     /// # Arguments
     ///
-    /// * `steps` - Strictly ascending finite year fractions from valuation paired with the
-    ///   coupon mode in force from that time, including equality.
+    /// * `steps` - Non-empty, strictly ascending, finite non-negative year
+    ///   fractions from valuation starting at `0.0`, paired with the coupon
+    ///   mode in force from that time, including equality.
     pub fn stepped(steps: Vec<(f64, PikMode)>) -> Result<Self> {
         let schedule = Self::Stepped(steps);
         schedule.validate()?;
@@ -316,11 +324,13 @@ impl PikSchedule {
     ///
     /// # Arguments
     ///
-    /// * `t` - Finite year fraction from valuation. Before the first step, coupons pay cash.
+    /// * `t` - Finite non-negative year fraction from valuation.
     pub fn mode_at(&self, t: f64) -> Result<PikMode> {
         self.validate()?;
-        if !t.is_finite() {
-            return Err(Error::Validation("PIK query time must be finite".into()));
+        if !t.is_finite() || t < 0.0 {
+            return Err(Error::Validation(
+                "PIK query time must be finite and non-negative".into(),
+            ));
         }
         Ok(self.mode_at_validated(t))
     }
@@ -626,8 +636,13 @@ mod tests {
         let unsorted = PikSchedule::Stepped(vec![(1.0, PikMode::Pik), (0.5, PikMode::Cash)]);
         assert!(serde_json::to_value(&unsorted).is_err());
         assert!(unsorted.mode_at(0.75).is_err());
+        assert!(PikSchedule::stepped(vec![]).is_err());
+        assert!(PikSchedule::stepped(vec![(1.0, PikMode::Pik)]).is_err());
+        assert!(PikSchedule::stepped(vec![(-0.5, PikMode::Cash)]).is_err());
         assert!(PikSchedule::default().mode_at(f64::NAN).is_err());
-        let valid = PikSchedule::stepped(vec![(1.0, PikMode::Pik)]).unwrap();
+        assert!(PikSchedule::default().mode_at(-0.01).is_err());
+        let valid = PikSchedule::stepped(vec![(0.0, PikMode::Cash), (1.0, PikMode::Pik)]).unwrap();
+        assert_eq!(valid.mode_at(0.0).unwrap(), PikMode::Cash);
         assert_eq!(valid.mode_at(0.75).unwrap(), PikMode::Cash);
         assert_eq!(valid.mode_at(1.0).unwrap(), PikMode::Pik);
     }

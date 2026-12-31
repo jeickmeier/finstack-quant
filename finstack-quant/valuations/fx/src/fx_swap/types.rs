@@ -27,7 +27,6 @@ use finstack_quant_valuations_core::impl_instrument_base;
     schemars::JsonSchema,
 )]
 #[serde(deny_unknown_fields, remote = "Self")]
-#[builder(validate = FxSwap::validate)]
 pub struct FxSwap {
     /// Unique instrument identifier
     pub id: InstrumentId,
@@ -54,11 +53,9 @@ pub struct FxSwap {
     /// outright forward from the valuation date to far settlement.
     pub far_rate: Option<f64>,
     /// Optional base currency calendar for spot/settlement adjustment metadata.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_calendar_id: Option<finstack_quant_core::types::CalendarId>,
     /// Optional quote currency calendar for spot/settlement adjustment metadata.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote_calendar_id: Option<finstack_quant_core::types::CalendarId>,
     /// Instrument-owned pricing inputs.
@@ -86,6 +83,8 @@ pub struct FxSwap {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

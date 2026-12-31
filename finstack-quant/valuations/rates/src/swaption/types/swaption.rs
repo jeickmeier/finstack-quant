@@ -108,6 +108,7 @@ pub struct Swaption {
     pub sabr_params: Option<SabrParameters>,
     /// Attributes for scenario selection and grouping
     #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
     /// Opening source date for the market-frozen theta reprice.
     #[serde(skip)]

@@ -2,14 +2,14 @@
 
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use syn::{Data, DeriveInput, Expr, Fields, Lit, Meta, parse_macro_input};
 
 /// Implementation of the FinancialBuilder derive macro.
 ///
 /// Automatically generates a type-safe builder with:
 /// - Required fields (non-Option types must be set)
-/// - Optional fields (Option<T>)
+/// - Optional fields (`Option<T>`, `core::option::Option<T>`, `std::option::Option<T>`)
 /// - Validation on build (e.g., start_date < maturity)
 /// - Ergonomic setter methods
 /// - `to_builder(&self)` for cloning an existing contract back into a builder
@@ -60,19 +60,32 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let struct_name = input.ident.clone();
 
+    if !input.generics.params.is_empty() || input.generics.where_clause.is_some() {
+        return syn::Error::new_spanned(
+            &input.generics,
+            "FinancialBuilder does not support generic structs",
+        )
+        .to_compile_error()
+        .into();
+    }
+
     // Collect fields and builder annotations
     let mut required_fields: Vec<(syn::Ident, syn::Type)> = Vec::new();
-    let mut optional_fields: Vec<(syn::Ident, syn::Type)> = Vec::new();
+    let mut optional_fields: Vec<(syn::Ident, syn::Type, syn::Type)> = Vec::new();
     let mut defaults: HashMap<syn::Ident, Expr> = HashMap::new();
     let mut staged: HashMap<syn::Ident, syn::Type> = HashMap::new();
     let mut skipped_fields = Vec::new();
     let mut field_docs: HashMap<syn::Ident, String> = HashMap::new();
+    let mut generated_methods: HashSet<String> = HashSet::from([String::from("build")]);
 
     let mut custom_validator: Option<Expr> = None;
     for attr in &input.attrs {
         if attr.path().is_ident("builder") {
             let parsed = attr.parse_nested_meta(|meta| {
                 if meta.path.is_ident("validate") {
+                    if custom_validator.is_some() {
+                        return Err(meta.error("duplicate struct builder attribute `validate`"));
+                    }
                     custom_validator = Some(meta.value()?.parse()?);
                     Ok(())
                 } else {
@@ -137,17 +150,22 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
 
             let mut default_expr: Option<Expr> = None;
             let mut staged_ty: Option<syn::Type> = None;
-            let mut explicit_default = false;
+            let mut default_seen = false;
+            let mut staged_seen = false;
+            let mut skip_seen = false;
             let mut skip = false;
             for attr in f.attrs {
                 if attr.path().is_ident("builder")
                     && let Err(error) = attr.parse_nested_meta(|meta| {
                         if meta.path.is_ident("default") {
+                            if default_seen {
+                                return Err(meta.error("duplicate builder attribute `default`"));
+                            }
+                            default_seen = true;
                             // Support #[builder(default)] and #[builder(default = <expr>)]
                             if meta.input.peek(syn::Token![=]) {
                                 let value: Expr = meta.value()?.parse()?;
                                 default_expr = Some(value);
-                                explicit_default = true;
                             } else {
                                 // Use type's Default::default()
                                 let ty_default: Expr =
@@ -155,9 +173,21 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
                                 default_expr = Some(ty_default);
                             }
                         } else if meta.path.is_ident("staged") {
+                            if staged_seen {
+                                return Err(meta.error("duplicate builder attribute `staged`"));
+                            }
+                            staged_seen = true;
                             staged_ty = Some(meta.value()?.parse()?);
                         } else if meta.path.is_ident("skip") {
+                            if skip_seen {
+                                return Err(meta.error("duplicate builder attribute `skip`"));
+                            }
+                            skip_seen = true;
                             skip = true;
+                        } else if meta.path.is_ident("optional") {
+                            return Err(meta.error(
+                                "unsupported builder attribute `optional`; declare Option<T> instead",
+                            ));
                         } else {
                             return Err(meta.error(
                                 "unsupported builder attribute; expected default, staged or skip",
@@ -170,11 +200,15 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
                 }
             }
 
-            let is_optional = option_inner(&ty).is_some() || ident == "attributes";
-            if is_optional && explicit_default && !skip {
+            let option_ty = match classify_option(&ty) {
+                Ok(opt) => opt.cloned(),
+                Err(error) => return error.to_compile_error().into(),
+            };
+            let is_optional = option_ty.is_some();
+            if is_optional && default_expr.is_some() && !skip {
                 return syn::Error::new_spanned(
                     &ident,
-                    "#[builder(default = <expr>)] is ignored on Option<T> and `attributes` fields; omit the default or use a non-Option field",
+                    "#[builder(default)] is not allowed on Option<T> fields; optional fields already default to None",
                 )
                 .to_compile_error()
                 .into();
@@ -195,6 +229,30 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
                 skipped_fields.push((ident, expr));
                 continue;
             }
+            let setter_name = ident.to_string();
+            if !generated_methods.insert(setter_name.clone()) {
+                return syn::Error::new_spanned(
+                    &ident,
+                    format!(
+                        "FinancialBuilder setter `{setter_name}` collides with another generated method"
+                    ),
+                )
+                .to_compile_error()
+                .into();
+            }
+            if is_optional {
+                let opt_setter_name = format!("{setter_name}_opt");
+                if !generated_methods.insert(opt_setter_name.clone()) {
+                    return syn::Error::new_spanned(
+                        &ident,
+                        format!(
+                            "FinancialBuilder optional setter `{opt_setter_name}` collides with another generated method"
+                        ),
+                    )
+                    .to_compile_error()
+                    .into();
+                }
+            }
             if let Some(expr) = default_expr {
                 defaults.insert(ident.clone(), expr);
             }
@@ -202,9 +260,8 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
                 staged.insert(ident.clone(), ty_staged);
             }
 
-            // Optional if Option<T> or the field is `attributes`
-            if is_optional {
-                optional_fields.push((ident, ty));
+            if let Some(inner) = option_ty {
+                optional_fields.push((ident, ty, inner));
             } else {
                 required_fields.push((ident, ty));
             }
@@ -217,7 +274,7 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
 
     let builder_name = format_ident!("{}Builder", struct_name);
 
-    // Builder struct fields are Option<...> for required, and same type for optional if already Option<T>, else Option<T>
+    // Builder struct fields are Option<...> for required, and standard Option<T> for optional.
     let builder_req_fields = required_fields.iter().map(|(id, ty)| {
         if let Some(staged_ty) = staged.get(id) {
             quote! { #id: #staged_ty }
@@ -225,36 +282,37 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
             quote! { #id: ::core::option::Option<#ty> }
         }
     });
-    let builder_opt_fields = optional_fields.iter().map(|(id, ty)| {
-        if option_inner(ty).is_some() {
-            // Keep Option<T> as is
-            quote! { #id: #ty }
-        } else {
-            quote! { #id: ::core::option::Option<#ty> }
-        }
+    let builder_opt_fields = optional_fields.iter().map(|(id, ty, _)| {
+        quote! { #id: #ty }
     });
 
     // Setter methods
-    let setter = |id: &syn::Ident, ty: &syn::Type| {
+    let setter_req = required_fields.iter().map(|(id, ty)| {
         let argument = field_docs
             .get(id)
             .cloned()
             .unwrap_or_else(|| format!("Replacement value for `{id}`."));
         let doc_text = format!("Sets the `{id}` field.\n\n# Arguments\n\n* `value` - {argument}");
         if staged.contains_key(id) {
-            return quote! {
+            quote! {
                 #[doc = #doc_text]
                 #[must_use]
                 pub fn #id(mut self, value: #ty) -> Self { self.#id = ::core::convert::From::from(value); self }
-            };
-        }
-        let Some(inner) = option_inner(ty) else {
-            return quote! {
+            }
+        } else {
+            quote! {
                 #[doc = #doc_text]
                 #[must_use]
                 pub fn #id(mut self, value: #ty) -> Self { self.#id = ::core::option::Option::Some(value); self }
-            };
-        };
+            }
+        }
+    });
+    let setter_opt = optional_fields.iter().map(|(id, ty, inner)| {
+        let argument = field_docs
+            .get(id)
+            .cloned()
+            .unwrap_or_else(|| format!("Replacement value for `{id}`."));
+        let doc_text = format!("Sets the `{id}` field.\n\n# Arguments\n\n* `value` - {argument}");
         let doc_text_opt = format!(
             "Sets the `{id}` field from an optional value.\n\n# Arguments\n\n* `value` - Optional field value. Pass `None` to leave `{id}` unset."
         );
@@ -267,9 +325,7 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
             #[must_use]
             pub fn #set_opt(mut self, value: #ty) -> Self { self.#id = value; self }
         }
-    };
-    let setter_req = required_fields.iter().map(|(id, ty)| setter(id, ty));
-    let setter_opt = optional_fields.iter().map(|(id, ty)| setter(id, ty));
+    });
 
     // Required fields without a default must all be set before anything else is
     // resolved. `build()` reports every unset one in a single validation error:
@@ -323,12 +379,23 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
     };
 
     // Build expression: checked required fields are already unwrapped, defaulted
-    // ones fall back to their expression, optional fields carry through and
-    // `attributes` initializes when absent.
+    // ones evaluate lazily only on omission (allowing `?` propagation), and
+    // optional fields carry through after verifying they resolve to std Option.
+    let assert_std_options = optional_fields.iter().map(|(_, ty, inner)| {
+        quote! {
+            let _: fn(#ty) -> ::core::option::Option<#inner> = ::core::convert::identity;
+        }
+    });
+
     let assign_req = required_fields.iter().map(|(id, _)| {
         if let Some(expr) = defaults.get(id) {
             let expr_clone = expr.clone();
-            quote! { #id: self.#id.unwrap_or_else(|| #expr_clone) }
+            quote! {
+                #id: match self.#id {
+                    ::core::option::Option::Some(__value) => __value,
+                    ::core::option::Option::None => #expr_clone,
+                }
+            }
         } else if staged.contains_key(id) {
             quote! { #id: self.#id.finish(#builder_name_str)? }
         } else {
@@ -337,12 +404,8 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
         }
     });
 
-    let assign_opt = optional_fields.iter().map(|(id, ty)| {
-        if option_inner(ty).is_some() {
-            quote! { #id: self.#id }
-        } else {
-            quote! { #id: self.#id.unwrap_or_default() }
-        }
+    let assign_opt = optional_fields.iter().map(|(id, _, _)| {
+        quote! { #id: self.#id }
     });
 
     let assign_skipped = skipped_fields
@@ -356,12 +419,8 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
             quote! { #id: ::core::option::Option::Some(::core::clone::Clone::clone(&self.#id)) }
         }
     });
-    let to_builder_opt = optional_fields.iter().map(|(id, ty)| {
-        if option_inner(ty).is_some() {
-            quote! { #id: ::core::clone::Clone::clone(&self.#id) }
-        } else {
-            quote! { #id: ::core::option::Option::Some(::core::clone::Clone::clone(&self.#id)) }
-        }
+    let to_builder_opt = optional_fields.iter().map(|(id, _, _)| {
+        quote! { #id: ::core::clone::Clone::clone(&self.#id) }
     });
     let to_builder_doc = "Seed an independent builder with the complete existing contract.";
 
@@ -389,6 +448,7 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
             #(#setter_opt)*
             #[doc = #build_doc]
             pub fn build(self) -> finstack_quant_core::Result<#struct_name> {
+                #(#assert_std_options)*
                 #require_fields
                 let __built = #struct_name {
                     #(#assign_req,)*
@@ -419,12 +479,25 @@ pub(crate) fn derive_financial_builder_impl(input: TokenStream) -> TokenStream {
     TokenStream::from(expanded)
 }
 
-/// The `T` of an `Option<T>` field type; `None` for any other type.
-fn option_inner(ty: &syn::Type) -> Option<&syn::Type> {
+/// Classifies a field type as standard `Option<T>` (`Ok(Some(T))`), an
+/// ordinary non-option type (`Ok(None)`), or rejects an unrelated/malformed
+/// type named `Option`.
+fn classify_option(ty: &syn::Type) -> syn::Result<Option<&syn::Type>> {
     let syn::Type::Path(path) = ty else {
-        return None;
+        return Ok(None);
     };
     let segments: Vec<_> = path.path.segments.iter().collect();
+    let is_last_option = segments.last().is_some_and(|s| s.ident == "Option");
+    if path.qself.is_some() {
+        return if is_last_option {
+            Err(syn::Error::new_spanned(
+                ty,
+                "FinancialBuilder rejects qualified types named `Option`; use `Option<T>`, `core::option::Option<T>`, or `std::option::Option<T>`",
+            ))
+        } else {
+            Ok(None)
+        };
+    }
     let is_std_option = match segments.as_slice() {
         [only] => path.path.leading_colon.is_none() && only.ident == "Option",
         [root, module, only] => {
@@ -435,14 +508,35 @@ fn option_inner(ty: &syn::Type) -> Option<&syn::Type> {
         _ => false,
     };
     if !is_std_option {
-        return None;
+        return if is_last_option {
+            Err(syn::Error::new_spanned(
+                ty,
+                "FinancialBuilder rejects non-standard types named `Option`; use `Option<T>`, `core::option::Option<T>`, or `std::option::Option<T>`",
+            ))
+        } else {
+            Ok(None)
+        };
     }
-    let segment = *segments.last()?;
-    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
-        return None;
+    let Some(segment) = segments.last() else {
+        return Ok(None);
     };
-    arguments.args.iter().find_map(|argument| match argument {
-        syn::GenericArgument::Type(inner) => Some(inner),
-        _ => None,
-    })
+    let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
+        return Err(syn::Error::new_spanned(
+            ty,
+            "standard `Option<T>` field must have exactly one type argument",
+        ));
+    };
+    if arguments.args.len() != 1 {
+        return Err(syn::Error::new_spanned(
+            ty,
+            "standard `Option<T>` field must have exactly one type argument",
+        ));
+    }
+    match arguments.args.first() {
+        Some(syn::GenericArgument::Type(inner)) => Ok(Some(inner)),
+        _ => Err(syn::Error::new_spanned(
+            ty,
+            "standard `Option<T>` field must have exactly one type argument",
+        )),
+    }
 }

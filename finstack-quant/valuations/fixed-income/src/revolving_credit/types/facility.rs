@@ -63,7 +63,6 @@ pub struct RevolvingCredit {
     /// tiers, accrue the LC fee (the floating margin unless `fee_bp` is set)
     /// plus the fronting fee, and are contingent exposure at default through
     /// their own `leq`. `None` (the default) means no LC sublimit.
-    #[builder(default)]
     #[serde(default)]
     pub lc: Option<LetterOfCreditSpec>,
 
@@ -73,7 +72,6 @@ pub struct RevolvingCredit {
     /// `available_capacity`, and stochastic utilization caps use
     /// `effective_limit = min(commitment, borrowing_base)`. Contractual
     /// commitment and facility fees continue accruing on `commitment`.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub borrowing_base: Option<CorporateBorrowingBaseSpec>,
 
@@ -86,7 +84,6 @@ pub struct RevolvingCredit {
 
     /// Optional term-out conversion turning the revolver into an amortizing
     /// term loan on `conversion_date`.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub term_out: Option<RevolverTermOutSpec>,
 
@@ -100,7 +97,6 @@ pub struct RevolvingCredit {
     /// Effective-interest-rate reporting switch for the `oid_eir_rate` and
     /// `oid_eir_amortization` metrics. `None` (the default) reports with fees
     /// included, the same as `Some(OidEirSpec::default())`.
-    #[builder(default)]
     #[serde(default)]
     pub oid_eir: Option<OidEirSpec>,
 
@@ -209,7 +205,6 @@ pub struct RevolvingCredit {
     /// payment dates and count settlement days. `None` adjusts for weekends
     /// only. Validation rejects an unknown identifier. Fixing dates use
     /// `FloatingRateSpec::fixing_calendar_id`, or the index's own calendar.
-    #[builder(default)]
     #[serde(default)]
     pub calendar_id: Option<finstack_quant_core::types::CalendarId>,
 
@@ -252,6 +247,8 @@ pub struct RevolvingCredit {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

@@ -472,11 +472,8 @@ struct TranchePricingBuildArgs {
 }
 
 fn build_tranche_pricing_result(args: TranchePricingBuildArgs) -> Result<TranchePricingResult> {
-    let price_pct = if args.current_balance > f64::EPSILON {
-        args.mean_pv / args.current_balance * 100.0
-    } else {
-        0.0
-    };
+    let price_pct =
+        (args.current_balance > f64::EPSILON).then(|| args.mean_pv / args.current_balance * 100.0);
     Ok(TranchePricingResult::new(
         args.tranche_id,
         args.seniority,
@@ -490,21 +487,20 @@ fn build_tranche_pricing_result(args: TranchePricingBuildArgs) -> Result<Tranche
         Money::new(args.es, args.currency)?,
     )
     .with_wal(args.wal, args.paths_with_principal, args.total_paths)?
-    .with_credit_duration(args.credit_duration)
+    .with_credit_duration(Some(args.credit_duration))
     .with_draw_option_cost(Money::new(args.draw_option_cost, args.currency)?))
 }
 
-/// Set deal-level dirty and clean price percentages per current note balance.
+/// Set deal-level dirty price percent per current note balance.
 ///
 /// `mean_pv` is the present value of all future cashflows from the valuation
-/// date (dirty price). Because deal-level stochastic output carries no
-/// per-tranche interest flows, `clean_price` is set equal to `dirty_price`
-/// (unadjusted; use `tranche_metrics` for accrued-adjusted clean prices).
+/// date (dirty price). When the current note balance is not positive,
+/// `dirty_price` remains `None`. Because deal-level stochastic output carries
+/// no per-tranche interest flows, `clean_price` remains `None` (use
+/// `tranche_metrics` for accrued-adjusted clean prices).
 fn set_headline_prices(result: &mut StochasticPricingResult, mean_pv: f64, notional: f64) {
-    if notional > f64::EPSILON {
-        result.dirty_price = mean_pv / notional * 100.0;
-        result.clean_price = result.dirty_price;
-    }
+    result.dirty_price = (notional > f64::EPSILON).then(|| mean_pv / notional * 100.0);
+    result.clean_price = None;
 }
 
 pub(super) fn expected_shortfall(losses: &mut [f64], confidence: f64) -> f64 {

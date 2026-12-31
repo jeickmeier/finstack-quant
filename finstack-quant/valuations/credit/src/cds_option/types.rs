@@ -114,14 +114,12 @@ pub struct CdsOption {
     pub settlement: SettlementType,
     /// Confirmed exercise, delivery or earlier default replacing live pricing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[builder(default)]
     pub outcome: Option<super::CdsOptionOutcome>,
     /// Payment date of the exercise proceeds, defaulting to legal expiry.
     /// Must be on or after expiry and before CDS maturity. Discounting uses
     /// this date; spread variance ends at legal expiry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
-    #[builder(default)]
     pub exercise_settlement_date: Option<Date>,
     /// Underlying CDS accrual-effective date used for forward spread and risky
     /// annuity. Bloomberg CDSO can quote a standard CDS effective date before
@@ -129,7 +127,6 @@ pub struct CdsOption {
     /// protection starts at expiry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
-    #[builder(default)]
     pub underlying_start_date: Option<Date>,
     /// Convention used to select the synthetic underlying CDS accrual start
     /// when `underlying_start_date` is not explicitly supplied.
@@ -146,7 +143,6 @@ pub struct CdsOption {
     /// Non-knockout indices default to CDX market quotes. Single names
     /// and knockout contracts default to full dated CDS valuation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[builder(default)]
     pub spread_model: Option<CdsOptionSpreadModel>,
     /// Recovery rate assumption
     pub recovery_rate: f64,
@@ -212,7 +208,6 @@ pub struct CdsOption {
     /// It scales contractual exercise cash and stays fixed after defaults.
     /// Omit for a single name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[builder(default)]
     pub strike_index_factor: Option<f64>,
     /// Realized (settled) cumulative index loss from option inception to
     /// valuation date, as a decimal fraction of the original index notional
@@ -230,7 +225,6 @@ pub struct CdsOption {
     /// default when the trade is struck at the underlying spread. For
     /// index options supply the coupon explicitly.
     #[serde(default)]
-    #[builder(default)]
     #[serde(with = "finstack_quant_core::wire::optional_decimal")]
     #[schemars(with = "Option<finstack_quant_core::wire::DecimalWire>")]
     pub coupon_bp: Option<Decimal>,
@@ -239,7 +233,6 @@ pub struct CdsOption {
     /// `jump_to_default` needs it to default one name; pricing does not read
     /// it. Omit for a single name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[builder(default)]
     pub num_constituents: Option<u32>,
 }
 

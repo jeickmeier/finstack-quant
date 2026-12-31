@@ -63,7 +63,6 @@ use finstack_quant_core::types::{BarrierDirection, PayoutTiming};
     schemars::JsonSchema,
 )]
 #[serde(deny_unknown_fields, remote = "Self")]
-#[builder(validate = FxTouchOption::validate)]
 pub struct FxTouchOption {
     /// Unique instrument identifier
     pub id: InstrumentId,
@@ -100,11 +99,9 @@ pub struct FxTouchOption {
     /// FX volatility surface ID
     pub vol_surface_id: CurveId,
     /// Processed breach history. A prior hit does not establish payment.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_barrier_breached: Option<bool>,
     /// Dated evidence for nonzero at-hit cash earned by an observed hit.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at_hit_payment: Option<finstack_quant_valuations_core::instruments::AtHitPayment>,
     /// Instrument-owned pricing inputs.
@@ -132,6 +129,8 @@ pub struct FxTouchOption {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and grouping
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

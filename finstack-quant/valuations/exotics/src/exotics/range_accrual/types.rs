@@ -80,7 +80,6 @@ pub struct RangeAccrual {
     #[serde(flatten)]
     pub terms: RangeAccrualTerms,
     /// Evidence for the single coupon. Required on and after its due date.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payment_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
     /// Instrument-owned pricing inputs.
@@ -108,6 +107,8 @@ pub struct RangeAccrual {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and grouping
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

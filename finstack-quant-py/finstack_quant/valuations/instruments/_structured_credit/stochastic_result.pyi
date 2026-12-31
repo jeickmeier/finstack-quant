@@ -264,15 +264,16 @@ class StochasticPricingResult(_FactoryOnly):
         """
         ...
     @property
-    def dirty_price(self) -> float:
+    def dirty_price(self) -> float | None:
         """
         Dirty price as a percent of the sum of current tranche balances
-        (the same face as the deterministic ``dirty_price`` metric).
+        (the same face as the deterministic ``dirty_price`` metric), or
+        ``None`` when the current note balance is not positive.
 
         Returns
         -------
-        float
-            The dirty price.
+        float | None
+            The dirty price when available.
 
         Notes
         -----

@@ -160,6 +160,8 @@ pub struct Basket {
     )]
     pub scenario_pricing_overrides: crate::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
     /// Pricing configuration
     pub pricing_config: BasketPricingConfig,

@@ -64,16 +64,13 @@ pub struct BarrierOption {
     pub expiry_fixing: Option<f64>,
     /// First eligible continuous observation date. An absent date requires
     /// prior state evidence. Discrete eligibility follows the schedule.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub monitoring_start_date: Option<Date>,
     /// Processed breach history. A prior hit does not establish payment.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub observed_barrier_breached: Option<bool>,
     /// Dated evidence for nonzero at-hit cash earned by an observed hit.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at_hit_payment: Option<finstack_quant_valuations_core::instruments::AtHitPayment>,
     /// Number of underlying units the option is written on; PV and Greeks scale linearly with it.
@@ -121,6 +118,8 @@ pub struct BarrierOption {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and grouping
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

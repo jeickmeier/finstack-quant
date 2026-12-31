@@ -87,7 +87,6 @@ pub struct CommoditySwap {
     pub forward_curve_id: CurveId,
     /// Direction of the swap: Pay means paying the fixed price leg,
     /// Receive means receiving the fixed price leg.
-    #[serde(default = "default_pay_receive")]
     pub side: PayReceive,
     /// Start date of the swap.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
@@ -161,10 +160,6 @@ pub struct CommoditySwap {
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(CommoditySwap, CommoditySwap::validate);
-
-fn default_pay_receive() -> PayReceive {
-    PayReceive::Pay
-}
 
 impl CommoditySwap {
     pub(crate) fn validate(&self) -> Result<()> {

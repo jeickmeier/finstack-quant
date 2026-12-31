@@ -78,7 +78,6 @@ impl std::str::FromStr for DigitalPayoutType {
     schemars::JsonSchema,
 )]
 #[serde(deny_unknown_fields, remote = "Self")]
-#[builder(validate = FxDigitalOption::validate)]
 pub struct FxDigitalOption {
     /// Unique instrument identifier
     pub id: InstrumentId,
@@ -135,6 +134,8 @@ pub struct FxDigitalOption {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and grouping
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

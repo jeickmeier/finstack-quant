@@ -171,6 +171,8 @@ pub struct LookbackOption {
     /// units as `strike` (required for Floating Put / Fixed Call once seasoned).
     pub observed_max: Option<f64>,
     /// Attributes for scenario selection and grouping
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

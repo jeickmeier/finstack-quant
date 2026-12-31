@@ -117,6 +117,8 @@ pub struct AsianOption {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and grouping
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
     /// Past fixings for seasoned options (date, observed price pairs).
     ///

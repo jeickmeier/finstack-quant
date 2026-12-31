@@ -217,7 +217,6 @@ pub struct StructuredCredit {
     /// Buyer settlement date for clean/dirty price and spread metrics.
     /// `None` uses the valuation date. Cashflows payable on or before settlement
     /// belong to the seller; model PV remains measured on the valuation date.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub quote_settlement_date: Option<Date>,
@@ -233,13 +232,11 @@ pub struct StructuredCredit {
     pub frequency: Tenor,
 
     /// Optional payment calendar identifier for schedule adjustments.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calendar_id: Option<finstack_quant_core::types::CalendarId>,
 
     /// Business day convention for tranche payments (defaults to
     /// ModifiedFollowing).
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub business_day_convention: Option<BusinessDayConvention>,
 
@@ -272,6 +269,8 @@ pub struct StructuredCredit {
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
 
     /// Attributes for scenario selection.
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 
     /// Credit model configuration (prepayment/default/recovery + optional stochastic specs).
@@ -283,7 +282,6 @@ pub struct StructuredCredit {
 
     /// Optional market conditions; required for routes consuming `refi_rate`
     /// (RefinancingBurnout stochastic prepayment).
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub market_conditions: Option<MarketConditions>,
 
@@ -303,7 +301,6 @@ pub struct StructuredCredit {
     ///
     /// `None` (the default) skips the fee tier. Use [`Self::with_standard_fees`]
     /// to apply the deal-type calibration from `types/constants.rs`.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fees: Option<DealFees>,
 
@@ -347,7 +344,6 @@ pub struct StructuredCredit {
     /// tranche balances are returned. Industry standard: typically 10%.
     ///
     /// Set to `None` to disable clean-up call (default).
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleanup_call_decimal: Option<f64>,
 
@@ -358,7 +354,6 @@ pub struct StructuredCredit {
     /// leaves the deal's cashflows unchanged and only truncates that class's
     /// `*_to_call` metrics. `TrancheMetrics` always reports the to-maturity
     /// figures (projected without the call) next to the twins.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_assumption: Option<CallAssumption>,
 
@@ -370,7 +365,6 @@ pub struct StructuredCredit {
 
     /// Re-advance one note each revolving period up to its commitment and the
     /// borrowing base ([`TrancheReadvance`]); `None` for no re-advances.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tranche_readvance: Option<TrancheReadvance>,
 
@@ -378,7 +372,6 @@ pub struct StructuredCredit {
     /// cleaned up, as a percent of par (`None` = par). The clean-up call is
     /// only exercised when the liquidation proceeds, pending recoveries and
     /// every cash account together cover the notes' claims.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub liquidation_price_pct: Option<f64>,
 
@@ -388,7 +381,6 @@ pub struct StructuredCredit {
     /// via [`LossAllocationPolicy::default_for`]: realized-loss write-downs
     /// for RMBS and CMBS, par-preserving balances for CLO/CBO/ABS/cards. Set
     /// explicitly to override; see [`Self::effective_loss_allocation`].
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loss_allocation: Option<LossAllocationPolicy>,
 
@@ -399,7 +391,6 @@ pub struct StructuredCredit {
     /// via [`LossRecognition::default_for`]: at liquidation for RMBS and
     /// CMBS, at default for CLO/CBO/ABS/cards. Set explicitly to override;
     /// see [`Self::effective_loss_recognition`].
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loss_recognition: Option<LossRecognition>,
 
@@ -412,7 +403,6 @@ pub struct StructuredCredit {
     /// carry their own [`FundingSource`]; see
     /// [`Waterfall::fund_senior_interest_from_principal`] and
     /// [`Self::effective_principal_covers_senior_interest`].
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub principal_covers_senior_interest: Option<bool>,
 
@@ -422,14 +412,12 @@ pub struct StructuredCredit {
     /// defaulted collateral at its modeled recovery. Attached to the template
     /// waterfall by [`Self::create_waterfall`], and to a custom
     /// [`Self::waterfall`] that carries no rules of its own.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coverage_rules: Option<CoverageRules>,
 
     /// Declarative waterfall rules (available-funds caps, etc.) layered onto the
     /// base waterfall each period by the simulation engine. `None` reproduces the base
     /// waterfall exactly.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waterfall_rules: Option<WaterfallRules>,
 
@@ -466,7 +454,6 @@ pub struct StructuredCredit {
     ///   template fees (fee tiers ranked below note interest are junior fees
     ///   and are deliberately not netted as senior claims);
     /// - the waterfall's `currency` must match the pool currency.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waterfall: Option<Waterfall>,
 }

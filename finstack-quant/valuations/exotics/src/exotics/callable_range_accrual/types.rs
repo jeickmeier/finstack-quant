@@ -68,6 +68,8 @@ pub struct CallableRangeAccrual {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes.
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

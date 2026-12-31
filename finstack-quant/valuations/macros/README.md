@@ -72,16 +72,20 @@ directly (used when a caller is forwarding an already-optional value).
 
 ### Required vs optional fields
 
-Whether a field is *optional* is decided by its type and name alone — no
-attribute makes a non-`Option` field optional. `#[builder(default …)]` only
-supplies a fallback for a field that stays required:
+Whether a field is *optional* is decided by its declared type alone — no
+attribute or field name makes a non-`Option` field optional. `#[builder(default …)]`
+only supplies a fallback for a non-`Option` field:
 
 | Field | Treated as | Behavior when unset |
 |-------|-----------|---------------------|
-| `Option<Inner>` | optional | stays `None` |
-| named `attributes` | optional | `Default::default()` |
+| `Option<Inner>`, `core::option::Option<Inner>`, `std::option::Option<Inner>` | optional | stays `None` |
 | anything else | required | `build()` returns a validation error naming every unset field |
-| non-`Option` field with `#[builder(default …)]` | required, but defaulted | the default expression |
+| non-`Option` field with `#[builder(default …)]` | required, but defaulted | the default expression (evaluated lazily only on omission; supports `?`) |
+
+Shadowed unqualified `Option` types, unrelated qualified types named `Option`,
+generic structs, duplicate `#[builder(...)]` keys, and generated setter name
+collisions (such as `build` or colliding `*_opt` setters) are rejected at compile
+time. Type aliases receive ordinary required-field handling.
 
 A missing required field produces `finstack_quant_core::Error::Validation`
 with the message `"<Builder>: missing required field '<field>'"`. When several
@@ -101,21 +105,24 @@ Field-level:
 
 | Attribute | Effect |
 |-----------|--------|
-| `#[builder(default)]` | Field falls back to `Default::default()` when unset. |
-| `#[builder(default = <expr>)]` | As above with an explicit expression, e.g. `#[builder(default = BusinessDayConvention::ModifiedFollowing)]`. Rejected at compile time on `Option<T>` and `attributes` fields. |
+| `#[builder(default)]` | Non-`Option` field falls back to `Default::default()` when unset. Rejected at compile time on `Option<T>` fields. |
+| `#[builder(default = <expr>)]` | As above with an explicit expression, e.g. `#[builder(default = BusinessDayConvention::ModifiedFollowing)]`. Evaluated lazily only when unset and may propagate errors with `?`. Rejected at compile time on `Option<T>` fields. |
 | `#[builder(skip)]` | Omits setters and initializes the field directly from `#[builder(default = ...)]` or `Default::default()`. |
 
-Unrecognized struct- or field-level keys inside `#[builder(...)]` are rejected at compile time.
+Unrecognized, duplicate, or obsolete (e.g. `optional`) keys inside
+`#[builder(...)]` are rejected at compile time.
 
 ### Companion test
 
 [`valuations/tests/valuations/default_attribute_consistency.rs`](../tests/valuations/default_attribute_consistency.rs)
-holds two source-scanning tests over every `src/instruments/**/types.rs`:
+scans all split valuation crates (`core`, `rates`, `fixed-income`, `credit`,
+`equity`, `fx`, `exotics`, `structured-credit`, and umbrella `valuations`) and
+checks every struct deriving `FinancialBuilder`:
 
-- `builder_default_requires_serde_default_in_instrument_types` fails when a
-  field carries `#[builder(default)]` without a matching `#[serde(default)]`,
-  keeping builder defaults and wire defaults from drifting apart. The three
-  `*_pricing_overrides` fields are exempt — their wire serde is generated.
+- `builder_default_and_serde_default_match_across_crates` fails when a
+  non-`Option`, non-skipped, non-flattened field has `#[builder(default)]`
+  without `#[serde(default)]` or vice versa, and rejects `#[builder(default)]`
+  on `Option<T>` fields.
 - `instrument_types_do_not_store_the_legacy_full_override_bag` fails on any
   `pub pricing_overrides:` field, holding instruments to the focused override
   categories.

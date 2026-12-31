@@ -114,9 +114,9 @@ fn validate_stochastic(
         validate_money(&money);
     }
     assert!(result.npv.amount() > 0.0);
+    assert!(result.clean_price.is_none());
+    assert!(result.dirty_price.is_some_and(f64::is_finite));
     for value in [
-        result.clean_price,
-        result.dirty_price,
         result.es_confidence,
         result.pv_std_error,
         result.pv_confidence_interval.0,
@@ -144,13 +144,11 @@ fn validate_stochastic(
     ] {
         validate_money(&money);
     }
-    for value in [
-        tranche.price_pct,
-        tranche.principal_path_fraction,
-        tranche.credit_duration,
-    ]
-    .into_iter()
-    .chain(tranche.wal)
+    for value in [tranche.principal_path_fraction]
+        .into_iter()
+        .chain(tranche.price_pct)
+        .chain(tranche.credit_duration)
+        .chain(tranche.wal)
     {
         assert!(value.is_finite());
     }

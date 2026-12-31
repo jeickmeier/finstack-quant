@@ -280,12 +280,12 @@ fn registry_scenario_shock_reaches_stochastic_details_and_measures_once() {
     assert!((base.npv.amount() - 1_076_018.841_828_336_7).abs() < 1e-8);
     assert!((result.value.amount() - 968_416.957_645_503_1).abs() < 1e-8);
     assert_eq!(result.value, details.npv);
-    for price in [base.clean_price, base.dirty_price] {
-        assert!((price - 107.601_884_182_833_67).abs() < 1e-10);
-    }
-    for price in [details.clean_price, details.dirty_price] {
-        assert!((price - 96.841_695_764_550_31).abs() < 1e-10);
-    }
+    assert_eq!(base.clean_price, None);
+    assert!((base.dirty_price.expect("base dirty price") - 107.601_884_182_833_67).abs() < 1e-10);
+    assert_eq!(details.clean_price, None);
+    assert!(
+        (details.dirty_price.expect("shocked dirty price") - 96.841_695_764_550_31).abs() < 1e-10
+    );
     assert_eq!(base.pv_std_error, 0.0);
     assert_eq!(details.pv_std_error, 0.0);
     assert_eq!(

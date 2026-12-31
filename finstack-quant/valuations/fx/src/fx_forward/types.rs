@@ -93,11 +93,9 @@ pub struct FxForward {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quoted_spot: Option<f64>,
     /// Optional base currency calendar for business day adjustment.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_calendar_id: Option<finstack_quant_core::types::CalendarId>,
     /// Optional quote currency calendar for business day adjustment.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote_calendar_id: Option<finstack_quant_core::types::CalendarId>,
     /// Instrument-owned pricing inputs.
@@ -125,6 +123,8 @@ pub struct FxForward {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

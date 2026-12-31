@@ -195,6 +195,7 @@ pub struct TermLoan {
 
     /// Coupon split type (Cash/PIK/Split)
     #[builder(default = CouponType::Cash)]
+    #[serde(default = "default_coupon_type")]
     pub coupon_type: CouponType,
 
     /// Upfront (arrangement or OID) fee paid on `issue_date`, as an amount or
@@ -251,6 +252,8 @@ pub struct TermLoan {
     pub settlement_days: u32,
 
     /// Attributes for tagging and scenarios
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 
     /// Spread, as a decimal, at which the tree's default model reproduces the
@@ -261,6 +264,10 @@ pub struct TermLoan {
     #[serde(skip)]
     #[schemars(skip)]
     pub(crate) curve_fit_spread: Option<f64>,
+}
+
+fn default_coupon_type() -> CouponType {
+    CouponType::Cash
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(TermLoan);

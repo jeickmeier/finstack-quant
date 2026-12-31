@@ -171,7 +171,6 @@ pub struct ConvertibleBond {
     /// `cash`. This replaces the schedule and has zero value once delivered.
     /// Without a record, mandatory shares settle on the conversion date and
     /// earned, unpaid coupons retain their own payment dates.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved_settlement: Option<ConvertibleSettlement>,
     /// Number of business days from trade date to settlement date.
@@ -220,6 +219,8 @@ pub struct ConvertibleBond {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

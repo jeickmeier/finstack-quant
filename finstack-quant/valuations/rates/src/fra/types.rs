@@ -95,7 +95,6 @@ pub struct ForwardRateAgreement {
     pub forward_curve_id: CurveId,
     /// Direction of the FRA: Pay means paying the fixed rate (receiving floating),
     /// Receive means receiving the fixed rate (paying floating).
-    #[serde(default = "default_fra_side")]
     pub side: PayReceive,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
@@ -122,14 +121,12 @@ pub struct ForwardRateAgreement {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(ForwardRateAgreement);
-
-fn default_fra_side() -> PayReceive {
-    PayReceive::Pay
-}
 
 impl ForwardRateAgreement {
     /// Validate structural invariants of the FRA.
@@ -587,9 +584,9 @@ mod serde_tests {
     use finstack_quant_core::currency::Currency;
 
     #[test]
-    fn fra_deserialize_defaults_side_to_pay_fixed() {
+    fn fra_deserialize_requires_explicit_side() {
         let json = serde_json::json!({
-            "id": "FRA-DEFAULT-SIDE",
+            "id": "FRA-MISSING-SIDE",
             "notional": {"amount": "1000000", "currency": "USD"},
             "start_date": "2025-04-03",
             "maturity": "2025-07-03",
@@ -600,7 +597,14 @@ mod serde_tests {
             "forward_curve_id": "USD-SOFR-3M",
             "attributes": {"tags": [], "meta": {}}
         });
-        let fra: ForwardRateAgreement = serde_json::from_value(json).expect("deserialize FRA");
+        let err = serde_json::from_value::<ForwardRateAgreement>(json.clone())
+            .expect_err("missing side must be rejected");
+        assert!(err.to_string().contains("missing field `side`"));
+
+        let mut with_side = json;
+        with_side["side"] = serde_json::json!("pay");
+        let fra: ForwardRateAgreement =
+            serde_json::from_value(with_side).expect("explicit side deserializes");
         assert_eq!(fra.side, PayReceive::Pay);
         assert_eq!(fra.notional.currency(), Currency::USD);
     }

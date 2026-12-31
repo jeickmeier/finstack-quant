@@ -158,6 +158,8 @@ pub struct FxSpot {
     /// A date is a good business day only if it's valid in both calendars.
     pub quote_calendar_id: Option<finstack_quant_core::types::CalendarId>,
     /// Attributes for scenario selection and tagging
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
 }
 

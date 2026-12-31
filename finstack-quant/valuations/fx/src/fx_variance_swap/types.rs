@@ -50,7 +50,6 @@ fn default_trading_days_per_year() -> f64 {
     schemars::JsonSchema,
 )]
 #[serde(deny_unknown_fields, remote = "Self")]
-#[builder(validate = FxVarianceSwap::validate)]
 pub struct FxVarianceSwap {
     /// Unique instrument identifier
     pub id: InstrumentId,
@@ -163,6 +162,8 @@ pub struct FxVarianceSwap {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
     /// Held quote origin and simulated closes, kept out of the contractual representation.
     #[serde(skip)]

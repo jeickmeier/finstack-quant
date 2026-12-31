@@ -22,7 +22,6 @@ use finstack_quant_valuations_core::impl_instrument_base;
     schemars::JsonSchema,
 )]
 #[serde(deny_unknown_fields, remote = "Self")]
-#[builder(validate = QuantoOption::validate)]
 pub struct QuantoOption {
     /// Unique instrument identifier
     pub id: InstrumentId,
@@ -45,14 +44,12 @@ pub struct QuantoOption {
     /// Quanto pricing is performed per unit of the underlying in the base currency.
     /// This quantity converts the per-unit price into contract-level exposure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[builder(default)]
     pub quantity: Option<f64>,
     /// Fixed payoff FX conversion rate from base-currency payoff into quote currency.
     ///
     /// Example: for a JPY-underlying option settled in USD at a fixed 140 JPY/USD
     /// conversion, `payoff_fx_rate` is `1.0 / 140.0` USD per JPY.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[builder(default)]
     pub payoff_fx_rate: Option<f64>,
     /// Base currency (equity denomination)
     pub base_currency: Currency,
@@ -116,6 +113,8 @@ pub struct QuantoOption {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and grouping
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
     /// Opening equity and FX volatilities on the model clock for a held-market roll.
     #[serde(skip)]

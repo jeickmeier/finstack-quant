@@ -32,7 +32,6 @@ pub struct CliquetOption {
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
     /// Evidence for the option payment. Required on and after its due date.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payment_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
     /// Local cap on individual period returns
@@ -64,12 +63,10 @@ pub struct CliquetOption {
     /// Required after inception, including before the first period end.
     /// Only an explicit strike-setting event today can establish this level
     /// from the live spot.
-    #[builder(default)]
     #[serde(default)]
     pub initial_level: Option<f64>,
     /// Inception fixing date. This event precedes every period end and
     /// contributes no return. Required when the initial level is absent.
-    #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub strike_setting_date: Option<Date>,
@@ -108,6 +105,8 @@ pub struct CliquetOption {
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and grouping
+    #[builder(default)]
+    #[serde(default)]
     pub attributes: Attributes,
     /// Contractual aggregation of locked period returns.
     pub payoff_type: CliquetPayoffType,

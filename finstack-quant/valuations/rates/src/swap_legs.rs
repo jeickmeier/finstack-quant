@@ -247,22 +247,33 @@ pub(crate) fn project_float_leg_overnight(
     .map(Some)
 }
 
-/// Add a business-day payment delay to `date`, using `calendar_id` or `weekends_only`.
+/// Add a non-negative business-day payment delay to `date`, using
+/// `calendar_id` or `weekends_only`.
 ///
-/// Zero or negative delays leave `date` unchanged. Positive delays step forward
-/// by business days on the resolved calendar.
+/// Zero leaves `date` unchanged. Positive delays step forward by business days
+/// on the resolved calendar. Negative delays are rejected.
 ///
 /// # Arguments
 ///
 /// * `date` - Base date before payment lag adjustment.
-/// * `delay_days` - Number of business days to add (non-positive skips adjustment).
+/// * `delay_days` - Non-negative number of business days to add (`0` is identity).
 /// * `calendar_id` - Optional holiday calendar identifier (`"weekends_only"` when `None`).
+///
+/// # Errors
+///
+/// Returns [`finstack_quant_core::Error::Validation`] if `delay_days < 0`, or a
+/// calendar lookup error if `calendar_id` is unknown.
 pub fn add_payment_delay(
     date: Date,
     delay_days: i32,
     calendar_id: Option<&str>,
 ) -> finstack_quant_core::Result<Date> {
-    if delay_days <= 0 {
+    if delay_days < 0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "payment delay_days must be non-negative, got {delay_days}"
+        )));
+    }
+    if delay_days == 0 {
         return Ok(date);
     }
     let cal_id = calendar_id.unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID);
@@ -701,6 +712,16 @@ mod tests {
         let d = date!(2025 - 01 - 15);
         let result = add_payment_delay(d, 0, None).expect("should succeed");
         assert_eq!(result, d);
+    }
+
+    #[test]
+    fn test_add_payment_delay_negative_days_errors() {
+        let d = date!(2025 - 01 - 15);
+        let result = add_payment_delay(d, -1, None);
+        assert!(
+            matches!(result, Err(finstack_quant_core::Error::Validation(_))),
+            "add_payment_delay with negative delay must return Validation error, got {result:?}"
+        );
     }
 
     #[test]

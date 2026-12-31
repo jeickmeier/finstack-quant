@@ -691,7 +691,8 @@ fn p8_stochastic_price_uses_the_same_face_as_deterministic() {
     // Independent monthly ACT/360 coupons and bullet, discounted at 5%
     // continuous ACT/365F on NYSE Following dates. USD 60m note face.
     assert!((det_dirty - 171.580_575_397_014).abs() < 1e-6);
-    assert!((sto.dirty_price - 171.580_575_397_014).abs() < 1e-6);
+    assert!(sto.clean_price.is_none());
+    assert!((sto.dirty_price.expect("dirty price") - 171.580_575_397_014).abs() < 1e-6);
 }
 
 /// Card master trust: from the start of controlled accumulation the investor
