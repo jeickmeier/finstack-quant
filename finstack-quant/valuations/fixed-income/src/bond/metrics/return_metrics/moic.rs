@@ -555,4 +555,36 @@ mod tests {
             .expect("MOIC to worst");
         assert!((worst - 0.90).abs() < 1e-12, "got {worst}");
     }
+
+    #[test]
+    fn cost_basis_for_issue_price_rejects_invalid_and_mismatched_amounts() {
+        let bond = Bond::fixed(
+            "MOIC-BASIS",
+            Money::from((100_i64, Currency::USD)),
+            Rate::from_decimal(0.05).expect("rate"),
+            date!(2025 - 01 - 01),
+            date!(2026 - 01 - 01),
+            finstack_quant_core::dates::StubKind::None,
+            "USD-OIS",
+        )
+        .expect("bond");
+
+        let (t0, par) = cost_basis_for_issue_price(&bond, IssuePrice::Par).expect("par");
+        assert_eq!(t0, date!(2025 - 01 - 01));
+        assert_eq!(par, 100.0);
+
+        for bad in [
+            IssuePrice::Amount(Money::zero(Currency::USD)),
+            IssuePrice::Amount(Money::new(-10.0, Currency::USD).expect("neg money")),
+            IssuePrice::Amount(Money::new(100.0, Currency::EUR).expect("eur money")),
+            IssuePrice::PctOfPar(f64::NAN),
+            IssuePrice::PctOfPar(f64::INFINITY),
+            IssuePrice::PctOfPar(0.0),
+        ] {
+            assert!(
+                cost_basis_for_issue_price(&bond, bad).is_err(),
+                "expected error for {bad:?}"
+            );
+        }
+    }
 }

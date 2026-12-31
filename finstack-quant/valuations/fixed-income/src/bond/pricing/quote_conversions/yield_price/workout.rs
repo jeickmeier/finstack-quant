@@ -481,7 +481,6 @@ pub(crate) fn solve_workout_exits(
 
 /// Return all issuer-controlled (non-Put) exit indices that attain the exact
 /// minimum finite yield, preserving walk order (VALUATIONS-BONDS-11).
-#[cfg(test)]
 pub(crate) fn co_minimizing_worst_indices(exits: &[SolvedWorkoutExit]) -> Vec<usize> {
     let Some(min_yield) = exits
         .iter()
