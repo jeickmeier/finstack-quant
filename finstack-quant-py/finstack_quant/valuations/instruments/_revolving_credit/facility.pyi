@@ -15,6 +15,7 @@ from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes, Bps, Rate
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
+from finstack_quant.valuations.instruments._term_loan import OidSchedule
 from finstack_quant._wire.valuations import (
     CorporateBorrowingBaseSpec,
     DrawRepaySpec,
@@ -220,6 +221,24 @@ class RevolvingCredit(_FactoryOnly):
             If the facility fails validation or the schedule cannot be built.
         KeyError
             If a required curve is missing from ``market``.
+        """
+        ...
+    def oid_schedule(self) -> OidSchedule:
+        """
+        Compute the ratable amortization schedule for the facility's upfront fee.
+
+        Mirrors Rust ``RevolvingCredit::oid_schedule``.
+
+        Returns
+        -------
+        OidSchedule
+            Amortization schedule supporting :meth:`OidSchedule.unamortized_before`
+            and :meth:`OidSchedule.roll`.
+
+        Raises
+        ------
+        ValueError
+            If the upfront fee amount is not representable as ``Money``.
         """
         ...
     def market_dependencies(self) -> dict[str, Any]:

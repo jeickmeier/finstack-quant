@@ -3154,6 +3154,13 @@
           },
           "type": "array"
         },
+        "stochastic_vol_models": {
+          "description": "Scoped stochastic-volatility parameter blocks in deterministic key order.",
+          "items": {
+            "$ref": "#/$defs/StochasticVolModel"
+          },
+          "type": "array"
+        },
         "student_t_fits": {
           "description": "Dated single-tranche Student-t fits in authored ID order.",
           "items": {
@@ -3165,6 +3172,13 @@
           "description": "Volatility surfaces",
           "items": {
             "$ref": "#/$defs/VolSurface"
+          },
+          "type": "array"
+        },
+        "swaption_hw1f_models": {
+          "description": "Scoped swaption/tree Hull-White parameter blocks in curve-ID order.",
+          "items": {
+            "$ref": "#/$defs/SwaptionHullWhiteModel"
           },
           "type": "array"
         },
@@ -4744,6 +4758,166 @@
         }
       ]
     },
+    "StochasticVolModel": {
+      "additionalProperties": false,
+      "description": "Complete stochastic-volatility parameter block scoped to an underlying,\ncalibration origin date, and model clock.",
+      "properties": {
+        "base_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Calibration origin date at which the model parameters apply."
+        },
+        "day_count": {
+          "$ref": "#/$defs/DayCount",
+          "description": "Day-count convention defining the model clock."
+        },
+        "parameters": {
+          "$ref": "#/$defs/StochasticVolParameters",
+          "description": "Complete model parameters for this underlying and clock."
+        },
+        "underlying": {
+          "description": "Non-blank underlying identifier (for example, `\"SPX\"` or `\"AAPL\"`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "underlying",
+        "base_date",
+        "day_count",
+        "parameters"
+      ],
+      "type": "object"
+    },
+    "StochasticVolParameters": {
+      "description": "Complete, typed stochastic-volatility parameter set.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Classical Heston parameter block.",
+          "properties": {
+            "kappa": {
+              "description": "Mean-reversion speed `kappa > 0` in inverse model years.",
+              "format": "double",
+              "type": "number"
+            },
+            "rho": {
+              "description": "Spot–variance correlation in `(-1, 1)`.",
+              "format": "double",
+              "type": "number"
+            },
+            "theta": {
+              "description": "Long-run variance `theta > 0`.",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "heston",
+              "type": "string"
+            },
+            "v0": {
+              "description": "Initial instantaneous variance `v0 >= 0`.",
+              "format": "double",
+              "type": "number"
+            },
+            "vol_of_vol": {
+              "description": "Volatility of variance `vol_of_vol >= 0`.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "v0",
+            "kappa",
+            "theta",
+            "vol_of_vol",
+            "rho"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rough Heston parameter block.",
+          "properties": {
+            "hurst": {
+              "description": "Hurst exponent in `(0, 0.5)`.",
+              "format": "double",
+              "type": "number"
+            },
+            "kappa": {
+              "description": "Mean-reversion speed `kappa > 0` in inverse model years.",
+              "format": "double",
+              "type": "number"
+            },
+            "rho": {
+              "description": "Spot–variance correlation in `(-1, 1)`.",
+              "format": "double",
+              "type": "number"
+            },
+            "theta": {
+              "description": "Long-run variance `theta > 0`.",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "rough_heston",
+              "type": "string"
+            },
+            "v0": {
+              "description": "Initial instantaneous variance `v0 >= 0`.",
+              "format": "double",
+              "type": "number"
+            },
+            "vol_of_vol": {
+              "description": "Volatility of variance `vol_of_vol >= 0`.",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "v0",
+            "kappa",
+            "theta",
+            "vol_of_vol",
+            "rho",
+            "hurst"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Rough Bergomi parameter block.",
+          "properties": {
+            "eta": {
+              "description": "Volatility-of-volatility scaling `eta >= 0`.",
+              "format": "double",
+              "type": "number"
+            },
+            "hurst": {
+              "description": "Hurst exponent in `(0, 0.5)`.",
+              "format": "double",
+              "type": "number"
+            },
+            "rho": {
+              "description": "Spot–volatility correlation in `(-1, 1)`.",
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "rough_bergomi",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "eta",
+            "hurst",
+            "rho"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "StudentTFit": {
       "additionalProperties": false,
       "description": "Single-tranche Student-t fit on a dated index and a fixed asset correlation.",
@@ -5071,6 +5245,42 @@
       ],
       "type": "object"
     },
+    "SwaptionHullWhiteModel": {
+      "additionalProperties": false,
+      "description": "Complete fitted constant-parameter Hull–White one-factor model for a\ndiscount curve (swaption and bond tree family).\n\nExact zero `kappa` and `sigma` are admitted so callers supporting the\ndeterministic limit can represent it explicitly without fallback defaults.",
+      "properties": {
+        "base_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Calibration origin date at which the model clock starts."
+        },
+        "curve_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Discount curve identifier scoping this fitted parameter block."
+        },
+        "day_count": {
+          "$ref": "#/$defs/DayCount",
+          "description": "Day-count convention defining the model clock."
+        },
+        "kappa": {
+          "description": "Mean reversion speed `kappa` in inverse model years, finite and non-negative.",
+          "format": "double",
+          "type": "number"
+        },
+        "sigma": {
+          "description": "Absolute short-rate volatility `sigma` per square-root model year, finite and non-negative.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "curve_id",
+        "base_date",
+        "day_count",
+        "kappa",
+        "sigma"
+      ],
+      "type": "object"
+    },
     "Tenor": {
       "additionalProperties": false,
       "description": "A parsed tenor representing a time period.\n\nTenors are commonly used in financial markets to specify maturities,\npayment frequencies, and rate fixing periods.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{Tenor, TenorUnit};\n# fn main() -> finstack_quant_core::Result<()> {\n\nlet tenor = Tenor::new(3, TenorUnit::Months).expect(\"valid tenor fixture\");\nassert_eq!(tenor.count(), 3);\nassert_eq!(tenor.unit(), TenorUnit::Months);\n\n// Parse from string\nlet parsed = Tenor::parse(\"6M\")?;\nassert_eq!(parsed.count(), 6);\nassert_eq!(parsed.unit(), TenorUnit::Months);\n# Ok(())\n# }\n```",
@@ -5190,9 +5400,12 @@
               "description": "Payment date in the supported calendar range."
             },
             "discount_factor": {
-              "description": "Positive finite discount factor to payment.",
+              "description": "Positive finite discount factor to payment, or `None` for excluded rows.",
               "format": "double",
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "kind": {
               "const": "cashflow_pv",
@@ -5221,7 +5434,6 @@
             "date",
             "cashflow_amount",
             "cashflow_currency",
-            "discount_factor",
             "pv_amount",
             "pv_currency",
             "curve_id"

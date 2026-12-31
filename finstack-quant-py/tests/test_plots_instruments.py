@@ -261,7 +261,7 @@ def test_outstanding_balance_starts_from_the_balance_drawn_before_the_first_even
         "through_date": "2025-04-15",
     }
     envelope = InstrumentCashflowEnvelope.from_json(
-        json.dumps({**fixture, "opening": opening, "flows": [interest, draw]})
+        json.dumps({**fixture, "opening": opening, "flows": [interest, draw], "total_pv": 36.0})
     )
     ax = envelope.plot.outstanding_balance(ax=Figure().subplots())
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), [date(2025, 1, 15), date(2025, 4, 15)])

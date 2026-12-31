@@ -34,17 +34,19 @@
       "type": "number"
     },
     "price_std_error": {
-      "description": "Monte-Carlo standard error of the mean price (% of current balance).",
+      "description": "Monte-Carlo standard error of the mean price (% of current balance), or\n`None` when not estimated (deterministic single-path run or zero notional).",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     }
   },
   "required": [
     "oas",
     "model_price",
     "market_price",
-    "num_paths",
-    "price_std_error"
+    "num_paths"
   ],
   "title": "OasResult",
   "type": "object"

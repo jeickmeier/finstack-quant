@@ -11,6 +11,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant.valuations.instruments._legs import FixedLegSpec, FloatLegSpec
+from finstack_quant._wire.models import IvControls
 from finstack_quant._wire.valuations import InstrumentPricingOverrides, SabrParameters, ScenarioPricingOverrides
 
 class Swaption(_FactoryOnly):
@@ -245,6 +246,45 @@ class Swaption(_FactoryOnly):
         This accessor does not raise; it returns the stored value.
         """
         ...
+    def implied_vol(
+        self,
+        market: MarketContext,
+        as_of: datetime.date | datetime.datetime | pd.Timestamp | str,
+        target_premium: Money,
+        controls: IvControls,
+    ) -> float:
+        """
+        Solve for the implied volatility reproducing a European swaption premium.
+
+        Mirrors Rust ``Swaption::implied_vol``.
+
+        Parameters
+        ----------
+        market : MarketContext
+            Market context supplying the discount and forward curves.
+        as_of : datetime.date | datetime.datetime | pd.Timestamp | str
+            Valuation date strictly before swaption expiry.
+        target_premium : Money
+            Observed total swaption premium in the notional currency.
+        controls : IvControls
+            Root-finder controls (``max_vol``, ``vol_tol``, ``price_abs_tol``,
+            ``price_rel_tol``, and ``max_iterations``).
+
+        Returns
+        -------
+        float
+            Annualized decimal implied volatility under ``vol_model``.
+
+        Raises
+        ------
+        KeyError
+            If a required curve is missing from ``market``.
+        ValueError
+            If the swaption is expired, currency-mismatched, or an input is malformed.
+        RuntimeError
+            If the root search fails to converge.
+        """
+        ...
     @property
     def id(self) -> str:
         """
@@ -328,7 +368,7 @@ class Swaption(_FactoryOnly):
         Returns
         -------
         str
-            ``"collateralized_cash_price"``, ``"par_yield"``, ``"isda_par_par"`` or ``"zero_coupon"``.
+            ``"collateralized_cash_price"`` or ``"par_yield"``.
 
         Notes
         -----
@@ -663,15 +703,13 @@ class SwaptionBuilder(_FactoryOnly):
             If the builder was already consumed by ``build()`` or ``value`` is not a recognized name.
         """
         ...
-    def cash_settlement_method(
-        self, value: Literal["collateralized_cash_price", "par_yield", "isda_par_par", "zero_coupon"]
-    ) -> SwaptionBuilder:
+    def cash_settlement_method(self, value: Literal["collateralized_cash_price", "par_yield"]) -> SwaptionBuilder:
         """
         Set the cash settlement annuity method (only used when ``settlement`` is ``"cash"``).
 
         Parameters
         ----------
-        value : Literal["collateralized_cash_price", "par_yield", "isda_par_par", "zero_coupon"]
+        value : Literal["collateralized_cash_price", "par_yield"]
             Cash settlement annuity method (only used when ``settlement`` is ``"cash"``) (serde string). ``"collateralized_cash_price"`` discounts the physical fixed-leg annuity.
 
         Returns

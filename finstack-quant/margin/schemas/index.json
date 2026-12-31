@@ -83,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/funding_config.schema.json",
-      "bytes": 31456,
+      "bytes": 32182,
       "kind": "input",
       "path": "schemas/margin/1/funding_config.schema.json",
       "summary": "Funding cost/benefit configuration for FVA and MVA calculation.",
@@ -119,7 +119,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/im_projection_spec.schema.json",
-      "bytes": 25882,
+      "bytes": 26608,
       "kind": "input",
       "path": "schemas/margin/1/im_projection_spec.schema.json",
       "summary": "Dated admitted SIMM netting scope and deterministic projection election.",
@@ -137,7 +137,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/margin.schema.json",
-      "bytes": 52412,
+      "bytes": 53595,
       "kind": "input",
       "path": "schemas/margin/1/margin.schema.json",
       "summary": "One of three closed root shapes: an OTC margin spec, a CSA spec, or a margin call.",
@@ -182,7 +182,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/mva_result.schema.json",
-      "bytes": 32101,
+      "bytes": 32827,
       "kind": "output",
       "path": "schemas/margin/1/mva_result.schema.json",
       "summary": "Result of an MVA computation.",
@@ -191,7 +191,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/sa_ccr_netting_set_config.schema.json",
-      "bytes": 4361,
+      "bytes": 5087,
       "kind": "input",
       "path": "schemas/margin/1/sa_ccr_netting_set_config.schema.json",
       "summary": "Netting set configuration for SA-CCR.",
@@ -218,7 +218,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/simm_sensitivities_json.schema.json",
-      "bytes": 32249,
+      "bytes": 36994,
       "kind": "input",
       "path": "schemas/margin/1/simm_sensitivities_json.schema.json",
       "summary": "JSON-friendly representation of `SimmSensitivities`.",
@@ -245,7 +245,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/xva_result.schema.json",
-      "bytes": 48926,
+      "bytes": 49652,
       "kind": "output",
       "path": "schemas/margin/1/xva_result.schema.json",
       "summary": "Result of XVA calculations.",

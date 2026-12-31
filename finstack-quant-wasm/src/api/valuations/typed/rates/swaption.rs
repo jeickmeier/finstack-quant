@@ -41,7 +41,7 @@ getters!(JsSwaption, "Swaption", |i| {
         /// @returns `"physical"` or `"cash"`.
         settlement as settlement: "generated.valuations.Swaption['settlement']" => json(i.settlement),
         /// Cash settlement annuity method (serde string).
-        /// @returns `"collateralized_cash_price"`, `"par_yield"`, `"isda_par_par"` or `"zero_coupon"`.
+        /// @returns `"collateralized_cash_price"` or `"par_yield"`.
         cash_settlement_method as cashSettlementMethod: "generated.valuations.Swaption['cash_settlement_method']" => json(i.cash_settlement_method),
         /// Volatility model.
         /// @returns `"black"` (unshifted), `"shifted_black"` or `"normal"`.
@@ -183,3 +183,33 @@ handle_setters!(JsSwaptionBuilder, "SwaptionBuilder", {
         /// @throws Error - Throws with kind `validation` if the builder was already consumed by `build()`.
         notional as notional => JsMoney,
 });
+
+#[wasm_bindgen(js_class = Swaption)]
+impl JsSwaption {
+    /// Solve for the implied volatility reproducing a European swaption premium.
+    ///
+    /// Mirrors Rust `Swaption::implied_vol`.
+    /// @param marketJson - Canonical market-context JSON (string or plain object) supplying discount and forward curves.
+    /// @param asOf - ISO-8601 valuation date strictly before the swaption expiry.
+    /// @param targetPremium - Observed total swaption premium as a `Money` handle in the notional currency.
+    /// @param controls - `IvControls` object or JSON text controlling bracket, tolerances and iteration cap.
+    /// @returns Annualized decimal implied volatility under the swaption's `volModel` convention (Black, shifted Black or Normal).
+    /// @throws Error - Throws with kind `not_found` if required curves are missing, kind `validation` if the swaption is expired or an input is malformed, and kind `computation` if the root search fails.
+    #[wasm_bindgen(js_name = impliedVol)]
+    pub fn implied_vol(
+        &self,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(js_name = "targetPremium")] target_premium: &JsMoney,
+        #[wasm_bindgen(unchecked_param_type = "IvControls | string")] controls: JsValue,
+    ) -> Result<f64, JsValue> {
+        let market = crate::api::core::market_context::load_market(&market_json, "marketJson")?;
+        let as_of = crate::utils::wire::js_date(&as_of, "asOf")?;
+        let controls: finstack_quant_models::closed_form::IvControls =
+            crate::utils::input::from_js_json(&controls, "controls")?;
+        self.inner
+            .implied_vol(&market, as_of, target_premium.inner, &controls)
+            .map_err(crate::utils::to_js_err)
+    }
+}

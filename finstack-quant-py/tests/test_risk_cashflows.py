@@ -203,13 +203,14 @@ def _loan_measures(face: str, coupon: str, fee: str) -> dict[str, float]:
         "notional_limit": {"amount": face, "currency": "USD"},
         "rate": {"fixed": {"rate": coupon}},
         "upfront_fee": {"amount": {"amount": fee, "currency": "USD"}},
+        "oid_eir": {"include_fees": True},
     })
     result = price_instrument(
         loan,
         _market(),
         "2024-01-01",
         "discounting",
-        ["oid_eir_rate", "oid_eir_amortization"],
+        ["oid_eir_rate", "effective_interest_adjustment"],
     )
     return json.loads(result.to_json())["measures"]
 
@@ -219,9 +220,9 @@ def test_effective_interest_uses_net_funding_and_dated_carrying_amounts() -> Non
     # 184 ACT/365F days. USD tolerances propagate the 1e-12 log-root budget.
     measures = _loan_measures("1000000", "0.04", "20000")
     assert measures["oid_eir_rate"] == pytest.approx(0.061786388820620215, abs=1e-12)
-    assert measures["oid_eir_amortization"] == pytest.approx(20000.0, abs=1e-6)
-    assert measures["oid_eir_amortization::2024-07-01"] == pytest.approx(9793.456312223128, abs=1e-6)
-    assert measures["oid_eir_amortization::2025-01-01"] == pytest.approx(10206.543687776872, abs=1e-6)
+    assert measures["effective_interest_adjustment"] == pytest.approx(20000.0, abs=1e-6)
+    assert measures["effective_interest_adjustment::2024-07-01"] == pytest.approx(9793.456312223128, abs=1e-6)
+    assert measures["effective_interest_adjustment::2025-01-01"] == pytest.approx(10206.543687776872, abs=1e-6)
     assert measures["oid_eir_carrying_value::2024-07-01"] == pytest.approx(989793.4563122231, abs=1e-6)
     assert measures["oid_eir_carrying_value::2025-01-01"] == pytest.approx(0.0, abs=1e-6)
 
@@ -231,9 +232,9 @@ def test_tiny_discount_keeps_both_interest_income_rows() -> None:
     # step below USD 2^20. Decimal(120) powers use the 182/366 and 184/366 spans.
     measures = _loan_measures("1048576", "0", "0.00000000011641532182693481")
     assert measures["oid_eir_rate"] == pytest.approx(1.1071896283830114e-16, abs=4e-31)
-    assert measures["oid_eir_amortization"] == pytest.approx(1.1641532182693481e-10, abs=4e-25)
-    assert measures["oid_eir_amortization::2024-07-01"] == pytest.approx(5.788958626366704e-11, abs=2e-25)
-    assert measures["oid_eir_amortization::2025-01-01"] == pytest.approx(5.852573556326778e-11, abs=2e-25)
+    assert measures["effective_interest_adjustment"] == pytest.approx(1.1641532182693481e-10, abs=4e-25)
+    assert measures["effective_interest_adjustment::2024-07-01"] == pytest.approx(5.788958626366704e-11, abs=2e-25)
+    assert measures["effective_interest_adjustment::2025-01-01"] == pytest.approx(5.852573556326778e-11, abs=2e-25)
     assert measures["oid_eir_carrying_value::2024-07-01"] == 1048575.9999999999
     assert measures["oid_eir_carrying_value::2025-01-01"] == 0.0
 

@@ -387,13 +387,13 @@ class EquityFuture(_FactoryOnly):
         ...
 
     @property
-    def discrete_dividends(self) -> list[tuple[date, float]]:
-        """Ex-date and cash amount per share in underlying currency for each discrete dividend.
+    def discrete_dividends(self) -> list[dict[str, Any]]:
+        """Canonical discrete dividend events paid before expiry.
 
         Returns
         -------
-        list[tuple[datetime.date, float]]
-            Sorted ``(ex_date, amount)`` pairs.
+        list[dict[str, Any]]
+            Canonical ``DividendEvent`` dicts in date order.
 
         Notes
         -----
@@ -602,13 +602,13 @@ class EquityFutureBuilder(_FactoryOnly):
         """
         ...
 
-    def discrete_dividends(self, value: list[tuple[date | str, float]]) -> EquityFutureBuilder:
+    def discrete_dividends(self, value: list[dict[str, Any]]) -> EquityFutureBuilder:
         """Set the contract's discrete dividends.
 
         Parameters
         ----------
-        value : list[tuple[date | str, float]]
-            Ex-date and cash amount per share in underlying currency for each discrete dividend.
+        value : list[dict[str, Any]]
+            Canonical ``DividendEvent`` dicts for each discrete dividend.
 
         Returns
         -------

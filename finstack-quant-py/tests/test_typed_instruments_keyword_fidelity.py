@@ -203,7 +203,16 @@ def test_equity_option_builder_setters_accept_keyword_value() -> None:
         .spot_id(value="AAPL")
         .vol_surface_id(value="AAPL-VOL")
         .div_yield_id(value="AAPL-DIVYIELD")
-        .discrete_dividends(value=[(datetime.date(2025, 3, 1), 0.5)])
+        .discrete_dividends(
+            value=[
+                {
+                    "event_id": "div-1",
+                    "ex_date": "2025-03-01",
+                    "pay_date": "2025-03-01",
+                    "amount": {"amount": "0.5", "currency": "USD"},
+                }
+            ]
+        )
         .exercise_dates(value=[datetime.date(2025, 3, 20), datetime.date(2025, 6, 20)])
         .build()
     )
@@ -409,7 +418,8 @@ def test_structured_credit_analytics_function_accepts_keyword_arguments() -> Non
         market=market,
         as_of="2024-01-01",
     )
-    assert isinstance(result, float)
+    assert result["status"] == "cdr"
+    assert isinstance(result["cdr"], float)
 
 
 def test_tranche_metrics_from_json_uses_json_keyword() -> None:

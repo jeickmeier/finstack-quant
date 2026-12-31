@@ -472,7 +472,8 @@ test('FxSwap, Ndf, CmsSwap and Repo convention constructors match Rust', () => {
   const ndf = spec(Ndf.fromTradeDate(ndfParams));
   assert.deepEqual([ndf.fixing_date, ndf.maturity], ['2025-04-15', '2025-04-17']);
   assert.equal(ndf.quote_convention, 'base_per_settlement');
-  const { quote_convention: _omitted, ...missingQuoteConvention } = ndfParams;
+  const missingQuoteConvention = { ...ndfParams };
+  delete missingQuoteConvention.quote_convention;
   assert.throws(() => Ndf.fromTradeDate(missingQuoteConvention));
 
   const cms = spec(
@@ -517,10 +518,6 @@ test('FxSwap, Ndf, CmsSwap and Repo convention constructors match Rust', () => {
     'USD-OIS'
   );
   assert.equal(term.toJson(), Repo.example().toJson());
-  const open = spec(
-    Repo.open('REPO-OPEN', cash, collateral, 0.0525, '2024-01-02', '2024-01-03', 'USD-OIS')
-  );
-  assert.equal(open.maturity, '2024-01-03');
   assert.throws(
     () =>
       Repo.term(

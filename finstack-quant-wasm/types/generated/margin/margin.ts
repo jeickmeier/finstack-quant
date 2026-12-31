@@ -28,6 +28,7 @@ export type {
   RoundingMode,
   RraoPosition,
   SimmCreditClassification,
+  SimmCreditIdentity,
   SimmCreditSector,
   SimmCurvatureSensitivity,
   SimmRiskClass,

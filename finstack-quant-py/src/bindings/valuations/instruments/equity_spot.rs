@@ -53,13 +53,8 @@ py_builder_setters!(PyEquityBuilder("EquityBuilder", module = "finstack_quant.va
     div_yield_id(value: Option<&str>) {
         let value = value.map(Into::into);
     } => |b| b.div_yield_id_opt(value);
-    discrete_dividends(value: Vec<(Bound<'_, PyAny>, f64)>) {
-        let value = value
-            .into_iter()
-            .map(|(date, amount)| {
-                crate::bindings::date_utils::py_to_date(&date).map(|date| (date, amount))
-            })
-            .collect::<PyResult<_>>()?;
+    discrete_dividends(value: &Bound<'_, PyAny>) {
+        let value = crate::bindings::json_bridge::py_to_serde(value.py(), value, "discrete_dividends")?;
     } => |b| b.discrete_dividends(value);
     discount_curve_id(value: &str) {
         let value = value.into();
@@ -70,14 +65,5 @@ py_builder_setters!(PyEquityBuilder("EquityBuilder", module = "finstack_quant.va
 });
 
 py_py_getters!(PyEquity("Equity", module = "finstack_quant.valuations.instruments._equity_spot") |s, py, 'py| {
-    discrete_dividends -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = {
-        s.inner
-            .discrete_dividends
-            .iter()
-            .map(|(date, amount)| {
-                crate::bindings::date_utils::date_to_py(py, *date)
-                    .map(|day| (day.into_any(), *amount))
-            })
-            .collect()
-    };
+    discrete_dividends -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.discrete_dividends);
 });

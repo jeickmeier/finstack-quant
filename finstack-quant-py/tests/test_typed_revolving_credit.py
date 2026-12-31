@@ -199,7 +199,7 @@ def test_deterministic_facility_prices_the_same_typed_and_as_json() -> None:
     with pytest.raises(TypeError, match="typed instrument instance or a canonical instrument envelope dict"):
         price_instrument(facility.to_json(), ctx, AS_OF, "default", metrics=["dv01"])
     # A deterministic schedule has no simulated draws, hence no draw option cost.
-    assert price_instrument(facility, ctx, AS_OF, metrics=["draw_option_cost"])["draw_option_cost"] == 0.0
+    assert price_instrument(facility, ctx, AS_OF, metrics=["draw_spread_attribution"])["draw_spread_attribution"] == 0.0
     requested = price_instrument(facility, ctx, AS_OF, extras={"capture": {"paths": {"mode": "all"}}})
     assert requested.price == typed.price
     assert requested.capture is not None
@@ -225,19 +225,19 @@ def test_capture_returns_every_path_and_the_option_cost() -> None:
     ctx = market()
     extras = PriceExtras(capture={"paths": {"mode": "all"}})
     assert extras.capture["paths"]["mode"] == "all"
-    result = price_instrument(facility, ctx, AS_OF, metrics=["draw_option_cost"], extras=extras)
-    ordinary = price_instrument(facility, ctx, AS_OF, metrics=["draw_option_cost"])
+    result = price_instrument(facility, ctx, AS_OF, metrics=["draw_spread_attribution"], extras=extras)
+    ordinary = price_instrument(facility, ctx, AS_OF, metrics=["draw_spread_attribution"])
     assert ordinary.capture is None
     assert result.details == ordinary.details
     assert result.details["type"] == "revolving_credit"
     data = result.details["data"]
     pv = MoneyEstimate.from_json(json.dumps(data["pv"]))
-    cost = MoneyEstimate.from_json(json.dumps(data["draw_option_cost"]))
+    cost = MoneyEstimate.from_json(json.dumps(data["draw_spread_attribution"]))
     assert pv.num_paths == cost.num_paths == 8
     assert pv.num_simulated_paths == cost.num_simulated_paths == 16
     assert pv.mean.currency == Currency("USD")
     assert pv.mean.amount == result.price == ordinary.price
-    assert cost.mean.amount == result["draw_option_cost"] == ordinary["draw_option_cost"]
+    assert cost.mean.amount == result["draw_spread_attribution"] == ordinary["draw_spread_attribution"]
     assert pv.sampling == cost.sampling == {"type": "antithetic"}
 
     # Values recorded before migration, including paired estimator errors.
@@ -343,7 +343,11 @@ def test_constant_spread_rejects_unresolved_antithetic_pv_interval() -> None:
     facility = with_sampling(builder(stochastic_spec(0.25, {"constant": 0.025}, credit=False)).build())
     with pytest.raises(ValueError, match="Monte Carlo 95% interval must strictly bracket the mean"):
         price_instrument(
-            facility, market(), AS_OF, metrics=["draw_option_cost"], extras={"capture": {"paths": {"mode": "all"}}}
+            facility,
+            market(),
+            AS_OF,
+            metrics=["draw_spread_attribution"],
+            extras={"capture": {"paths": {"mode": "all"}}},
         )
 
 
@@ -354,11 +358,11 @@ def test_constant_spread_at_the_margin_has_zero_option_cost() -> None:
         builder(stochastic_spec(0.25, {"constant": 0.025}, credit=False)).build(), antithetic=False
     )
     result = price_instrument(
-        facility, market(), AS_OF, metrics=["draw_option_cost"], extras={"capture": {"paths": {"mode": "all"}}}
+        facility, market(), AS_OF, metrics=["draw_spread_attribution"], extras={"capture": {"paths": {"mode": "all"}}}
     )
     assert result.capture.paths.num_paths_total == 8
     assert (result.capture.paths.outcomes_table().to_pandas()["draw_option_cost"] == 0.0).all()
-    assert result["draw_option_cost"] == 0.0
+    assert result["draw_spread_attribution"] == 0.0
 
 
 def test_builder_accepts_dated_commitment_margin_and_fee_steps() -> None:
@@ -426,12 +430,14 @@ def test_builder_accepts_percentage_upfront_scheduled_fees_and_oid_switch() -> N
     assert facility.scheduled_fees[0]["amount"]["amount"] == "100000"
     assert facility.oid_eir == {"include_fees": False}
     assert builder().oid_eir(None).build().oid_eir is None
-    without_fees = price_instrument(facility, market(), AS_OF, metrics=["oid_eir_amortization"]).metrics["oid_eir_rate"]
+    without_fees = price_instrument(facility, market(), AS_OF, metrics=["effective_interest_adjustment"]).metrics[
+        "oid_eir_rate"
+    ]
     with_fees = price_instrument(
         builder().fees(fees).oid_eir({"include_fees": True}).build(),
         market(),
         AS_OF,
-        metrics=["oid_eir_amortization"],
+        metrics=["effective_interest_adjustment"],
     ).metrics["oid_eir_rate"]
     # The 2% upfront fee and the running fees lift the origination effective rate.
     assert with_fees > without_fees

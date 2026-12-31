@@ -362,7 +362,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/goal_seek_result.schema.json",
-      "bytes": 523651,
+      "bytes": 524887,
       "kind": "output",
       "path": "schemas/statements_analytics/1/goal_seek_result.schema.json",
       "summary": "Outcome of a `goal_seek` solve.",

@@ -13,6 +13,7 @@ import * as wasm from '../../pkg/finstack_quant_wasm.js';
 export const instruments = {
   Bond: wasm.Bond,
   TermLoan: wasm.TermLoan,
+  OidSchedule: wasm.OidSchedule,
   RevolvingCredit: wasm.RevolvingCredit,
   AssetBackedFacility: wasm.AssetBackedFacility,
   ParsedInstrument: wasm.ParsedInstrument,

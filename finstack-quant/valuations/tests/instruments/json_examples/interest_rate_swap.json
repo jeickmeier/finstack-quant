@@ -28,7 +28,7 @@
         "discount_curve_id": "USD-OIS",
         "end": "2029-01-02",
         "end_of_month": false,
-        "fixing_calendar_id": "usny",
+        "fixing_calendar_id": null,
         "forward_curve_id": "USD-SOFR-3M",
         "frequency": {
           "count": 3,

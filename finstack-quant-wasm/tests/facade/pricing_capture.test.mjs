@@ -412,13 +412,7 @@ test('typed, JSON and prepared routes expose the same actual lattice window', ()
   );
   assert.throws(
     () =>
-      valuations.instruments.standardOptionGreeks(
-        json,
-        marketJson,
-        fixture.as_of,
-        'tree',
-        options
-      ),
+      valuations.instruments.standardOptionGreeks(json, marketJson, fixture.as_of, 'tree', options),
     /capture/i
   );
   prepared.free();

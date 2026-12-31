@@ -42,6 +42,8 @@ py_getters!(PyRealEstateAsset("RealEstateAsset", module = "finstack_quant.valuat
 
     stabilized_noi -> Option<f64> = s.inner.stabilized_noi;
 
+    terminal_noi -> Option<PyMoney> = s.inner.terminal_noi.map(PyMoney::from_inner);
+
     terminal_cap_rate -> Option<f64> = s.inner.terminal_cap_rate;
 
     terminal_growth_rate -> Option<f64> = s.inner.terminal_growth_rate;
@@ -86,6 +88,9 @@ py_builder_setters!(PyRealEstateAssetBuilder("RealEstateAssetBuilder", module = 
     discount_rate(value: Option<f64>) => |b| b.discount_rate_opt(value);
     cap_rate(value: Option<f64>) => |b| b.cap_rate_opt(value);
     stabilized_noi(value: Option<f64>) => |b| b.stabilized_noi_opt(value);
+    terminal_noi(value: Option<&PyMoney>) {
+        let value = value.map(|money| money.inner);
+    } => |b| b.terminal_noi_opt(value);
     terminal_cap_rate(value: Option<f64>) => |b| b.terminal_cap_rate_opt(value);
     terminal_growth_rate(value: Option<f64>) => |b| b.terminal_growth_rate_opt(value);
     sale_date(value: Option<&Bound<'_, PyAny>>) {

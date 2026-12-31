@@ -97,13 +97,17 @@ def test_composite_retains_signed_share_deltas_and_their_bases() -> None:
     fx = FxMatrix(None)
     fx.set_quotes([("EUR", "USD", 1.2)])
     market = MarketContext().insert_fx(fx)
+    market.insert_price("A-SPOT", 100.0, currency="EUR")
+    market.insert_price("B-SPOT", 90.0, currency="USD")
     euro = equity_envelope("A", 100.0)
-    euro["instrument"]["spec"].update(currency="EUR", discount_curve_id="EUR")
+    euro["instrument"]["spec"].update(currency="EUR", discount_curve_id="EUR", quoted_spot=None, spot_id="A-SPOT")
+    usd_eq = equity_envelope("B", 90.0)
+    usd_eq["instrument"]["spec"].update(quoted_spot=None, spot_id="B-SPOT")
     spec = CompositeSpec(
         "2A-B",
         Currency("USD"),
         Money(100.0, "USD"),
-        [CompositeLegSpec("A", euro, 2.0), CompositeLegSpec("B", equity_envelope("B", 90.0), -1.0)],
+        [CompositeLegSpec("A", euro, 2.0), CompositeLegSpec("B", usd_eq, -1.0)],
         WeightingMethod.fixed_quantity(),
         RebalanceRule.manual(),
     )

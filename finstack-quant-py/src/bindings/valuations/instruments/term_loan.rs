@@ -36,6 +36,62 @@ py_typed_instrument!(
     example,
 );
 
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._term_loan", "OidSchedule")]
+#[pyclass(
+    name = "OidSchedule",
+    module = "finstack_quant.valuations.instruments",
+    frozen
+)]
+pub(crate) struct PyOidSchedule {
+    inner: finstack_quant_valuations::instruments::fixed_income::loan_quotes::OidSchedule,
+}
+
+impl PyOidSchedule {
+    pub(crate) fn from_inner(
+        inner: finstack_quant_valuations::instruments::fixed_income::loan_quotes::OidSchedule,
+    ) -> Self {
+        Self { inner }
+    }
+}
+
+#[pymethods]
+impl PyOidSchedule {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._term_loan", "OidSchedule.unamortized_before")]
+    #[pyo3(text_signature = "($self, date)")]
+    fn unamortized_before(&self, date: &Bound<'_, PyAny>) -> PyResult<PyMoney> {
+        let date = py_to_date(date)?;
+        self.inner
+            .unamortized_before(date)
+            .map(PyMoney::from_inner)
+            .map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._term_loan", "OidSchedule.roll")]
+    #[pyo3(text_signature = "($self, opening, start, end)")]
+    fn roll<'py>(
+        &self,
+        py: Python<'py>,
+        opening: &PyMoney,
+        start: &Bound<'_, PyAny>,
+        end: &Bound<'_, PyAny>,
+    ) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
+        let start = py_to_date(start)?;
+        let end = py_to_date(end)?;
+        let rolled = self
+            .inner
+            .roll(opening.inner, start, end)
+            .map_err(core_to_py)?;
+        let out = pyo3::types::PyDict::new(py);
+        out.set_item("paid", PyMoney::from_inner(rolled.paid))?;
+        out.set_item("closing", PyMoney::from_inner(rolled.closing))?;
+        Ok(out)
+    }
+
+    fn __repr__(&self) -> String {
+        "OidSchedule(...)".to_owned()
+    }
+}
+
 #[pymethods]
 impl PyTermLoan {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._term_loan", "TermLoan.example_floating_with_ddtl")]
@@ -54,6 +110,48 @@ impl PyTermLoan {
         finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan::example_callable(
         )
         .map(|inner| Self { inner })
+        .map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._term_loan", "TermLoan.oid_schedule")]
+    #[pyo3(text_signature = "($self, schedule)")]
+    fn oid_schedule(
+        &self,
+        schedule: PyRef<'_, crate::bindings::cashflows::builder::schedule::PyCashFlowSchedule>,
+    ) -> PyResult<PyOidSchedule> {
+        self.inner
+            .oid_schedule(&schedule.inner)
+            .map(PyOidSchedule::from_inner)
+            .map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._term_loan", "TermLoan.prepayment_price")]
+    #[pyo3(text_signature = "($self, schedule, market, exercise, purpose)")]
+    fn prepayment_price(
+        &self,
+        py: Python<'_>,
+        schedule: PyRef<'_, crate::bindings::cashflows::builder::schedule::PyCashFlowSchedule>,
+        market: PyRef<'_, crate::bindings::core::market_data::context::PyMarketContext>,
+        exercise: &Bound<'_, PyAny>,
+        purpose: &str,
+    ) -> PyResult<Option<f64>> {
+        use finstack_quant_valuations::instruments::fixed_income::loan_terms::PrepaymentPurpose;
+        let purpose = match purpose {
+            "ordinary" => PrepaymentPurpose::Ordinary,
+            "refinancing" => PrepaymentPurpose::Refinancing,
+            other => {
+                return Err(crate::errors::value_error(format!(
+                    "invalid purpose '{other}': expected 'ordinary' or 'refinancing'"
+                )));
+            }
+        };
+        let exercise = py_to_date(exercise)?;
+        let market = &market.inner;
+        let schedule = &schedule.inner;
+        py.detach(|| {
+            self.inner
+                .prepayment_price(schedule, market, exercise, purpose)
+        })
         .map_err(core_to_py)
     }
 }

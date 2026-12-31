@@ -353,21 +353,6 @@ class XccySwap(_FactoryOnly):
         """
         ...
 
-    @property
-    def allow_calendar_fallback(self) -> bool:
-        """Read the contract's allow calendar fallback.
-
-        Returns
-        -------
-        bool
-            Allow a weekends-only calendar when either leg's leg.calendar_id is missing or cannot be resolved. When false (default), missing calendars are treated as input errors.
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
 class XccySwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -484,26 +469,6 @@ class XccySwapBuilder(_FactoryOnly):
         ----------
         value : Currency | str
             PV reporting currency (output currency of value/npv).
-
-        Returns
-        -------
-        XccySwapBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def allow_calendar_fallback(self, value: bool) -> XccySwapBuilder:
-        """Set the contract's allow calendar fallback.
-
-        Parameters
-        ----------
-        value : bool
-            Allow a weekends-only calendar when either leg's leg.calendar_id is missing or cannot be resolved. When false (default), missing calendars are treated as input errors.
 
         Returns
         -------

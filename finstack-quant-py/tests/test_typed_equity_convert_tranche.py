@@ -73,7 +73,14 @@ class TestEquityOptionTyped:
             .spot_id("AAPL")
             .vol_surface_id("AAPL-VOL")
             .div_yield_id("AAPL-DIVYIELD")
-            .discrete_dividends([(datetime.date(2025, 3, 1), 0.5)])
+            .discrete_dividends([
+                {
+                    "event_id": "div-1",
+                    "ex_date": "2025-03-01",
+                    "pay_date": "2025-03-01",
+                    "amount": {"amount": "0.5", "currency": "USD"},
+                }
+            ])
             .exercise_dates([datetime.date(2025, 3, 20), datetime.date(2025, 6, 20)])
             .build()
         )
@@ -112,6 +119,7 @@ class TestEquityOptionTyped:
             "spot": 215.0,
             "settlement_date": "2025-06-23",
             "exercised": True,
+            "discharged": False,
         }
         assert EquityOption.from_json(option.to_json()).id == "AAPL-C-200-EXERCISED"
 

@@ -84,24 +84,24 @@
       "as_of": "2025-07-15",
       "ctd_bond_id": "91282CHT1",
       "delivery_date": "2025-09-22",
-      "futures_price": 113.6319628662075,
+      "futures_price": 113.63196286620752,
       "instrument_id": "TYU5",
       "rows": [
         {
           "bond_id": "91282CHT1",
-          "carry": -0.022747420556044062,
+          "carry": -0.022747420556058273,
           "clean_price": 98.81433388047124,
           "conversion_factor": 0.8698,
           "dirty_price": 100.43070128378616,
-          "gross_basis": -0.022747420556044062,
-          "implied_repo": 0.03964758627660714,
-          "invoice_price": 99.2372171705925,
+          "gross_basis": -0.022747420556058273,
+          "implied_repo": 0.039647586276607895,
+          "invoice_price": 99.23721717059252,
           "is_ctd": true,
           "net_basis": 0.0
         },
         {
           "bond_id": "91282CJJ1",
-          "carry": 0.053328990929585984,
+          "carry": 0.053328990929600195,
           "clean_price": 103.15530772719625,
           "conversion_factor": 0.9058,
           "dirty_price": 103.91345990110928,
@@ -109,7 +109,7 @@
           "implied_repo": 0.030774554759193832,
           "invoice_price": 104.51750587725425,
           "is_ctd": false,
-          "net_basis": 0.17414677205589157
+          "net_basis": 0.17414677205587736
         }
       ]
     }

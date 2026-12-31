@@ -179,7 +179,7 @@
   "examples": [
     {
       "business_day_convention": "modified_following",
-      "calendar_id": "nyse",
+      "calendar_id": "usny",
       "day_count": "one_one",
       "inflation_lag": {
         "count": 3,

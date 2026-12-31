@@ -4,7 +4,7 @@ use crate::api::core::dates::JsDayCount;
 use crate::api::core::market_context::load_market;
 use crate::utils::input::{from_js_json, js_bool, js_f64};
 use crate::utils::to_js_err;
-use crate::utils::wire::{js_date, js_dated_values};
+use crate::utils::wire::js_date;
 use finstack_quant_valuations::instruments::Instrument;
 use wasm_bindgen::prelude::*;
 
@@ -54,6 +54,9 @@ getters!(JsEquityOption, "EquityOption", |i| {
         /// Last date on which the option may be exercised.
         /// @returns Unadjusted calendar expiry date. Time to expiry used in pricing is measured from the valuation date to this date under the pricing day-count convention.
         expiry as expiry: "string" => date(i.expiry),
+        /// Optional cash settlement payment date; defaults to expiry when null.
+        /// @returns ISO-8601 payment date, or `null`.
+        payment_date as paymentDate: "string | null" => opt_date(i.payment_date),
         /// Number of underlying units; PV and Greeks scale linearly with it.
         /// @returns Underlying unit count (contract size).
         quantity as quantity: "generated.valuations.EquityOption['quantity']" => json(i.quantity),
@@ -82,8 +85,8 @@ getters!(JsEquityOption, "EquityOption", |i| {
         /// @returns The id, or `null`.
         div_yield_id as divYieldId: "string | null" => opt_text(i.div_yield_id),
         /// Discrete dividend schedule.
-        /// @returns `(ex_date, amount)` pairs in date order.
-        discrete_dividends as discreteDividends: "[string, number][]" => dated_nums(i.discrete_dividends),
+        /// @returns Canonical `DividendEvent` entries in date order.
+        discrete_dividends as discreteDividends: "generated.valuations.EquityOption['discrete_dividends']" => json(i.discrete_dividends),
         /// Bermudan exercise dates.
         /// @returns The dates, or `null`.
         exercise_dates as exerciseDates: "string[] | null" => opt_dates(i.exercise_dates),
@@ -150,6 +153,11 @@ setters!(JsEquityOptionBuilder, "EquityOptionBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         expiry as expiry: "string" => js_date,
+        /// Set an optional cash settlement payment date.
+        /// @param value - ISO-8601 payment date, or `null` to pay on expiry.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        payment_date as paymentDate: "string | null" => opt_date via payment_date_opt,
         /// Set the settlement method.
         /// @param value - Physical delivery or fixed cash settlement.
         /// @returns The builder, for chaining.
@@ -265,6 +273,7 @@ impl JsEquityOption {
     /// @param marketJson - Canonical market-context JSON (string or plain object) supplying the discount curve, spot and dividend yield.
     /// @param asOf - ISO-8601 valuation date.
     /// @param targetPrice - Observed option value for the whole position, on the same scale as `price`.
+    /// @param controls - `IvControls` object or JSON text controlling bracket, tolerances and iteration cap.
     /// @returns Decimal lognormal volatility annualized on the option model day count (`0.20` = 20%).
     /// @throws Error - Throws with kind `not_found` if required market data is missing, kind `validation` if an input is malformed, and kind `computation` if the root search does not converge.
     #[wasm_bindgen(js_name = impliedVol)]
@@ -275,12 +284,15 @@ impl JsEquityOption {
         #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
         #[wasm_bindgen(js_name = "targetPrice", unchecked_param_type = "number")]
         target_price: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "IvControls | string")] controls: JsValue,
     ) -> Result<f64, JsValue> {
         let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         let target_price = js_f64(&target_price, "targetPrice")?;
+        let controls: finstack_quant_models::closed_form::IvControls =
+            from_js_json(&controls, "controls")?;
         self.inner
-            .implied_vol(&market, as_of, target_price)
+            .implied_vol(&market, as_of, target_price, &controls)
             .map_err(to_js_err)
     }
 }
@@ -295,6 +307,7 @@ impl JsEquityOptionBuilder {
     /// @param spot - Underlying spot observed on `date`, in the option currency.
     /// @param settlementDate - Date the exercise payoff settles, as an ISO-8601 string.
     /// @param exercised - Whether the holder exercised.
+    /// @param discharged - Whether the exercise payoff has already been settled and discharged. Pass `false` when still unpaid.
     /// @returns The builder, for chaining.
     /// @throws Error - Throws with kind `validation` if a date is malformed or the builder was already consumed by `build()`, and kind `invalid_type` for a wrong argument type.
     pub fn exercise(
@@ -304,28 +317,38 @@ impl JsEquityOptionBuilder {
         #[wasm_bindgen(js_name = "settlementDate", unchecked_param_type = "string")]
         settlement_date: JsValue,
         #[wasm_bindgen(unchecked_param_type = "boolean")] exercised: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "boolean")] discharged: JsValue,
     ) -> Result<JsEquityOptionBuilder, JsValue> {
+        let discharged = if discharged.is_undefined() || discharged.is_null() {
+            false
+        } else {
+            js_bool(&discharged, "discharged")?
+        };
         let exercise = finstack_quant_valuations::instruments::equity::equity_option::EquityOptionExercise::new(
             js_date(&date, "date")?,
             js_f64(&spot, "spot")?,
             js_date(&settlement_date, "settlementDate")?,
             js_bool(&exercised, "exercised")?,
-        );
+        )
+        .with_discharged(discharged);
         let inner = self.inner.apply(|b| b.exercise(exercise))?;
         Ok(Self { inner })
     }
 
     /// Set cash paid on its ex-date. European Black uses cash through expiry.
     /// Trees reserve all future cash through the last ex-date, including cash after expiry.
-    /// @param value - Dividends as `[isoDate, amount]` pairs, amount in the option currency per share.
+    /// @param value - Canonical `DividendEvent` entries in plain object or JSON form.
     /// @returns The builder, for chaining.
-    /// @throws Error - Throws with kind `invalid_type` if `value` is not an array of `[string, number]` pairs, and kind `validation` if a date is malformed or the builder was already consumed by `build()`.
+    /// @throws Error - Throws with kind `invalid_type` if `value` is not an array of dividend events, and kind `validation` if an entry is malformed or the builder was already consumed by `build()`.
     #[wasm_bindgen(js_name = discreteDividends)]
     pub fn discrete_dividends(
         &self,
-        #[wasm_bindgen(unchecked_param_type = "[string, number][]")] value: JsValue,
+        #[wasm_bindgen(
+            unchecked_param_type = "generated.valuations.EquityOption['discrete_dividends'] | JsonInput"
+        )]
+        value: JsValue,
     ) -> Result<JsEquityOptionBuilder, JsValue> {
-        let dividends = js_dated_values(&value, "value")?;
+        let dividends = from_js_json(&value, "value")?;
         let inner = self.inner.apply(|b| b.discrete_dividends(dividends))?;
         Ok(Self { inner })
     }

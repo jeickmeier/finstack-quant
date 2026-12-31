@@ -92,7 +92,6 @@ from finstack_quant._wire._common import (
     Bond as Bond,
     BondFuture as BondFuture,
     BondQuoteInput as BondQuoteInput,
-    BondRiskBasis as BondRiskBasis,
     BorrowingBaseRules as BorrowingBaseRules,
     BoundsType as BoundsType,
     BreakevenConfig as BreakevenConfig,
@@ -177,6 +176,7 @@ from finstack_quant._wire._common import (
     ConcentrationLimit as ConcentrationLimit,
     ConcentrationScope as ConcentrationScope,
     ConstituentReference as ConstituentReference,
+    ConstituentSizing as ConstituentSizing,
     ControlledAccumulationSpec as ControlledAccumulationSpec,
     ConversionEvent as ConversionEvent,
     ConversionPolicy as ConversionPolicy,
@@ -227,6 +227,7 @@ from finstack_quant._wire._common import (
     DiscountedCashFlow as DiscountedCashFlow,
     DistributionSummary as DistributionSummary,
     DividendAdjustment as DividendAdjustment,
+    DividendEvent as DividendEvent,
     DollarRoll as DollarRoll,
     DrawEvent as DrawEvent,
     DrawRepayEvent as DrawRepayEvent,
@@ -326,6 +327,7 @@ from finstack_quant._wire._common import (
     InterestRateProcessSpec as InterestRateProcessSpec,
     InterestRateSwap as InterestRateSwap,
     IssuePrice as IssuePrice,
+    LatticeMethod as LatticeMethod,
     LcEvent as LcEvent,
     LetterOfCreditSpec as LetterOfCreditSpec,
     LevelPaymentResetPolicy as LevelPaymentResetPolicy,
@@ -456,6 +458,7 @@ from finstack_quant._wire._common import (
     ReinvestmentCriteria as ReinvestmentCriteria,
     ReinvestmentPeriod as ReinvestmentPeriod,
     RepLine as RepLine,
+    ReplicationSupport as ReplicationSupport,
     Repo as Repo,
     RepoDayCountWire as RepoDayCountWire,
     ReserveAccountSpec as ReserveAccountSpec,
@@ -659,7 +662,9 @@ class BondBreakevenRowDict(TypedDict):
     """
     sensitivity: float
     """
-    Signed starting-date price change per basis point of the selected risk factor.
+    Signed price change per basis point used by the breakeven calculation:
+    the matched horizon slope `m_H` when linear mode uses one, otherwise
+    the starting-date sensitivity of the selected risk factor.
     """
 
 class BondFutureBasisRowDict(TypedDict):
@@ -917,6 +922,28 @@ class CapFloorParams(TypedDict):
     Cap/floor volatility surface.
     """
 
+class CashflowReconciliation(TypedDict):
+    """
+    Exact `Money` reconciliation of an exported total against its pricing target.
+    """
+
+    applied_bound: Money
+    """
+    Non-negative tolerance bound applied in the reporting currency.
+    """
+    reference: Money
+    """
+    Target price in the reporting currency.
+    """
+    signed_residual: Money
+    """
+    Exact signed difference `total - reference`.
+    """
+    total: Money
+    """
+    Sum of attributed row and recovery PVs in the reporting currency.
+    """
+
 class CashflowRow(TypedDict):
     """
     Single-row enriched cashflow view.
@@ -972,10 +999,10 @@ class CashflowRow(TypedDict):
     """
     Discount curve used for this row.
     """
-    discount_factor: float
+    discount_factor: NotRequired[float | None]
     """
     `df(as_of, date)`.
-    One for excluded rows and cash due on the valuation date.
+    `None` for excluded rows; `Some(1.0)` for cash due on the valuation date.
     """
     ending_balance: NotRequired[float | None]
     """
@@ -1044,10 +1071,10 @@ class CashflowRow(TypedDict):
     """
     Owner-supplied survival conditional on the effective valuation date.
     """
-    year_fraction: float
+    year_fraction: NotRequired[float | None]
     """
     Year fraction from `as_of` to `date` under the discount curve's day count.
-    Zero for excluded rows with no discount horizon.
+    `None` for excluded rows with no discount horizon.
     """
 
 class CdsConventionSpecDict(TypedDict):
@@ -2052,10 +2079,6 @@ class MetricPricingOverridesPatch(TypedDict):
     Metric-time overrides derived from an instrument's pricing metadata.
     """
 
-    bond_risk_basis: NotRequired[BondRiskBasis | None]
-    """
-    Basis used for bond duration, convexity, and DV01-style risk metrics.
-    """
     breakeven_config: NotRequired[BreakevenConfig | None]
     """
     Breakeven configuration: which parameter to solve for and solve mode.
@@ -2063,6 +2086,12 @@ class MetricPricingOverridesPatch(TypedDict):
     bump_config: NotRequired[BumpConfig]
     """
     Bump sizes for finite-difference sensitivities.
+    """
+    carry_funding_amount: NotRequired[Money | None]
+    """
+    Explicit signed opening funding amount `B` used by carry decomposition
+    (`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding
+    cost); never inferred from `base_value` or repo-curve presence.
     """
     theta_day_basis: NotRequired[ThetaDayBasis | None]
     """
@@ -2101,7 +2130,7 @@ class NdfTradeDateParams(TypedDict):
     """
     contract_rate: float
     """
-    Contract forward rate, base currency per unit of settlement currency.
+    Contract forward rate expressed in `quote_convention` units.
     """
     domestic_discount_curve_id: Id
     """
@@ -2124,6 +2153,10 @@ class NdfTradeDateParams(TypedDict):
     """
     Keep a business month-end spot on the business month-end of the
     maturity month; month and year tenors only.
+    """
+    quote_convention: NdfQuoteConvention
+    """
+    Explicit quote orientation for `contract_rate` and subsequent fixings.
     """
     settlement_calendar_id: str
     """
@@ -2228,9 +2261,10 @@ class OasResultDict(TypedDict):
     Option-adjusted spread (decimal; `0.01` = 100 bp) on the deal's
     `quote_compounding`, unless `model_config.oas_quote_compounding` is set.
     """
-    price_std_error: float
+    price_std_error: NotRequired[float | None]
     """
-    Monte-Carlo standard error of the mean price (% of current balance).
+    Monte-Carlo standard error of the mean price (% of current balance), or
+    `None` when not estimated (deterministic single-path run or zero notional).
     """
 
 class PathStatisticsDict(TypedDict):
@@ -3123,44 +3157,52 @@ UnshiftedHazardPolicy: TypeAlias = Literal["frozen_intensity", "refit_original_q
 Treatment of a hazard source whose calibration discount curve moves.
 """
 
-class VarResultDict(TypedDict):
+class VarRequestProvenance(TypedDict):
     """
-    Historical-simulation portfolio VaR, expected shortfall and P&L distribution.
+    Request provenance recorded on a [`VarResult`].
     """
 
-    confidence_level: float
+    allow_vol_edge_stencil: NotRequired[bool]
     """
-    Confidence level used, strictly in `(0.5, 1)`
+    Whether the opt-in cubic Newton forward volatility-edge stencil was permitted.
     """
-    expected_shortfall: NotRequired[float | None]
+    as_of: DateWire
     """
-    Expected Shortfall (CVaR) at specified confidence level (`None` when the
-    scenario distribution is empty).
+    Valuation date applied consistently to baseline and all scenario repricings.
+    """
+    method: VarMethod
+    """
+    VaR calculation method executed.
+    """
+    reporting_currency: Currency
+    """
+    Reporting currency in which scenario P&Ls, VaR, and ES are expressed.
+    """
+    taylor_step: NotRequired[float | None]
+    """
+    Explicit dimensionless Taylor step amplitude when `method` is `TaylorApproximation`.
+    """
 
-    Same signed P&L convention as [`Self::var`], computed as the mean of
-    exactly the lowest `1 - confidence_level` empirical mass without zero
-    clipping. By construction `expected_shortfall <= var`.
+class VarScenarioPnl(TypedDict):
     """
-    num_scenarios: int
+    One scenario's reporting-currency P&L in original chronological input order.
     """
-    Number of scenarios used in calculation
-    """
-    pnl_distribution: list[float]
-    """
-    Full P&L distribution from historical simulation (sorted ascending, worst first)
-    """
-    tail_mass: float
-    """
-    Tail mass `(1 - confidence_level) * num_scenarios` in observation units
-    """
-    var: NotRequired[float | None]
-    """
-    Value-at-Risk at specified confidence level (`None` when the scenario
-    distribution is empty).
 
-    Follows the signed P&L convention without zero clipping: negative
-    values represent losses, and positive values are preserved on all-gain
-    distributions.
+    date: DateWire
+    """
+    Historical observation date copied from the input scenario.
+    """
+    id: NotRequired[str | None]
+    """
+    Optional unique scenario identifier copied from the input scenario.
+    """
+    index: int
+    """
+    Zero-based position in the supplied `MarketHistory::scenarios`.
+    """
+    pnl: float
+    """
+    Signed reporting-currency P&L for this scenario.
     """
 
 class WaterfallDistribution(TypedDict):
@@ -3374,9 +3416,9 @@ class BondWorkoutRowDict(TypedDict):
     """
     is_worst: bool
     """
-    Whether this is the worst exit, the one the `ytw` metric selects. At most
-    one row is marked; none is when no exit has a yield and each pays at least
-    the price at once.
+    Whether this is a worst issuer-controlled exit matching the `ytw` metric.
+    Every issuer-controlled exit sharing the exact minimum yield is marked;
+    none is when no exit has a yield and each pays at least the price at once.
     """
     kind: WorkoutExitKind
     """
@@ -3490,6 +3532,10 @@ class CompositeHistoryRow(TypedDict):
     """
     Primitive path, net, and gross exposures under the held (pre-rebalance) state.
     """
+    financing_transfer: Money
+    """
+    External financing transfer required at the close (`post_trade_value - pre_trade_value`).
+    """
     held_state_effective_date: DateWire
     """
     Effective date of quantities held into this close.
@@ -3506,6 +3552,14 @@ class CompositeHistoryRow(TypedDict):
     """
     `Δvalue + cashflows` versus the prior interval's financed opening value;
     zero on the first row.
+    """
+    post_trade_value: Money
+    """
+    Portfolio mark immediately after close-of-period rebalance trades.
+    """
+    pre_trade_value: Money
+    """
+    Portfolio mark immediately before close-of-period rebalance trades.
     """
     rebalance_trades: list[CompositeTrade]
     """
@@ -3597,6 +3651,11 @@ class InstrumentCashflowEnvelopeDict(TypedDict):
     Native cashflow rows, reporting-currency PV and reconciliation status.
     """
 
+    adjusted_reconciliation: NotRequired[CashflowReconciliation | None]
+    """
+    Exact `Money` reconciliation of the scenario-adjusted decomposition against
+    the scenario-adjusted price.
+    """
     as_of: DateWire
     """
     Valuation date.
@@ -3633,10 +3692,8 @@ class InstrumentCashflowEnvelopeDict(TypedDict):
     """
     reconciles_with_base_value: bool
     """
-    `true` when `total_pv` agrees with the instrument's canonical
-    `base_value` (`Instrument::value`) within rounding tolerance. The
-    exporter returns an error instead of emitting a non-reconciling
-    envelope, so every successful response carries `true`.
+    `true` when both unadjusted and adjusted totals agree with canonical
+    pricing. The exporter and restore validator reject non-reconciling envelopes.
     """
     recovery: NotRequired[list[RecoveryContribution]]
     """
@@ -3654,6 +3711,11 @@ class InstrumentCashflowEnvelopeDict(TypedDict):
     total_pv: float
     """
     Total reporting-currency PV of promised cash and model recovery.
+    """
+    unadjusted_reconciliation: NotRequired[CashflowReconciliation | None]
+    """
+    Exact `Money` reconciliation of the unadjusted decomposition against the
+    unshocked base price before applying any scenario multiplier.
     """
 
 class IrFutureConventionsDict(TypedDict):
@@ -4044,6 +4106,18 @@ class RateIndexConventionsDict(TypedDict):
     """
     Calendar of published benchmark observations and historical fixing lags.
     """
+    index_business_eom: bool
+    """
+    Whether the underlying term benchmark preserves business month-end rolls.
+    """
+    index_calendar_id: NotRequired[str | None]
+    """
+    Calendar of the underlying term benchmark deposit (falls back to `market_calendar_id` in cashflows when omitted).
+    """
+    index_settlement_days: NotRequired[int | None]
+    """
+    Spot settlement lag of the underlying term benchmark deposit (business days).
+    """
     kind: RateIndexKind
     """
     Index category (Overnight vs Term).
@@ -4063,6 +4137,14 @@ class RateIndexConventionsDict(TypedDict):
     ois_compounding: NotRequired[FloatingLegCompounding | None]
     """
     Methodology for compounding overnight rates (OIS only).
+    """
+    publication_calendar_id: NotRequired[str | None]
+    """
+    Calendar governing benchmark publication dates (falls back to `market_calendar_id` in cashflows when omitted).
+    """
+    publication_lag_days: int
+    """
+    Business-day lag between observation value date and publication date.
     """
     swap_end_of_month: bool
     """
@@ -4187,6 +4269,54 @@ class StandardDealFamily(TypedDict):
     Registry profile that family's deal takes its assumptions from.
     """
 
+class VarResultDict(TypedDict):
+    """
+    Historical-simulation portfolio VaR, expected shortfall and P&L distribution.
+    """
+
+    confidence_level: float
+    """
+    Confidence level used, strictly in `(0.5, 1)`
+    """
+    expected_shortfall: NotRequired[float | None]
+    """
+    Expected Shortfall (CVaR) at specified confidence level (`None` when the
+    scenario distribution is empty).
+
+    Same signed P&L convention as [`Self::var`], computed as the mean of
+    exactly the lowest `1 - confidence_level` empirical mass without zero
+    clipping. By construction `expected_shortfall <= var`.
+    """
+    num_scenarios: int
+    """
+    Number of scenarios used in calculation
+    """
+    pnl_distribution: list[float]
+    """
+    Full P&L distribution from historical simulation (sorted ascending, worst first)
+    """
+    provenance: NotRequired[VarRequestProvenance | None]
+    """
+    Request provenance (as-of date, reporting currency, method, stencil controls).
+    """
+    scenario_pnls: NotRequired[list[VarScenarioPnl]]
+    """
+    Scenario P&Ls in original chronological input order.
+    """
+    tail_mass: float
+    """
+    Tail mass `(1 - confidence_level) * num_scenarios` in observation units
+    """
+    var: NotRequired[float | None]
+    """
+    Value-at-Risk at specified confidence level (`None` when the scenario
+    distribution is empty).
+
+    Follows the signed P&L convention without zero clipping: negative
+    values represent losses, and positive values are preserved on all-gain
+    distributions.
+    """
+
 class BondWorkoutLadderDict(TypedDict):
     """
     Yield and I-spread to every call, put and maturity exit of a bond, with the worst marked.
@@ -4262,6 +4392,26 @@ class MarketScenarioDict(TypedDict):
     date: DateWire
     """
     Historical date this scenario represents
+    """
+    id: NotRequired[str | None]
+    """
+    Optional unique identifier for this scenario within a `MarketHistory`.
+    """
+    interval_end: NotRequired[DateWire | None]
+    """
+    Optional observation interval end date (must be paired with `interval_start` and satisfy `<= date` and `<= as_of`).
+    """
+    interval_start: NotRequired[DateWire | None]
+    """
+    Optional observation interval start date (must be paired with `interval_end`).
+    """
+    phase: NotRequired[str | None]
+    """
+    Optional valuation/publication phase label for the observed movement.
+    """
+    provenance: NotRequired[str | None]
+    """
+    Optional provenance label describing the source of the observed movement.
     """
     shifts: list[RiskFactorShift]
     """
@@ -4457,7 +4607,6 @@ __all__ = [
     "BondFutureBasisRow",
     "BondQuoteInput",
     "BondQuoteSet",
-    "BondRiskBasis",
     "BondSettlementConvention",
     "BondWorkoutLadder",
     "BondWorkoutRow",
@@ -4493,6 +4642,7 @@ __all__ = [
     "CashFlowSchedule",
     "CashSettlementMethod",
     "CashSweepEvent",
+    "CashflowReconciliation",
     "CashflowRepresentation",
     "CashflowRow",
     "CashflowSpec",
@@ -4558,6 +4708,7 @@ __all__ = [
     "ConcentrationLimit",
     "ConcentrationScope",
     "ConstituentReference",
+    "ConstituentSizing",
     "ControlledAccumulationSpec",
     "ConventionSwapParams",
     "ConversionEvent",
@@ -4618,6 +4769,7 @@ __all__ = [
     "DistributionSummary",
     "DiversionRecord",
     "DividendAdjustment",
+    "DividendEvent",
     "DollarRoll",
     "DrawEvent",
     "DrawRepayEvent",
@@ -4730,6 +4882,7 @@ __all__ = [
     "IrFutureConventions",
     "IrFutureReferencePeriod",
     "IssuePrice",
+    "LatticeMethod",
     "LcEvent",
     "LetterOfCreditSpec",
     "LevelPaymentResetPolicy",
@@ -4891,6 +5044,7 @@ __all__ = [
     "ReinvestmentCriteria",
     "ReinvestmentPeriod",
     "RepLine",
+    "ReplicationSupport",
     "Repo",
     "RepoDayCountWire",
     "ReserveAccountSpec",
@@ -5024,7 +5178,9 @@ __all__ = [
     "ValuationResult",
     "VarConfig",
     "VarMethod",
+    "VarRequestProvenance",
     "VarResult",
+    "VarScenarioPnl",
     "VariancePayment",
     "VariancePhase",
     "VariancePublication",

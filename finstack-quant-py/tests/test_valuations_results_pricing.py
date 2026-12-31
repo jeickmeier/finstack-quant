@@ -201,9 +201,9 @@ def test_long_and_series_dataframes() -> None:
     result = price_instrument(_swap(), _market(), AS_OF, metrics=["dv01", "bucketed_dv01"])
 
     long_table = result.to_long_table()
-    assert long_table.column_names() == ["metric", "curve", "bucket", "value"]
+    assert long_table.column_names() == ["key", "metric", "curve", "bucket", "unit", "value"]
     long = long_table.to_pandas()
-    assert list(long.columns) == ["metric", "curve", "bucket", "value"]
+    assert list(long.columns) == ["key", "metric", "curve", "bucket", "unit", "value"]
     scalar = long[long["metric"] == "dv01"]
     assert len(scalar) == 1
     assert scalar["curve"].isna().all()
@@ -212,7 +212,7 @@ def test_long_and_series_dataframes() -> None:
 
     series_table = result.metric_series_table("bucketed_dv01")
     series = series_table.to_pandas()
-    assert list(series.columns) == ["metric", "curve", "bucket", "value"]
+    assert list(series.columns) == ["key", "metric", "curve", "bucket", "unit", "value"]
     assert len(series) == len(result.metric_series("bucketed_dv01"))
     for (_, row), (path, value) in zip(series.iterrows(), result.metric_series("bucketed_dv01"), strict=True):
         assert [row["curve"], row["bucket"]] == path
@@ -356,10 +356,6 @@ def test_price_instrument_keyword_and_typed_options() -> None:
         MetricPricingOverrides(theta_day_basis="nope")
     with pytest.raises(ValueError, match=r"MetricPricingOverrides"):
         MetricPricingOverrides.from_json('{"theta_period": "1W"}')  # schema-rejection-test: retired string form
-    with pytest.raises(
-        ValueError, match=r"invalid bond_risk_basis 'nope'.*expected.*bullet_discountable.*callable_oas"
-    ):
-        MetricPricingOverrides(bond_risk_basis="nope")
 
 
 def test_market_history_typed_twin() -> None:
@@ -831,9 +827,7 @@ def test_calculate_var_config_model_and_result_round_trip() -> None:
     with pytest.raises(ValueError, match="at least one market scenario"):
         calculate_var([_bond()], _market(), MarketHistory(AS_OF, []), AS_OF, cfg)
     with pytest.raises(ValueError, match="unknown field"):
-        calculate_var(
-            [_bond()], _market(), history, AS_OF, config={"confidence": 0.99, "method": "full_revaluation"}
-        )
+        calculate_var([_bond()], _market(), history, AS_OF, config={"confidence": 0.99, "method": "full_revaluation"})
     with pytest.raises(ValueError, match="no_such_model"):
         calculate_var([_bond()], _market(), history, AS_OF, cfg, model="no_such_model")
 
@@ -948,8 +942,9 @@ def test_instrument_envelope_dict_is_accepted_by_instrument_entry_points() -> No
         instrument_cashflows(bond, _market(), AS_OF, "discounting").to_json()
     )
 
-    var = calculate_var([envelope], _market(), _rate_history(), AS_OF)
-    assert var.var == calculate_var([bond], _market(), _rate_history(), AS_OF).var
+    cfg = {"confidence_level": 0.95, "method": "full_revaluation"}
+    var = calculate_var([envelope], _market(), _rate_history(), AS_OF, cfg)
+    assert var.var == calculate_var([bond], _market(), _rate_history(), AS_OF, cfg).var
 
     with pytest.raises(TypeError, match="typed instrument instance or a canonical instrument envelope dict"):
         price_instrument(1.5, _market(), AS_OF)

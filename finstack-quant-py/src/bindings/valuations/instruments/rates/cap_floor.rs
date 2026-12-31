@@ -23,6 +23,31 @@ use crate::bindings::json_bridge::opt_serde_to_py;
 
 use finstack_quant_valuations::instruments::rates::cap_floor::CapFloorBuilder;
 
+#[pymethods]
+impl PyCapFloor {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._rates.cap_floor", "CapFloor.implied_vol")]
+    #[pyo3(text_signature = "($self, market, as_of, target_price, controls)")]
+    fn implied_vol(
+        &self,
+        market: PyRef<'_, crate::bindings::core::market_data::context::PyMarketContext>,
+        as_of: &Bound<'_, PyAny>,
+        target_price: &PyMoney,
+        controls: &Bound<'_, PyAny>,
+    ) -> PyResult<f64> {
+        let py = market.py();
+        let market = &market.inner;
+        let as_of = py_to_date(as_of)?;
+        let target_price = target_price.inner;
+        let controls: finstack_quant_models::closed_form::IvControls =
+            py_to_serde(py, controls, "controls")?;
+        py.detach(|| {
+            self.inner
+                .implied_vol(market, as_of, target_price, &controls)
+        })
+        .map_err(crate::errors::core_to_py)
+    }
+}
+
 /// Contextualize `ValueError` messages from exact decimal coercions with the
 /// field name while preserving `TypeError` unchanged.
 fn decimal_field(

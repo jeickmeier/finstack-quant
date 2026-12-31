@@ -73,6 +73,7 @@ const DEPOSIT_BUNDLE = {
             start_date: '2025-01-01',
             maturity: '2025-02-01',
             day_count: 'act_360',
+            business_day_convention: 'modified_following',
             discount_curve_id: 'USD-OIS',
             attributes: {},
           },

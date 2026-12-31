@@ -827,6 +827,49 @@
           "$ref": "#/$defs/DateWire",
           "description": "Historical date this scenario represents"
         },
+        "id": {
+          "description": "Optional unique identifier for this scenario within a `MarketHistory`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "interval_end": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional observation interval end date (must be paired with `interval_start` and satisfy `<= date` and `<= as_of`)."
+        },
+        "interval_start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional observation interval start date (must be paired with `interval_end`)."
+        },
+        "phase": {
+          "description": "Optional valuation/publication phase label for the observed movement.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provenance": {
+          "description": "Optional provenance label describing the source of the observed movement.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "shifts": {
           "description": "All risk factor shifts on this date (relative to base date)",
           "items": {

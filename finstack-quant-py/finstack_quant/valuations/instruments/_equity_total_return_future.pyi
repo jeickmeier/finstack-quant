@@ -400,6 +400,51 @@ class EquityTotalReturnFuture(_FactoryOnly):
         """
         ...
 
+    @property
+    def spread_calendar_id(self) -> str | None:
+        """Read the optional holiday calendar identifier used to adjust spread-clock endpoints.
+
+        Returns
+        -------
+        str | None
+            Calendar identifier, or ``None`` when unset.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def spread_business_day_convention(self) -> str:
+        """Read the business-day convention applied when adjusting spread-clock endpoints.
+
+        Returns
+        -------
+        str
+            Business-day convention serde string.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def spread_settlement_lag_days(self) -> int:
+        """Read the settlement lag in days added to the valuation endpoint of the spread clock.
+
+        Returns
+        -------
+        int
+            Settlement lag in days.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class EquityTotalReturnFutureBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -576,6 +621,66 @@ class EquityTotalReturnFutureBuilder(_FactoryOnly):
         ----------
         value : DayCount | str
             Day-count basis used to convert the annualized spread into index points.
+
+        Returns
+        -------
+        EquityTotalReturnFutureBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def spread_calendar_id(self, value: str | None) -> EquityTotalReturnFutureBuilder:
+        """Set the optional holiday calendar identifier used to adjust spread-clock endpoints.
+
+        Parameters
+        ----------
+        value : str | None
+            Calendar identifier, or ``None`` to clear it.
+
+        Returns
+        -------
+        EquityTotalReturnFutureBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def spread_business_day_convention(self, value: str) -> EquityTotalReturnFutureBuilder:
+        """Set the business-day convention applied when adjusting spread-clock endpoints.
+
+        Parameters
+        ----------
+        value : str
+            Business-day convention serde string.
+
+        Returns
+        -------
+        EquityTotalReturnFutureBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be recognized or the builder has been consumed.
+        """
+        ...
+
+    def spread_settlement_lag_days(self, value: int) -> EquityTotalReturnFutureBuilder:
+        """Set the settlement lag in days added to the valuation endpoint of the spread clock.
+
+        Parameters
+        ----------
+        value : int
+            Settlement lag in days.
 
         Returns
         -------

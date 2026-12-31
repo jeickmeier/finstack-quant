@@ -29,6 +29,7 @@ from finstack_quant.valuations.instruments._bond import (
     BondBuilder as BondBuilder,
 )
 from finstack_quant.valuations.instruments._term_loan import (
+    OidSchedule as OidSchedule,
     TermLoan as TermLoan,
     TermLoanBuilder as TermLoanBuilder,
 )
@@ -698,6 +699,7 @@ __all__ = [
     "StructuredCreditBuilder",
     "Swaption",
     "SwaptionBuilder",
+    "OidSchedule",
     "TermLoan",
     "TermLoanBuilder",
     "Tranche",

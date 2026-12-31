@@ -10,6 +10,12 @@ from finstack_quant.valuations.instruments import Equity, price_instrument
 def test_equity_builder_prices_short_and_preserves_quote_choice() -> None:
     market = MarketContext()
     as_of = date(2025, 1, 2)
+    div = {
+        "event_id": "div-1",
+        "ex_date": "2025-02-03",
+        "pay_date": "2025-02-03",
+        "amount": {"amount": "0.38", "currency": "USD"},
+    }
     asset = (
         Equity
         .builder()
@@ -19,7 +25,7 @@ def test_equity_builder_prices_short_and_preserves_quote_choice() -> None:
         .quantity(-4.0)
         .quoted_spot(12.125)
         .spot_id("EXPLICIT-QUOTE")
-        .discrete_dividends([(date(2025, 2, 3), 0.38)])
+        .discrete_dividends([div])
         .discount_curve_id("USD-OIS")
         .build()
     )
@@ -28,7 +34,7 @@ def test_equity_builder_prices_short_and_preserves_quote_choice() -> None:
         price_instrument(json.loads(asset.to_json()), market, as_of).value
         == price_instrument(asset, market, as_of).value
     )
-    assert asset.discrete_dividends == [(date(2025, 2, 3), 0.38)]
+    assert asset.discrete_dividends == [div]
     edited = asset.to_builder().quoted_spot(None).build()
     assert edited.spot_id == "EXPLICIT-QUOTE"
     assert asset.quoted_spot == 12.125

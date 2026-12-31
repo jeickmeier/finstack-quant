@@ -1127,6 +1127,7 @@ public = [
     "Tarn",
     "TarnBuilder",
     "TermLoan",
+    "OidSchedule",
     "TermLoanBuilder",
     "TermOutSpec",
     "Tranche",

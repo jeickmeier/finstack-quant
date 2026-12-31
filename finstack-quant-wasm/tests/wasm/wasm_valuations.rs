@@ -427,7 +427,16 @@ fn structured_credit_tranche_metrics_borrow_typed_deal() {
         JsValue::from("2024-01-01"),
     )
     .expect("breakeven cdr");
-    assert!(breakeven >= 0.0);
+    let status = js_sys::Reflect::get(&breakeven, &JsValue::from("status"))
+        .expect("status field")
+        .as_string()
+        .expect("status string");
+    assert_eq!(status, "cdr");
+    let cdr = js_sys::Reflect::get(&breakeven, &JsValue::from("cdr"))
+        .expect("cdr field")
+        .as_f64()
+        .expect("cdr number");
+    assert!(cdr >= 0.0);
 
     // Discount margin is only defined for floating-rate tranches; "SR" is
     // fixed-rate, so the binding must surface the validation error rather than

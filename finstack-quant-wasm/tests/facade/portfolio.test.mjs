@@ -2563,6 +2563,7 @@ const rollupDeposit = (index, bookId, curveId) => ({
       start_date: ROLLUP_AS_OF,
       maturity: '2025-07-15',
       day_count: 'act_360',
+      business_day_convention: 'modified_following',
       fixed_rate: '0.04',
       discount_curve_id: curveId,
       attributes: {},

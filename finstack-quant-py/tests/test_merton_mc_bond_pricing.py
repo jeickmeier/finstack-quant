@@ -33,7 +33,7 @@ def test_pik_inputs_validate_before_pricing_and_restoration() -> None:
         PikMode.split(0.2, 0.3)
     with pytest.raises(TypeError):
         PikMode.toggle(False, 0.1)
-    with pytest.raises(ValueError, match="step times"):
+    with pytest.raises(ValueError, match=r"explicit knot at time 0\.0"):
         PikSchedule.stepped([(1.0, PikMode.pik()), (0.5, PikMode.cash())])
     with pytest.raises(ValueError, match="query time"):
         PikSchedule.uniform(PikMode.cash()).mode_at(float("nan"))
@@ -178,11 +178,13 @@ def test_merton_mc_calibration_spec_is_typed_and_round_trips() -> None:
     """VALB-004: the calibration spec is a typed class with Rust defaults."""
     from finstack_quant.valuations.instruments import MertonMcCalibrationSpec
 
-    spec = MertonMcCalibrationSpec({"z_spread": 0.03}, "asset_vol", low_paths=500, tolerance_pv=0.05)
+    spec = MertonMcCalibrationSpec(
+        {"z_spread": 0.03}, "asset_vol", low_paths=500, tolerance_pv=0.05, bracket=(0.05, 1.0)
+    )
     assert spec.target == {"z_spread": 0.03}
     assert spec.parameter == "asset_vol"
     assert (spec.low_paths, spec.max_iterations, spec.tolerance_pv) == (500, 40, 0.05)
-    assert spec.bracket is None
+    assert spec.bracket == (0.05, 1.0)
     assert spec.seed is None
     assert json.loads(MertonMcCalibrationSpec.from_json(spec.to_json()).to_json()) == json.loads(spec.to_json())
     with pytest.raises(ValueError, match="calibration parameter"):
@@ -210,7 +212,9 @@ def test_merton_mc_config_typed_calibration_drives_registry_pricer() -> None:
         MertonModel(100.0, 0.25, 60.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()),
         0.40,
     )
-    spec = MertonMcCalibrationSpec({"z_spread": 0.03}, "asset_vol", low_paths=500, tolerance_pv=0.05)
+    spec = MertonMcCalibrationSpec(
+        {"z_spread": 0.03}, "asset_vol", low_paths=500, tolerance_pv=0.05, bracket=(0.05, 1.0)
+    )
     calibrated = base.calibration(spec)
     assert json.loads(calibrated.to_json())["calibration"] == json.loads(spec.to_json())
     assert json.loads(base.to_json())["calibration"] is None

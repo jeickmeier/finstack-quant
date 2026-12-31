@@ -124,7 +124,14 @@ test('typed quanto theta preserves configured period P&L and the capped horizon'
       'JPYUSD-SPOT': { unitless: 0.007142857142857143 },
     };
     const grid = state.surfaces[0];
-    const surface = { ...grid, expiry_clock: clock };
+    const ncols = grid.secondary_values.length;
+    const expiries = [0.001, ...grid.expiries];
+    const surface = {
+      ...grid,
+      expiries,
+      vols_row_major: [...grid.vols_row_major.slice(0, ncols), ...grid.vols_row_major],
+      expiry_clock: clock,
+    };
     state.surfaces = [
       { ...surface, id: 'NKY-VOL', secondary_values: [25000, 35000, 45000] },
       {

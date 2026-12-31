@@ -1237,7 +1237,7 @@ class MarketContext:
         dict[str, Any]
             Keys ``curve_counts`` (dict of curve type to count),
             ``total_curves``, ``has_fx``, ``surface_count``,
-            ``vol_cube_count``, ``cap_floor_hw1f_model_count``, ``student_t_fit_count``, ``price_count``, ``series_count``,
+            ``vol_cube_count``, ``cap_floor_hw1f_model_count``, ``swaption_hw1f_model_count``, ``stochastic_vol_model_count``, ``student_t_fit_count``, ``price_count``, ``series_count``,
             ``inflation_index_count``, ``credit_index_count``,
             ``dividend_schedule_count`` and ``fx_delta_vol_surface_count``.
 

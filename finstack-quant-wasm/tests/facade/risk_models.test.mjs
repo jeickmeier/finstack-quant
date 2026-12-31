@@ -159,6 +159,8 @@ function pool(hazard, loading) {
   const spec = fixture.instrument.instrument.spec;
   const maturity = '2024-02-01';
   Object.assign(spec, {
+    loss_recognition: 'at_liquidation',
+    loss_allocation: 'par_preserving',
     frequency: { unit: 'months', count: 1 },
     first_payment_date: maturity,
     maturity,

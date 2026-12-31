@@ -2921,6 +2921,11 @@
           "type": "string"
         },
         {
+          "const": "black_scholes",
+          "description": "Black-Scholes-Merton spot option model.\n\nUsed for: European equity options.",
+          "type": "string"
+        },
+        {
           "const": "hull_white_1f",
           "description": "Hull-White one-factor short rate model.\n\nUsed for: callable bonds with OAS, Bermudan swaptions.",
           "type": "string"
@@ -3058,6 +3063,16 @@
         {
           "const": "tsiveriotis_fernandes",
           "description": "Tsiveriotis-Fernandes convertible model on a binomial equity lattice.\n\nDiscount the cash component at the risk-free rate plus issuer hazard\ntimes one minus recovery, and the remaining equity value at the risk-free\nrate. There is no default event or separate recovery payment.\n\nUsed for: convertible bonds (`InstrumentType::Convertible`).",
+          "type": "string"
+        },
+        {
+          "const": "kirk",
+          "description": "Kirk's approximation for two-asset commodity spread options.\n\nMaps a spread option on correlated lognormal forwards `F1, F2` with\nstrike `K` (`F2 + K > 0`) onto Black-76 with adjusted strike `F2 + K`\nand effective volatility `hypot(σ1 - ρwσ2, wσ2 sqrt((1 - ρ)(1 + ρ)))`.\n\nUsed for: commodity spread options (`InstrumentType::CommoditySpreadOption`).",
+          "type": "string"
+        },
+        {
+          "const": "cms_spread_lognormal",
+          "description": "Lognormal payment-measure marginals coupled by a Gaussian copula for\ntwo-tenor CMS spread options.\n\nUsed for: CMS spread options (`InstrumentType::CmsSpreadOption`).",
           "type": "string"
         }
       ]
@@ -3911,7 +3926,7 @@
       "additionalProperties": false,
       "description": "Monte Carlo estimates from the same set of revolving credit paths.",
       "properties": {
-        "draw_option_cost": {
+        "draw_spread_attribution": {
           "$ref": "#/$defs/MoneyEstimate",
           "description": "Value to the lender of draws at the contractual margin relative to\nthe path's fair spread, in the commitment currency."
         },
@@ -3922,7 +3937,7 @@
       },
       "required": [
         "pv",
-        "draw_option_cost"
+        "draw_spread_attribution"
       ],
       "type": "object"
     },
@@ -4291,14 +4306,46 @@
       "additionalProperties": false,
       "description": "Finite-difference bump sizes in force for a metric request.\n\nThese are the values after layering the `valuations.sensitivities.v1`\nconfiguration extension and the instrument's\n`metric_pricing_overrides.bump_config` over the library defaults. Bumped\nsensitivities are reported per unit bump (per 1bp, per 1 vol point), so\nthese sizes describe how the difference was taken, not the reporting unit.\n\nA calculator with a fixed, documented shock of its own (for example an\nanalytic greek, or a metric whose rustdoc names its shock) does not read\nthese values.",
       "properties": {
-        "adaptive_bumps": {
-          "description": "Whether spot and volatility bumps are rescaled by volatility, time to\nexpiry and moneyness instead of applied at the fixed sizes above.",
-          "type": "boolean"
-        },
         "credit_spread_bump_bp": {
           "description": "Credit-spread bump in basis points (1.0 = 1bp).",
           "format": "double",
           "type": "number"
+        },
+        "cs01_buckets_years": {
+          "description": "Effective CS01 key-rate bucket grid in years.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "dv01_buckets_years": {
+          "description": "Effective DV01 key-rate bucket grid in years.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "horizon_period": {
+          "description": "Effective horizon period (e.g. `\"1D\"`) in force for theta/carry/breakeven.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile": {
+          "description": "Named risk profile in force (`\"standard\"` when default controls apply,\n`\"custom\"` when overridden by config or metric pricing overrides).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "rate_bump_bp": {
           "description": "Parallel interest-rate bump in basis points (1.0 = 1bp).",
@@ -4444,16 +4491,6 @@
           "type": "string"
         },
         {
-          "const": "primary_quote_down",
-          "description": "Downward primary quote shift with dependent projection curves refitted.\nThis has the opposite orientation to upward quote P&L.",
-          "type": "string"
-        },
-        {
-          "const": "basis_quote_down",
-          "description": "Downward shift of term cash and basis quotes at fixed overnight rates.",
-          "type": "string"
-        },
-        {
           "const": "workout_yield",
           "description": "One basis point on the yield to the selected workout.",
           "type": "string"
@@ -4556,14 +4593,20 @@
           "description": "Requested physical paths for direct stochastic prices. Registry\nprices attach the same capture once to the outer valuation result."
         },
         "clean_price": {
-          "description": "Clean price (percent of the sum of current tranche balances),\nUNADJUSTED for accrued interest.\n\nThis equals [`Self::dirty_price`]. The deal-level stochastic\nresult carries no per-tranche interest flows, so accrued cannot be\ncomputed here (the same constraint documented on the accrued\ncalculator). It is reported unadjusted rather than fabricated: the\nerror is at most one period's accrued interest, in a known direction.\nUse `tranche_metrics` when an accrued-adjusted clean price is\nrequired.",
+          "description": "Clean price (percent of the sum of current tranche balances),\nabsent when matched accrued cashflows are unavailable.\n\nThe deal-level stochastic result carries no per-tranche interest\nflows, so accrued cannot be computed here and `clean_price` is\nreported as `None` rather than copying `dirty_price`. Use\n`tranche_metrics` when an accrued-adjusted clean price is required.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "dirty_price": {
-          "description": "Dirty price (percent of the sum of current tranche balances),\nincluding accrued interest.\n\nThis is the authoritative price: it is the present value of all future\ncashflows from the valuation date, which by definition contains the\naccrued portion of the next coupon. The face is the notes' current\nbalance, the same basis as the deterministic `dirty_price` metric,\nso a deal whose notes total less than the pool prices near par rather\nthan at the note-to-pool ratio.",
+          "description": "Dirty price (percent of the sum of current tranche balances),\nincluding accrued interest; absent when the current note balance is\nnot positive or the price has not been computed.\n\nThis is the authoritative price: it is the present value of all future\ncashflows from the valuation date, which by definition contains the\naccrued portion of the next coupon. The face is the notes' current\nbalance, the same basis as the deterministic `dirty_price` metric,\nso a deal whose notes total less than the pool prices near par rather\nthan at the note-to-pool ratio.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "draw_option_cost": {
           "$ref": "#/$defs/Money",
@@ -4646,8 +4689,6 @@
       },
       "required": [
         "npv",
-        "clean_price",
-        "dirty_price",
         "expected_loss",
         "unexpected_loss",
         "expected_shortfall",
@@ -4882,9 +4923,12 @@
               "description": "Payment date in the supported calendar range."
             },
             "discount_factor": {
-              "description": "Positive finite discount factor to payment.",
+              "description": "Positive finite discount factor to payment, or `None` for excluded rows.",
               "format": "double",
-              "type": "number"
+              "type": [
+                "number",
+                "null"
+              ]
             },
             "kind": {
               "const": "cashflow_pv",
@@ -4913,7 +4957,6 @@
             "date",
             "cashflow_amount",
             "cashflow_currency",
-            "discount_factor",
             "pv_amount",
             "pv_currency",
             "curve_id"
@@ -4959,9 +5002,12 @@
           "type": "number"
         },
         "credit_duration": {
-          "description": "Credit duration (price sensitivity to credit spread)",
+          "description": "Credit duration (price sensitivity to credit spread); absent when\nuncomputed.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "detach_pct": {
           "description": "Detachment point in percent of the capital structure (100 = most senior).",
@@ -4991,9 +5037,12 @@
           "type": "integer"
         },
         "price_pct": {
-          "description": "Mean present value as a percent of the tranche's current balance at\nthe valuation date (100 = par); `0.0` for a fully retired tranche.",
+          "description": "Mean present value as a percent of the tranche's current balance at\nthe valuation date (100 = par); absent when the balance is zero or the\nprice has not been computed.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "principal_path_fraction": {
           "description": "Fraction of physical paths contributing to WAL, in [0, 1].",
@@ -5025,7 +5074,6 @@
         "tranche_id",
         "seniority",
         "npv",
-        "price_pct",
         "expected_loss",
         "unexpected_loss",
         "expected_shortfall",
@@ -5033,7 +5081,6 @@
         "detach_pct",
         "paths_with_principal",
         "principal_path_fraction",
-        "credit_duration",
         "draw_option_cost"
       ],
       "type": "object"
@@ -5568,6 +5615,17 @@
             }
           ],
           "description": "Bump sizes in force for the requested metrics. Absent when no metric\nwas requested."
+        },
+        "unshocked_value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Unshocked model present value in the reporting currency before any\nscenario price shock was applied."
         }
       },
       "required": [

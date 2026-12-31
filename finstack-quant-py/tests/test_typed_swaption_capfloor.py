@@ -35,7 +35,7 @@ class TestSwaptionTyped:
 
     @pytest.mark.parametrize(
         "value",
-        ["collateralized_cash_price", "par_yield", "isda_par_par", "zero_coupon"],
+        ["collateralized_cash_price", "par_yield"],
     )
     def test_every_cash_settlement_method_literal_value_accepted(self, value: str) -> None:
         assert _payer_swaption(cash_settlement_method=value).id == "SWPT-1"
@@ -92,7 +92,7 @@ class TestCapFloorTyped:
     def test_every_rate_option_type_literal_value_accepted(self, value: str) -> None:
         assert _cap(rate_option_type=value).id == "CAP-1"
 
-    @pytest.mark.parametrize("value", ["lognormal", "shifted_lognormal", "normal", "auto"])
+    @pytest.mark.parametrize("value", ["lognormal", "shifted_lognormal", "normal"])
     def test_every_vol_type_literal_value_accepted(self, value: str) -> None:
         assert _cap(vol_type=value).id == "CAP-1"
 

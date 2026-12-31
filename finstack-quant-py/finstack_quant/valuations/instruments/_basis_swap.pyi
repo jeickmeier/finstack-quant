@@ -340,21 +340,6 @@ class BasisSwap(_FactoryOnly):
         ...
 
     @property
-    def allow_calendar_fallback(self) -> bool:
-        """Read the contract's allow calendar fallback.
-
-        Returns
-        -------
-        bool
-            Allow calendar-day fallback when the calendar cannot be resolved. When false (default), missing calendars are treated as an input error to avoid silently misaligning schedule and payment-lag conventions.
-
-        Notes
-        -----
-        This property does not raise.
-        """
-        ...
-
-    @property
     def allow_same_curve(self) -> bool:
         """Read the contract's allow same curve.
 
@@ -465,26 +450,6 @@ class BasisSwapBuilder(_FactoryOnly):
         ----------
         value : FloatLegSpec
             Reference leg that typically pays flat.
-
-        Returns
-        -------
-        BasisSwapBuilder
-            Active builder carrying the supplied value.
-
-        Raises
-        ------
-        ValueError
-            If the value cannot be converted or the builder has been consumed.
-        """
-        ...
-
-    def allow_calendar_fallback(self, value: bool) -> BasisSwapBuilder:
-        """Set the contract's allow calendar fallback.
-
-        Parameters
-        ----------
-        value : bool
-            Allow calendar-day fallback when the calendar cannot be resolved. When false (default), missing calendars are treated as an input error to avoid silently misaligning schedule and payment-lag conventions.
 
         Returns
         -------

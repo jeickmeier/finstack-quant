@@ -389,6 +389,7 @@ def test_deposit_principal_redemption_is_not_coupon_income() -> None:
                 "start_date": "2024-01-15",
                 "maturity": "2025-01-15",
                 "day_count": "act_360",
+                "business_day_convention": "modified_following",
                 "fixed_rate": "0.0",
                 "discount_curve_id": "USD-OIS",
                 "attributes": {},

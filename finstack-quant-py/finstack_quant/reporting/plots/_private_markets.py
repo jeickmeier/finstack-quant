@@ -338,7 +338,7 @@ class BasketPlots(_ObjectPlots):
         """
         basket = self._obj
         rows = basket.constituents
-        if not rows or any(row["units"] is not None for row in rows):
+        if not rows or any(cast(dict[str, object], row["sizing"])["kind"] != "weight" for row in rows):
             raise ValueError("Provide weight-based basket constituents without explicit units.")
         ax = _axes(ax, title=f"Contract weights · {basket.id}", xlabel="Weight", ylabel="Constituent", grid="x")
 
@@ -347,7 +347,7 @@ class BasketPlots(_ObjectPlots):
         ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
         ordered = sorted(rows, key=lambda row: str(row["id"]))
         labels = [str(row["id"]) for row in ordered]
-        values = [cast(float, row["weight"]) for row in ordered]
+        values = [cast(float, cast(dict[str, object], row["sizing"])["value"]) for row in ordered]
         ax.barh(range(len(values)), values, color=_sign_colors(values), height=0.6)
         ax.set_yticks(range(len(labels)), labels)
         ax.yaxis.set_inverted(True)

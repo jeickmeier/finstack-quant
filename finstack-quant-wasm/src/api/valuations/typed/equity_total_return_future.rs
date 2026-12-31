@@ -62,6 +62,15 @@ getters!(JsEquityTotalReturnFuture, "EquityTotalReturnFuture", |i| {
     /// Read the contract's spread day count.
     /// @returns Day-count basis used to convert the annualized spread into index points.
     spread_day_count as spreadDayCount: "DayCount" => day_count(i.spread_day_count),
+    /// Read the optional holiday calendar identifier used to adjust spread-clock endpoints.
+    /// @returns Calendar id string, or `null` when unset.
+    spread_calendar_id as spreadCalendarId: "string | null" => opt_text(i.spread_calendar_id),
+    /// Read the business-day convention applied when adjusting spread-clock endpoints.
+    /// @returns Business-day convention wire string.
+    spread_business_day_convention as spreadBusinessDayConvention: "NonNullable<generated.valuations.EquityTotalReturnFuture['spread_business_day_convention']>" => json(i.spread_business_day_convention),
+    /// Read the settlement lag in days added to the valuation endpoint of the spread clock.
+    /// @returns Integer lag in days.
+    spread_settlement_lag_days as spreadSettlementLagDays: "number" => json(i.spread_settlement_lag_days),
 });
 common_getters!(JsEquityTotalReturnFuture, "EquityTotalReturnFuture");
 to_builder_method!(
@@ -129,6 +138,21 @@ setters!(JsEquityTotalReturnFutureBuilder, "EquityTotalReturnFutureBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     spread_bp_id as spreadBpId: "string" => id,
+    /// Set the optional holiday calendar identifier used to adjust spread-clock endpoints.
+    /// @param value - Calendar id string, or `null` to clear it.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    spread_calendar_id as spreadCalendarId: "string | null" => optional_id via spread_calendar_id_opt,
+    /// Set the business-day convention applied when adjusting spread-clock endpoints.
+    /// @param value - Business-day convention wire string.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    spread_business_day_convention as spreadBusinessDayConvention: "NonNullable<generated.valuations.EquityTotalReturnFuture['spread_business_day_convention']>" => js_wire,
+    /// Set the settlement lag in days added to the valuation endpoint of the spread clock.
+    /// @param value - Integer lag in days.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    spread_settlement_lag_days as spreadSettlementLagDays: "number" => js_wire,
 });
 common_setters!(
     JsEquityTotalReturnFutureBuilder,

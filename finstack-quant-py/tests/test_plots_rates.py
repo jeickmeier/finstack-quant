@@ -93,7 +93,7 @@ def test_bridge_preserves_recoveries_and_rejects_a_failed_reconciliation(market:
     assert len(full.get_xticklabels()) < len(full.patches)
     payload = json.loads(result.to_json())
     payload["reconciles_with_base_value"] = False
-    with pytest.raises(ValueError, match="does not reconcile"):
+    with pytest.raises(ValueError, match="cannot restore non-reconciling cashflow envelope"):
         InstrumentCashflowEnvelope.from_json(json.dumps(payload)).plot.pv_bridge(ax=failed)
     assert not failed.has_data()
 

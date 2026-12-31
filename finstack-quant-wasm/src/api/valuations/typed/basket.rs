@@ -1,6 +1,5 @@
 //! A basket aggregating the prices of signed constituents.
 
-use crate::api::core::money::JsMoney;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::exotics::basket::{Basket, BasketBuilder};
 use wasm_bindgen::prelude::*;
@@ -42,18 +41,15 @@ getters!(JsBasket, "Basket", |i| {
     /// Read the contract's constituents.
     /// @returns Basket constituents (the actual holdings)
     constituents as constituents: "generated.valuations.Basket['constituents']" => json(i.constituents),
-    /// Read the contract's expense ratio.
-    /// @returns Total expense ratio (as decimal, e.g., 0.0025 = 0.25%) The explicit expense election supplies accrued cash.
-    expense_ratio as expenseRatio: "number" => json(i.expense_ratio),
     /// Read the accrued operating expense election.
     /// @returns The no-expense election or reporting-currency accrued cash per basket unit.
     expense as expense: "generated.valuations.Basket['expense']" => json(i.expense),
     /// Read the contract's reporting currency.
     /// @returns Reporting currency of the basket: NAV and PV are stated in it and every constituent in another currency is FX-converted into it.
     reporting_currency as reportingCurrency: "string" => text(i.reporting_currency),
-    /// Read the contract's notional.
-    /// @returns Position size as a number of basket units in the reporting currency: PV is the NAV per basket unit times this amount, not a cash amount to invest.
-    notional as notional: "Money" => money(i.notional),
+    /// Read the contract's unit count.
+    /// @returns Position size as an explicit dimensionless count of basket units. PV is NAV per basket unit times `unitCount` in `reportingCurrency`.
+    unit_count as unitCount: "number" => json(i.unit_count),
     /// Read the contract's pricing config.
     /// @returns Pricing configuration
     pricing_config as pricingConfig: "generated.valuations.Basket['pricing_config']" => json(i.pricing_config),
@@ -100,11 +96,6 @@ setters!(JsBasketBuilder, "BasketBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     constituents as constituents: "generated.valuations.Basket['constituents']" => js_wire,
-    /// Set the contract's expense ratio.
-    /// @param value - Total expense ratio (as decimal, e.g., 0.0025 = 0.25%) The explicit expense election supplies accrued cash.
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    expense_ratio as expenseRatio: "number" => js_f64,
     /// Set the basket's accrued expense election.
     /// @param value - No expense or nonnegative reporting-currency cash per basket unit.
     /// @returns This builder for chaining.
@@ -116,6 +107,11 @@ setters!(JsBasketBuilder, "BasketBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     reporting_currency as reportingCurrency: "string" => js_currency,
+    /// Set the contract's unit count.
+    /// @param value - Position size as an explicit dimensionless count of basket units.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    unit_count as unitCount: "number" => js_f64,
     /// Set the contract's pricing config.
     /// @param value - Pricing configuration
     /// @returns The active builder.
@@ -123,11 +119,3 @@ setters!(JsBasketBuilder, "BasketBuilder", {
     pricing_config as pricingConfig: "generated.valuations.Basket['pricing_config']" => js_wire,
 });
 common_setters!(JsBasketBuilder, "BasketBuilder");
-
-handle_setters!(JsBasketBuilder, "BasketBuilder", {
-    /// Set the contract's notional.
-    /// @param value - Position size as a number of basket units in the reporting currency: PV is the NAV per basket unit times this amount, not a cash amount to invest.
-    /// @returns The active builder.
-    /// @throws FinstackError if the builder has already been consumed.
-    notional as notional => JsMoney,
-});

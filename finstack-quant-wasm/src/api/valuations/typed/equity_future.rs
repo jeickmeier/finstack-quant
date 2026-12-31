@@ -59,8 +59,8 @@ getters!(JsEquityFuture, "EquityFuture", |i| {
     /// @returns Market quote identifier for the continuous decimal dividend yield, or `null`.
     div_yield_id as divYieldId: "string | null" => opt_text(i.div_yield_id),
     /// Return discrete dividends paid before expiry.
-    /// @returns Ex-date and cash amount per share in underlying currency for each discrete dividend.
-    discrete_dividends as discreteDividends: "Array<[string, number]>" => dated_nums(i.discrete_dividends),
+    /// @returns Canonical `DividendEvent` entries for each discrete dividend.
+    discrete_dividends as discreteDividends: "generated.valuations.EquityFuture['discrete_dividends']" => json(i.discrete_dividends),
     /// Return the optional equity volatility surface identifier.
     /// @returns Equity volatility surface identifier used for quanto pricing, or `null`.
     vol_surface_id as volSurfaceId: "string | null" => opt_text(i.vol_surface_id),
@@ -136,10 +136,10 @@ setters!(JsEquityFutureBuilder, "EquityFutureBuilder", {
     /// @throws FinstackError for invalid inputs or an inactive builder.
     div_yield_id as divYieldId: "string | null" => optional_id via div_yield_id_opt,
     /// Set the contract's discrete dividends.
-    /// @param value - Ex-date and cash amount per share in underlying currency for each discrete dividend.
+    /// @param value - Canonical `DividendEvent` entries for each discrete dividend.
     /// @returns The active builder.
     /// @throws FinstackError for invalid inputs or an inactive builder.
-    discrete_dividends as discreteDividends: "Array<[string, number]>" => js_wire,
+    discrete_dividends as discreteDividends: "generated.valuations.EquityFuture['discrete_dividends']" => js_wire,
     /// Set the contract's vol surface id.
     /// @param value - Optional equity volatility surface identifier used for quanto pricing. Pass null to clear it.
     /// @returns The active builder.

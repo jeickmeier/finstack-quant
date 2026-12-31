@@ -62,6 +62,28 @@ impl PySwaption {
     fn get_underlying_maturity<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.get_underlying_maturity())
     }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._rates.swaption", "Swaption.implied_vol")]
+    #[pyo3(text_signature = "($self, market, as_of, target_premium, controls)")]
+    fn implied_vol(
+        &self,
+        market: PyRef<'_, PyMarketContext>,
+        as_of: &Bound<'_, PyAny>,
+        target_premium: &PyMoney,
+        controls: &Bound<'_, PyAny>,
+    ) -> PyResult<f64> {
+        let py = market.py();
+        let market = &market.inner;
+        let as_of = py_to_date(as_of)?;
+        let target_premium = target_premium.inner;
+        let controls: finstack_quant_models::closed_form::IvControls =
+            py_to_serde(py, controls, "controls")?;
+        py.detach(|| {
+            self.inner
+                .implied_vol(market, as_of, target_premium, &controls)
+        })
+        .map_err(core_to_py)
+    }
 }
 
 py_getters!(PySwaption("Swaption", module = "finstack_quant.valuations.instruments._rates.swaption") |s| {

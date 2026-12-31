@@ -59,6 +59,15 @@ impl PyRevolvingCredit {
             .map_err(core_to_py)?;
         Ok(PyCashFlowSchedule::from_inner(schedule))
     }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._revolving_credit.facility", "RevolvingCredit.oid_schedule")]
+    #[pyo3(text_signature = "($self)")]
+    fn oid_schedule(&self) -> PyResult<super::super::term_loan::PyOidSchedule> {
+        self.inner
+            .oid_schedule()
+            .map(super::super::term_loan::PyOidSchedule::from_inner)
+            .map_err(core_to_py)
+    }
 }
 
 py_getters!(PyRevolvingCredit("RevolvingCredit", module = "finstack_quant.valuations.instruments._revolving_credit.facility") |s| {

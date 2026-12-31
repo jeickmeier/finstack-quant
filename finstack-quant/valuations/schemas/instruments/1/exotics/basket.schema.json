@@ -1036,6 +1036,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and grouping"
         },
         "averaging_method": {
@@ -1151,8 +1152,7 @@
         "day_count",
         "discount_curve_id",
         "spot_id",
-        "vol_surface_id",
-        "attributes"
+        "vol_surface_id"
       ],
       "type": "object"
     },
@@ -2322,6 +2322,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and grouping"
         },
         "day_count": {
@@ -2456,8 +2457,7 @@
         "day_count",
         "discount_curve_id",
         "spot_id",
-        "vol_surface_id",
-        "attributes"
+        "vol_surface_id"
       ],
       "type": "object"
     },
@@ -2572,6 +2572,7 @@
         },
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and grouping"
         },
         "barrier": {
@@ -2632,9 +2633,6 @@
         },
         "monitoring": {
           "$ref": "#/$defs/Monitoring",
-          "default": {
-            "type": "continuous"
-          },
           "description": "Contractual monitoring: continuous or an explicit, strictly increasing\nset of observation dates no later than expiry. Discrete pricing does not\ninterpolate hits between those dates."
         },
         "monitoring_start_date": {
@@ -2719,10 +2717,10 @@
         "quantity",
         "currency",
         "day_count",
+        "monitoring",
         "discount_curve_id",
         "spot_id",
-        "vol_surface_id",
-        "attributes"
+        "vol_surface_id"
       ],
       "type": "object"
     },
@@ -2753,13 +2751,8 @@
     },
     "BasisSwap": {
       "additionalProperties": false,
-      "description": "Basis swap instrument that exchanges two floating rate payments with different tenors.\n\nA basis swap allows parties to exchange floating rate payments based on different\nreference rates (e.g., 3M SOFR vs 6M SOFR) plus an optional spread on one leg.\nThe primary leg typically receives the spread, while the reference leg pays flat.\n\nEach leg owns its own dates, discount curve, calendar, and stub conventions,\nfollowing the IRS leg-centric pattern.\n\n# Cross-Currency (XCCY) Basis Swaps\n\n**Important**: This implementation supports **single-currency** basis swaps only.\nFor cross-currency basis swaps, use `XccySwap` instead.\n\n# Examples\n```rust\nuse finstack_quant_core::{dates::*, money::Money, currency::Currency, types::CurveId};\nuse finstack_quant_valuations_rates::basis_swap::BasisSwap;\nuse finstack_quant_valuations_rates::FloatLegSpec;\nuse time::Month;\n\nlet start = Date::from_calendar_date(2024, Month::January, 3).expect(\"valid date\");\nlet end = Date::from_calendar_date(2025, Month::January, 3).expect(\"valid date\");\n\nlet primary_leg = FloatLegSpec {\n    index_id: \"3M-SOFR\".into(),\n    forward_curve_id: CurveId::new(\"3M-SOFR\"),\n    discount_curve_id: CurveId::new(\"OIS\"),\n    start,\n    end,\n    frequency: Tenor::quarterly(),\n    day_count: DayCount::Act360,\n    business_day_convention: BusinessDayConvention::ModifiedFollowing,\n    calendar_id: None,\n    fixing_calendar_id: None,\n    end_of_month: false,\n    stub: StubKind::ShortFront,\n    spread_bp: rust_decimal::Decimal::from(5),\n    payment_lag_days: 0,\n    reset_lag_days: 0,\n    compounding: Default::default(),\n};\n\nlet reference_leg = FloatLegSpec {\n    index_id: \"6M-SOFR\".into(),\n    forward_curve_id: CurveId::new(\"6M-SOFR\"),\n    discount_curve_id: CurveId::new(\"OIS\"),\n    start,\n    end,\n    frequency: Tenor::semi_annual(),\n    day_count: DayCount::Act360,\n    business_day_convention: BusinessDayConvention::ModifiedFollowing,\n    calendar_id: None,\n    fixing_calendar_id: None,\n    end_of_month: false,\n    stub: StubKind::ShortFront,\n    spread_bp: rust_decimal::Decimal::ZERO,\n    payment_lag_days: 0,\n    reset_lag_days: 0,\n    compounding: Default::default(),\n};\n\nlet swap = BasisSwap::builder()\n    .id(\"BASIS_SWAP_001\".into())\n    .notional(Money::from((1_000_000_i64, Currency::USD)))\n    .primary_leg(primary_leg)\n    .reference_leg(reference_leg)\n    .allow_calendar_fallback(true)\n    .attributes(Default::default())\n    .build().expect(\"valid basis swap\");\n```",
+      "description": "Basis swap instrument that exchanges two floating rate payments with different tenors.\n\nA basis swap allows parties to exchange floating rate payments based on different\nreference rates (e.g., 3M SOFR vs 6M SOFR) plus an optional spread on one leg.\nThe primary leg typically receives the spread, while the reference leg pays flat.\n\nEach leg owns its own dates, discount curve, calendar, and stub conventions,\nfollowing the IRS leg-centric pattern.\n\n# Cross-Currency (XCCY) Basis Swaps\n\n**Important**: This implementation supports **single-currency** basis swaps only.\nFor cross-currency basis swaps, use `XccySwap` instead.\n\n# Examples\n```rust\nuse finstack_quant_core::{dates::*, money::Money, currency::Currency, types::CurveId};\nuse finstack_quant_valuations_rates::basis_swap::BasisSwap;\nuse finstack_quant_valuations_rates::FloatLegSpec;\nuse time::Month;\n\nlet start = Date::from_calendar_date(2024, Month::January, 3).expect(\"valid date\");\nlet end = Date::from_calendar_date(2025, Month::January, 3).expect(\"valid date\");\n\nlet primary_leg = FloatLegSpec {\n    index_id: \"3M-SOFR\".into(),\n    forward_curve_id: CurveId::new(\"3M-SOFR\"),\n    discount_curve_id: CurveId::new(\"OIS\"),\n    start,\n    end,\n    frequency: Tenor::quarterly(),\n    day_count: DayCount::Act360,\n    business_day_convention: BusinessDayConvention::ModifiedFollowing,\n    calendar_id: None,\n    fixing_calendar_id: None,\n    end_of_month: false,\n    stub: StubKind::ShortFront,\n    spread_bp: rust_decimal::Decimal::from(5),\n    payment_lag_days: 0,\n    reset_lag_days: 0,\n    compounding: Default::default(),\n};\n\nlet reference_leg = FloatLegSpec {\n    index_id: \"6M-SOFR\".into(),\n    forward_curve_id: CurveId::new(\"6M-SOFR\"),\n    discount_curve_id: CurveId::new(\"OIS\"),\n    start,\n    end,\n    frequency: Tenor::semi_annual(),\n    day_count: DayCount::Act360,\n    business_day_convention: BusinessDayConvention::ModifiedFollowing,\n    calendar_id: None,\n    fixing_calendar_id: None,\n    end_of_month: false,\n    stub: StubKind::ShortFront,\n    spread_bp: rust_decimal::Decimal::ZERO,\n    payment_lag_days: 0,\n    reset_lag_days: 0,\n    compounding: Default::default(),\n};\n\nlet swap = BasisSwap::builder()\n    .id(\"BASIS_SWAP_001\".into())\n    .notional(Money::from((1_000_000_i64, Currency::USD)))\n    .primary_leg(primary_leg)\n    .reference_leg(reference_leg)\n    .attributes(Default::default())\n    .build().expect(\"valid basis swap\");\n```",
       "properties": {
-        "allow_calendar_fallback": {
-          "default": false,
-          "description": "Allow calendar-day fallback when the calendar cannot be resolved.\n\nWhen `false` (default), missing calendars are treated as an input error to\navoid silently misaligning schedule and payment-lag conventions.",
-          "type": "boolean"
-        },
         "allow_same_curve": {
           "default": false,
           "description": "Allow both legs to reference the same forward curve.\n\nWhen `false` (default), having identical forward curves on both legs produces\na validation error, as this is almost always a configuration mistake (NPV would\nequal spread × annuity by construction). Set to `true` only for testing or\ndeliberate same-index spread trades.",
@@ -2767,6 +2760,7 @@
         },
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for instrument selection and tagging."
         },
         "id": {
@@ -2802,8 +2796,7 @@
         "id",
         "notional",
         "primary_leg",
-        "reference_leg",
-        "attributes"
+        "reference_leg"
       ],
       "type": "object"
     },
@@ -2813,6 +2806,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "constituents": {
@@ -2826,11 +2820,6 @@
           "$ref": "#/$defs/BasketExpense",
           "description": "Explicit accrued expense election at the valuation cut."
         },
-        "expense_ratio": {
-          "description": "Annual expense-ratio disclosure in decimal units (0.0025 is 0.25%).",
-          "format": "double",
-          "type": "number"
-        },
         "id": {
           "$ref": "#/$defs/Id",
           "description": "Unique instrument identifier"
@@ -2843,10 +2832,6 @@
           "$ref": "#/$defs/MetricPricingOverrides",
           "description": "Metric-time pricing configuration."
         },
-        "notional": {
-          "$ref": "#/$defs/Money",
-          "description": "Position size as a number of basket units, carried in the reporting\ncurrency.\n\nPV is `NAV per basket unit × notional.amount()`, so the amount is a\nunit count, not a cash amount to invest: a notional of USD 1,000,000\non a basket whose NAV is 150.40 per unit is worth USD 150.4m. The\ncurrency must equal `reporting_currency`."
-        },
         "pricing_config": {
           "$ref": "#/$defs/BasketPricingConfig",
           "description": "Pricing configuration"
@@ -2858,16 +2843,19 @@
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
           "description": "Scenario-only pricing adjustments."
+        },
+        "unit_count": {
+          "description": "Position size as an explicit dimensionless count of basket units.\n\nPV is `NAV per basket unit × unit_count` in `reporting_currency`.",
+          "format": "double",
+          "type": "number"
         }
       },
       "required": [
         "id",
         "constituents",
-        "expense_ratio",
         "expense",
         "reporting_currency",
-        "notional",
-        "attributes",
+        "unit_count",
         "pricing_config"
       ],
       "type": "object"
@@ -2919,31 +2907,22 @@
           "$ref": "#/$defs/ConstituentReference",
           "description": "Reference to the underlying asset"
         },
+        "sizing": {
+          "$ref": "#/$defs/ConstituentSizing",
+          "description": "Mutually exclusive sizing mode (`weight` or `units`) per basket unit."
+        },
         "ticker": {
           "description": "Optional ticker symbol for reporting",
           "type": [
             "string",
             "null"
           ]
-        },
-        "units": {
-          "description": "Number of units for physical replication (optional)",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "weight": {
-          "description": "Weight in the basket (as a fraction, e.g., 0.05 = 5%)",
-          "format": "double",
-          "type": "number"
         }
       },
       "required": [
         "id",
         "reference",
-        "weight"
+        "sizing"
       ],
       "type": "object"
     },
@@ -3068,6 +3047,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "exercise_schedule": {
@@ -3123,8 +3103,7 @@
         "vol_surface_id",
         "exercise_schedule",
         "underlying_fixed_leg",
-        "underlying_float_leg",
-        "attributes"
+        "underlying_float_leg"
       ],
       "type": "object"
     },
@@ -3204,6 +3183,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging."
         },
         "call_put": {
@@ -3360,8 +3340,7 @@
         "maturity",
         "cashflow_spec",
         "quote_compounding",
-        "discount_curve_id",
-        "attributes"
+        "discount_curve_id"
       ],
       "type": "object"
     },
@@ -3371,6 +3350,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "deliverable_basket": {
@@ -3410,7 +3390,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional repo/financing curve identifier.\n\nWhen set, this curve is used for financing/carry calculations instead\nof `discount_curve_id`. This allows capturing repo specials, where\nspecific collateral (e.g., on-the-run Treasuries) trades at rates\ndifferent from the general funding curve.\n\nIf `None`, the `discount_curve_id` is used for financing calculations."
+          "description": "Optional repo/financing curve identifier.\n\nRequired for model pricing, basis, and implied-repo calculations: the\nfinancing curve must be bound explicitly rather than falling back to\n`discount_curve_id`."
         },
         "repo_day_count": {
           "$ref": "#/$defs/RepoDayCountWire",
@@ -3431,8 +3411,7 @@
         "delivery_start",
         "repo_day_count",
         "deliverable_basket",
-        "discount_curve_id",
-        "attributes"
+        "discount_curve_id"
       ],
       "type": "object"
     },
@@ -3581,21 +3560,6 @@
         }
       ]
     },
-    "BondRiskBasis": {
-      "description": "Risk calculation basis for callable/putable bonds.\n\nSelects whether analytical risk metrics (duration, convexity, DV01) evaluate\nthe maturity/workout cashflow path under quoted yields or reprice the embedded\noption via the callable OAS/tree model.",
-      "oneOf": [
-        {
-          "const": "bullet_discountable",
-          "description": "Use maturity/workout cashflows under the quoted-yield convention.\n\nThis matches Bloomberg YAS \"Workout\" risk fields and is the default for\npublic bond risk metrics.",
-          "type": "string"
-        },
-        {
-          "const": "callable_oas",
-          "description": "Use callable/putable option model repricing under the bond's OAS/tree configuration.",
-          "type": "string"
-        }
-      ]
-    },
     "BorrowingBaseRules": {
       "additionalProperties": false,
       "description": "Advance rates and concentration limits that define a borrowing base.",
@@ -3680,7 +3644,12 @@
         },
         {
           "const": "ytm",
-          "description": "Yield-to-maturity breakeven, in **basis points** (sensitivity: DV01).",
+          "description": "Yield-to-maturity breakeven, in **basis points** (sensitivity: DV01).\n\nRepresents a move in an instrument's quoted YTM. For a direct parallel\ncontinuous zero-rate shift across the selected discount and forward\ncurves, use [`Self::ParallelZeroRate`].",
+          "type": "string"
+        },
+        {
+          "const": "parallel_zero_rate",
+          "description": "Direct parallel continuous zero-rate breakeven on the exact selected\ndiscount and forward curve scope, in **basis points** (sensitivity: DV01).",
           "type": "string"
         },
         {
@@ -3739,11 +3708,6 @@
       "additionalProperties": false,
       "description": "Bump sizes for finite-difference sensitivity calculations.",
       "properties": {
-        "adaptive_bumps": {
-          "default": false,
-          "description": "Enable adaptive bump sizes based on volatility and moneyness.\n\nWhen true, bump sizes are scaled based on:\n- Volatility level (higher vol → larger bumps)\n- Time to expiry (longer dated → larger bumps)\n- Moneyness (deep ITM/OTM → smaller bumps)\n\nDefault: false (use fixed bump sizes)",
-          "type": "boolean"
-        },
         "credit_spread_bump_bp": {
           "description": "Custom credit spread bump size override (in basis points, e.g., 1.0 for 1bp).\n\nUsed by CS01 calculations that bump par spreads / hazard calibration quotes.",
           "format": "double",
@@ -4240,6 +4204,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes."
         },
         "call_provision": {
@@ -4270,8 +4235,7 @@
       "required": [
         "id",
         "range_accrual",
-        "call_provision",
-        "attributes"
+        "call_provision"
       ],
       "type": "object"
     },
@@ -4281,6 +4245,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "business_day_convention": {
@@ -4411,8 +4376,7 @@
         },
         "vol_type": {
           "$ref": "#/$defs/CapFloorVolType",
-          "default": "auto",
-          "description": "Volatility type convention (lognormal/Black or normal/Bachelier).\n\n**Critical**: This must match the convention of your vol surface data.\nUsing lognormal vol with a normal surface (or vice versa) will produce\nincorrect prices.\n\n- `Auto` (default): follow source convention and displacement metadata.\n- `Lognormal` requires unshifted Black quotes.\n- `ShiftedLognormal` requires the exact configured displacement and\n  positive shifted forward and strike.\n- `Normal`: Bachelier model using normal quotes in decimal rate units;\n  handles negative rates. Incompatible source conventions return errors."
+          "description": "Volatility type convention (lognormal/Black, shifted-lognormal, or normal/Bachelier).\n\n**Critical**: This must match the convention of your vol surface data.\nUsing lognormal vol with a normal surface (or vice versa) will produce\nincorrect prices. No implicit `Auto` default is inferred (Rec 05).\n\n- `Lognormal` requires unshifted Black quotes.\n- `ShiftedLognormal` requires the exact configured displacement and\n  positive shifted forward and strike.\n- `Normal`: Bachelier model using normal quotes in decimal rate units;\n  handles negative rates. Incompatible source conventions return errors."
         }
       },
       "required": [
@@ -4427,7 +4391,7 @@
         "discount_curve_id",
         "forward_curve_id",
         "vol_surface_id",
-        "attributes"
+        "vol_type"
       ],
       "type": "object"
     },
@@ -4447,11 +4411,6 @@
         {
           "const": "normal",
           "description": "Normal (Bachelier) volatility - absolute rate terms.\n\nVolatility is quoted in the same units as rates (e.g., 0.0050 for 50bp).\nRequired for negative rate environments.",
-          "type": "string"
-        },
-        {
-          "const": "auto",
-          "description": "Follow the volatility source's own convention metadata.\n\nThe surface's quote type (and displacement, if any) selects Black,\nshifted Black or Bachelier for each caplet/floorlet; no quote is\nconverted between conventions. A source without convention metadata\nis rejected. A lognormal quote requires a positive (shifted) forward\nand strike and returns an error otherwise; it is not repriced with a\nnormal model. An explicit convention must match the active source.",
           "type": "string"
         }
       ]
@@ -4770,26 +4729,16 @@
       "type": "object"
     },
     "CashSettlementMethod": {
-      "description": "Cash settlement annuity method for cash-settled swaptions.\n\nThe trade confirmation or ISDA settlement matrix determines the method.\nModern EUR cash-settled swaptions use collateralized cash price; legacy\ntrades may retain par-yield or ISDA par-par terms.",
+      "description": "Cash settlement annuity method for cash-settled swaptions.\n\nThe trade confirmation or ISDA settlement matrix determines the method.\nModern EUR cash-settled swaptions use collateralized cash price; legacy\ntrades may retain par-yield terms.",
       "oneOf": [
         {
           "const": "collateralized_cash_price",
-          "description": "Collateralized cash price using the actual collateral-discounted swap\nannuity.\n\nThis is the current EUR market standard under the ISDA settlement\nmatrix. The exercise payoff is the collateralized NPV of the underlying\nswap, equivalently `A_collateral × max(±(S-K), 0)`.",
+          "description": "Collateralized cash price using the actual collateral-discounted swap\nannuity.\n\nThis is the current EUR market standard under the ISDA settlement\nmatrix. The exercise payoff is the collateralized NPV of the underlying\nswap, equivalently `A_collateral × max(±(S-K), 0)`.\n\nCallers must pass the settlement method explicitly.",
           "type": "string"
         },
         {
           "const": "par_yield",
           "description": "Legacy par-yield-curve cash settlement.\n\nThe cash annuity is reconstructed from the forward swap rate as a flat\ndiscount yield:\n\n```text\nA = (1 - (1 + S/m)^(-N)) / S\n```",
-          "type": "string"
-        },
-        {
-          "const": "isda_par_par",
-          "description": "Legacy ISDA par-par settlement using the actual fixed-leg annuity.\n\nRetained for confirmations that explicitly name this settlement method;\ndo not use it as a universal modern cash-settlement default.",
-          "type": "string"
-        },
-        {
-          "const": "zero_coupon",
-          "description": "Zero-coupon settlement discounting one payment to swap maturity.",
           "type": "string"
         }
       ]
@@ -5655,6 +5604,7 @@
         },
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "copula": {
@@ -5699,6 +5649,7 @@
           "type": "string"
         },
         "index_version": {
+          "default": 1,
           "description": "Published version of this index series, starting at one.",
           "format": "uint16",
           "maximum": 65535,
@@ -5767,7 +5718,6 @@
         "id",
         "index_name",
         "series",
-        "index_version",
         "attach_pct",
         "detach_pct",
         "notional",
@@ -5780,8 +5730,7 @@
         "credit_index_id",
         "side",
         "credit_events",
-        "copula",
-        "attributes"
+        "copula"
       ],
       "type": "object"
     },
@@ -5812,7 +5761,7 @@
     },
     "ClawbackSpec": {
       "additionalProperties": false,
-      "description": "Clawback specification for GP carry reconciliation, settled at fund end\n(the date of the last fund event).",
+      "description": "Clawback specification for GP carry reconciliation, settled at fund end\n(or at the explicit `settlement_date` following `liquidation_date`).",
       "properties": {
         "holdback_decimal": {
           "description": "Optional share of GP carry held back until settlement, as a decimal\nfraction in `[0, 1]` (`0.2` = 20%)",
@@ -5821,6 +5770,28 @@
             "number",
             "null"
           ]
+        },
+        "liquidation_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional fund liquidation cutoff date for events included in clawback reconciliation."
+        },
+        "settlement_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional cash settlement date for the clawback/escrow release row (must be >= `liquidation_date`)."
         }
       },
       "type": "object"
@@ -5840,9 +5811,30 @@
             "cleared": {
               "additionalProperties": false,
               "properties": {
+                "account_id": {
+                  "description": "Optional clearing account identifier (e.g., house vs segregated client).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "ccp": {
                   "description": "CCP identifier (e.g., \"LCH\", \"CME\", \"ICE\", \"JSCC\")",
                   "type": "string"
+                },
+                "clearing_member_id": {
+                  "description": "Optional clearing member identifier scoping the cleared account.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "service_id": {
+                  "description": "Optional CCP clearing service identifier (e.g., SwapClear, CDSClear).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -5864,6 +5856,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and grouping"
         },
         "day_count": {
@@ -6017,7 +6010,6 @@
         "discount_curve_id",
         "spot_id",
         "vol_surface_id",
-        "attributes",
         "payoff_type"
       ],
       "type": "object"
@@ -6243,6 +6235,17 @@
           },
           "type": "array"
         },
+        "replication_support": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplicationSupport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional authored finite support `[lower, upper]` for static replication\n(`0 < lower < F < upper`, enclosing all quoted strikes)."
+        },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
           "description": "Scenario-only pricing adjustments."
@@ -6318,10 +6321,11 @@
     },
     "CmsSpreadOption": {
       "additionalProperties": false,
-      "description": "CMS Spread Option.\n\nOption on the spread between two CMS rates of different tenors.\n\n```text\nPayoff = max(CMS_long - CMS_short - strike, 0) * notional    [for a call]\nPayoff = max(strike - (CMS_long - CMS_short), 0) * notional   [for a put]\n```\n\nTypically: long tenor = 10Y or 30Y CMS, short tenor = 2Y CMS.\n\n# Pricing Approach\n\n1. Each CMS rate has a lognormal payment-measure marginal from a flat-strike\n   Black volatility surface (or a tenor-axis ATM surface).\n2. A Gaussian copula couples the two rates.\n3. The shared first-order CMS convexity approximation sets each marginal mean.\n\nNonflat smiles and SABR cubes are unsupported and return a validation error.\nThe registered `StaticReplication` model key selects this approximation;\nit does not implement SABR smile replication.\n\n# References\n\n- Hagan, P. S. (2003). \"Convexity Conundrums.\" *Wilmott Magazine*. `docs/REFERENCES.md#hagan-2003-cms-convexity`\n- Antonov, A., Konikov, M., & Spector, M. (2013). \"SABR Spreads.\" *Risk*. `docs/REFERENCES.md#hagan-2002-sabr`",
+      "description": "CMS Spread Option.\n\nOption on the spread between two CMS rates of different tenors.\n\n```text\nPayoff = max(CMS_long - CMS_short - strike, 0) * notional    [for a call]\nPayoff = max(strike - (CMS_long - CMS_short), 0) * notional   [for a put]\n```\n\nTypically: long tenor = 10Y or 30Y CMS, short tenor = 2Y CMS.\n\n# Pricing Approach\n\n1. Each CMS rate has a lognormal payment-measure marginal from a flat-strike\n   Black volatility surface (or a tenor-axis ATM surface).\n2. A Gaussian copula couples the two rates.\n3. The shared first-order CMS convexity approximation sets each marginal mean.\n\nNonflat smiles and SABR cubes are unsupported and return a validation error.\nThe registered `CmsSpreadLognormal` model key selects this approximation;\nit does not implement SABR smile replication.\n\n# References\n\n- Hagan, P. S. (2003). \"Convexity Conundrums.\" *Wilmott Magazine*. `docs/REFERENCES.md#hagan-2003-cms-convexity`\n- Antonov, A., Konikov, M., & Spector, M. (2013). \"SABR Spreads.\" *Risk*. `docs/REFERENCES.md#hagan-2002-sabr`",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes."
         },
         "correlation": {
@@ -6484,8 +6488,7 @@
         "discount_curve_id",
         "forward_curve_id",
         "correlation",
-        "day_count",
-        "attributes"
+        "day_count"
       ],
       "type": "object"
     },
@@ -6598,6 +6601,17 @@
             "$ref": "#/$defs/DateWire"
           },
           "type": "array"
+        },
+        "replication_support": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplicationSupport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional authored finite support `[lower, upper]` for static replication\n(`0 < lower < F < upper`, enclosing all quoted strikes)."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -6814,28 +6828,9 @@
           "type": "string"
         },
         {
-          "additionalProperties": false,
-          "description": "Special collateral (specific securities in high demand, may trade at lower rates)\n\nThe special security is identified by [`CollateralSpec::instrument_id`].",
-          "properties": {
-            "special": {
-              "additionalProperties": false,
-              "properties": {
-                "rate_adjustment_bp": {
-                  "description": "Optional special rate adjustment in basis points (negative = lower rate)",
-                  "format": "double",
-                  "type": [
-                    "number",
-                    "null"
-                  ]
-                }
-              },
-              "type": "object"
-            }
-          },
-          "required": [
-            "special"
-          ],
-          "type": "object"
+          "const": "special",
+          "description": "Special collateral (specific securities in high demand).\n\nThe special security is identified by [`CollateralSpec::instrument_id`].\nPer Rec 15 Cl. 1, any special basis must be resolved into the final\ncontractual `Repo::repo_rate` before construction.",
+          "type": "string"
         }
       ]
     },
@@ -6880,7 +6875,7 @@
     },
     "CommodityAsianOption": {
       "additionalProperties": false,
-      "description": "Commodity Asian option: option on the arithmetic or geometric average of\ncommodity prices.\n\nThis is the dominant option type in commodity markets. The average is\ntypically computed over commodity forward/futures prices for specific\ndelivery periods.\n\n# Pricing model\n\nThe registered `AsianTurnbullWakeman` family uses the averaging method\nselected on the contract. Arithmetic pricing fits a lognormal distribution\nto the first two moments of the projected contribution, with the realized\ncontribution kept fixed. This is the Turnbull–Wakeman baseline. Geometric\npricing uses the exact discrete Kemna–Vorst law. Both assume a single\nBrownian factor with constant annual volatility and a separate dated\nforward for each pending fixing.\n\nThe contractual average gives every scheduled date equal weight. Realized\narithmetic observations may be signed or zero. Geometric observations\nand projected forward levels must be positive.",
+      "description": "Commodity Asian option: option on the arithmetic or geometric average of\ncommodity prices.\n\nThis is the dominant option type in commodity markets. The average is\ntypically computed over commodity forward/futures prices for specific\ndelivery periods.\n\n# Pricing model\n\nUses distinct model keys matching `averaging_method`:\n`AsianTurnbullWakeman` for arithmetic (two-moment lognormal fit to the\nprojected contribution, with the realized contribution kept fixed) and\n`AsianGeometricBS` for geometric (exact discrete Kemna–Vorst law). Both\nassume a single Brownian factor with constant annual volatility and a\nseparate dated forward for each pending fixing.\n\nThe contractual average gives every scheduled date equal weight. Realized\narithmetic observations may be signed or zero. Geometric observations\nand projected forward levels must be positive.",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
@@ -7048,7 +7043,7 @@
     },
     "CommodityForward": {
       "additionalProperties": false,
-      "description": "Commodity forward or futures contract.\n\nRepresents a commitment to buy or sell a commodity at a specified future\ndate at a predetermined price. Can be physically settled (delivery) or\ncash settled (price difference).\n\n# Pricing\n\nForward value is calculated as:\n```text\nNPV = sign(position) × (F - K) × Q × M × DF(T)\n```\nwhere:\n- sign = +1.0 for Long, -1.0 for Short\n- F = Forward price from price curve (or quoted_forward if provided)\n- K = Contract price (entry price). If None, treated as at-market (K = F)\n- Q = Quantity\n- M = Contract multiplier\n- DF(T_pay) = Discount factor to the payment date (see below)\n\n# Settlement\n\nThe forward fixes on `maturity` (the last pricing date) and pays\n[`CommodityForward::payment_date`]: `maturity` plus the effective settlement\nlag in business days on the effective settlement calendar, adjusted by the\neffective business-day convention (for example T+2 on the CME calendar for\nWTI). The value is zero once the payment date is before `as_of`.\n\n# At-Market vs Off-Market\n\n- **At-market**: `contract_price = None` → NPV ≈ 0 (like entering a new futures position)\n- **Off-market**: `contract_price = Some(K)` → NPV reflects mark-to-market vs K\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_exotics::commodity::commodity_forward::CommodityForward;\nuse finstack_quant_valuations_core::instruments::Position;\nuse finstack_quant_valuations_exotics::commodity::CommodityUnderlyingParams;\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::dates::Date;\nuse finstack_quant_core::types::{CurveId, InstrumentId};\nuse time::Month;\n\n// At-market long forward (NPV ≈ 0)\nlet at_market = CommodityForward::builder()\n    .id(InstrumentId::new(\"WTI-FWD-2025M03\"))\n    .underlying(CommodityUnderlyingParams::new(\"Energy\", \"CL\", \"BBL\", Currency::USD))\n    .quantity(1000.0)\n    .multiplier(1.0)\n    .maturity(Date::from_calendar_date(2025, Month::March, 15).unwrap())\n    .position(Position::Long)\n    .forward_curve_id(CurveId::new(\"WTI-FORWARD\"))\n    .discount_curve_id(CurveId::new(\"USD-OIS\"))\n    // Illustrative contract settlement calendar; real contracts state theirs.\n    .settlement_calendar_id_opt(Some(\"usny\".into()))\n    .build()\n    .expect(\"Valid forward\");\n\n// Off-market forward with specific contract price\nlet off_market = CommodityForward::builder()\n    .id(InstrumentId::new(\"WTI-FWD-2025M03-TRADE\"))\n    .underlying(CommodityUnderlyingParams::new(\"Energy\", \"CL\", \"BBL\", Currency::USD))\n    .quantity(1000.0)\n    .multiplier(1.0)\n    .maturity(Date::from_calendar_date(2025, Month::March, 15).unwrap())\n    .position(Position::Long)\n    .contract_price_opt(Some(72.0)) // Entry price\n    .forward_curve_id(CurveId::new(\"WTI-FORWARD\"))\n    .discount_curve_id(CurveId::new(\"USD-OIS\"))\n    // Illustrative contract settlement calendar; real contracts state theirs.\n    .settlement_calendar_id_opt(Some(\"usny\".into()))\n    .build()\n    .expect(\"Valid forward\");\n```",
+      "description": "Commodity forward or futures contract.\n\nRepresents a commitment to buy or sell a commodity at a specified future\ndate at a predetermined price. Can be physically settled (delivery) or\ncash settled (price difference).\n\n# Pricing\n\nForward value is calculated as:\n```text\nNPV = sign(position) × (F - K) × Q × M × DF(T)\n```\nwhere:\n- sign = +1.0 for Long, -1.0 for Short\n- F = Forward price from price curve (or quoted_forward if provided)\n- K = Contract price (entry price). If None, treated as at-market (K = F)\n- Q = Quantity\n- M = Contract multiplier\n- DF(T_pay) = Discount factor to the payment date (see below)\n\n# Settlement\n\nThe forward fixes on `maturity` (the last pricing date) and pays\n[`CommodityForward::payment_date`]: `maturity` plus the effective settlement\nlag in business days on the effective settlement calendar, adjusted by the\neffective business-day convention (for example T+2 on the CME calendar for\nWTI). The value is zero once the payment date is before `as_of`.\n\n# At-Market vs Off-Market\n\n- **At-market**: `contract_price = None` → NPV ≈ 0 (like entering a new futures position)\n- **Off-market**: `contract_price = Some(K)` → NPV reflects mark-to-market vs K\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_exotics::commodity::commodity_forward::CommodityForward;\nuse finstack_quant_valuations_core::instruments::Position;\nuse finstack_quant_valuations_exotics::commodity::CommodityUnderlyingParams;\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::dates::Date;\nuse finstack_quant_core::types::{CurveId, InstrumentId};\nuse time::Month;\n\n// At-market long forward (NPV ≈ 0)\nlet at_market = CommodityForward::builder()\n    .id(InstrumentId::new(\"WTI-FWD-2025M03\"))\n    .underlying(CommodityUnderlyingParams::new(\"Energy\", \"CL\", \"BBL\", Currency::USD))\n    .quantity(1000.0)\n    .multiplier(1.0)\n    .maturity(Date::from_calendar_date(2025, Month::March, 15).unwrap())\n    .position(Position::Long)\n    .forward_curve_id(CurveId::new(\"WTI-FORWARD\"))\n    .discount_curve_id(CurveId::new(\"USD-OIS\"))\n    // Illustrative contract settlement calendar; real contracts state theirs.\n    .settlement_calendar_id_opt(Some(\"usny\".into()))\n    .settlement_days_opt(Some(2))\n    .settlement_business_day_convention_opt(Some(finstack_quant_core::dates::BusinessDayConvention::Following))\n    .build()\n    .expect(\"Valid forward\");\n\n// Off-market forward with specific contract price\nlet off_market = CommodityForward::builder()\n    .id(InstrumentId::new(\"WTI-FWD-2025M03-TRADE\"))\n    .underlying(CommodityUnderlyingParams::new(\"Energy\", \"CL\", \"BBL\", Currency::USD))\n    .quantity(1000.0)\n    .multiplier(1.0)\n    .maturity(Date::from_calendar_date(2025, Month::March, 15).unwrap())\n    .position(Position::Long)\n    .contract_price_opt(Some(72.0)) // Entry price\n    .forward_curve_id(CurveId::new(\"WTI-FORWARD\"))\n    .discount_curve_id(CurveId::new(\"USD-OIS\"))\n    // Illustrative contract settlement calendar; real contracts state theirs.\n    .settlement_calendar_id_opt(Some(\"usny\".into()))\n    .settlement_days_opt(Some(2))\n    .settlement_business_day_convention_opt(Some(finstack_quant_core::dates::BusinessDayConvention::Following))\n    .build()\n    .expect(\"Valid forward\");\n```",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
@@ -7746,7 +7741,6 @@
         },
         "side": {
           "$ref": "#/$defs/PayReceive",
-          "default": "pay",
           "description": "Direction of the swap: Pay means paying the fixed price leg,\nReceive means receiving the fixed price leg."
         },
         "start_date": {
@@ -7771,6 +7765,7 @@
         "quantity",
         "fixed_price",
         "forward_curve_id",
+        "side",
         "start_date",
         "maturity",
         "frequency",
@@ -7910,7 +7905,7 @@
         },
         "metric_pricing_overrides": {
           "$ref": "#/$defs/MetricPricingOverrides",
-          "description": "Metric-time pricing configuration.\n\nAlso applied to every leg as defaults: a leg's own setting wins, and\n`bump_config.adaptive_bumps` is enabled on a leg when either sets it."
+          "description": "Metric-time pricing configuration.\n\nAlso applied to every leg as defaults; a leg's own setting wins."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -8171,6 +8166,49 @@
         }
       ]
     },
+    "ConstituentSizing": {
+      "description": "Mutually exclusive per-basket-unit sizing mode for a constituent.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Coefficient / fractional weight per basket unit (e.g., 0.6).",
+          "properties": {
+            "kind": {
+              "const": "weight",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Physical unit count per basket unit (e.g., 10.0 shares).",
+          "properties": {
+            "kind": {
+              "const": "units",
+              "type": "string"
+            },
+            "value": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ControlledAccumulationSpec": {
       "additionalProperties": false,
       "description": "Controlled-accumulation specification for revolving (master-trust) deals.\n\nBetween `start_date` and `bullet_date` the deal is in its controlled-\naccumulation period: collected pool principal is held in a principal funding\naccount (investor balances stay flat, no pass-through paydown) rather than\nrecycled or distributed. At the first payment date on or after `bullet_date`\nthe entire account is released into the waterfall as a single bullet\nprincipal payment. Accumulation is suspended while a revolving/reinvestment\nperiod is still active (which recycles principal) and on early amortization\n(which pays principal down immediately).\n\n`start_date` is typically the revolving-period end and `bullet_date` the\nnote's expected maturity (and at/before the legal final maturity, so the\nrelease occurs before the deal winds down). If the deal terminates before\nthe bullet date (cleanup call, pool exhaustion, or a bullet date beyond the\nlast payment), any residual funding-account balance is swept to the\noutstanding tranches senior-first at deal end, so accumulated principal is\nnever stranded.",
@@ -8371,6 +8409,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "call_put": {
@@ -8508,8 +8547,7 @@
         "conversion",
         "spot_id",
         "vol_surface_id",
-        "cashflow_spec",
-        "attributes"
+        "cashflow_spec"
       ],
       "type": "object"
     },
@@ -11075,12 +11113,12 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "business_day_convention": {
           "$ref": "#/$defs/BusinessDayConvention",
-          "default": "modified_following",
-          "description": "Business day convention for date adjustments.\n\nUsed to adjust the effective start/end dates to valid business days.\nDefault: `ModifiedFollowing` (standard money market convention)."
+          "description": "Business day convention for date adjustments.\n\nUsed to adjust the effective start/end dates to valid business days."
         },
         "calendar_id": {
           "anyOf": [
@@ -11149,7 +11187,7 @@
         "maturity",
         "day_count",
         "discount_curve_id",
-        "attributes"
+        "business_day_convention"
       ],
       "type": "object"
     },
@@ -11205,9 +11243,8 @@
       "description": "A dilutive security for the treasury stock method.\n\nUsed to compute diluted shares outstanding from options, warrants,\nRSUs, or convertible instruments.",
       "properties": {
         "exercise_price": {
-          "description": "Exercise or strike price per share (0.0 for RSUs/convertibles with no cost).",
-          "format": "double",
-          "type": "number"
+          "$ref": "#/$defs/Money",
+          "description": "Exercise or strike price per share in the DCF currency (zero for RSUs/convertibles with no cost)."
         },
         "name": {
           "description": "Descriptive name (e.g., \"Employee Stock Options\").",
@@ -11247,6 +11284,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "currency": {
@@ -11358,8 +11396,7 @@
         "valuation_date",
         "forecast_timing",
         "terminal_date",
-        "equity_bridge",
-        "attributes"
+        "equity_bridge"
       ],
       "type": "object"
     },
@@ -11382,6 +11419,31 @@
           "type": "string"
         }
       ]
+    },
+    "DividendEvent": {
+      "additionalProperties": false,
+      "description": "One gross cash distribution per entitled share on its schedule's share basis.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money"
+        },
+        "event_id": {
+          "type": "string"
+        },
+        "ex_date": {
+          "$ref": "#/$defs/DateWire"
+        },
+        "pay_date": {
+          "$ref": "#/$defs/DateWire"
+        }
+      },
+      "required": [
+        "event_id",
+        "ex_date",
+        "pay_date",
+        "amount"
+      ],
+      "type": "object"
     },
     "DollarRoll": {
       "additionalProperties": false,
@@ -11865,6 +11927,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "currency": {
@@ -11877,20 +11940,9 @@
         },
         "discrete_dividends": {
           "default": [],
-          "description": "Optional discrete cash dividends `(ex_date, amount)` for single-name forwards.",
+          "description": "Optional explicit discrete cash dividend events (`event_id`, `ex_date`, `pay_date`, `amount`).",
           "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "$ref": "#/$defs/DateWire"
-              },
-              {
-                "format": "double",
-                "type": "number"
-              }
-            ],
-            "type": "array"
+            "$ref": "#/$defs/DividendEvent"
           },
           "type": "array"
         },
@@ -11957,8 +12009,7 @@
         "id",
         "ticker",
         "currency",
-        "discount_curve_id",
-        "attributes"
+        "discount_curve_id"
       ],
       "type": "object"
     },
@@ -12091,20 +12142,9 @@
           "description": "Settlement-currency discount curve. Without `quanto` the settlement and\nunderlying currencies match, so this curve also carries the equity."
         },
         "discrete_dividends": {
-          "description": "Optional discrete dividends `(ex_date, amount)` in index points.",
+          "description": "Optional explicit discrete dividend events in `underlying_currency` index points.",
           "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "$ref": "#/$defs/DateWire"
-              },
-              {
-                "format": "double",
-                "type": "number"
-              }
-            ],
-            "type": "array"
+            "$ref": "#/$defs/DividendEvent"
           },
           "type": "array"
         },
@@ -12226,6 +12266,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and grouping"
         },
         "currency": {
@@ -12243,20 +12284,9 @@
         },
         "discrete_dividends": {
           "default": [],
-          "description": "Optional discrete dividend schedule for more accurate pricing.\n\nPositive per-share cash amounts in increasing ex-date order.\nThis dated pair represents payment on the ex date. Spot at the\nvaluation date and the expiry payoff both use the ex phase.\n\nEuropean Black subtracts the present value of future cash through\nexpiry from spot and uses zero yield for that cash approximation.\nAmerican and Bermudan trees keep every supplied future amount in\nthe reserve, through the later of expiry and the final ex date.\nCash after expiry remains in terminal spot and reduces the\neffective Leisen–Reimer strike. Yield is residual to these amounts.\n\n# Reference\n\n- Haug, Haug, Lewis (2003). \"Back to Basics: a new approach to the\n  discrete dividend problem\"",
+          "description": "Optional explicit discrete cash dividend events (`event_id`, `ex_date`, `pay_date`, `amount`).\n\n# Reference\n\n- Haug, Haug, Lewis (2003). \"Back to Basics: a new approach to the\n  discrete dividend problem\"",
           "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "$ref": "#/$defs/DateWire"
-              },
-              {
-                "format": "double",
-                "type": "number"
-              }
-            ],
-            "type": "array"
+            "$ref": "#/$defs/DividendEvent"
           },
           "type": "array"
         },
@@ -12317,6 +12347,17 @@
           "$ref": "#/$defs/OptionType",
           "description": "Option type (call or put)"
         },
+        "payment_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional contractual cash payment date `P >= expiry` (defaults to `expiry` when unset).\n\nEuropean models discount the payoff fixed at `expiry` using `D(as_of, P)` instead of `D(as_of, expiry)`."
+        },
         "quantity": {
           "description": "Number of underlying units the option is written on; PV and Greeks scale linearly with it.",
           "format": "double",
@@ -12359,8 +12400,7 @@
         "currency",
         "discount_curve_id",
         "spot_id",
-        "vol_surface_id",
-        "attributes"
+        "vol_surface_id"
       ],
       "type": "object"
     },
@@ -12371,6 +12411,11 @@
         "date": {
           "$ref": "#/$defs/DateWire",
           "description": "Exercise date, or the expiry observation date for an unexercised option."
+        },
+        "discharged": {
+          "default": false,
+          "description": "Proof that an exercised obligation has been settled/discharged (required when `as_of > settlement_date`).",
+          "type": "boolean"
         },
         "exercised": {
           "description": "Whether the option was exercised or automatically assigned.",
@@ -12435,9 +12480,27 @@
           "$ref": "#/$defs/Id",
           "description": "Current annualized TRF spread scalar expressed in basis points."
         },
+        "spread_business_day_convention": {
+          "$ref": "#/$defs/BusinessDayConvention",
+          "default": "following",
+          "description": "Business-day convention applied when adjusting spread-clock endpoints."
+        },
+        "spread_calendar_id": {
+          "description": "Optional holiday calendar ID used to adjust spread-clock endpoints.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "spread_day_count": {
           "$ref": "#/$defs/DayCount",
           "description": "Day-count basis used to convert the annualized spread into index points."
+        },
+        "spread_settlement_lag_days": {
+          "default": 0,
+          "description": "Settlement lag in calendar/business days added to the valuation endpoint of the spread clock.",
+          "format": "int64",
+          "type": "integer"
         },
         "terms": {
           "$ref": "#/$defs/ListedFutureTerms",
@@ -12462,27 +12525,28 @@
     },
     "EquityTotalReturnSwap": {
       "additionalProperties": false,
-      "description": "Equity total-return swap exchanging price and net dividend return against\nfloating-rate financing plus a contractual spread.\n\nSeasoned trades require the observed level at the current period start in\n`past_fixings`, except that `initial_level` may anchor the first period.\n\n# Construction\n\n```\nuse finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};\nuse finstack_quant_core::{\n    currency::Currency, dates::DayCount, money::Money, types::InstrumentId,\n};\nuse finstack_quant_cashflows::builder::{ScheduleParams};\nuse finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive};\nuse finstack_quant_valuations_equity::EquityUnderlyingParams;\nuse finstack_quant_core::types::Attributes;\nuse finstack_quant_valuations_equity::equity_trs::{EquityTotalReturnSwap, TrsDividendSettlement};\nuse finstack_quant_valuations_core::instruments::TrsScheduleSpec;\nuse rust_decimal::Decimal;\nuse time::macros::date;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet trs = EquityTotalReturnSwap::builder()\n    .id(InstrumentId::new(\"SPX-TRS\"))\n    .notional(Money::from((10_000_000_i64, Currency::USD)))\n    .underlying(\n        EquityUnderlyingParams::new(\"SPX\", \"SPX-SPOT\", Currency::USD)\n            .with_div_yield_id(\"SPX-DIV\"),\n    )\n    .financing_leg(FinancingLegSpec::new(\n        \"USD-OIS\", \"USD-SOFR-3M\", Decimal::from(50), DayCount::Act360,\n    ))\n    .schedule(TrsScheduleSpec::from_params(\n        date!(2026 - 01 - 02),\n        date!(2027 - 01 - 02),\n        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {\n            frequency: Tenor::quarterly(),\n            day_count: DayCount::Act360,\n            business_day_convention: BusinessDayConvention::ModifiedFollowing,\n            calendar_id: Some(\"weekends_only\".into()),\n            stub: StubKind::ShortFront,\n            grid: finstack_quant_core::dates::GridMode::Natural,\n            payment_lag_days: 0,\n            adjust_accrual_dates: false,\n        }).expect(\"valid schedule conventions\"),\n    ))\n    .side(PayReceive::Receive)\n    .dividend_settlement(TrsDividendSettlement::OnDividendDate)\n    .initial_level_opt(None)\n    .attributes(Attributes::new())\n    .build()?;\nassert_eq!(trs.notional.currency(), Currency::USD);\n# Ok(())\n# }\n```",
+      "description": "Equity total-return swap exchanging price and net dividend return against\nfloating-rate financing plus a contractual spread.\n\nSeasoned trades require the observed level at the current period start in\n`past_fixings`, except that `initial_level` may anchor the first period.\n\n# Construction\n\n```\nuse finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};\nuse finstack_quant_core::{\n    currency::Currency, dates::DayCount, money::Money, types::InstrumentId,\n};\nuse finstack_quant_cashflows::builder::{ScheduleParams};\nuse finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive};\nuse finstack_quant_valuations_equity::EquityUnderlyingParams;\nuse finstack_quant_core::types::Attributes;\nuse finstack_quant_valuations_equity::equity_trs::{EquityTotalReturnSwap, TrsDividendSettlement};\nuse finstack_quant_valuations_core::instruments::TrsScheduleSpec;\nuse rust_decimal::Decimal;\nuse time::macros::date;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet trs = EquityTotalReturnSwap::builder()\n    .id(InstrumentId::new(\"SPX-TRS\"))\n    .notional(Money::from((10_000_000_i64, Currency::USD)))\n    .underlying(\n        EquityUnderlyingParams::new(\"SPX\", \"SPX-SPOT\", Currency::USD)\n            .with_div_yield_id(\"SPX-DIV\"),\n    )\n    .financing_leg(FinancingLegSpec::new(\n        \"USD-OIS\",\n        \"USD-SOFR-3M\",\n        Decimal::from(50),\n        DayCount::Act360,\n        finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,\n    ))\n    .schedule(TrsScheduleSpec::from_params(\n        date!(2026 - 01 - 02),\n        date!(2027 - 01 - 02),\n        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {\n            frequency: Tenor::quarterly(),\n            day_count: DayCount::Act360,\n            business_day_convention: BusinessDayConvention::ModifiedFollowing,\n            calendar_id: Some(\"weekends_only\".into()),\n            stub: StubKind::ShortFront,\n            grid: finstack_quant_core::dates::GridMode::Natural,\n            payment_lag_days: 0,\n            adjust_accrual_dates: false,\n        }).expect(\"valid schedule conventions\"),\n    ))\n    .side(PayReceive::Receive)\n    .dividend_settlement(TrsDividendSettlement::OnDividendDate)\n    .initial_level_opt(None)\n    .attributes(Attributes::new())\n    .build()?;\nassert_eq!(trs.notional.currency(), Currency::USD);\n# Ok(())\n# }\n```",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
+        "carry_curve_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional separate equity carry curve ID (defaults to `financing_leg.discount_curve_id` when unset)."
+        },
         "discrete_dividends": {
-          "description": "Optional discrete cash dividends `(ex_date, amount)` for the underlying.\n\nWhen non-empty, pricing uses explicit period dividend pass-through and does\nnot add continuous-yield dividend return to avoid double counting.",
+          "description": "Optional explicit discrete cash dividend events for the underlying.\n\nBoth `underlying.div_yield_id` (if set) and `discrete_dividends` are\napplied independently without suppressing either source.",
           "items": {
-            "maxItems": 2,
-            "minItems": 2,
-            "prefixItems": [
-              {
-                "$ref": "#/$defs/DateWire"
-              },
-              {
-                "format": "double",
-                "type": "number"
-              }
-            ],
-            "type": "array"
+            "$ref": "#/$defs/DividendEvent"
           },
           "type": "array"
         },
@@ -12577,8 +12641,7 @@
         "financing_leg",
         "schedule",
         "side",
-        "dividend_settlement",
-        "attributes"
+        "dividend_settlement"
       ],
       "type": "object"
     },
@@ -12919,10 +12982,11 @@
     },
     "FiIndexTotalReturnSwap": {
       "additionalProperties": false,
-      "description": "Fixed-income index total-return swap priced with a carry analytic.\n\nFor each wholly future scheduled period, the total-return leg uses\n`exp(y × accrual_fraction) - 1`, where `y` is an annual continuously\ncompounded decimal yield and the accrual fraction uses the schedule day\ncount. Both legs are discounted with `financing.discount_curve_id`; the\nfinancing leg projects `financing.forward_curve_id` plus `spread_bp`.\nReceive-total-return value is `PV(total return) - PV(financing)`;\npay-total-return value reverses that sign.\n\nIndex duration DV01 and CS01 measure the economic exposure of the\nreference position using independent rate and credit spread durations.\nCS01 requires `underlying.spread_duration_id`. A receiver loses\n`notional × spread duration × 0.0001` for a one basis point widening\nwhen spread duration is positive. Both are first-order index risks,\nseparate from the carry model and the financing leg's curve sensitivity.\n\n# Model limitations\n\nThis deterministic carry analytic omits roll-down, underlying rate/spread\nmark-to-market, stochastic credit, constituent decomposition, early\ntermination, and bespoke fees. The period in progress on the valuation\ndate is valued from the live index level (`underlying.index_id`) against\nits historical reset level, then carried at the index yield to period end; a period\nthat has ended but is not yet paid uses the exact historical start and end\nlevels from `fixing_series_id`. Missing historical endpoints are errors.\nCashflow-schedule APIs\nreturn projected or fixed net payments using the same calculations as\n[`Self::pv_total_return_leg`] and [`Self::pv_financing_leg`] for projected\nleg values.\n\n# Construction\n\n```\nuse finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};\nuse finstack_quant_core::{\n    currency::Currency, dates::DayCount, money::Money, types::InstrumentId,\n};\nuse finstack_quant_cashflows::builder::{ScheduleParams};\nuse finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive};\nuse finstack_quant_valuations_fixed_income::IndexUnderlyingParams;\nuse finstack_quant_core::types::Attributes;\nuse finstack_quant_valuations_fixed_income::fi_trs::FiIndexTotalReturnSwap;\nuse finstack_quant_valuations_core::instruments::TrsScheduleSpec;\nuse rust_decimal::Decimal;\nuse time::macros::date;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet trs = FiIndexTotalReturnSwap::builder()\n    .id(InstrumentId::new(\"CORP-TRS\"))\n    .notional(Money::from((10_000_000_i64, Currency::USD)))\n    .underlying(\n        IndexUnderlyingParams::new(\"US-CORP\", Currency::USD)\n            .with_yield_id(\"US-CORP-YIELD\")\n            .with_duration_id(\"US-CORP-DURATION\")\n            .with_spread_duration_id(\"US-CORP-SPREAD-DURATION\"),\n    )\n    .financing_leg(FinancingLegSpec::new(\n        \"USD-OIS\", \"USD-SOFR-3M\", Decimal::from(35), DayCount::Act360,\n    ))\n    .schedule(TrsScheduleSpec::from_params(\n        date!(2026 - 01 - 02),\n        date!(2027 - 01 - 02),\n        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {\n            frequency: Tenor::quarterly(),\n            day_count: DayCount::Act360,\n            business_day_convention: BusinessDayConvention::ModifiedFollowing,\n            calendar_id: Some(\"weekends_only\".into()),\n            stub: StubKind::ShortFront,\n            grid: finstack_quant_core::dates::GridMode::Natural,\n            payment_lag_days: 0,\n            adjust_accrual_dates: false,\n        }).expect(\"valid schedule conventions\"),\n    ))\n    .side(PayReceive::Receive)\n    .initial_level_opt(None)\n    .attributes(Attributes::new())\n    .build()?;\nassert_eq!(trs.notional.currency(), Currency::USD);\n# Ok(())\n# }\n```",
+      "description": "Fixed-income index total-return swap priced with a carry analytic.\n\nFor each wholly future scheduled period, the total-return leg uses\n`exp(y × accrual_fraction) - 1`, where `y` is an annual continuously\ncompounded decimal yield and the accrual fraction uses the schedule day\ncount. Both legs are discounted with `financing.discount_curve_id`; the\nfinancing leg projects `financing.forward_curve_id` plus `spread_bp`.\nReceive-total-return value is `PV(total return) - PV(financing)`;\npay-total-return value reverses that sign.\n\nIndex duration DV01 and CS01 measure the economic exposure of the\nreference position using independent rate and credit spread durations.\nCS01 requires `underlying.spread_duration_id`. A receiver loses\n`notional × spread duration × 0.0001` for a one basis point widening\nwhen spread duration is positive. Both are first-order index risks,\nseparate from the carry model and the financing leg's curve sensitivity.\n\n# Model limitations\n\nThis deterministic carry analytic omits roll-down, underlying rate/spread\nmark-to-market, stochastic credit, constituent decomposition, early\ntermination, and bespoke fees. The period in progress on the valuation\ndate is valued from the live index level (`underlying.index_id`) against\nits historical reset level, then carried at the index yield to period end; a period\nthat has ended but is not yet paid uses the exact historical start and end\nlevels from `fixing_series_id`. Missing historical endpoints are errors.\nCashflow-schedule APIs\nreturn projected or fixed net payments using the same calculations as\n[`Self::pv_total_return_leg`] and [`Self::pv_financing_leg`] for projected\nleg values.\n\n# Construction\n\n```\nuse finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};\nuse finstack_quant_core::{\n    currency::Currency, dates::DayCount, money::Money, types::InstrumentId,\n};\nuse finstack_quant_cashflows::builder::{ScheduleParams};\nuse finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive};\nuse finstack_quant_valuations_fixed_income::IndexUnderlyingParams;\nuse finstack_quant_core::types::Attributes;\nuse finstack_quant_valuations_fixed_income::fi_trs::FiIndexTotalReturnSwap;\nuse finstack_quant_valuations_core::instruments::TrsScheduleSpec;\nuse rust_decimal::Decimal;\nuse time::macros::date;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet trs = FiIndexTotalReturnSwap::builder()\n    .id(InstrumentId::new(\"CORP-TRS\"))\n    .notional(Money::from((10_000_000_i64, Currency::USD)))\n    .underlying(\n        IndexUnderlyingParams::new(\"US-CORP\", Currency::USD)\n            .with_yield_id(\"US-CORP-YIELD\")\n            .with_duration_id(\"US-CORP-DURATION\")\n            .with_spread_duration_id(\"US-CORP-SPREAD-DURATION\"),\n    )\n    .financing_leg(FinancingLegSpec::new(\n        \"USD-OIS\",\n        \"USD-SOFR-3M\",\n        Decimal::from(35),\n        DayCount::Act360,\n        finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,\n    ))\n    .schedule(TrsScheduleSpec::from_params(\n        date!(2026 - 01 - 02),\n        date!(2027 - 01 - 02),\n        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {\n            frequency: Tenor::quarterly(),\n            day_count: DayCount::Act360,\n            business_day_convention: BusinessDayConvention::ModifiedFollowing,\n            calendar_id: Some(\"weekends_only\".into()),\n            stub: StubKind::ShortFront,\n            grid: finstack_quant_core::dates::GridMode::Natural,\n            payment_lag_days: 0,\n            adjust_accrual_dates: false,\n        }).expect(\"valid schedule conventions\"),\n    ))\n    .side(PayReceive::Receive)\n    .initial_level_opt(None)\n    .attributes(Attributes::new())\n    .build()?;\nassert_eq!(trs.notional.currency(), Currency::USD);\n# Ok(())\n# }\n```",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "financing_leg": {
@@ -12994,8 +13058,7 @@
         "underlying",
         "financing_leg",
         "schedule",
-        "side",
-        "attributes"
+        "side"
       ],
       "type": "object"
     },
@@ -13106,8 +13169,7 @@
       "properties": {
         "compounding": {
           "$ref": "#/$defs/FloatingLegCompounding",
-          "default": "simple",
-          "description": "Rate-compounding convention of the financing rate.\n\nDefaults to `simple` (one term forward per period, e.g. 3M Term SOFR or\nEURIBOR). Use a `compounded_*` variant for SOFR/SONIA/€STR\novernight-funded TRS so the financing rate captures the daily\ncompounding convexity (typically 12–15 bp of rate on an upward curve).\n`simple_average` is rejected."
+          "description": "Rate-compounding convention of the financing rate.\n\nMust be explicitly supplied (`simple` or a `compounded_*` variant).\n`simple_average` is rejected."
         },
         "day_count": {
           "$ref": "#/$defs/DayCount",
@@ -13130,7 +13192,8 @@
         "discount_curve_id",
         "forward_curve_id",
         "spread_bp",
-        "day_count"
+        "day_count",
+        "compounding"
       ],
       "type": "object"
     },
@@ -13641,6 +13704,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "day_count": {
@@ -13696,6 +13760,17 @@
           "$ref": "#/$defs/Id",
           "description": "Unique identifier"
         },
+        "index_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicit benchmark index identifier (defaults to `forward_curve_id`).\n\nSeparates the fixing-series / convention lookup key from the projection curve ID."
+        },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
           "description": "Instrument-owned pricing inputs."
@@ -13731,12 +13806,16 @@
         },
         "side": {
           "$ref": "#/$defs/PayReceive",
-          "default": "pay",
           "description": "Direction of the FRA: Pay means paying the fixed rate (receiving floating),\nReceive means receiving the fixed rate (paying floating)."
         },
         "start_date": {
           "$ref": "#/$defs/DateWire",
           "description": "Business-day adjusted accrual start and upfront payment date."
+        },
+        "use_quote_replay": {
+          "default": false,
+          "description": "Explicitly opt into short-rate quote replay for `dv01`, `pv01`, and `gamma`.\n\nWhen `false` (default), rate risk always uses direct curve bumps even if\nthe forward curve carries `short_rate_quotes`.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -13749,7 +13828,7 @@
         "reset_lag_days",
         "discount_curve_id",
         "forward_curve_id",
-        "attributes"
+        "side"
       ],
       "type": "object"
     },
@@ -14017,6 +14096,13 @@
         },
         "deal_id": {
           "description": "Deal identifier. Required for every event in an American-style\ndeal-by-deal waterfall.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "event_id": {
+          "description": "Optional stable event identifier (unique across the fund when supplied).",
           "type": [
             "string",
             "null"
@@ -14394,7 +14480,6 @@
         },
         "position": {
           "$ref": "#/$defs/Position",
-          "default": "long",
           "description": "Long-holder or short-writer position."
         },
         "premium_style": {
@@ -14431,6 +14516,7 @@
         "multiplier",
         "currency",
         "option_type",
+        "position",
         "exercise_style",
         "expiry",
         "settlement",
@@ -14458,6 +14544,7 @@
         },
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and grouping"
         },
         "barrier": {
@@ -14515,9 +14602,6 @@
         },
         "monitoring": {
           "$ref": "#/$defs/Monitoring",
-          "default": {
-            "type": "continuous"
-          },
           "description": "Contractual barrier-monitoring convention.\n\nContinuous monitoring uses the analytical Reiner-Rubinstein pricer by\ndefault. Discrete monitoring requires explicit observation dates and\nuses Monte Carlo without interpolating barrier hits between those dates."
         },
         "monitoring_start_date": {
@@ -14596,10 +14680,10 @@
         "notional",
         "base_currency",
         "quote_currency",
+        "monitoring",
         "domestic_discount_curve_id",
         "foreign_discount_curve_id",
-        "vol_surface_id",
-        "attributes"
+        "vol_surface_id"
       ],
       "type": "object"
     },
@@ -14634,10 +14718,11 @@
     },
     "FxDigitalOption": {
       "additionalProperties": false,
-      "description": "FX digital (binary) option instrument.\n\nPays a fixed cash amount if the option expires in-the-money.\nTwo payout types:\n- Cash-or-nothing: pays a fixed amount in the payout currency\n- Asset-or-nothing: pays the spot rate (one unit of foreign currency)\n\n# Pricing\n\nUses Garman-Kohlhagen adapted formulas:\n\n**Cash-or-nothing call**: `PV = e^{-r_d T} × N(d2) × payout_amount`\n**Cash-or-nothing put**: `PV = e^{-r_d T} × N(-d2) × payout_amount`\n**Asset-or-nothing call**: `PV = S × e^{-r_f T} × N(d1) × notional`\n**Asset-or-nothing put**: `PV = S × e^{-r_f T} × N(-d1) × notional`\n\n# References\n\n- Reiner, E., & Rubinstein, M. (1991). \"Unscrambling the Binary Code.\"\n  *Risk Magazine*, 4(9), 75-83. `docs/REFERENCES.md#reiner-rubinstein-1991`\n- Wystup, U. (2006). *FX Options and Structured Products*. Wiley. `docs/REFERENCES.md#wystup-fx-options`",
+      "description": "FX digital (binary) option instrument.\n\nPays a fixed cash amount if the option expires in-the-money.\nTwo payout types:\n- Cash-or-nothing: pays a fixed amount in the payout currency\n- Asset-or-nothing: pays the spot rate (one unit of foreign currency)\n\n# Pricing\n\nUses Garman-Kohlhagen adapted formulas:\n\n**Cash-or-nothing call**: `PV = e^{-r_d T} × N(d2) × payout_amount`\n**Cash-or-nothing put**: `PV = e^{-r_d T} × N(-d2) × payout_amount`\n**Asset-or-nothing call**: `PV = S × e^{-r_f T} × N(d1) × payout_amount`\n**Asset-or-nothing put**: `PV = S × e^{-r_f T} × N(-d1) × payout_amount`\n\n# References\n\n- Reiner, E., & Rubinstein, M. (1991). \"Unscrambling the Binary Code.\"\n  *Risk Magazine*, 4(9), 75-83. `docs/REFERENCES.md#reiner-rubinstein-1991`\n- Wystup, U. (2006). *FX Options and Structured Products*. Wiley. `docs/REFERENCES.md#wystup-fx-options`",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and grouping"
         },
         "base_currency": {
@@ -14719,8 +14804,7 @@
         "notional",
         "domestic_discount_curve_id",
         "foreign_discount_curve_id",
-        "vol_surface_id",
-        "attributes"
+        "vol_surface_id"
       ],
       "type": "object"
     },
@@ -14730,6 +14814,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "base_calendar_id": {
@@ -14823,8 +14908,7 @@
         "maturity",
         "notional",
         "domestic_discount_curve_id",
-        "foreign_discount_curve_id",
-        "attributes"
+        "foreign_discount_curve_id"
       ],
       "type": "object"
     },
@@ -14929,6 +15013,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and grouping"
         },
         "base_currency": {
@@ -15015,8 +15100,7 @@
         "notional",
         "domestic_discount_curve_id",
         "foreign_discount_curve_id",
-        "vol_surface_id",
-        "attributes"
+        "vol_surface_id"
       ],
       "type": "object"
     },
@@ -15110,6 +15194,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "base_calendar_id": {
@@ -15207,8 +15292,7 @@
         "id",
         "base_currency",
         "quote_currency",
-        "notional",
-        "attributes"
+        "notional"
       ],
       "type": "object"
     },
@@ -15256,6 +15340,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "base_calendar_id": {
@@ -15349,8 +15434,7 @@
         "far_date",
         "notional",
         "domestic_discount_curve_id",
-        "foreign_discount_curve_id",
-        "attributes"
+        "foreign_discount_curve_id"
       ],
       "type": "object"
     },
@@ -15371,6 +15455,7 @@
         },
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and grouping"
         },
         "barrier": {
@@ -15470,8 +15555,7 @@
         "expiry",
         "domestic_discount_curve_id",
         "foreign_discount_curve_id",
-        "vol_surface_id",
-        "attributes"
+        "vol_surface_id"
       ],
       "type": "object"
     },
@@ -15481,6 +15565,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "base_calendar_id": {
@@ -15641,8 +15726,7 @@
           "type": "number"
         },
         "trading_days_per_year": {
-          "default": 252.0,
-          "description": "Trading days per year used to annualise daily realized variance.\n\nA contract term of the variance-swap confirmation: daily observations\nare annualised by `trading_days_per_year / observation_frequency.count()`.\nMust be finite and positive. Defaults to\n[`finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR`] (252).",
+          "description": "Explicit contractual annualization factor in target samples per year.\n\nUsed directly across holidays, stubs, and partial realization without\nderiving a divisor from `observation_frequency`. Must be finite and\npositive (for example, `126.0` for two-business-day sampling on a\n252-day convention).",
           "format": "double",
           "type": "number"
         },
@@ -15666,11 +15750,11 @@
         "base_calendar_id",
         "quote_calendar_id",
         "realized_var_method",
+        "trading_days_per_year",
         "side",
         "domestic_discount_curve_id",
         "foreign_discount_curve_id",
-        "vol_surface_id",
-        "attributes"
+        "vol_surface_id"
       ],
       "type": "object"
     },
@@ -15996,6 +16080,11 @@
           "const": "french",
           "description": "French OATi/OAT€i model",
           "type": "string"
+        },
+        {
+          "const": "japanese",
+          "description": "Japanese JGBi model (10th-day linear interpolation with 3-month lag)",
+          "type": "string"
         }
       ]
     },
@@ -16005,6 +16094,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging."
         },
         "business_day_convention": {
@@ -16128,8 +16218,7 @@
         "inflation_index_id",
         "inflation_series",
         "discount_curve_id",
-        "vol_surface_id",
-        "attributes"
+        "vol_surface_id"
       ],
       "type": "object"
     },
@@ -16181,6 +16270,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "base_cpi": {
@@ -16304,8 +16394,7 @@
         "deflation_protection",
         "discount_curve_id",
         "inflation_index_id",
-        "inflation_series",
-        "attributes"
+        "inflation_series"
       ],
       "type": "object"
     },
@@ -16349,6 +16438,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "base_cpi": {
@@ -16460,8 +16550,7 @@
         "inflation_series",
         "discount_curve_id",
         "day_count",
-        "side",
-        "attributes"
+        "side"
       ],
       "type": "object"
     },
@@ -18029,6 +18118,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "compounding": {
@@ -18145,8 +18235,7 @@
         "contract_specs",
         "discount_curve_id",
         "forward_curve_id",
-        "compounding",
-        "attributes"
+        "compounding"
       ],
       "type": "object"
     },
@@ -18237,6 +18326,7 @@
         },
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "fixed_leg": {
@@ -18288,8 +18378,7 @@
         "notional",
         "side",
         "fixed_leg",
-        "float_leg",
-        "attributes"
+        "float_leg"
       ],
       "type": "object"
     },
@@ -18327,6 +18416,21 @@
             "pct_of_par"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "LatticeMethod": {
+      "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
+      "oneOf": [
+        {
+          "const": "leisen_reimer",
+          "description": "Leisen–Reimer binomial lattice (Peizer–Pratt inversion on odd step\ncounts and exact binomial inversion on even step counts).",
+          "type": "string"
+        },
+        {
+          "const": "crr",
+          "description": "Cox–Ross–Rubinstein symmetric log-step binomial lattice.",
+          "type": "string"
         }
       ]
     },
@@ -18521,6 +18625,7 @@
         },
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for tagging and scenarios."
         },
         "currency": {
@@ -18554,8 +18659,7 @@
       "required": [
         "id",
         "currency",
-        "asset",
-        "attributes"
+        "asset"
       ],
       "type": "object"
     },
@@ -18686,9 +18790,6 @@
         },
         "settlement": {
           "$ref": "#/$defs/ListedFutureSettlement",
-          "default": {
-            "type": "cash"
-          },
           "description": "Cash or physical final settlement convention."
         },
         "settlement_date": {
@@ -18711,7 +18812,8 @@
         "entry_price",
         "last_trading_date",
         "settlement_date",
-        "position"
+        "position",
+        "settlement"
       ],
       "type": "object"
     },
@@ -18791,6 +18893,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and grouping"
         },
         "currency": {
@@ -18846,10 +18949,7 @@
         },
         "monitoring": {
           "$ref": "#/$defs/Monitoring",
-          "default": {
-            "type": "continuous"
-          },
-          "description": "Contractual monitoring of the path extremum.\n\n`continuous` (default) prices with the Goldman-Sosin-Gatto closed form.\n`discrete` observes the extremum only on the strictly increasing\n`observation_dates` (no later than expiry) and prices by Monte Carlo."
+          "description": "Contractual monitoring of the path extremum.\n\n`continuous` prices with the Goldman-Sosin-Gatto closed form.\n`discrete` observes the extremum only on the strictly increasing\n`observation_dates` (no later than expiry) and prices by Monte Carlo."
         },
         "monitoring_start": {
           "anyOf": [
@@ -18924,7 +19024,7 @@
         "discount_curve_id",
         "spot_id",
         "vol_surface_id",
-        "attributes"
+        "monitoring"
       ],
       "type": "object"
     },
@@ -19579,17 +19679,6 @@
       "additionalProperties": false,
       "description": "Metric-time overrides derived from an instrument's pricing metadata.",
       "properties": {
-        "bond_risk_basis": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/BondRiskBasis"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Basis used for bond duration, convexity, and DV01-style risk metrics."
-        },
         "breakeven_config": {
           "anyOf": [
             {
@@ -19604,6 +19693,17 @@
         "bump_config": {
           "$ref": "#/$defs/BumpConfig",
           "description": "Bump sizes for finite-difference sensitivities."
+        },
+        "carry_funding_amount": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -19783,6 +19883,17 @@
             "null"
           ]
         },
+        "lattice_method": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LatticeMethod"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Binomial lattice construction for American and Bermudan equity options\n(`leisen_reimer` or `crr`). Defaults to `leisen_reimer` when omitted."
+        },
         "lmm_base_vol": {
           "description": "Pre-calibrated flat LMM forward-rate volatility loading scale.\n\nThis is the positive annualized decimal scale applied to the Bermudan\nLMM loading shape. Obtain it from the top-level calibration helper;\npricing never reads or fits a volatility surface.",
           "format": "double",
@@ -19908,7 +20019,7 @@
               "type": "null"
             }
           ],
-          "description": "Short-rate lattice for the rates-only bond tree (`hull_white`,\n`black_derman_toy` or `black_karasinski`). `None` selects Hull-White."
+          "description": "Short-rate lattice for the rates-only bond tree (`hull_white`,\n`black_derman_toy` or `black_karasinski`). Required explicitly for the\nrates-only bond tree."
         },
         "tree_node_budget": {
           "description": "Maximum node evaluations per dated equity, commodity or convertible tree. The owner default is 10,000,000.",
@@ -20078,6 +20189,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "base_calendar_id": {
@@ -20209,8 +20321,7 @@
         "maturity",
         "notional",
         "domestic_discount_curve_id",
-        "quote_convention",
-        "attributes"
+        "quote_convention"
       ],
       "type": "object"
     },
@@ -20332,8 +20443,8 @@
       "description": "Optional configuration for effective interest rate (EIR) amortization schedules.\n\nWhen enabled, EIR amortization schedules are computed for reporting using\nthe loan's full cashflow schedule (including OID effects).",
       "properties": {
         "include_fees": {
-          "default": true,
-          "description": "Include fee cashflows (upfront, commitment, usage) in the EIR schedule.\n\nDefaults to true because these fees are typically part of the effective yield.",
+          "default": false,
+          "description": "Include fee cashflows (upfront, commitment, usage) in the EIR schedule.\n\nDefaults to `false` (explicit opt-in per Rec 06).",
           "type": "boolean"
         }
       },
@@ -20449,6 +20560,13 @@
         "clearing_status": {
           "$ref": "#/$defs/ClearingStatus",
           "description": "Clearing status: bilateral or cleared through CCP"
+        },
+        "counterparty_id": {
+          "description": "Explicit counterparty identifier for bilateral netting sets.\n\nRequired by [`finstack_quant_valuations_core::margin::netting_set_id_from_spec`]\nfor bilateral trades so the agreement `csa.id` is never substituted for\nthe counterparty legal entity.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "csa": {
           "$ref": "#/$defs/CsaSpec",
@@ -22654,6 +22772,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and grouping"
         },
         "base_currency": {
@@ -22729,7 +22848,7 @@
         },
         "notional": {
           "$ref": "#/$defs/Money",
-          "description": "Strike-equivalent domestic reference notional.\n\nWhen `quantity` and `payoff_fx_rate` are supplied, this must\nequal `quantity * payoff_fx_rate * strike`."
+          "description": "Strike-equivalent domestic reference notional.\n\nMust equal `quantity * payoff_fx_rate * strike`."
         },
         "option_type": {
           "$ref": "#/$defs/OptionType",
@@ -22790,8 +22909,7 @@
         "domestic_discount_curve_id",
         "foreign_discount_curve_id",
         "spot_id",
-        "vol_surface_id",
-        "attributes"
+        "vol_surface_id"
       ],
       "type": "object"
     },
@@ -22835,6 +22953,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and grouping"
         },
         "bounds_type": {
@@ -23025,8 +23144,7 @@
         "start_date",
         "discount_curve_id",
         "spot_id",
-        "vol_surface_id",
-        "attributes"
+        "vol_surface_id"
       ],
       "type": "object"
     },
@@ -23505,6 +23623,17 @@
             "number",
             "null"
           ]
+        },
+        "terminal_noi": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicit post-exit annual NOI used for exit-cap terminal value (`terminal_noi / terminal_cap_rate`)."
         },
         "valuation_method": {
           "$ref": "#/$defs/RealEstateValuationMethod",
@@ -24249,12 +24378,34 @@
       ],
       "type": "object"
     },
+    "ReplicationSupport": {
+      "additionalProperties": false,
+      "description": "Authored finite support endpoints `[lower, upper]` for a live CMS\nreplication strip.\n\nThe support is an explicit economic input satisfying `0 < lower < F < upper`\nwith every quoted strike strictly in `(lower, upper)`. It is never inferred\nfrom market quotes or surface boundaries.",
+      "properties": {
+        "lower": {
+          "description": "Strictly positive lower support endpoint in decimal rate units.",
+          "format": "double",
+          "type": "number"
+        },
+        "upper": {
+          "description": "Finite upper support endpoint in decimal rate units (`upper > F`).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lower",
+        "upper"
+      ],
+      "type": "object"
+    },
     "Repo": {
       "additionalProperties": false,
       "description": "Repurchase Agreement instrument.",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "business_day_convention": {
@@ -24332,8 +24483,7 @@
         "maturity",
         "haircut",
         "day_count",
-        "discount_curve_id",
-        "attributes"
+        "discount_curve_id"
       ],
       "type": "object"
     },
@@ -24621,6 +24771,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "borrowing_base": {
@@ -24755,7 +24906,7 @@
             }
           ],
           "default": null,
-          "description": "Effective-interest-rate reporting switch for the `oid_eir_rate` and\n`oid_eir_amortization` metrics. `None` (the default) reports with fees\nincluded, the same as `Some(OidEirSpec::default())`."
+          "description": "Effective-interest-rate reporting switch for the `oid_eir_rate` and\n`effective_interest_adjustment` metrics. `None` (the default) reports with fees\nincluded, the same as `Some(OidEirSpec::default())`."
         },
         "overadvance_policy": {
           "$ref": "#/$defs/OveradvancePolicy",
@@ -24846,8 +24997,7 @@
         "fees",
         "draw_repay_spec",
         "discount_curve_id",
-        "recovery_rate",
-        "attributes"
+        "recovery_rate"
       ],
       "type": "object"
     },
@@ -25337,11 +25487,11 @@
       "type": "object"
     },
     "ShortRateTreeModel": {
-      "description": "Short-rate lattice used by the rates-only bond tree.\n\nSelected by `instrument_pricing_overrides.model_config.tree_model`; when the\nfield is absent the bond tree uses Hull-White.",
+      "description": "Short-rate lattice used by the rates-only bond tree.\n\nSelected explicitly by `instrument_pricing_overrides.model_config.tree_model`.",
       "oneOf": [
         {
           "const": "hull_white",
-          "description": "Hull-White one-factor (normal short rate) with `(κ, σ)` from\n`model_config.hw1f_mean_reversion` / `model_config.hw1f_sigma` or the\npre-fitted market scalars.",
+          "description": "Hull-White one-factor (normal short rate) with `(κ, σ)` from\n`model_config.hw1f_mean_reversion` / `model_config.hw1f_sigma` or the\npre-fitted market parameter block.",
           "type": "string"
         },
         {
@@ -25495,6 +25645,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes."
         },
         "coupon_cap": {
@@ -25527,7 +25678,7 @@
           "description": "Rates forward curve that projects the floating index (also the fixing-series key)."
         },
         "gearing": {
-          "description": "Multiplier on the floating fixing applied in both `Snowball` and `InverseFloater` variants.",
+          "description": "Multiplier on the floating fixing applied in the `InverseFloater` variant.\nIgnored in the `Snowball` variant (accepted unit-gearing convention).",
           "format": "double",
           "type": "number"
         },
@@ -25589,8 +25740,7 @@
         "forward_curve_id",
         "index_tenor",
         "discount_curve_id",
-        "day_count",
-        "attributes"
+        "day_count"
       ],
       "type": "object"
     },
@@ -25599,7 +25749,7 @@
       "oneOf": [
         {
           "const": "snowball",
-          "description": "Path-dependent snowball: c_i = max(c_{i-1} + fixed - gearing * floating, floor).",
+          "description": "Path-dependent snowball: c_i = max(c_{i-1} + fixed - floating, floor).",
           "type": "string"
         },
         {
@@ -26075,6 +26225,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection."
         },
         "business_day_convention": {
@@ -26248,7 +26399,7 @@
               "type": "null"
             }
           ],
-          "description": "How collateral losses reach the note balances.\n\n`None` (the default) selects the market convention for the deal type\nvia [`LossAllocationPolicy::default_for`]: realized-loss write-downs\nfor RMBS and CMBS, par-preserving balances for CLO/CBO/ABS/cards. Set\nexplicitly to override; see [`Self::effective_loss_allocation`]."
+          "description": "How collateral losses reach the note balances.\n\nRequired for pricing (Record 14 removed implicit family defaults)."
         },
         "loss_recognition": {
           "anyOf": [
@@ -26259,7 +26410,7 @@
               "type": "null"
             }
           ],
-          "description": "When a collateral loss is booked: at default or when the defaulted\nloan liquidates after the recovery lag.\n\n`None` (the default) selects the market convention for the deal type\nvia [`LossRecognition::default_for`]: at liquidation for RMBS and\nCMBS, at default for CLO/CBO/ABS/cards. Set explicitly to override;\nsee [`Self::effective_loss_recognition`]."
+          "description": "When a collateral loss is booked: at default or when the defaulted\nloan liquidates after the recovery lag.\n\nRequired for pricing (Record 14 removed implicit family defaults)."
         },
         "market_conditions": {
           "anyOf": [
@@ -26407,7 +26558,6 @@
         "quote_compounding",
         "frequency",
         "discount_curve_id",
-        "attributes",
         "prepayment_spec",
         "default_spec",
         "recovery_spec"
@@ -26514,11 +26664,12 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and grouping"
         },
         "cash_settlement_method": {
           "$ref": "#/$defs/CashSettlementMethod",
-          "description": "Cash settlement annuity method (only used when settlement = Cash).\n\n- `CollateralizedCashPrice` (default): Actual collateral-discounted fixed-leg annuity\n- `ParYield`: Legacy flat-yield cash annuity\n- `IsdaParPar`: Legacy par-par annuity from the discount curve\n- `ZeroCoupon`: Single discount to swap maturity"
+          "description": "Cash settlement annuity method (only used when settlement = Cash).\n\n- `CollateralizedCashPrice`: Actual collateral-discounted fixed-leg annuity\n- `ParYield`: Flat-yield cash annuity"
         },
         "expiry": {
           "$ref": "#/$defs/DateWire",
@@ -26590,8 +26741,7 @@
         "vol_model",
         "vol_surface_id",
         "underlying_fixed_leg",
-        "underlying_float_leg",
-        "attributes"
+        "underlying_float_leg"
       ],
       "type": "object"
     },
@@ -26629,6 +26779,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection."
         },
         "coupon_floor": {
@@ -26704,8 +26855,7 @@
         "index_tenor",
         "forward_curve_id",
         "discount_curve_id",
-        "day_count",
-        "attributes"
+        "day_count"
       ],
       "type": "object"
     },
@@ -26785,6 +26935,7 @@
         },
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for tagging and scenarios"
         },
         "business_day_convention": {
@@ -26816,6 +26967,7 @@
         },
         "coupon_type": {
           "$ref": "#/$defs/CouponType",
+          "default": "cash",
           "description": "Coupon split type (Cash/PIK/Split)"
         },
         "covenants": {
@@ -26969,9 +27121,7 @@
         "day_count",
         "yield_basis",
         "discount_curve_id",
-        "amortization",
-        "coupon_type",
-        "attributes"
+        "amortization"
       ],
       "type": "object"
     },
@@ -28258,16 +28408,18 @@
     },
     "VarConfig": {
       "additionalProperties": false,
-      "description": "Configuration for VaR calculation.\n\nControls statistical properties such as confidence level and pricing method.\nThe historical window/observation count is derived from\n[`crate::metrics::risk::MarketHistory`].",
+      "description": "Configuration for VaR calculation.\n\nRequires explicit `confidence_level` and `method` (no silent defaults).\nThe historical window/observation count is derived from\n[`crate::metrics::risk::MarketHistory`].",
       "properties": {
+        "allow_vol_edge_stencil": {
+          "description": "Opt-in flag allowing the cubic Newton forward volatility-edge stencil\nat amplitudes `h/3, 2h/3, h` when the negative Taylor step lies outside\na volatility `>= 0` boundary and all three positive amplitudes qualify.",
+          "type": "boolean"
+        },
         "confidence_level": {
           "$ref": "#/$defs/TailConfidenceF64Wire",
-          "default": 0.95,
           "description": "Confidence level strictly in `(0.5, 1)` (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)"
         },
         "method": {
           "$ref": "#/$defs/VarMethod",
-          "default": "full_revaluation",
           "description": "VaR calculation method"
         },
         "reporting_currency": {
@@ -28279,10 +28431,21 @@
               "type": "null"
             }
           ],
-          "default": null,
           "description": "Optional reporting currency for portfolio aggregation.\n\nWhen omitted, same-currency portfolios use their natural currency.\nMixed-currency portfolios must set this explicitly."
+        },
+        "taylor_step": {
+          "description": "Explicit dimensionless step amplitude `0 < h <= 1` for\n[`VarMethod::TaylorApproximation`] along each joint scenario vector.\n\nRequired when `method` is [`VarMethod::TaylorApproximation`]. No\nautomatic normalizing scale or boundary shrinking is applied.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
+      "required": [
+        "confidence_level",
+        "method"
+      ],
       "type": "object"
     },
     "VarMethod": {
@@ -28295,7 +28458,7 @@
         },
         {
           "const": "taylor_approximation",
-          "description": "Taylor approximation using sensitivities (Greeks).\n\nComputes first and second directional derivatives by selected-model\nrepricing along each exact historical shock. Curve interpolation support,\nquote calibration, surface nodes, and reporting-currency FX all remain\npart of the direction. It may be inaccurate for large nonlinear shocks\nand need not be faster than full revaluation. At zero volatility a\nsecond-order forward stencil replaces the central stencil.",
+          "description": "Taylor approximation using sensitivities (Greeks).\n\nComputes first and second directional derivatives by selected-model\nrepricing along each exact historical shock. Curve interpolation support,\nquote calibration, surface nodes, and reporting-currency FX all remain\npart of the direction. It may be inaccurate for large nonlinear shocks\nand need not be faster than full revaluation. When explicitly opted in\nvia [`VarConfig::allow_vol_edge_stencil`], an irregular cubic Newton\nforward stencil replaces the central stencil on a volatility boundary.",
           "type": "string"
         }
       ]
@@ -28422,6 +28585,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "close_series_id": {
@@ -28563,8 +28727,7 @@
           "type": "number"
         },
         "trading_days_per_year": {
-          "default": 252.0,
-          "description": "Trading days per year used to annualise daily realized variance.\n\nA contract term of the variance-swap confirmation: daily observations\nare annualised by `trading_days_per_year / observation_frequency.count()`.\nMust be finite and positive. Defaults to\n[`finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR`] (252).",
+          "description": "Explicit contractual annualization factor in target samples per year.\n\nUsed directly across holidays, stubs, and partial realization without\nderiving a divisor from `observation_frequency`. Must be finite and\npositive (for example, `126.0` for two-business-day sampling on a\n252-day convention).",
           "format": "double",
           "type": "number"
         },
@@ -28592,10 +28755,10 @@
         "observation_frequency",
         "observation_calendar_id",
         "realized_var_method",
+        "trading_days_per_year",
         "side",
         "discount_curve_id",
-        "day_count",
-        "attributes"
+        "day_count"
       ],
       "type": "object"
     },
@@ -28675,6 +28838,17 @@
         "metric_pricing_overrides": {
           "$ref": "#/$defs/MetricPricingOverrides",
           "description": "Metric-time pricing configuration."
+        },
+        "payment_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional cash payment date (e.g., Cboe VX T+1 payable date separated from SOQ `settlement_date`)."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
@@ -29110,13 +29284,9 @@
       "additionalProperties": false,
       "description": "Cross-currency floating-for-floating swap.\n\nEach leg owns its own dates, stub conventions, and calendar. The parent struct\nonly holds the instrument identity, notional exchange mode, and reporting currency.",
       "properties": {
-        "allow_calendar_fallback": {
-          "default": false,
-          "description": "Allow a weekends-only calendar when either leg's `leg.calendar_id` is\nmissing or cannot be resolved.\n\nWhen `false` (default), missing calendars are treated as input errors.",
-          "type": "boolean"
-        },
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for instrument selection and tagging."
         },
         "id": {
@@ -29141,7 +29311,6 @@
         },
         "notional_exchange": {
           "$ref": "#/$defs/NotionalExchange",
-          "default": "initial_and_final",
           "description": "Whether and when principal is exchanged."
         },
         "reporting_currency": {
@@ -29157,8 +29326,8 @@
         "id",
         "leg1",
         "leg2",
-        "reporting_currency",
-        "attributes"
+        "notional_exchange",
+        "reporting_currency"
       ],
       "type": "object"
     },
@@ -29207,6 +29376,7 @@
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
+          "default": {},
           "description": "Attributes for scenario selection and tagging"
         },
         "base_cpi": {
@@ -29323,8 +29493,7 @@
         "inflation_series",
         "discount_curve_id",
         "day_count",
-        "side",
-        "attributes"
+        "side"
       ],
       "type": "object"
     },
@@ -29369,9 +29538,11 @@
                   "price_id": "AAPL-SPOT"
                 }
               },
-              "ticker": "AAPL",
-              "units": null,
-              "weight": 0.6
+              "sizing": {
+                "kind": "weight",
+                "value": 0.6
+              },
+              "ticker": "AAPL"
             },
             {
               "id": "BOND-UST10",
@@ -29382,24 +29553,22 @@
                   "price_id": "UST10Y-PRICE"
                 }
               },
-              "ticker": "UST10Y",
-              "units": null,
-              "weight": 0.4
+              "sizing": {
+                "kind": "weight",
+                "value": 0.4
+              },
+              "ticker": "UST10Y"
             }
           ],
           "expense": {
             "type": "none"
           },
-          "expense_ratio": 0.0025,
           "id": "BASKET-60-40",
-          "notional": {
-            "amount": "1000000",
-            "currency": "USD"
-          },
           "pricing_config": {
             "fx_policy": "cashflow_date"
           },
-          "reporting_currency": "USD"
+          "reporting_currency": "USD",
+          "unit_count": 1000000.0
         },
         "type": "basket"
       },

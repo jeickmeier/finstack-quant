@@ -58,6 +58,22 @@ CALLS: dict[tuple[str, str, str], Callable[[Any], object]] = {
     ("covenants/_spec.pyi", "Covenant.with_indeterminate_policy", "policy"): lambda label: Covenant(
         CovenantType.max_debt_to_ebitda(4.5), "lev", "maintenance", "3M", True, None
     ).with_indeterminate_policy(label),
+    ("valuations/instruments/_term_loan.pyi", "TermLoan.prepayment_price", "purpose"): lambda label: (
+        __import__("finstack_quant.valuations.instruments", fromlist=["TermLoan"])
+        .TermLoan.example()
+        .prepayment_price(
+            __import__("finstack_quant.cashflows.builder", fromlist=["CashFlowSchedule"]).CashFlowSchedule.from_flows(
+                [],
+                None,
+                __import__("finstack_quant.cashflows.builder", fromlist=["CashFlowMeta"]).CashFlowMeta.from_json(
+                    '{"representation": "projected"}'
+                ),
+            ),
+            __import__("finstack_quant.core.market_data", fromlist=["MarketContext"]).MarketContext(),
+            "2024-06-30",
+            label,
+        )
+    ),
 }
 
 _EXAMPLES = doctest.DocTestParser()

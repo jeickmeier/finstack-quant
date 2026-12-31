@@ -155,6 +155,8 @@ def _clo() -> StructuredCredit:
         .quote_compounding("semi_annual")
         .calendar_id("nyse")
         .discount_curve_id("USD-OIS")
+        .loss_recognition("at_default")
+        .loss_allocation("par_preserving")
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.10))
         .default_spec(DefaultModelSpec.constant_cdr(0.02))
         .recovery_spec(RecoveryModelSpec.constant(0.4, 12))
@@ -435,6 +437,8 @@ def test_credit_model_can_be_replaced_whole_and_then_refined() -> None:
         .quote_compounding("semi_annual")
         .calendar_id("nyse")
         .discount_curve_id("USD-OIS")
+        .loss_recognition("at_default")
+        .loss_allocation("par_preserving")
         .credit_model(whole)
         .default_spec(DefaultModelSpec.cumulative_loss([0.5, 1.0, 1.5], 0.6))
         .delinquency({"roll_rates": [0.5, 0.6, 1.0], "cure_rates": [0.2, 0.1, 0.0], "advancing": {"policy": "none"}})
@@ -561,6 +565,8 @@ def test_waterfall_introspection_and_custom_waterfall_round_trip() -> None:
         .quote_compounding("semi_annual")
         .calendar_id("nyse")
         .discount_curve_id("USD-OIS")
+        .loss_recognition("at_default")
+        .loss_allocation("par_preserving")
         .credit_model(custom.credit_model)
         .waterfall(waterfall)
         .build()
@@ -710,6 +716,8 @@ def test_attachment_points_are_derived_from_balances() -> None:
         .quote_compounding("semi_annual")
         .calendar_id("nyse")
         .discount_curve_id("USD-OIS")
+        .loss_recognition("at_default")
+        .loss_allocation("par_preserving")
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.10))
         .default_spec(DefaultModelSpec.constant_cdr(0.02))
         .recovery_spec(RecoveryModelSpec.constant(0.4, 12))
@@ -861,6 +869,8 @@ def _typed_deal_from_pin(spec: dict) -> StructuredCredit:
         .prepayment_spec(PrepaymentModelSpec.from_json(json.dumps(spec["prepayment_spec"])))
         .default_spec(DefaultModelSpec.from_json(json.dumps(spec["default_spec"])))
         .recovery_spec(RecoveryModelSpec.from_json(json.dumps(spec["recovery_spec"])))
+        .loss_recognition(spec["loss_recognition"])
+        .loss_allocation(spec["loss_allocation"])
         .market_conditions(spec["market_conditions"])
         .deal_metadata(spec["deal_metadata"])
         .hedge_swaps(spec["hedge_swaps"])
@@ -1065,12 +1075,10 @@ def test_structured_credit_reports_the_effective_policies() -> None:
     assert clo.effective_loss_allocation == "par_preserving"
     assert _clo().effective_loss_allocation == "par_preserving"
 
-    missing_alloc = clo.to_builder().loss_allocation(None).build()
-    with pytest.raises(ValueError, match="loss_allocation"):
-        _ = missing_alloc.effective_loss_allocation
-    missing_rec = clo.to_builder().loss_recognition(None).build()
-    with pytest.raises(ValueError, match="loss_recognition"):
-        _ = missing_rec.effective_loss_recognition
+    with pytest.raises(TypeError):
+        clo.to_builder().loss_allocation(None)
+    with pytest.raises(TypeError):
+        clo.to_builder().loss_recognition(None)
 
     assert not clo.is_stochastic
     stochastic = _with_clo_stochastic(clo)

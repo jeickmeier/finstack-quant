@@ -1021,6 +1021,10 @@
         "paths": [],
         "reporting_currency": "USD"
       },
+      "financing_transfer": {
+        "amount": "0",
+        "currency": "USD"
+      },
       "held_state_effective_date": "2025-01-02",
       "next_state_effective_date": null,
       "period_return": 0.0125,
@@ -1028,8 +1032,16 @@
         "amount": "12500",
         "currency": "USD"
       },
+      "post_trade_value": {
+        "amount": "1012500",
+        "currency": "USD"
+      },
+      "pre_trade_value": {
+        "amount": "1012500",
+        "currency": "USD"
+      },
       "rebalance_trades": [],
-      "return_index": 1.0125,
+      "return_index": 101.25,
       "value": {
         "amount": "1012500",
         "currency": "USD"
@@ -1048,6 +1060,10 @@
     "exposures": {
       "$ref": "#/$defs/CompositeExposureReport",
       "description": "Primitive path, net, and gross exposures under the held (pre-rebalance) state."
+    },
+    "financing_transfer": {
+      "$ref": "#/$defs/Money",
+      "description": "External financing transfer required at the close (`post_trade_value - pre_trade_value`)."
     },
     "held_state_effective_date": {
       "$ref": "#/$defs/DateWire",
@@ -1073,6 +1089,14 @@
     "pnl": {
       "$ref": "#/$defs/Money",
       "description": "`Δvalue + cashflows` versus the prior interval's financed opening value;\nzero on the first row."
+    },
+    "post_trade_value": {
+      "$ref": "#/$defs/Money",
+      "description": "Portfolio mark immediately after close-of-period rebalance trades."
+    },
+    "pre_trade_value": {
+      "$ref": "#/$defs/Money",
+      "description": "Portfolio mark immediately before close-of-period rebalance trades."
     },
     "rebalance_trades": {
       "description": "Primitive quantity deltas emitted by a close-of-period rebalance.",
@@ -1100,7 +1124,10 @@
     "return_index",
     "held_state_effective_date",
     "exposures",
-    "rebalance_trades"
+    "rebalance_trades",
+    "pre_trade_value",
+    "post_trade_value",
+    "financing_transfer"
   ],
   "title": "CompositeHistoryRow",
   "type": "object"

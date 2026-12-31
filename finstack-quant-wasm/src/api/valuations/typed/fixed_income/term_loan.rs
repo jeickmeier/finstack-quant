@@ -293,3 +293,135 @@ handle_setters!(JsTermLoanBuilder, "TermLoanBuilder", {
         /// @throws Error - Throws with kind `validation` if the builder was already consumed by `build()`.
         day_count as dayCount => JsDayCount,
 });
+
+/// Contractual amortization schedule of original issue discount and one-time fees.
+///
+/// @example
+/// ```typescript
+/// import init, { core, valuations, cashflows } from "finstack-quant-wasm";
+/// await init();
+/// const loan = valuations.instruments.TermLoan.example();
+/// const market = new core.MarketContext();
+/// market.insert(core.DiscountCurve.flat("USD-OIS", "2024-06-30", 0.03, "act_365f"));
+/// console.log(typeof loan.oidSchedule);
+/// loan.free();
+/// ```
+#[wasm_bindgen(js_name = OidSchedule)]
+pub struct JsOidSchedule {
+    pub(crate) inner:
+        finstack_quant_valuations::instruments::fixed_income::loan_quotes::OidSchedule,
+}
+
+impl JsOidSchedule {
+    pub(crate) fn from_inner(
+        inner: finstack_quant_valuations::instruments::fixed_income::loan_quotes::OidSchedule,
+    ) -> Self {
+        Self { inner }
+    }
+}
+
+#[wasm_bindgen(js_class = OidSchedule)]
+impl JsOidSchedule {
+    /// Read the contractual unamortized balance carried into `date`.
+    /// @param date - ISO-8601 date to inspect before any discount paid on that date.
+    /// @returns Unamortized balance as a `Money` handle in the schedule's currency.
+    /// @throws Error - Throws with kind `validation` if `date` is malformed or the amount is not representable as `Money`.
+    #[wasm_bindgen(js_name = unamortizedBefore)]
+    pub fn unamortized_before(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] date: JsValue,
+    ) -> Result<JsMoney, JsValue> {
+        let date = crate::utils::wire::js_date(&date, "date")?;
+        self.inner
+            .unamortized_before(date)
+            .map(|inner| JsMoney { inner })
+            .map_err(crate::utils::to_js_err)
+    }
+
+    /// Carry an unamortized balance from `start` to `end`.
+    /// @param opening - Opening unamortized balance carried into `start`, net of prior write-offs.
+    /// @param start - Inclusive ISO-8601 start date of the interval.
+    /// @param end - Exclusive ISO-8601 end date of the interval.
+    /// @returns Object with `paid` and `closing` `Money` wire values (`{ paid: Money; closing: Money }`).
+    /// @throws Error - Throws with kind `validation` if a date is malformed, currencies mismatch, or an amount is not representable.
+    #[wasm_bindgen(unchecked_return_type = "{ paid: Money; closing: Money }")]
+    pub fn roll(
+        &self,
+        opening: &JsMoney,
+        #[wasm_bindgen(unchecked_param_type = "string")] start: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] end: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let start = crate::utils::wire::js_date(&start, "start")?;
+        let end = crate::utils::wire::js_date(&end, "end")?;
+        let rolled = self
+            .inner
+            .roll(opening.inner, start, end)
+            .map_err(crate::utils::to_js_err)?;
+        #[derive(serde::Serialize)]
+        struct OidRollWire {
+            paid: finstack_quant_core::money::Money,
+            closing: finstack_quant_core::money::Money,
+        }
+        crate::utils::to_js_value(&OidRollWire {
+            paid: rolled.paid,
+            closing: rolled.closing,
+        })
+    }
+}
+
+#[wasm_bindgen(js_class = TermLoan)]
+impl JsTermLoan {
+    /// Compute the effective-interest amortization schedule for original issue discount and one-time fees.
+    ///
+    /// Mirrors Rust `TermLoan::oid_schedule`.
+    /// @param schedule - Full contractual `CashFlowSchedule` from the lender's perspective, without later prepayments.
+    /// @returns An `OidSchedule` handle supporting `unamortizedBefore` and `roll`.
+    /// @throws Error - Throws with kind `validation` or `computation` if the schedule has no effective rate or an amount is not representable.
+    #[wasm_bindgen(js_name = oidSchedule)]
+    pub fn oid_schedule(
+        &self,
+        schedule: &crate::api::cashflows::schedule::JsCashFlowSchedule,
+    ) -> Result<JsOidSchedule, JsValue> {
+        self.inner
+            .oid_schedule(&schedule.inner)
+            .map(JsOidSchedule::from_inner)
+            .map_err(crate::utils::to_js_err)
+    }
+
+    /// Compute the clean prepayment price fraction of par on `exercise` for a given purpose.
+    ///
+    /// Mirrors Rust `TermLoan::prepayment_price`.
+    /// @param schedule - Full contractual `CashFlowSchedule` of the loan.
+    /// @param marketJson - Canonical market-context JSON (string or plain object) supplying any make-whole reference curve.
+    /// @param exercise - ISO-8601 prepayment date.
+    /// @param purpose - `"ordinary"` (repayment from borrower cash) or `"refinancing"` (repricing/new debt; triggers soft-call premium).
+    /// @returns Clean prepayment price as a fraction of par (e.g. `1.01` for 101%), or `null` during a non-call period.
+    /// @throws Error - Throws with kind `not_found` if a make-whole reference curve is missing, or `validation` if `purpose` or `exercise` is invalid.
+    #[wasm_bindgen(js_name = prepaymentPrice)]
+    pub fn prepayment_price(
+        &self,
+        schedule: &crate::api::cashflows::schedule::JsCashFlowSchedule,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] exercise: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "'ordinary' | 'refinancing'")] purpose: JsValue,
+    ) -> Result<Option<f64>, JsValue> {
+        use finstack_quant_valuations::instruments::fixed_income::loan_terms::PrepaymentPurpose;
+        let market = crate::api::core::market_context::load_market(&market_json, "marketJson")?;
+        let exercise = crate::utils::wire::js_date(&exercise, "exercise")?;
+        let purpose = match crate::utils::input::js_string(&purpose, "purpose")?.as_str() {
+            "ordinary" => PrepaymentPurpose::Ordinary,
+            "refinancing" => PrepaymentPurpose::Refinancing,
+            other => {
+                return Err(crate::utils::to_js_err(
+                    finstack_quant_core::Error::Validation(format!(
+                        "invalid purpose '{other}': expected 'ordinary' or 'refinancing'"
+                    )),
+                ));
+            }
+        };
+        self.inner
+            .prepayment_price(&schedule.inner, &market, exercise, purpose)
+            .map_err(crate::utils::to_js_err)
+    }
+}

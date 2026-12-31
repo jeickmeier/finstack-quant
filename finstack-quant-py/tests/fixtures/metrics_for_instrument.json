@@ -5,7 +5,7 @@
     "convertible_bond": [],
     "revolving_credit": [
       "available_capacity",
-      "draw_option_cost",
+      "draw_spread_attribution",
       "exposure_at_default",
       "price_from_dm",
       "utilization_rate",

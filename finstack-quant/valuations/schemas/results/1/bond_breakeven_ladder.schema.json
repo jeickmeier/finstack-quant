@@ -19,7 +19,7 @@
           "description": "Requested calendar tenor measured from the valuation date."
         },
         "sensitivity": {
-          "description": "Signed starting-date price change per basis point of the selected risk factor.",
+          "description": "Signed price change per basis point used by the breakeven calculation:\nthe matched horizon slope `m_H` when linear mode uses one, otherwise\nthe starting-date sensitivity of the selected risk factor.",
           "format": "double",
           "type": "number"
         }
@@ -76,7 +76,12 @@
         },
         {
           "const": "ytm",
-          "description": "Yield-to-maturity breakeven, in **basis points** (sensitivity: DV01).",
+          "description": "Yield-to-maturity breakeven, in **basis points** (sensitivity: DV01).\n\nRepresents a move in an instrument's quoted YTM. For a direct parallel\ncontinuous zero-rate shift across the selected discount and forward\ncurves, use [`Self::ParallelZeroRate`].",
+          "type": "string"
+        },
+        {
+          "const": "parallel_zero_rate",
+          "description": "Direct parallel continuous zero-rate breakeven on the exact selected\ndiscount and forward curve scope, in **basis points** (sensitivity: DV01).",
           "type": "string"
         },
         {

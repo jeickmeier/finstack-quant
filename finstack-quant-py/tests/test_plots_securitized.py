@@ -73,15 +73,17 @@ def test_mbs_speed_preserves_gaps_and_rejects_conflicting_rows(market: MarketCon
     assert len(ax.lines) == 1
 
 
-@pytest.mark.parametrize("metric", ["wal", "duration_mod", "convexity", "pv"])
+@pytest.mark.parametrize("metric", ["wal", "effective_duration", "effective_convexity", "pv"])
 def test_cpr_curve_orders_native_results_on_the_annual_grid(
-    market: MarketContext, metric: Literal["wal", "duration_mod", "convexity", "pv"]
+    market: MarketContext, metric: Literal["wal", "effective_duration", "effective_convexity", "pv"]
 ) -> None:
     priced: dict[float, ValuationResult] = {}
     for speed in (0.13, 0.01, 0.06):
         spec = PrepaymentModelSpec.constant_cpr(speed)
         mbs = AgencyMbsPassthrough.example().to_builder().prepayment_spec(spec).build()
-        priced[speed] = price_instrument(mbs, market, AS_OF, metrics=["wal", "duration_mod", "convexity"])
+        priced[speed] = price_instrument(
+            mbs, market, AS_OF, metrics=["wal", "effective_duration", "effective_convexity"]
+        )
     ax = reporting.PrepaymentSensitivity(priced).plot(metric=metric, ax=Figure().subplots())
     coordinates = sorted(priced)
     expected = [priced[c].price if metric == "pv" else priced[c].metrics[metric] for c in coordinates]

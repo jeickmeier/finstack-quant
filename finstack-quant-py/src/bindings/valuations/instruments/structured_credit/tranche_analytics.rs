@@ -73,17 +73,18 @@ fn tranche_discount_margin(
     name = "tranche_breakeven_cdr",
     text_signature = "(instrument, tranche_id, market, as_of)"
 )]
-fn tranche_breakeven_cdr(
-    py: Python<'_>,
+fn tranche_breakeven_cdr<'py>(
+    py: Python<'py>,
     instrument: &Bound<'_, PyAny>,
     tranche_id: &str,
     market: PyRef<'_, PyMarketContext>,
     as_of: &Bound<'_, PyAny>,
-) -> PyResult<f64> {
+) -> PyResult<Bound<'py, PyAny>> {
     let market = &market.inner;
-    with_deal(py, instrument, as_of, |deal, as_of| {
+    let outcome = with_deal(py, instrument, as_of, |deal, as_of| {
         sc::tranche_breakeven_cdr(deal, tranche_id, market, as_of).map_err(DetachError::Core)
-    })
+    })?;
+    crate::bindings::json_bridge::serde_to_py(py, &outcome)
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "tranche_oas")]
@@ -223,7 +224,7 @@ crate::bindings::macros::py_getters!(PyOasResult("OasResult", module = "finstack
 
     num_paths -> usize = s.inner.num_paths;
 
-    price_std_error -> f64 = s.inner.price_std_error;
+    price_std_error -> Option<f64> = s.inner.price_std_error;
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche_analytics", "TrancheMetrics")]

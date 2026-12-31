@@ -15,9 +15,30 @@
             "cleared": {
               "additionalProperties": false,
               "properties": {
+                "account_id": {
+                  "description": "Optional clearing account identifier (e.g., house vs segregated client).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "ccp": {
                   "description": "CCP identifier (e.g., \"LCH\", \"CME\", \"ICE\", \"JSCC\")",
                   "type": "string"
+                },
+                "clearing_member_id": {
+                  "description": "Optional clearing member identifier scoping the cleared account.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "service_id": {
+                  "description": "Optional CCP clearing service identifier (e.g., SwapClear, CDSClear).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 }
               },
               "required": [
@@ -1256,6 +1277,13 @@
         "clearing_status": {
           "$ref": "#/$defs/ClearingStatus",
           "description": "Clearing status: bilateral or cleared through CCP"
+        },
+        "counterparty_id": {
+          "description": "Explicit counterparty identifier for bilateral netting sets.\n\nRequired by [`finstack_quant_valuations_core::margin::netting_set_id_from_spec`]\nfor bilateral trades so the agreement `csa.id` is never substituted for\nthe counterparty legal entity.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "csa": {
           "$ref": "#/$defs/CsaSpec",

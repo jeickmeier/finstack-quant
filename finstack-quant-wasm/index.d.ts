@@ -11461,6 +11461,7 @@ export interface ValuationsCompositeNamespace {
 export interface ValuationsInstrumentsNamespace {
   readonly Bond: typeof wasm.Bond;
   readonly TermLoan: typeof wasm.TermLoan;
+  readonly OidSchedule: typeof wasm.OidSchedule;
   readonly RevolvingCredit: typeof wasm.RevolvingCredit;
   readonly AssetBackedFacility: typeof wasm.AssetBackedFacility;
   readonly ParsedInstrument: typeof wasm.ParsedInstrument;
@@ -11848,14 +11849,13 @@ export interface ValuationsInstrumentsNamespace {
    */
   readonly trancheDiscountMargin: typeof wasm.trancheDiscountMargin;
   /**
-   * Break-even constant default rate (CDR, decimal) for a tranche — the highest
-   * CDR at which the tranche takes no principal writedown.
+   * Break-even constant default rate (CDR) solve outcome for a tranche.
    *
    * @param deal - Borrowed typed StructuredCredit handle; load persisted envelopes once with StructuredCredit.fromJson before calling. The handle is not consumed.
    * @param trancheId - Stable tranche identifier used to select the required domain object.
    * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
    * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
-   * @returns Break-even constant default rate as a decimal, such as `0.02` for 2% CDR.
+   * @returns Tagged `BreakevenCdrOutcome` object (`{ status: "cdr", cdr }`, `{ status: "loss_remote_above", upper_bound }`, or `{ status: "already_impaired" }`).
    * @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` if the market JSON or `asOf` is malformed or the deal fails pricing validation, kind `not_found` if the tranche or required market data is missing, or kind `computation` if the break-even calculation fails.
    */
   readonly trancheBreakevenCdr: typeof wasm.trancheBreakevenCdr;
@@ -12800,10 +12800,10 @@ export interface ValuationsNamespace {
    * @param marketJson - Unshocked base market (JSON string or plain object) every scenario perturbs.
    * @param historyJson - `MarketHistory` (JSON string or plain object); a non-empty portfolio needs at least one scenario.
    * @param asOf - ISO-8601 valuation date for the base and every scenario revaluation.
-   * @param config - Optional `VarConfig` (JSON string or plain object): `confidence_level` (decimal strictly in `(0.5, 1)`), `method` (`"full_revaluation"` or `"taylor_approximation"`) and `reporting_currency` (required for mixed-currency or empty portfolios). Omit for the Rust default: 95%, full revaluation, natural currency.
+   * @param config - Required `VarConfig` (JSON string or plain object): explicit `confidence_level` (decimal strictly in `(0.5, 1)`), explicit `method` (`"full_revaluation"` or `"taylor_approximation"`), optional `reporting_currency` (required for mixed-currency or empty portfolios), required `taylor_step` in `(0, 1]` when `method` is `"taylor_approximation"`, and optional `allow_vol_edge_stencil` opt-in.
    * @param model - Optional model key applied to every instrument; omit or `"default"` for each instrument's canonical pricing path.
-   * @returns `VarResult` plain object: signed `var` and `expected_shortfall` (`null` for an empty distribution), ascending `pnl_distribution`, `num_scenarios`, `confidence_level`, and `tail_mass`.
-   * @throws Error - Throws with kind `validation` if an envelope, the market, history, config, `asOf` or `model` is invalid, the confidence level is outside `(0.5, 1)`, a non-empty portfolio has no scenarios, or a mixed-currency or empty portfolio has no reporting currency; kind `not_found` if required market data is missing; kind `invalid_type` for a wrong argument type; and kind `computation` if a scenario revaluation fails.
+   * @returns `VarResult` plain object: signed `var` and `expected_shortfall` (`null` for an empty distribution), ascending `pnl_distribution`, `num_scenarios`, `confidence_level`, `tail_mass`, chronological `scenario_pnls`, and request `provenance`.
+   * @throws Error - Throws with kind `validation` if an envelope, the market, history, config, `asOf` or `model` is invalid, the confidence level is outside `(0.5, 1)`, a required `config` field or `taylor_step` is missing, a scenario violates cutoffs or duplicates a coordinate/FX pair, a non-empty portfolio has no scenarios, or a mixed-currency or empty portfolio has no reporting currency; kind `not_found` if required market data is missing; kind `invalid_type` for a wrong argument type; and kind `computation` if a scenario revaluation fails.
    */
   readonly calculateVar: typeof wasm.calculateVar;
   /**

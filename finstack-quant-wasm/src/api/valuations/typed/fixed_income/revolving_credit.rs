@@ -63,6 +63,19 @@ impl JsRevolvingCredit {
                 .map_err(to_js_err)?,
         )
     }
+
+    /// Compute the ratable amortization schedule for the facility's upfront fee.
+    ///
+    /// Mirrors Rust `RevolvingCredit::oid_schedule`.
+    /// @returns An `OidSchedule` handle supporting `unamortizedBefore` and `roll`.
+    /// @throws Error - Throws with kind `validation` if the upfront fee amount is not representable.
+    #[wasm_bindgen(js_name = oidSchedule)]
+    pub fn oid_schedule(&self) -> Result<super::term_loan::JsOidSchedule, JsValue> {
+        self.inner
+            .oid_schedule()
+            .map(super::term_loan::JsOidSchedule::from_inner)
+            .map_err(to_js_err)
+    }
 }
 
 factories!(JsRevolvingCredit, "RevolvingCredit", finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit, {

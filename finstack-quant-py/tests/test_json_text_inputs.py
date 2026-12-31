@@ -986,7 +986,7 @@ CASES = [
         lambda overrides: _built_bond("metric_pricing_overrides", overrides),
         MetricPricingOverrides.from_json,
         lambda: MetricPricingOverrides(
-            theta_period="1W", bond_risk_basis="callable_oas", bump_config={"rate_bump_bp": 2.0}
+            theta_period="1W", theta_day_basis="trading_252", bump_config={"rate_bump_bp": 2.0}
         ).to_json(),
         # Every field is optional, and serde reads a struct from an array too.
         accepted=frozenset({"empty-object", "empty-array"}),
@@ -997,7 +997,7 @@ CASES = [
         lambda overrides: validate_instrument_json(_bond().to_json(), metric_pricing_overrides=overrides),
         json.loads,
         lambda: MetricPricingOverrides(
-            theta_period="1W", bond_risk_basis="callable_oas", bump_config={"rate_bump_bp": 2.0}
+            theta_period="1W", theta_day_basis="trading_252", bump_config={"rate_bump_bp": 2.0}
         ).to_json(),
         stable=_itself,
         accepted=frozenset({"empty-object"}),

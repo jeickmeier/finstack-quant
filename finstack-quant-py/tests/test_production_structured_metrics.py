@@ -18,6 +18,8 @@ def fixture() -> dict:
         ).read_text()
     )
     spec = result["instrument"]["instrument"]["spec"]
+    spec["loss_recognition"] = "at_liquidation"
+    spec["loss_allocation"] = "par_preserving"
     spec["prepayment_spec"] = {"cpr": 0.0, "curve": "constant"}
     spec["default_spec"] = {"cdr": 0.0, "curve": "constant"}
     return result

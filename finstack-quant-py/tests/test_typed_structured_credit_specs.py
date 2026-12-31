@@ -227,6 +227,8 @@ def test_typed_specs_are_accepted_by_pool_asset_and_the_deal_prices() -> None:
         .prepayment_spec(PrepaymentModelSpec.constant_cpr(0.20))
         .default_spec(DefaultModelSpec.constant_cdr(0.0))
         .recovery_spec(RecoveryModelSpec.constant(0.5, 0))
+        .loss_recognition("at_default")
+        .loss_allocation("par_preserving")
         .build()
     )
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", CLOSE, 0.04, "act_365f"))

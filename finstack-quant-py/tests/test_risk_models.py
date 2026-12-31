@@ -144,6 +144,8 @@ def _pool(hazard: float, loading: float) -> tuple[StructuredCredit, MarketContex
     spec = fixture["instrument"]["instrument"]["spec"]
     maturity = "2024-02-01"
     spec.update(
+        loss_recognition="at_liquidation",
+        loss_allocation="par_preserving",
         frequency={"unit": "months", "count": 1},
         first_payment_date=maturity,
         maturity=maturity,

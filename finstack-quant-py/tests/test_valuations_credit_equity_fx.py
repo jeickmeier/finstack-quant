@@ -766,7 +766,12 @@ class TestEquityOption:
         assert greeks == standard_option_greeks(json.loads(option.to_json()), market, "2024-01-15")
         assert greeks["delta"] == pytest.approx(62.71508985333137, abs=1e-10)
         assert result["delta"] == pytest.approx(62.71508985333137, abs=1e-10)
-        implied = option.implied_vol(_equity_market(vol=0.31), "2024-01-15", 32_309.871346251657)
+        implied = option.implied_vol(
+            _equity_market(vol=0.31),
+            "2024-01-15",
+            32_309.871346251657,
+            {"max_vol": 5.0, "vol_tol": 1e-12, "price_abs_tol": 1e-8, "price_rel_tol": 1e-10, "max_iterations": 100},
+        )
         assert implied == pytest.approx(0.2, abs=1e-8)
 
     def test_price_instrument_and_greeks_share_extras(self) -> None:
@@ -811,21 +816,39 @@ class TestEquityOption:
             .discount_curve_id("USD-OIS")
             .spot_id("EQUITY-SPOT")
             .vol_surface_id("EQUITY-VOL")
-            .discrete_dividends([(datetime.date(2024, 3, 15), 20.0)])
+            .discrete_dividends([
+                {
+                    "event_id": "div-1",
+                    "ex_date": "2024-03-15",
+                    "pay_date": "2024-03-15",
+                    "amount": {"amount": "20.0", "currency": "USD"},
+                }
+            ])
             .exercise_dates([datetime.date(2024, 3, 21), datetime.date(2024, 6, 21)])
             .build()
         )
         price = price_instrument(option, _equity_market(DayCount.ACT_360), "2024-01-15").price
         assert price == pytest.approx(premium, abs=1e-6)
         market = _equity_market(DayCount.ACT_360, vol=0.31)
-        assert option.implied_vol(market, "2024-01-15", premium) == pytest.approx(0.2, abs=1e-7)
-        with pytest.raises(ValueError, match="target_price to match the sign of quantity"):
-            option.implied_vol(market, "2024-01-15", -1.0)
-        for non_finite in [float("nan"), float("inf")]:
-            with pytest.raises(ValueError, match="finite PV and finite non-zero quantity"):
-                option.implied_vol(market, "2024-01-15", non_finite)
-        with pytest.raises(ValueError, match="live, unexercised"):
-            option.implied_vol(market, "2024-06-21", premium)
+        controls = {
+            "max_vol": 5.0,
+            "vol_tol": 1e-12,
+            "price_abs_tol": 1e-8,
+            "price_rel_tol": 1e-10,
+            "max_iterations": 100,
+        }
+        if style == "european":
+            assert option.implied_vol(market, "2024-01-15", premium, controls) == pytest.approx(0.2, abs=1e-7)
+            with pytest.raises(ValueError, match="target_price to match the sign of quantity"):
+                option.implied_vol(market, "2024-01-15", -1.0, controls)
+            for non_finite in [float("nan"), float("inf")]:
+                with pytest.raises(ValueError, match="finite PV and finite non-zero quantity"):
+                    option.implied_vol(market, "2024-01-15", non_finite, controls)
+            with pytest.raises(ValueError, match="live, unexercised"):
+                option.implied_vol(market, "2024-06-21", premium, controls)
+        else:
+            with pytest.raises(ValueError, match="equity implied_vol requires a live European Black-Scholes option"):
+                option.implied_vol(market, "2024-01-15", premium, controls)
 
     def test_european_defaults_match_rust(self) -> None:
         option = EquityOption.european({

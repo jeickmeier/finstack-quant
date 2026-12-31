@@ -99,6 +99,8 @@ def _structured_credit_json() -> dict:
     spec = {
         "id": "ABS-STOCH-PV",
         "deal_type": "abs",
+        "loss_recognition": "at_liquidation",
+        "loss_allocation": "par_preserving",
         "pool": pool,
         "tranches": {
             "tranches": [
@@ -557,7 +559,7 @@ def test_cms_spread_option_json_prices_with_static_replication() -> None:
         _cms_spread_option_json(),
         _cms_spread_market(),
         "2025-01-01",
-        "static_replication",
+        "cms_spread_lognormal",
     )
 
     assert result.price > 0

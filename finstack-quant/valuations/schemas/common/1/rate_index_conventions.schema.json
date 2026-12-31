@@ -1125,6 +1125,9 @@
       "default_payment_lag_days": 2,
       "default_reset_lag_days": 0,
       "fixing_calendar_id": "sofr",
+      "index_business_eom": false,
+      "index_calendar_id": null,
+      "index_settlement_days": null,
       "kind": "overnight_rfr",
       "market_business_day_convention": "modified_following",
       "market_calendar_id": "usny",
@@ -1134,6 +1137,8 @@
           "lookback_days": 0
         }
       },
+      "publication_calendar_id": "sofr",
+      "publication_lag_days": 1,
       "swap_end_of_month": true,
       "swap_stub": "short_front",
       "tenor": null
@@ -1174,6 +1179,25 @@
       "description": "Calendar of published benchmark observations and historical fixing lags.",
       "type": "string"
     },
+    "index_business_eom": {
+      "description": "Whether the underlying term benchmark preserves business month-end rolls.",
+      "type": "boolean"
+    },
+    "index_calendar_id": {
+      "description": "Calendar of the underlying term benchmark deposit (falls back to `market_calendar_id` in cashflows when omitted).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "index_settlement_days": {
+      "description": "Spot settlement lag of the underlying term benchmark deposit (business days).",
+      "format": "int32",
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
     "kind": {
       "$ref": "#/$defs/RateIndexKind",
       "description": "Index category (Overnight vs Term)."
@@ -1202,6 +1226,19 @@
       ],
       "description": "Methodology for compounding overnight rates (OIS only)."
     },
+    "publication_calendar_id": {
+      "description": "Calendar governing benchmark publication dates (falls back to `market_calendar_id` in cashflows when omitted).",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "publication_lag_days": {
+      "description": "Business-day lag between observation value date and publication date.",
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
     "swap_end_of_month": {
       "description": "Whether a spot-start month/year tenor preserves the last business day of the month.",
       "type": "boolean"
@@ -1229,9 +1266,11 @@
     "default_payment_frequency",
     "default_payment_lag_days",
     "default_reset_lag_days",
+    "publication_lag_days",
     "market_calendar_id",
     "fixing_calendar_id",
     "market_settlement_days",
+    "index_business_eom",
     "market_business_day_convention",
     "default_fixed_leg_day_count",
     "default_fixed_leg_frequency",

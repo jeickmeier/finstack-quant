@@ -483,24 +483,9 @@ def call_repo_convention_constructors() -> None:
         "2024-01-09",
         "USD-OIS",
     )
-    open_repo = Repo.open(
-        "REPO-OPEN",
-        Money(10_000_000, "USD"),
-        {
-            "collateral_type": "general",
-            "instrument_id": "UST-10Y",
-            "quantity": 10000.0,
-            "market_value_id": "UST_10Y_PRICE",
-        },
-        0.0525,
-        "2024-01-02",
-        datetime.date(2024, 1, 3),
-        "USD-OIS",
-    )
     # A Saturday start rolls to Monday; the overnight maturity is the next business day.
     assert (overnight.start_date, overnight.maturity) == (datetime.date(2024, 1, 8), datetime.date(2024, 1, 9))
     assert term.to_json() == Repo.example().to_json()
-    assert open_repo.maturity == datetime.date(2024, 1, 3)
 
 
 def call_commodity_underlying_setters_with_wire_and_host_values() -> None:

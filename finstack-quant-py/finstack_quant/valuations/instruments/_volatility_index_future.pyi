@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime
 from typing import Any
+
+import pandas as pd
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
@@ -324,6 +326,21 @@ class VolatilityIndexFuture(_FactoryOnly):
         """
         ...
 
+    @property
+    def payment_date(self) -> datetime.date | None:
+        """Optional cash settlement payment date.
+
+        Returns
+        -------
+        datetime.date | None
+            Settlement payment date, or ``None`` when settled on expiry.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
 class VolatilityIndexFutureBuilder(_FactoryOnly):
     """Fluent builder for listed contracts with explicit lifecycle terms.
 
@@ -412,6 +429,28 @@ class VolatilityIndexFutureBuilder(_FactoryOnly):
         ------
         ValueError
             If the field is invalid or the builder has already been consumed.
+        """
+        ...
+
+    def payment_date(
+        self, value: datetime.date | datetime.datetime | pd.Timestamp | str | None
+    ) -> VolatilityIndexFutureBuilder:
+        """Set the optional cash settlement payment date.
+
+        Parameters
+        ----------
+        value : datetime.date | datetime.datetime | pd.Timestamp | str | None
+            Settlement payment date (ISO 8601 strings accepted), or ``None`` to settle on expiry.
+
+        Returns
+        -------
+        VolatilityIndexFutureBuilder
+            Active builder with the requested input.
+
+        Raises
+        ------
+        ValueError
+            If a date is malformed or the builder has already been consumed.
         """
         ...
 

@@ -452,13 +452,28 @@ class EquityTotalReturnSwap(_FactoryOnly):
         ...
 
     @property
-    def discrete_dividends(self) -> list[tuple[date, float]]:
+    def discrete_dividends(self) -> list[dict[str, Any]]:
         """Read the contract's discrete dividends.
 
         Returns
         -------
-        list[tuple[date, float]]
-            Optional discrete cash dividends (ex_date, amount) for the underlying. When non-empty, pricing uses explicit period dividend pass-through and does not add continuous-yield dividend return to avoid double counting.
+        list[dict[str, Any]]
+            Canonical ``DividendEvent`` dicts for the underlying. When non-empty, pricing uses explicit period dividend pass-through and does not add continuous-yield dividend return to avoid double counting.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def carry_curve_id(self) -> str | None:
+        """Read the optional carry curve identifier used for equity forward projection.
+
+        Returns
+        -------
+        str | None
+            Carry curve identifier, or ``None`` when unset.
 
         Notes
         -----
@@ -722,13 +737,33 @@ class EquityTotalReturnSwapBuilder(_FactoryOnly):
         """
         ...
 
-    def discrete_dividends(self, value: list[tuple[date | str, float]]) -> EquityTotalReturnSwapBuilder:
+    def discrete_dividends(self, value: list[dict[str, Any]]) -> EquityTotalReturnSwapBuilder:
         """Set the contract's discrete dividends.
 
         Parameters
         ----------
-        value : list[tuple[date | str, float]]
-            Optional discrete cash dividends (ex_date, amount) for the underlying. When non-empty, pricing uses explicit period dividend pass-through and does not add continuous-yield dividend return to avoid double counting.
+        value : list[dict[str, Any]]
+            Canonical ``DividendEvent`` dicts for the underlying. When non-empty, pricing uses explicit period dividend pass-through and does not add continuous-yield dividend return to avoid double counting.
+
+        Returns
+        -------
+        EquityTotalReturnSwapBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def carry_curve_id(self, value: str | None) -> EquityTotalReturnSwapBuilder:
+        """Set the optional carry curve identifier used for equity forward projection.
+
+        Parameters
+        ----------
+        value : str | None
+            Carry curve identifier, or ``None`` to clear it.
 
         Returns
         -------
