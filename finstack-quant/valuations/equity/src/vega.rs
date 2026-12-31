@@ -399,10 +399,13 @@ mod tests {
         assert!((context.computed[&fx] - 131.9647038985977).abs() < 1e-9);
         assert!((total - 329.91177005617374).abs() < 1e-9);
         let residual = context.computed[&MetricId::BucketedVegaResidual];
-        // Cross term: 50 * S * (-rho) * 0.01 * 0.01 ≈ -0.0005? Check exact bound:
+        // Independent check: first-order cross term cancels in central FD,
+        // leaving the cubic mixed term
+        // 50 * 5200 * (exp(0.25*0.21*0.31) - exp(0.25*0.19*0.29)) / 2 - (eq + fx)
+        // = 8.309757336974e-3 USD.
         assert!(
-            residual.abs() < 0.01,
-            "matched subset comparator residual should be small nonlinearity, got {residual}"
+            (residual - 8.309_757_336_974e-3).abs() < 1e-9,
+            "matched subset comparator residual mismatch: {residual}"
         );
     }
 

@@ -127,7 +127,6 @@ test('metric override patches preserve omitted fields and explicitly clear nulla
   assert.deepEqual(prepared.theta_period, { count: 1, unit: 'weeks' });
   assert.equal(prepared.bump_config.rate_bump_bp, 3);
   assert.equal(prepared.bump_config.vol_bump_decimal, 0.02);
-  assert.equal(prepared.bump_config.vol_bump_decimal, 0.02);
 
   const daily = price({ theta_period: null });
   assert.equal(daily.measures.theta_period_days, 1);

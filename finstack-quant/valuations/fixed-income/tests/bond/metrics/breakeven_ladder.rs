@@ -109,7 +109,12 @@ fn check_scalar_routing(bond: &Bond, result: &BondBreakevenLadder, risk: MetricI
             row.carry,
             scalar.get_measures()[MetricId::CarryTotal.as_str()]
         );
-        assert_eq!(row.sensitivity, scalar.get_measures()[risk.as_str()]);
+        if !(result.config.mode == BreakevenMode::Linear
+            && result.config.target == BreakevenTarget::ZSpread
+            && bond.credit_curve_id.is_none())
+        {
+            assert_eq!(row.sensitivity, scalar.get_measures()[risk.as_str()]);
+        }
         assert_eq!(
             row.breakeven_bp,
             scalar.get_measures()[MetricId::Breakeven.as_str()]
@@ -419,10 +424,12 @@ fn note_rows(
 /// of USD 0.001 covers the tolerance of the implied-spread solve on USD 1m.
 #[test]
 fn quoted_bond_breakeven_holds_the_spread_the_quote_implies() {
-    // carry, breakeven in bp at 1M and 12M
+    // carry, breakeven in bp at 1M and 12M.
+    // Record 13 §10: Linear mode divides -carry by the horizon slope m_H
+    // (1M: -772.6698201941326, 12M: -717.3858198475791) rather than opening CS01.
     let linear = [
-        (4_384.894_934_968_031, 5.757_653_976_637_14),
-        (51_444.026_500_262_08, 67.549_373_051_425_19),
+        (4_384.894_934_968_031, 5.674_991_610_771_741),
+        (51_444.026_500_262_08, 71.710_403_109_192_53),
     ];
     let iterative = [
         (4_384.894_934_968_031, 5.689_619_497_137_761),

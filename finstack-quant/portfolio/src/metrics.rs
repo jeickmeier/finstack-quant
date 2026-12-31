@@ -358,12 +358,17 @@ pub fn aggregate_metrics(valuation: &PortfolioValuation) -> Result<PortfolioMetr
                 continue;
             };
             let horizon = if basis.aggregation == MetricAggregation::ThetaPeriodMoney {
+                let stamp_id = if matches!(
+                    id.as_str(),
+                    "carry_total" | "coupon_income" | "pull_to_par" | "roll_down" | "funding_cost"
+                ) {
+                    &MetricId::CarryPeriodDays
+                } else {
+                    &MetricId::ThetaPeriodDays
+                };
                 Some(
                     theta_horizon(
-                        result
-                            .get_measures()
-                            .get(&MetricId::ThetaPeriodDays)
-                            .copied(),
+                        result.get_measures().get(stamp_id).copied(),
                         raw,
                         id,
                         position_id,

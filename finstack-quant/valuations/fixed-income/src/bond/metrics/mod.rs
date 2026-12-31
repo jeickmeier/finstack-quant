@@ -61,7 +61,7 @@ mod register;
 /// MOIC and XIRR return-floor verification metrics
 pub(crate) mod return_metrics;
 /// Quote-reproducing risk view for bond bump-based sensitivities
-mod risk_view;
+pub(crate) mod risk_view;
 /// Quote-reproducing Z-spread duration
 mod spread_duration;
 /// Weighted Average Life calculator

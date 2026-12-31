@@ -124,6 +124,7 @@ fn is_composite_only_metric(id: &MetricId) -> bool {
         || *id == MetricId::ExpectedShortfall
         || *id == MetricId::Breakeven
         || *id == MetricId::ThetaPeriodDays
+        || *id == MetricId::CarryPeriodDays
 }
 
 fn validate_additive_metrics(portfolio: &Portfolio, metrics: &[MetricId]) -> Result<()> {
@@ -190,29 +191,54 @@ struct PricedPath {
     owner: Arc<dyn Instrument>,
     bases: Arc<IndexMap<MetricId, MetricBasis>>,
     theta_days: Option<f64>,
+    carry_days: Option<f64>,
+}
+
+fn is_carry_metric(id: &MetricId) -> bool {
+    matches!(
+        id.as_str(),
+        "carry_total" | "coupon_income" | "pull_to_par" | "roll_down" | "funding_cost"
+    )
+}
+
+struct AdditiveMeasures {
+    measures: IndexMap<MetricId, f64>,
+    theta_horizon: Option<f64>,
+    carry_horizon: Option<f64>,
 }
 
 fn extract_additive_measures(
     raw_measures: &IndexMap<MetricId, f64>,
     bases: &IndexMap<MetricId, MetricBasis>,
     theta_days: Option<f64>,
+    carry_days: Option<f64>,
     position_id: &PositionId,
     scale: f64,
     fx: f64,
-) -> Result<(IndexMap<MetricId, f64>, Option<f64>)> {
+) -> Result<AdditiveMeasures> {
     let mut measures = IndexMap::with_capacity(raw_measures.len());
-    let mut horizon = None;
+    let mut theta_horizon = None;
+    let mut carry_horizon = None;
     for (id, &amount) in raw_measures {
         let Some(basis) = bases.get(id).filter(|basis| basis.is_additive(id)) else {
             continue;
         };
         if basis.aggregation == MetricAggregation::ThetaPeriodMoney {
-            horizon = Some(crate::metrics::theta_horizon(
-                theta_days,
-                amount,
-                id,
-                position_id,
-            )?);
+            if is_carry_metric(id) {
+                carry_horizon = Some(crate::metrics::theta_horizon(
+                    carry_days,
+                    amount,
+                    id,
+                    position_id,
+                )?);
+            } else {
+                theta_horizon = Some(crate::metrics::theta_horizon(
+                    theta_days,
+                    amount,
+                    id,
+                    position_id,
+                )?);
+            }
         }
         let rate = if basis.aggregation == MetricAggregation::FactorQuantity {
             1.0
@@ -221,7 +247,11 @@ fn extract_additive_measures(
         };
         measures.insert(id.clone(), checked_contribution(amount, scale, rate)?);
     }
-    Ok((measures, horizon))
+    Ok(AdditiveMeasures {
+        measures,
+        theta_horizon,
+        carry_horizon,
+    })
 }
 
 fn extract_position_paths(
@@ -239,6 +269,10 @@ fn extract_position_paths(
     let theta_days = result
         .get_measures()
         .get(&MetricId::ThetaPeriodDays)
+        .copied();
+    let carry_days = result
+        .get_measures()
+        .get(&MetricId::CarryPeriodDays)
         .copied();
     let bases = Arc::clone(&row.metric_bases);
     let is_composite = position.instrument.key() == InstrumentType::Composite;
@@ -265,10 +299,15 @@ fn extract_position_paths(
                         base_currency,
                     )?
                 };
-                let (measures, horizon) = extract_additive_measures(
+                let AdditiveMeasures {
+                    measures,
+                    theta_horizon,
+                    carry_horizon,
+                } = extract_additive_measures(
                     &exposure.measures,
                     &bases,
                     theta_days,
+                    carry_days,
                     &position.position_id,
                     scale,
                     fx,
@@ -276,7 +315,8 @@ fn extract_position_paths(
                 out.push(PricedPath {
                     owner,
                     bases: Arc::clone(&bases),
-                    theta_days: horizon,
+                    theta_days: theta_horizon,
+                    carry_days: carry_horizon,
                     row: PortfolioPrimitivePath {
                         position_id: position.position_id.clone(),
                         path: exposure.path.clone(),
@@ -295,10 +335,15 @@ fn extract_position_paths(
             ));
         }
         _ => {
-            let (measures, horizon) = extract_additive_measures(
+            let AdditiveMeasures {
+                measures,
+                theta_horizon,
+                carry_horizon,
+            } = extract_additive_measures(
                 result.get_measures(),
                 &bases,
                 theta_days,
+                carry_days,
                 &position.position_id,
                 scale,
                 fx,
@@ -306,7 +351,8 @@ fn extract_position_paths(
             out.push(PricedPath {
                 owner: Arc::clone(&position.instrument),
                 bases,
-                theta_days: horizon,
+                theta_days: theta_horizon,
+                carry_days: carry_horizon,
                 row: PortfolioPrimitivePath {
                     position_id: position.position_id.clone(),
                     path: vec![position.instrument.id().to_owned()],
@@ -339,6 +385,7 @@ impl<'a> PrimitiveGroup<'a> {
         let first = self.first;
         let id = &path.row.instrument_id;
         if first.theta_days != path.theta_days
+            || first.carry_days != path.carry_days
             || first.row.measures.len() != path.row.measures.len()
             || first.row.measures.keys().any(|key| {
                 !path.row.measures.contains_key(key) || first.bases.get(key) != path.bases.get(key)
@@ -424,6 +471,7 @@ mod tests {
                 .into(),
             ),
             theta_days: None,
+            carry_days: None,
             row: PortfolioPrimitivePath {
                 position_id: PositionId::new("P"),
                 path: vec!["SHARED".into()],
@@ -1081,6 +1129,7 @@ mod tests {
                 owner: Arc::clone(&big_eq),
                 bases: Arc::default(),
                 theta_days: None,
+                carry_days: None,
                 row: PortfolioPrimitivePath {
                     position_id: PositionId::new("BIG-POS"),
                     path: vec!["CANCEL-EQ".into()],
@@ -1095,6 +1144,7 @@ mod tests {
                 owner: Arc::clone(&big_eq),
                 bases: Arc::default(),
                 theta_days: None,
+                carry_days: None,
                 row: PortfolioPrimitivePath {
                     position_id: PositionId::new("CENT"),
                     path: vec!["CANCEL-EQ".into()],
@@ -1109,6 +1159,7 @@ mod tests {
                 owner: Arc::clone(&big_eq),
                 bases: Arc::default(),
                 theta_days: None,
+                carry_days: None,
                 row: PortfolioPrimitivePath {
                     position_id: PositionId::new("BIG-NEG"),
                     path: vec!["CANCEL-EQ".into()],

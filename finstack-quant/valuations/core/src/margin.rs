@@ -106,8 +106,18 @@ pub fn calculate_simm_with_model(
             ))
         })?;
         // Validate the prepared valuation basis on every instrument before
-        // accepting its sensitivity rows.
+        // accepting its sensitivity rows. `Marginable::simm_sensitivities`
+        // runs on the instrument's default pricing model, so reject a
+        // non-default model override rather than mixing bases (Record 18 §1).
         if let Some(selected_model) = model {
+            let default_model = instrument.default_model();
+            if selected_model != default_model {
+                return Err(Error::Validation(format!(
+                    "SIMM sensitivity extraction for '{}' runs on default model '{default_model}'; \
+                     cannot mix non-default selected model '{selected_model}'",
+                    instrument.id()
+                )));
+            }
             let options = crate::instruments::PricingOptions::default().with_model(selected_model);
             instrument.price_with_metrics(market, as_of, &[], options)?;
         } else {
@@ -416,6 +426,97 @@ mod tests {
         assert_ne!(
             netting_set_id_from_spec(&partitioned_a),
             netting_set_id_from_spec(&partitioned_b)
+        );
+    }
+
+    #[test]
+    fn calculate_simm_with_model_rejects_non_default_model() {
+        #[derive(Clone)]
+        struct DefaultOnlyMarginable {
+            attrs: finstack_quant_core::types::Attributes,
+        }
+        crate::impl_empty_cashflow_provider!(
+            DefaultOnlyMarginable,
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        );
+        impl Instrument for DefaultOnlyMarginable {
+            fn includes_valuation_date_cashflows(&self) -> bool {
+                true
+            }
+            fn id(&self) -> &str {
+                "MARGIN-MODEL-TEST"
+            }
+            fn key(&self) -> crate::pricer::InstrumentType {
+                crate::pricer::InstrumentType::Irs
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+            fn attributes(&self) -> &finstack_quant_core::types::Attributes {
+                &self.attrs
+            }
+            fn attributes_mut(&mut self) -> &mut finstack_quant_core::types::Attributes {
+                &mut self.attrs
+            }
+            fn market_dependencies(&self) -> Result<crate::instruments::MarketDependencies> {
+                Ok(crate::instruments::MarketDependencies::new())
+            }
+            fn base_value(
+                &self,
+                _: &MarketContext,
+                _: Date,
+            ) -> Result<finstack_quant_core::money::Money> {
+                Ok(finstack_quant_core::money::Money::zero(Currency::USD))
+            }
+            fn as_marginable(&self) -> Option<&dyn finstack_quant_margin::Marginable> {
+                Some(self)
+            }
+            fn clone_box(&self) -> Box<dyn Instrument> {
+                Box::new(self.clone())
+            }
+        }
+        impl finstack_quant_margin::Marginable for DefaultOnlyMarginable {
+            fn id(&self) -> &str {
+                "MARGIN-MODEL-TEST"
+            }
+            fn margin_spec(&self) -> Option<&OtcMarginSpec> {
+                None
+            }
+            fn netting_set_id(&self) -> Option<NettingSetId> {
+                None
+            }
+            fn simm_sensitivities(&self, _: &MarketContext, _: Date) -> Result<SimmSensitivities> {
+                Ok(SimmSensitivities::new(Currency::USD))
+            }
+            fn mtm_for_vm(
+                &self,
+                _: &MarketContext,
+                _: Date,
+            ) -> Result<finstack_quant_core::money::Money> {
+                Ok(finstack_quant_core::money::Money::zero(Currency::USD))
+            }
+        }
+
+        let trade = DefaultOnlyMarginable {
+            attrs: Default::default(),
+        };
+        let err = calculate_simm_with_model(
+            &[&trade],
+            &MarketContext::new(),
+            time::macros::date!(2025 - 01 - 01),
+            None,
+            None,
+            Some(Currency::USD),
+            Some(crate::pricer::ModelKey::HazardRate),
+        )
+        .expect_err("non-default model must not mix with default-model SIMM sensitivities");
+        assert!(
+            err.to_string()
+                .contains("cannot mix non-default selected model"),
+            "unexpected error: {err}"
         );
     }
 }

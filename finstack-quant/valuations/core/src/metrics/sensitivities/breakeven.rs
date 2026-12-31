@@ -391,7 +391,23 @@ fn check_target_moves_price(
 /// (`ParallelZeroRate` and credit-curve-free `ZSpread`) on the held-market
 /// horizon date. Returns `Ok(None)` for targets without a direct horizon market
 /// bumper or when the horizon date does not advance past `as_of`.
-fn try_horizon_slope(context: &MetricContext, target: BreakevenTarget) -> Result<Option<f64>> {
+/// Compute the matched same-target horizon slope `m_H` at the held-market
+/// horizon date when Linear mode evaluates a horizon derivative instead of an
+/// opening sensitivity metric.
+///
+/// Applies `theta_observed_state` via [`crate::metrics::sensitivities::theta::rolled_value`]
+/// so the horizon slope reprices the same observed-state claim as `CarryTotal`.
+///
+/// # Arguments
+///
+/// * `context` - Metric context of the instrument under evaluation.
+/// * `target` - Breakeven target whose horizon slope is requested.
+///
+/// # Errors
+///
+/// Returns an error if horizon rolling, observed-state resolution, bumping, or
+/// repricing fails, or if the resulting slope is non-finite.
+pub fn try_horizon_slope(context: &MetricContext, target: BreakevenTarget) -> Result<Option<f64>> {
     match target {
         BreakevenTarget::ParallelZeroRate => {}
         BreakevenTarget::ZSpread => {
@@ -418,11 +434,46 @@ fn try_horizon_slope(context: &MetricContext, target: BreakevenTarget) -> Result
     let held_market = context
         .fixings_held_market(rolled_date)?
         .condition_from(context.as_of, rolled_date)?;
+    let model = context
+        .pricing_model()
+        .unwrap_or_else(|| context.instrument.default_model());
     let bump_bp = crate::metrics::sensitivities::bump_config::resolve(context)?.rate_bump_bp;
     let up_market = bump_market_for_target(context, &held_market, bump_bp, target)?;
     let down_market = bump_market_for_target(context, &held_market, -bump_bp, target)?;
-    let pv_up = context.reprice_raw(&up_market, rolled_date)?;
-    let pv_down = context.reprice_raw(&down_market, rolled_date)?;
+    let pv_up = crate::metrics::sensitivities::theta::rolled_value(
+        context.instrument.as_ref(),
+        context.curves.as_ref(),
+        &up_market,
+        context.as_of,
+        rolled_date,
+        model,
+        &|inst, mkt, d| {
+            context.reprice_instrument_raw(inst, mkt, d).and_then(|pv| {
+                finstack_quant_core::money::Money::from_model_value(
+                    pv,
+                    context.base_value.currency(),
+                )
+            })
+        },
+    )?
+    .amount();
+    let pv_down = crate::metrics::sensitivities::theta::rolled_value(
+        context.instrument.as_ref(),
+        context.curves.as_ref(),
+        &down_market,
+        context.as_of,
+        rolled_date,
+        model,
+        &|inst, mkt, d| {
+            context.reprice_instrument_raw(inst, mkt, d).and_then(|pv| {
+                finstack_quant_core::money::Money::from_model_value(
+                    pv,
+                    context.base_value.currency(),
+                )
+            })
+        },
+    )?
+    .amount();
     let slope = (pv_up - pv_down) / (2.0 * bump_bp);
     if !slope.is_finite() {
         return Err(finstack_quant_core::Error::Validation(format!(
@@ -497,14 +548,36 @@ fn iterative_breakeven(
         .fixings_held_market(rolled_date)?
         .condition_from(context.as_of, rolled_date)?;
 
+    let model = context
+        .pricing_model()
+        .unwrap_or_else(|| context.instrument.default_model());
+    let reprice_observed = |mkt: &MarketContext| -> Result<f64> {
+        Ok(crate::metrics::sensitivities::theta::rolled_value(
+            context.instrument.as_ref(),
+            context.curves.as_ref(),
+            mkt,
+            context.as_of,
+            rolled_date,
+            model,
+            &|inst, m, d| {
+                context.reprice_instrument_raw(inst, m, d).and_then(|pv| {
+                    finstack_quant_core::money::Money::from_model_value(
+                        pv,
+                        context.base_value.currency(),
+                    )
+                })
+            },
+        )?
+        .amount())
+    };
     // Base PV at the horizon with unrounded raw pricing (no cent quantization).
-    let base_pv_at_horizon = context.reprice_raw(&held_market, rolled_date)?;
+    let base_pv_at_horizon = reprice_observed(&held_market)?;
 
     let target = config.target;
 
     let objective = |delta: f64| -> Result<f64> {
         let bumped_market = bump_market_for_target(context, &held_market, delta, target)?;
-        let pv = context.reprice_raw(&bumped_market, rolled_date)?;
+        let pv = reprice_observed(&bumped_market)?;
         Ok(carry_total + pv - base_pv_at_horizon)
     };
 

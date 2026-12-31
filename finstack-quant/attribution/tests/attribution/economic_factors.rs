@@ -231,7 +231,7 @@ fn carry_horizon_scaling_must_not_scale_ex_coupon_price_drop() {
         MetricId::PullToPar,
         MetricId::RollDown,
         MetricId::FundingCost,
-        MetricId::ThetaPeriodDays,
+        MetricId::CarryPeriodDays,
     ];
     let v0 = instrument
         .price_with_metrics(&market, t0, &metrics, PricingOptions::default())
@@ -243,7 +243,7 @@ fn carry_horizon_scaling_must_not_scale_ex_coupon_price_drop() {
     assert!(v0.get_measures()[MetricId::PullToPar.as_str()] < -24_000.0);
     let error =
         attribute_pnl_metrics_based(&instrument, &market, &market, &v0, &v1, t0, t1).unwrap_err();
-    assert!(error.to_string().contains("matching theta_period_days"));
+    assert!(error.to_string().contains("matching carry_period_days"));
 
     bond.metric_pricing_overrides.theta_period = Some(Tenor::new(4, TenorUnit::Days).unwrap());
     let instrument: Arc<dyn Instrument> = Arc::new(bond);
