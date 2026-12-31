@@ -207,6 +207,7 @@ mod tests {
                     finstack_quant_valuations_core::instruments::pricing_overrides::ModelConfig {
                         hw1f_sigma: Some(0.01),
                         hw1f_mean_reversion: Some(0.03),
+                        tree_model: Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite),
                         oas_quote_compounding: Some(
                             finstack_quant_core::math::Compounding::Continuous,
                         ),
@@ -262,6 +263,7 @@ mod tests {
                     finstack_quant_valuations_core::instruments::pricing_overrides::ModelConfig {
                         hw1f_sigma: Some(0.01),
                         hw1f_mean_reversion: Some(0.03),
+                        tree_model: Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite),
                         ..Default::default()
                     },
                 ..Default::default()
@@ -305,6 +307,7 @@ mod tests {
                     finstack_quant_valuations_core::instruments::pricing_overrides::ModelConfig {
                         hw1f_sigma: Some(0.01),
                         hw1f_mean_reversion: Some(0.03),
+                        tree_model: Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite),
                         ..Default::default()
                     },
                 ..Default::default()

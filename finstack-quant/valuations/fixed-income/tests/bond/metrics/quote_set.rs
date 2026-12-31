@@ -94,6 +94,8 @@ fn with_calls(calls: Vec<CallPut>) -> Bond {
     bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
         .with_hw1f_sigma(0.01)
         .with_hw1f_mean_reversion(0.03);
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond
 }
 

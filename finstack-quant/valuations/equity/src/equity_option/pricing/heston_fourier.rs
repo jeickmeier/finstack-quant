@@ -66,6 +66,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionHestonFourie
         .model(finstack_quant_valuations_core::pricer::ModelKey::HestonFourier);
         let params = finstack_quant_valuations_core::instruments::pricing::heston_market::heston_params_from_market_strict(
             market,
+            &equity_option.underlying_ticker,
         )
         .map_err(|e| finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone()))?;
 
@@ -141,14 +142,22 @@ mod tests {
             .expect("insert curve")
             .insert_price("SPX-SPOT", MarketScalar::unitless(100.0).expect("spot"))
             .insert_price("SPX-DIV", MarketScalar::unitless(0.01).expect("div"))
-            .insert_price("HESTON_KAPPA", MarketScalar::unitless(1.5).expect("kappa"))
-            .insert_price("HESTON_THETA", MarketScalar::unitless(0.04).expect("theta"))
-            .insert_price(
-                "HESTON_SIGMA_V",
-                MarketScalar::unitless(0.3).expect("sigma_v"),
+            .insert_stochastic_vol_model(
+                finstack_quant_core::market_data::context::StochasticVolModel {
+                    underlying: "SPX".into(),
+                    base_date: as_of,
+                    day_count: DayCount::Act365F,
+                    parameters:
+                        finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                            v0: 0.04,
+                            kappa: 1.5,
+                            theta: 0.04,
+                            vol_of_vol: 0.3,
+                            rho: -0.5,
+                        },
+                },
             )
-            .insert_price("HESTON_RHO", MarketScalar::unitless(-0.5).expect("rho"))
-            .insert_price("HESTON_V0", MarketScalar::unitless(0.04).expect("v0"));
+            .expect("Heston block");
 
         let res = EquityOptionHestonFourierPricer
             .price_dyn(&opt, &market_no_vol, as_of)

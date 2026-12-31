@@ -29,15 +29,15 @@ use crate::validation::attach_validation_result;
 use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, DayCountContext};
+use finstack_quant_core::market_data::context::SwaptionHullWhiteModel;
 use finstack_quant_core::market_data::context::{
     CapFloorHullWhiteModel, CapFloorHullWhiteVolatility, CurveStorage, MarketContext,
 };
-use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{VolCube, VolQuoteType, VolSurface};
 use finstack_quant_core::market_data::term_structures::CreditIndexData;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::rates::clock::model_time_on_curve;
-use finstack_quant_models::rates::hull_white::{HullWhiteCalibrationParams, hw1f_scalar_keys};
+use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
 use std::sync::Arc;
 
 /// Normalized output payload for a step.
@@ -45,8 +45,8 @@ pub(crate) enum StepOutput {
     Curve(CurveStorage),
     Surface(Arc<VolSurface>),
     VolCube(Arc<VolCube>),
-    Scalars(Vec<(String, MarketScalar)>),
     CapFloorHw1f(CapFloorHullWhiteModel),
+    SwaptionHw1f(SwaptionHullWhiteModel),
     StudentTFit(finstack_quant_core::market_data::context::StudentTFit),
 }
 
@@ -337,13 +337,9 @@ pub(crate) fn apply_output(
         StepOutput::VolCube(cube) => {
             context.insert_vol_cube_mut(cube);
         }
-        StepOutput::Scalars(values) => {
-            for (key, value) in values {
-                context.insert_price_mut(&key, value);
-            }
-        }
         StepOutput::StudentTFit(fit) => context.insert_student_t_fit_mut(fit)?,
         StepOutput::CapFloorHw1f(model) => context.insert_cap_floor_hw1f_mut(model)?,
+        StepOutput::SwaptionHw1f(model) => context.insert_swaption_hw1f_mut(model)?,
     }
 
     Ok(())
@@ -451,12 +447,14 @@ fn execute_params(
                 p.fit_tolerance,
             )?;
 
-            let (kappa_key, sigma_key) = hw1f_scalar_keys(p.curve_id.as_str());
             Ok(StepOutcome {
-                output: StepOutput::Scalars(vec![
-                    (kappa_key, MarketScalar::unitless(hw_params.kappa)?),
-                    (sigma_key, MarketScalar::unitless(hw_params.sigma)?),
-                ]),
+                output: StepOutput::SwaptionHw1f(SwaptionHullWhiteModel {
+                    curve_id: p.curve_id.clone(),
+                    base_date: p.base_date,
+                    day_count: finstack_quant_core::dates::DayCount::Act365F,
+                    kappa: hw_params.kappa,
+                    sigma: hw_params.sigma,
+                }),
                 credit_index_update: None,
                 report,
             })

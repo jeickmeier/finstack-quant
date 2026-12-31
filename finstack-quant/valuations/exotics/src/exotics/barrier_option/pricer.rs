@@ -39,6 +39,10 @@ pub(crate) fn collect_barrier_inputs(
             div_yield_id: inst.div_yield_id.as_ref(),
             currency: inst.currency,
             market_quotes: &inst.instrument_pricing_overrides.market_quotes,
+            vol_surface_extrapolation: inst
+                .instrument_pricing_overrides
+                .model_config
+                .vol_surface_extrapolation,
             vol_strike: Some(inst.strike),
         },
     )
@@ -639,6 +643,10 @@ pub(in crate::exotics::barrier_option) fn compute_continuous_fd_greeks(
                 inst.vol_surface_id.as_str(),
                 t,
                 inst.strike,
+                inst.instrument_pricing_overrides
+                    .model_config
+                    .vol_surface_extrapolation,
+                Some((as_of, inst.expiry)),
             )?,
         };
         (sig, mv)

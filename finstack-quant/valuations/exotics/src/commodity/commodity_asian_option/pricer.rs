@@ -62,6 +62,10 @@ pub(crate) fn compute_pv(
             inst.vol_surface_id.as_str(),
             payment_time,
             inst.strike,
+            inst.instrument_pricing_overrides
+                .model_config
+                .vol_surface_extrapolation,
+            Some((as_of, inst.expiry)),
         )?
     };
 

@@ -206,19 +206,14 @@ pub fn rolled_value(
     let observed = instrument.theta_observed_state(opening_market, as_of, rolled_date, model)?;
     let held = observed.as_deref().unwrap_or(instrument);
     let mut market = std::borrow::Cow::Borrowed(rolled_market);
-    // Conditioning curves leaves volatility clocks unchanged. Re-anchor only
-    // an opening-origin grid used by the selected term-GBM law. Scenario rolls
+    // Conditioning curves leaves volatility clocks unchanged. Re-anchor an
+    // opening-origin surface clock onto `rolled_date` when pricing reads a
+    // surface directly (no scalar `implied_volatility` override). Scenario rolls
     // may already have moved the clock. A live pricer still rejects a missing
     // or stale source, while a fixed payment needs no surface.
-    use crate::pricer::{InstrumentType, ModelKey};
-    if model == ModelKey::MonteCarloGBM
-        && matches!(
-            held.key(),
-            InstrumentType::Autocallable | InstrumentType::CliquetOption
-        )
-        && held
-            .get_instrument_pricing_overrides()
-            .is_none_or(|o| o.market_quotes.implied_volatility.is_none())
+    if held
+        .get_instrument_pricing_overrides()
+        .is_none_or(|o| o.market_quotes.implied_volatility.is_none())
     {
         let ids = held.market_dependencies()?.unique_vol_surface_ids();
         for (id, surface) in rolled_market.surfaces_iter() {

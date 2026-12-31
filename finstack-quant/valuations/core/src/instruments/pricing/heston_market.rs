@@ -1,55 +1,63 @@
-//! Valuation-side resolution of closed-form Heston parameters.
+//! Valuation-side resolution of scoped Heston parameters.
 
-use crate::instruments::pricing::market_inputs::get_unitless_scalar_strict;
-use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::context::{
+    MarketContext, StochasticVolModelKind, StochasticVolParameters,
+};
 use finstack_quant_models::volatility::heston::HestonParams;
 
-/// Resolve all required Heston scalars from a valuation market context.
+/// Resolve a scoped Heston parameter block for `underlying` from a valuation
+/// market context.
 ///
-/// Reads the unitless scalars `HESTON_KAPPA`, `HESTON_THETA`, `HESTON_SIGMA_V`,
-/// `HESTON_RHO` and `HESTON_V0` into the canonical [`HestonParams`].
-/// Each scalar is required and must be unitless.
+/// Replaces the retired global `HESTON_*` scalar lookup with a typed
+/// [`StochasticVolParameters::Heston`] block keyed by `(Heston, underlying)`.
 ///
 /// # Arguments
 ///
-/// * `market` - Market context holding the five `HESTON_*` unitless scalars.
+/// * `market` - Market context holding scoped stochastic-volatility parameter blocks.
+/// * `underlying` - Underlying identifier scoping the Heston parameter block
+///   (for example, `"SPX"` or `"AAPL"`).
 ///
 /// # Errors
 ///
-/// Returns `Error::Validation` when a scalar is missing or carries a unit, or
-/// when [`HestonParams::new`] rejects the parameter set.
+/// Returns `InputError::NotFound` when no Heston block exists for `underlying`,
+/// or `Error::Validation` when the parameter set violates [`HestonParams::new`].
 pub fn heston_params_from_market_strict(
     market: &MarketContext,
+    underlying: &str,
 ) -> finstack_quant_core::Result<HestonParams> {
-    let kappa = get_unitless_scalar_strict(market, "HESTON_KAPPA", "Heston")?;
-    let theta = get_unitless_scalar_strict(market, "HESTON_THETA", "Heston")?;
-    let vol_of_vol = get_unitless_scalar_strict(market, "HESTON_SIGMA_V", "Heston")?;
-    let rho = get_unitless_scalar_strict(market, "HESTON_RHO", "Heston")?;
-    let v0 = get_unitless_scalar_strict(market, "HESTON_V0", "Heston")?;
+    let model = market.get_stochastic_vol_model(StochasticVolModelKind::Heston, underlying)?;
+    let StochasticVolParameters::Heston {
+        v0,
+        kappa,
+        theta,
+        vol_of_vol,
+        rho,
+    } = model.parameters
+    else {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "stochastic volatility block for '{underlying}' is not Heston"
+        )));
+    };
     HestonParams::new(v0, kappa, theta, vol_of_vol, rho)
 }
 
-/// Default Monte Carlo path count for stochastic-volatility simulation pricers.
-pub const DEFAULT_HESTON_MC_PATHS: usize = 100_000;
-
-/// Default Monte Carlo time steps per year for stochastic-volatility simulation pricers.
-pub const DEFAULT_HESTON_STEPS_PER_YEAR: f64 = 252.0;
-
 /// Simulation parameters for running the shared Heston QE Monte Carlo engine.
 pub struct HestonMcRequest<'a> {
-    /// Instrument identifier used for deterministic seed derivation when no seed override is set.
+    /// Instrument identifier used for deterministic seed derivation.
     pub instrument_id: &'a finstack_quant_core::types::InstrumentId,
-    /// Model configuration overrides (`mc_paths`, `mc_antithetic`, `mc_seed`, `mc_target_ci_half_width`).
+    /// Underlying identifier scoping the Heston parameter block in `market`.
+    pub underlying: &'a str,
+    /// Model configuration overrides (`mc_paths`, `mc_antithetic`, `mc_seed_scenario`, `mc_target_ci_half_width`).
     pub model_config: &'a crate::instruments::pricing_overrides::ModelConfig,
-    /// Fallback path count when `model_config.mc_paths` is unset.
-    pub default_num_paths: usize,
+    /// Explicit path count used when `model_config.mc_paths` is unset; must be in `2..=10_000_000`.
+    pub default_num_paths: Option<usize>,
     /// Initial underlying spot price.
     pub spot: f64,
     /// Continuously compounded risk-free rate consistent with `discount_factor`.
     pub r: f64,
     /// Continuously compounded dividend yield.
     pub q: f64,
-    /// Discount factor from valuation date to expiry.
+    /// Discount factor from valuation date to settlement.
     pub discount_factor: f64,
     /// Contractual terminal payment date, which may follow the last fixing.
     pub settlement_date: finstack_quant_core::dates::Date,
@@ -62,20 +70,27 @@ pub struct HestonMcRequest<'a> {
         Option<std::sync::Arc<finstack_quant_models::monte_carlo::process::gbm::DriftSchedule>>,
 }
 
-/// Price an instrument under the Heston QE Monte Carlo engine using strict market calibration.
+/// Price an instrument under the Heston QE Monte Carlo engine using a scoped
+/// market parameter block and explicit simulation controls.
 ///
-/// Resolves `HESTON_*` market scalars via [`heston_params_from_market_strict`],
-/// honors `mc_paths`, `mc_antithetic`, `mc_target_ci_half_width`, and `mc_seed`
-/// overrides on `req.model_config`, and runs the
-/// [QE Heston discretization](finstack_quant_models::monte_carlo::discretization::qe_heston::QeHeston)
-/// for the entire path budget, checking any precision target after the run, with the
-/// [Philox random-number generator](finstack_quant_models::monte_carlo::rng::philox::PhiloxRng).
+/// Resolves the Heston block for `req.underlying` via
+/// [`heston_params_from_market_strict`], requires explicit `mc_paths` (or
+/// `req.default_num_paths`) in `2..=10_000_000` and an explicit
+/// `model_config.mc_seed_scenario` (no implicit `"base"` fallback), and runs
+/// [QE Heston](finstack_quant_models::monte_carlo::discretization::qe_heston::QeHeston)
+/// with [PhiloxRng](finstack_quant_models::monte_carlo::rng::philox::PhiloxRng).
 ///
 /// # Arguments
 ///
-/// * `market` - Market context supplying the required `HESTON_*` unitless scalars.
-/// * `req` - Prepared grid, carry, spot, currency, and override inputs.
+/// * `market` - Market context supplying the scoped Heston parameter block.
+/// * `req` - Prepared grid, carry, spot, currency, underlying, and override inputs.
 /// * `build_payoff` - Factory constructing the path payoff on the resolved simulation grid.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` when `mc_paths` or `mc_seed_scenario` is missing
+/// or invalid, when the precision target is missed, or when Heston parameters
+/// are missing or inadmissible.
 pub fn price_heston_mc<P>(
     market: &MarketContext,
     req: HestonMcRequest<'_>,
@@ -92,7 +107,25 @@ where
     use finstack_quant_models::monte_carlo::process::heston::{HestonProcess, HestonProcessParams};
     use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 
-    let heston_params = heston_params_from_market_strict(market)?;
+    let heston_params = heston_params_from_market_strict(market, req.underlying)?;
+    let num_paths = match (req.model_config.mc_paths, req.default_num_paths) {
+        (Some(n), _) => resolve_mc_paths(Some(n), n)?,
+        (None, Some(d)) => resolve_mc_paths(None, d)?,
+        (None, None) => {
+            return Err(finstack_quant_core::Error::Validation(
+                "Heston Monte Carlo requires an explicit mc_paths count in 2..=10000000".into(),
+            ));
+        }
+    };
+    let scenario = req
+        .model_config
+        .mc_seed_scenario
+        .as_deref()
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "Heston Monte Carlo requires an explicit mc_seed_scenario label".into(),
+            )
+        })?;
     let payoff = build_payoff(&req.time_grid)?;
     let mut process = HestonProcess::new(HestonProcessParams {
         r: req.r,
@@ -103,7 +136,6 @@ where
         process = process.with_drift_schedule(drift_schedule);
     }
 
-    let num_paths = resolve_mc_paths(req.model_config.mc_paths, req.default_num_paths)?;
     let mut engine_config = McEngineConfig::new(
         num_paths,
         req.time_grid,
@@ -113,7 +145,7 @@ where
     if let Some(antithetic) = req.model_config.mc_antithetic {
         engine_config.antithetic = antithetic;
     }
-    let seed = req.model_config.mc_seed(req.instrument_id, "base");
+    let seed = finstack_quant_models::monte_carlo::seed::derive_seed(req.instrument_id, scenario);
     engine_config.seed = Some(seed);
     engine_config.settlement_date = Some(req.settlement_date);
     let engine = McEngine::new(engine_config.with_process(&process));
@@ -145,68 +177,54 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::StochasticVolModel;
+    use time::macros::date;
 
     #[test]
-    fn strict_resolution_rejects_missing_heston_scalars() {
-        let error = heston_params_from_market_strict(&MarketContext::new())
-            .expect_err("missing Heston scalars must fail");
-        assert!(error.to_string().contains("HESTON_KAPPA"));
+    fn strict_resolution_rejects_missing_scoped_heston_block() {
+        let error = heston_params_from_market_strict(&MarketContext::new(), "SPX")
+            .expect_err("missing Heston block must fail");
+        assert!(error.to_string().contains("SPX"), "{error}");
     }
 
     #[test]
-    fn strict_resolution_names_a_partially_missing_scalar_set() {
+    fn scoped_heston_blocks_isolate_distinct_underliers() {
+        let as_of = date!(2025 - 01 - 01);
         let market = MarketContext::new()
-            .insert_price(
-                "HESTON_KAPPA",
-                MarketScalar::unitless(1.5).expect("valid scalar"),
-            )
-            .insert_price(
-                "HESTON_THETA",
-                MarketScalar::unitless(0.06).expect("valid scalar"),
-            )
-            .insert_price(
-                "HESTON_SIGMA_V",
-                MarketScalar::unitless(0.4).expect("valid scalar"),
-            )
-            .insert_price(
-                "HESTON_RHO",
-                MarketScalar::unitless(-0.5).expect("valid scalar"),
-            );
-        let error =
-            heston_params_from_market_strict(&market).expect_err("missing HESTON_V0 must fail");
-        assert!(error.to_string().contains("HESTON_V0"));
-    }
+            .insert_stochastic_vol_model(StochasticVolModel {
+                underlying: "SPX".into(),
+                base_date: as_of,
+                day_count: DayCount::Act365F,
+                parameters: StochasticVolParameters::Heston {
+                    v0: 0.04,
+                    kappa: 1.5,
+                    theta: 0.05,
+                    vol_of_vol: 0.4,
+                    rho: -0.7,
+                },
+            })
+            .expect("SPX block")
+            .insert_stochastic_vol_model(StochasticVolModel {
+                underlying: "AAPL".into(),
+                base_date: as_of,
+                day_count: DayCount::Act365F,
+                parameters: StochasticVolParameters::Heston {
+                    v0: 0.09,
+                    kappa: 2.2,
+                    theta: 0.08,
+                    vol_of_vol: 0.6,
+                    rho: -0.4,
+                },
+            })
+            .expect("AAPL block");
 
-    #[test]
-    fn strict_resolution_preserves_complete_market_parameters() {
-        let market = MarketContext::new()
-            .insert_price(
-                "HESTON_KAPPA",
-                MarketScalar::unitless(1.5).expect("valid scalar"),
-            )
-            .insert_price(
-                "HESTON_THETA",
-                MarketScalar::unitless(0.06).expect("valid scalar"),
-            )
-            .insert_price(
-                "HESTON_SIGMA_V",
-                MarketScalar::unitless(0.4).expect("valid scalar"),
-            )
-            .insert_price(
-                "HESTON_RHO",
-                MarketScalar::unitless(-0.5).expect("valid scalar"),
-            )
-            .insert_price(
-                "HESTON_V0",
-                MarketScalar::unitless(0.05).expect("valid scalar"),
-            );
-        let params =
-            heston_params_from_market_strict(&market).expect("complete Heston inputs must resolve");
-        assert_eq!(params.get_kappa(), 1.5);
-        assert_eq!(params.get_theta(), 0.06);
-        assert_eq!(params.get_vol_of_vol(), 0.4);
-        assert_eq!(params.get_rho(), -0.5);
-        assert_eq!(params.get_v0(), 0.05);
+        let spx = heston_params_from_market_strict(&market, "SPX").expect("SPX");
+        let aapl = heston_params_from_market_strict(&market, "AAPL").expect("AAPL");
+        assert_eq!(spx.get_kappa(), 1.5);
+        assert_eq!(spx.get_v0(), 0.04);
+        assert_eq!(aapl.get_kappa(), 2.2);
+        assert_eq!(aapl.get_v0(), 0.09);
+        assert!(heston_params_from_market_strict(&market, "MSFT").is_err());
     }
 }

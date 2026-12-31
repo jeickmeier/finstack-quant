@@ -91,6 +91,8 @@ impl MarketContext {
         self.fixings_known_through == other.fixings_known_through
             && self.published_fixings == other.published_fixings
             && self.cap_floor_hw1f_models == other.cap_floor_hw1f_models
+            && self.swaption_hw1f_models == other.swaption_hw1f_models
+            && self.stochastic_vol_models == other.stochastic_vol_models
             && self.student_t_fits == other.student_t_fits
             && self.hierarchy == other.hierarchy
             && shared(&self.inflation_indices, &other.inflation_indices)
@@ -154,6 +156,8 @@ impl MarketContext {
             series_count: self.series.count(),
             student_t_fit_count: self.student_t_fits.len(),
             cap_floor_hw1f_model_count: self.cap_floor_hw1f_models.len(),
+            swaption_hw1f_model_count: self.swaption_hw1f_models.len(),
+            stochastic_vol_model_count: self.stochastic_vol_models.len(),
             inflation_index_count: self.inflation_indices.count(),
             credit_index_count: self.credit_indices.count(),
             dividend_schedule_count: self.dividends.count(),
@@ -169,6 +173,16 @@ impl MarketContext {
             || (id.starts_with("cap_floor_hw1f/")
                 && self
                     .cap_floor_hw1f_models
+                    .keys()
+                    .any(|key| key.to_string() == id))
+            || (id.starts_with("swaption_hw1f/")
+                && self
+                    .swaption_hw1f_models
+                    .keys()
+                    .any(|key| format!("swaption_hw1f/{}", key.as_str()) == id))
+            || (id.starts_with("stochastic_vol/")
+                && self
+                    .stochastic_vol_models
                     .keys()
                     .any(|key| key.to_string() == id))
     }
@@ -193,6 +207,8 @@ impl MarketContext {
     pub fn len(&self) -> usize {
         usize::from(self.fx.is_some())
             + self.cap_floor_hw1f_models.len()
+            + self.swaption_hw1f_models.len()
+            + self.stochastic_vol_models.len()
             + self.student_t_fits.len()
             + self
                 .keyed_maps()
@@ -504,6 +520,10 @@ pub struct ContextStats {
     pub student_t_fit_count: usize,
     /// Number of complete cap/floor Hull-White model calibrations.
     pub cap_floor_hw1f_model_count: usize,
+    /// Number of complete swaption/tree Hull-White parameter blocks.
+    pub swaption_hw1f_model_count: usize,
+    /// Number of complete stochastic-volatility parameter blocks.
+    pub stochastic_vol_model_count: usize,
     /// Number of inflation indices
     pub inflation_index_count: usize,
     /// Number of credit indices
@@ -529,6 +549,16 @@ impl core::fmt::Display for ContextStats {
             f,
             "  Cap/floor HW1F models: {}",
             self.cap_floor_hw1f_model_count
+        )?;
+        writeln!(
+            f,
+            "  Swaption HW1F models: {}",
+            self.swaption_hw1f_model_count
+        )?;
+        writeln!(
+            f,
+            "  Stochastic vol models: {}",
+            self.stochastic_vol_model_count
         )?;
         writeln!(f, "  Student-t fits: {}", self.student_t_fit_count)?;
         writeln!(f, "  Inflation indices: {}", self.inflation_index_count)?;
@@ -566,8 +596,10 @@ mod stats_serde_tests {
                 "inflation_index_count",
                 "price_count",
                 "series_count",
+                "stochastic_vol_model_count",
                 "student_t_fit_count",
                 "surface_count",
+                "swaption_hw1f_model_count",
                 "total_curves",
                 "vol_cube_count",
             ]

@@ -171,7 +171,7 @@ mod tests {
             .row(&[0.20; 3])
             .build()
             .expect("surface");
-        let mut market = MarketContext::new()
+        let market = MarketContext::new()
             .insert(curve)
             .expect("insert market curve")
             .insert_surface(surface)
@@ -182,17 +182,23 @@ mod tests {
             .insert_price(
                 "EQUITY-DIVYIELD",
                 MarketScalar::unitless(0.0).expect("valid scalar"),
-            );
-        for (name, value) in [
-            ("HESTON_KAPPA", 2.0),
-            ("HESTON_THETA", 0.04),
-            ("HESTON_SIGMA_V", 0.6),
-            ("HESTON_RHO", -0.7),
-            ("HESTON_V0", 0.04),
-        ] {
-            market =
-                market.insert_price(name, MarketScalar::unitless(value).expect("valid scalar"));
-        }
+            )
+            .insert_stochastic_vol_model(
+                finstack_quant_core::market_data::context::StochasticVolModel {
+                    underlying: "EQ".into(),
+                    base_date: date!(2025 - 01 - 01),
+                    day_count: finstack_quant_core::dates::DayCount::Act365F,
+                    parameters:
+                        finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                            v0: 0.04,
+                            kappa: 2.0,
+                            theta: 0.04,
+                            vol_of_vol: 0.6,
+                            rho: -0.7,
+                        },
+                },
+            )
+            .expect("Heston block");
         (option, market)
     }
 
@@ -252,7 +258,7 @@ mod tests {
             .pricers()
             .price_with_metrics(
                 &option,
-                ModelKey::Black76,
+                ModelKey::BlackScholes,
                 &market,
                 date!(2025 - 01 - 01),
                 &[MetricId::Delta, MetricId::Gamma, MetricId::Vega],
@@ -278,20 +284,38 @@ mod tests {
         // A tenth of a cent per share and 0.1% of time value per stencil price.
         config.rough_heston_fourier =
             Some(RoughHestonControls::new(1e-3, 1e-3).expect("valid rough Heston controls"));
-        for (name, value) in [
-            ("ROUGH_HESTON_KAPPA", 2.0),
-            ("ROUGH_HESTON_THETA", 0.04),
-            ("ROUGH_HESTON_SIGMA_V", 0.3),
-            ("ROUGH_HESTON_RHO", -0.7),
-            ("ROUGH_HESTON_V0", 0.04),
-            ("ROUGH_HESTON_HURST", 0.1),
-            ("ROUGH_BERGOMI_ETA", 0.8),
-            ("ROUGH_BERGOMI_HURST", 0.1),
-            ("ROUGH_BERGOMI_RHO", -0.7),
-        ] {
-            market =
-                market.insert_price(name, MarketScalar::unitless(value).expect("valid scalar"));
-        }
+        market = market
+            .insert_stochastic_vol_model(
+                finstack_quant_core::market_data::context::StochasticVolModel {
+                    underlying: "EQ".into(),
+                    base_date: date!(2025 - 01 - 01),
+                    day_count: finstack_quant_core::dates::DayCount::Act365F,
+                    parameters:
+                        finstack_quant_core::market_data::context::StochasticVolParameters::RoughHeston {
+                            v0: 0.04,
+                            kappa: 2.0,
+                            theta: 0.04,
+                            vol_of_vol: 0.3,
+                            rho: -0.7,
+                            hurst: 0.1,
+                        },
+                },
+            )
+            .expect("rough Heston block")
+            .insert_stochastic_vol_model(
+                finstack_quant_core::market_data::context::StochasticVolModel {
+                    underlying: "EQ".into(),
+                    base_date: date!(2025 - 01 - 01),
+                    day_count: finstack_quant_core::dates::DayCount::Act365F,
+                    parameters:
+                        finstack_quant_core::market_data::context::StochasticVolParameters::RoughBergomi {
+                            eta: 0.8,
+                            hurst: 0.1,
+                            rho: -0.7,
+                        },
+                },
+            )
+            .expect("rough Bergomi block");
         // Bergomi uses a NumPy dense kernel matrix, bounded puts and parity
         // at spots 99, 100 and 101. See the rough equity integration tests.
         // Other deterministic regression pins use Philox4x32-10 stream

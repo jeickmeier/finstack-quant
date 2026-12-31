@@ -72,7 +72,7 @@ def build_european_equity_option() -> dict[str, Any]:
             product="european_equity_option",
         ),
         "kind": "pricing",
-        "model": "black76",
+        "model": "black_scholes",
         "market": market_snapshot(
             [flat_discount_curve("USD-OIS", rate)],
             prices={
@@ -158,7 +158,7 @@ def build_dividend_european_equity_option() -> dict[str, Any]:
             product="dividend_european_equity_option",
         ),
         "kind": "pricing",
-        "model": "black76",
+        "model": "black_scholes",
         "market": market_snapshot(
             [flat_discount_curve("USD-OIS", rate)],
             prices={"SPX-SPOT": {"price": {"amount": str(spot), "currency": "USD"}}},

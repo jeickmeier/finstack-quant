@@ -245,7 +245,7 @@ fn bermudan_put_prices_on_an_even_event_grid() {
         .expect("insert market curve")
         .insert_surface(flat_vol_surface(
             "CL-VOL",
-            &[1.0],
+            &[0.5, 1.0],
             &[80.0, 100.0, 120.0],
             0.30,
             None,

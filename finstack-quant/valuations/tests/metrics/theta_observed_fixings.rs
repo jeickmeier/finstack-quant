@@ -138,8 +138,16 @@ fn rolled_asian_rejects_an_unrepresentable_positive_premium() {
     // At spot 100 the remaining lognormal tail above 4,500 has positive
     // probability, but its discounted premium is below binary64 range.
     option.strike = 4_500.0;
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     option.past_fixings = vec![(rolled, SPOT)];
-    let rolled_market = market(as_of).condition(rolled).expect("condition market");
+    let mut rolled_market = market(as_of).condition(rolled).expect("condition market");
+    rolled_market
+        .roll_volatility_clocks(as_of, rolled)
+        .expect("hold quoted tenors");
     let error = option
         .value(&rolled_market, rolled)
         .expect_err("premium underflow");

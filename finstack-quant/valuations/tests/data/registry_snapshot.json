@@ -1862,7 +1862,8 @@
         "volga"
       ],
       "models": [
-        "black76",
+        "tree",
+        "black_scholes",
         "monte_carlo_heston",
         "heston_fourier",
         "monte_carlo_rough_bergomi",

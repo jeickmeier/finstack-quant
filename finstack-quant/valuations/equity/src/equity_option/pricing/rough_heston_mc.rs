@@ -78,11 +78,14 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
         )
         .model(finstack_quant_valuations_core::pricer::ModelKey::MonteCarloRoughHeston);
 
-        // Source production rough-Heston parameters from explicit market scalars.
-        let s = super::rough_heston_market::RoughHestonScalars::from_market_strict(market)
-            .map_err(|e| {
-                finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
-            })?;
+        // Source production rough-Heston parameters from the scoped market block.
+        let s = super::rough_heston_market::RoughHestonScalars::from_market_strict(
+            market,
+            &equity_option.underlying_ticker,
+        )
+        .map_err(|e| {
+            finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
+        })?;
 
         let hurst_exp = finstack_quant_core::math::fractional::HurstExponent::new(s.hurst)
             .map_err(|e| {
@@ -279,7 +282,7 @@ mod tests {
             .price_dyn(&inst, &market(as_of), as_of)
             .expect_err("the past dividend must allow parameter resolution");
         assert!(
-            error.to_string().contains("ROUGH_HESTON_V0"),
+            error.to_string().contains("rough_heston") && error.to_string().contains("SPX"),
             "unexpected error {error}"
         );
     }

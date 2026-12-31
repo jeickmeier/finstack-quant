@@ -374,6 +374,11 @@ fn quanto_theta_holds_both_opening_quotes_without_redating_the_surface() {
 fn quanto_generic_theta_horizon_caps_at_expiry() {
     let mut option = build_option(-0.35);
     option.expiry = AS_OF + time::Duration::days(2);
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     option.metric_pricing_overrides.theta_period =
         Some(finstack_quant_core::dates::Tenor::weekly());
     let market = build_market(0.20, 0.10);

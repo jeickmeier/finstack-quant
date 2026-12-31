@@ -201,11 +201,17 @@ fn test_unquoted_callable_explicit_models_skip_quote_spread_dependencies() {
         })
     );
 
-    // The rates-only tree requires a positive Hull-White pair.
+    // The rates-only tree requires an explicit model and a positive Hull-White pair.
     let mut tree_bond = bond;
     tree_bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
         .with_hw1f_sigma(0.01)
         .with_hw1f_mean_reversion(0.03);
+    tree_bond
+        .instrument_pricing_overrides
+        .model_config
+        .tree_model = Some(
+        finstack_quant_valuations::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
+    );
     let tree = tree_bond
         .price_with_metrics(
             &market,

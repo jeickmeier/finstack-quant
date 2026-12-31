@@ -759,7 +759,20 @@ impl PreparedEquityTree {
         let rights =
             (inst.exercise_style == ExerciseStyle::Bermudan).then(|| nodes[live.len()..].to_vec());
         Ok(Self {
-            tree: BinomialTree::new(lattice.steps, lattice.budget)?,
+            tree: match inst
+                .instrument_pricing_overrides
+                .model_config
+                .lattice_method
+                .unwrap_or(
+                    finstack_quant_valuations_core::instruments::pricing_overrides::LatticeMethod::LeisenReimer,
+                ) {
+                finstack_quant_valuations_core::instruments::pricing_overrides::LatticeMethod::LeisenReimer => {
+                    BinomialTree::new(lattice.steps, lattice.budget)?
+                }
+                finstack_quant_valuations_core::instruments::pricing_overrides::LatticeMethod::Crr => {
+                    BinomialTree::crr(lattice.steps, lattice.budget)?
+                }
+            },
             rights,
             dividends,
             later,
@@ -920,18 +933,18 @@ impl TreeValuation {
     }
 }
 
-/// Registry pricer for Equity Option using Black-Scholes model.
+/// Registry pricer for European equity options using Black–Scholes–Merton.
 ///
-/// Registered under `ModelKey::Black76`, the library-wide key for lognormal
-/// option pricing: BSM is Black-76 applied to the forward
-/// `F = S × exp((r-q)T)`, so the same model key covers both.
-pub(crate) struct SimpleEquityOptionBlackPricer;
+/// Registered under [`ModelKey::BlackScholes`](finstack_quant_valuations_core::pricer::ModelKey::BlackScholes).
+/// American and Bermudan options are rejected here and routed through
+/// [`EquityOptionTreePricer`] under `ModelKey::Tree`.
+pub(crate) struct SimpleEquityOptionBlackScholesPricer;
 
-impl finstack_quant_valuations_core::pricer::Pricer for SimpleEquityOptionBlackPricer {
+impl finstack_quant_valuations_core::pricer::Pricer for SimpleEquityOptionBlackScholesPricer {
     fn key(&self) -> finstack_quant_valuations_core::pricer::PricerKey {
         finstack_quant_valuations_core::pricer::PricerKey::new(
             finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
-            finstack_quant_valuations_core::pricer::ModelKey::Black76,
+            finstack_quant_valuations_core::pricer::ModelKey::BlackScholes,
         )
     }
 
@@ -945,7 +958,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for SimpleEquityOptionBlackP
     }
 
     #[tracing::instrument(
-        name = "equity_option.black.price_dyn",
+        name = "equity_option.black_scholes.price_dyn",
         level = "debug",
         skip(self, instrument, market, metrics),
         fields(pricer = ?self.key(), inst_id = %instrument.id(), as_of = %as_of),
@@ -962,6 +975,18 @@ impl finstack_quant_valuations_core::pricer::Pricer for SimpleEquityOptionBlackP
             instrument,
             finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
         )?;
+        if option.exercise_style != ExerciseStyle::European {
+            return Err(PricingError::model_failure_with_context(
+                format!(
+                    "black_scholes supports European EquityOption exercise only; got {:?} (use model 'tree')",
+                    option.exercise_style
+                ),
+                finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
+                    option,
+                )
+                .model(self.key().model),
+            ));
+        }
         let (pv, seed) =
             price_with_seed(option, market, as_of, !metrics.is_empty()).map_err(|e| {
                 PricingError::model_failure_with_context(
@@ -974,16 +999,86 @@ impl finstack_quant_valuations_core::pricer::Pricer for SimpleEquityOptionBlackP
             })?;
         let mut result = ValuationResult::stamped(option.id(), as_of, pv);
         if !metrics.is_empty()
-            && let Some(seed) = seed
+            && let Some(ValuationSeed::European(european)) = seed
         {
-            match seed {
-                ValuationSeed::Tree(tree) => {
-                    result = result.with_metric_seed(Arc::new(tree));
-                }
-                ValuationSeed::European(european) => {
-                    result = result.with_metric_seed(Arc::new(european));
-                }
-            }
+            result = result.with_metric_seed(Arc::new(european));
+        }
+        Ok(result)
+    }
+}
+
+/// Registry pricer for American and Bermudan equity options on a binomial tree.
+///
+/// Registered under [`ModelKey::Tree`](finstack_quant_valuations_core::pricer::ModelKey::Tree).
+/// Selects Leisen–Reimer or CRR construction via
+/// `instrument_pricing_overrides.model_config.lattice_method`.
+pub(crate) struct EquityOptionTreePricer;
+
+impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionTreePricer {
+    fn key(&self) -> finstack_quant_valuations_core::pricer::PricerKey {
+        finstack_quant_valuations_core::pricer::PricerKey::new(
+            finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
+            finstack_quant_valuations_core::pricer::ModelKey::Tree,
+        )
+    }
+
+    fn price_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        self.price_for_metrics_dyn(instrument, market, as_of, &[])
+    }
+
+    #[tracing::instrument(
+        name = "equity_option.tree.price_dyn",
+        level = "debug",
+        skip(self, instrument, market, metrics),
+        fields(pricer = ?self.key(), inst_id = %instrument.id(), as_of = %as_of),
+        err,
+    )]
+    fn price_for_metrics_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+        metrics: &[MetricId],
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        let option = expect_inst::<EquityOption>(
+            instrument,
+            finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
+        )?;
+        if !matches!(
+            option.exercise_style,
+            ExerciseStyle::American | ExerciseStyle::Bermudan
+        ) {
+            return Err(PricingError::model_failure_with_context(
+                format!(
+                    "tree supports American and Bermudan EquityOption exercise only; got {:?} (use model 'black_scholes')",
+                    option.exercise_style
+                ),
+                finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
+                    option,
+                )
+                .model(self.key().model),
+            ));
+        }
+        let (pv, seed) =
+            price_with_seed(option, market, as_of, !metrics.is_empty()).map_err(|e| {
+                PricingError::model_failure_with_context(
+                    e.to_string(),
+                    finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
+                        option,
+                    )
+                    .model(self.key().model),
+                )
+            })?;
+        let mut result = ValuationResult::stamped(option.id(), as_of, pv);
+        if !metrics.is_empty()
+            && let Some(ValuationSeed::Tree(tree)) = seed
+        {
+            result = result.with_metric_seed(Arc::new(tree));
         }
         Ok(result)
     }

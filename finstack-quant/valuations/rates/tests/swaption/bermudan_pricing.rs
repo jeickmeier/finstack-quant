@@ -329,22 +329,22 @@ fn test_bermudan_schedule_with_lockout() {
 // LSMC Tests (requires "mc" feature)
 
 fn build_market_context() -> MarketContext {
-    use finstack_quant_core::market_data::scalars::MarketScalar;
-    use finstack_quant_models::rates::hull_white::hw1f_scalar_keys;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::SwaptionHullWhiteModel;
 
     let curve = test_discount_curve();
-    let (kappa_key, sigma_key) = hw1f_scalar_keys("USD-OIS");
+    let base_date = curve.base_date();
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
-        .insert_price(
-            &kappa_key,
-            MarketScalar::unitless(0.05).expect("valid scalar"),
-        )
-        .insert_price(
-            &sigma_key,
-            MarketScalar::unitless(0.012).expect("valid scalar"),
-        )
+        .insert_swaption_hw1f(SwaptionHullWhiteModel {
+            curve_id: "USD-OIS".into(),
+            base_date,
+            day_count: DayCount::Act365F,
+            kappa: 0.05,
+            sigma: 0.012,
+        })
+        .expect("scoped hw1f")
 }
 
 // Independent Hull-White Gaussian quadrature, USD 10m payer. Roll back

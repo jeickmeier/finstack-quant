@@ -109,6 +109,11 @@ fn production_barrier_ndf_known_expiry_rebate_is_total_trade_money() {
     let as_of = date!(2024 - 01 - 02);
     let market = market(as_of);
     let mut option = barrier();
+    option.instrument_pricing_overrides.model_config.mc_paths = Some(100_000);
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("base".into());
     option.observed_barrier_breached = Some(true);
     option.rebate_timing = Some(PayoutTiming::AtExpiry);
     for scale in [1.0, 1_000.0] {
@@ -122,6 +127,11 @@ fn production_barrier_ndf_known_expiry_rebate_is_total_trade_money() {
 #[test]
 fn production_barrier_ndf_expired_at_hit_rebate_has_already_been_paid() {
     let mut option = barrier();
+    option.instrument_pricing_overrides.model_config.mc_paths = Some(100_000);
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("base".into());
     option.observed_barrier_breached = Some(true);
     option.rebate_timing = Some(PayoutTiming::AtHit);
     option.at_hit_payment = Some(
@@ -173,6 +183,10 @@ fn production_barrier_ndf_quanto_uses_asset_financing_and_payoff_discounting() {
                 .expect("FX volatility"),
         );
     let mut note = RangeAccrual::example().expect("example");
+    note.instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     note.terms.observation_dates = vec![expiry];
     note.terms.start_date = as_of;
     note.terms.day_count = DayCount::Act365F;
@@ -259,6 +273,11 @@ fn barrier_model_value(
 fn production_barrier_ndf_all_engines_keep_known_rebate_units_and_lifecycle() {
     use finstack_quant_valuations::pricer::ModelKey;
     let mut option = barrier();
+    option.instrument_pricing_overrides.model_config.mc_paths = Some(100_000);
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("base".into());
     option.observed_barrier_breached = Some(true);
     option.expiry_fixing = Some(100.0);
     for model in [
@@ -302,26 +321,22 @@ fn production_barrier_ndf_discrete_gbm_and_heston_do_not_observe_between_dates()
             "DIV",
             MarketScalar::unitless(0.222_533_869_480_017_88).expect("valid scalar"),
         )
-        .insert_price(
-            "HESTON_KAPPA",
-            MarketScalar::unitless(1.0).expect("valid scalar"),
+        .insert_stochastic_vol_model(
+            finstack_quant_core::market_data::context::StochasticVolModel {
+                underlying: "SPX".into(),
+                base_date: as_of,
+                day_count: DayCount::Act365F,
+                parameters:
+                    finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                        v0: 1e-16,
+                        kappa: 1.0,
+                        theta: 1e-16,
+                        vol_of_vol: 1e-12,
+                        rho: 0.0,
+                    },
+            },
         )
-        .insert_price(
-            "HESTON_THETA",
-            MarketScalar::unitless(1e-16).expect("valid scalar"),
-        )
-        .insert_price(
-            "HESTON_V0",
-            MarketScalar::unitless(1e-16).expect("valid scalar"),
-        )
-        .insert_price(
-            "HESTON_SIGMA_V",
-            MarketScalar::unitless(1e-12).expect("valid scalar"),
-        )
-        .insert_price(
-            "HESTON_RHO",
-            MarketScalar::unitless(0.0).expect("valid scalar"),
-        )
+        .expect("Heston block")
         .insert_surface(
             VolSurface::builder("SPX-VOL")
                 .secondary_axis(VolSurfaceAxis::Strike)
@@ -334,6 +349,16 @@ fn production_barrier_ndf_discrete_gbm_and_heston_do_not_observe_between_dates()
                 .expect("near-zero vol"),
         );
     let mut option = barrier();
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
+    option.instrument_pricing_overrides.model_config.mc_paths = Some(100_000);
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("base".into());
     option.option_type = OptionType::Put;
     option.quantity = 1.0;
     option.barrier = 90.0;

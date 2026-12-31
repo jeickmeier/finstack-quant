@@ -340,21 +340,13 @@ fn hull_white_step_persists_both_kappa_and_sigma_scalars() {
     let outcome = execute_params(&params, &quotes, &context, &CalibrationConfig::default())
         .expect("Hull-White step should calibrate");
 
-    let StepOutput::Scalars(values) = outcome.output else {
-        unreachable!("Hull-White calibration should return multiple scalar outputs");
+    let StepOutput::SwaptionHw1f(model) = outcome.output else {
+        unreachable!("Hull-White calibration should return a SwaptionHullWhiteModel");
     };
-    assert!(
-        values
-            .iter()
-            .any(|(key, _)| key.starts_with("USD-OIS_") && key.ends_with("KAPPA")),
-        "expected calibrated kappa scalar output"
-    );
-    assert!(
-        values
-            .iter()
-            .any(|(key, _)| key.starts_with("USD-OIS_") && key.ends_with("SIGMA")),
-        "expected calibrated sigma scalar output"
-    );
+    assert_eq!(model.curve_id.as_str(), "USD-OIS");
+    assert_eq!(model.base_date, base_date);
+    assert!(model.kappa > 0.0 && model.kappa.is_finite());
+    assert!(model.sigma > 0.0 && model.sigma.is_finite());
 }
 
 #[test]

@@ -398,6 +398,8 @@ fn market_context_state_schema_permits_explicit_null_hierarchy() {
         "overnight_projections",
         "student_t_fits",
         "cap_floor_hw1f_models",
+        "swaption_hw1f_models",
+        "stochastic_vol_models",
         "fx",
     ] {
         assert!(
@@ -678,6 +680,30 @@ fn semantic_restore_fixture() -> MarketContextState {
             kappa: 0.05,
             volatility: CapFloorHullWhiteVolatility::Scalar(0.01),
         }],
+        swaption_hw1f_models: vec![
+            finstack_quant_core::market_data::context::SwaptionHullWhiteModel {
+                curve_id: "USD-OIS".into(),
+                base_date: test_date(),
+                day_count: finstack_quant_core::dates::DayCount::Act365F,
+                kappa: 0.05,
+                sigma: 0.01,
+            },
+        ],
+        stochastic_vol_models: vec![
+            finstack_quant_core::market_data::context::StochasticVolModel {
+                underlying: "SPX".into(),
+                base_date: test_date(),
+                day_count: finstack_quant_core::dates::DayCount::Act365F,
+                parameters:
+                    finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                        v0: 0.04,
+                        kappa: 1.5,
+                        theta: 0.04,
+                        vol_of_vol: 0.3,
+                        rho: -0.7,
+                    },
+            },
+        ],
         vol_cubes: vec![vol_cube],
         hierarchy: None,
     }
@@ -706,6 +732,8 @@ fn market_context_restore_detects_duplicates_in_every_vector_state_field() {
         "vol_cubes",
         "student_t_fits",
         "cap_floor_hw1f_models",
+        "swaption_hw1f_models",
+        "stochastic_vol_models",
     ] {
         let mut value = serde_json::to_value(semantic_restore_fixture()).expect("state value");
         let entries = value[field].as_array_mut().expect("vector state field");
@@ -1168,6 +1196,8 @@ fn curve_storage_roundtrip_and_market_context_state_error_branch() {
         overnight_projections: Default::default(),
         student_t_fits: Vec::new(),
         cap_floor_hw1f_models: Vec::new(),
+        swaption_hw1f_models: Vec::new(),
+        stochastic_vol_models: Vec::new(),
         vol_cubes: vec![],
         hierarchy: None,
     };

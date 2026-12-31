@@ -76,12 +76,20 @@ fn build_market(as_of: Date) -> MarketContext {
         .build()
         .expect("Valid curve");
 
-    let (kappa, sigma) = hw1f_scalar_keys("USD-OIS");
+    let base_date = curve.base_date();
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
-        .insert_price(kappa, MarketScalar::unitless(0.03).expect("HW1F kappa"))
-        .insert_price(sigma, MarketScalar::unitless(0.01).expect("HW1F sigma"))
+        .insert_swaption_hw1f(
+            finstack_quant_core::market_data::context::SwaptionHullWhiteModel {
+                curve_id: "USD-OIS".into(),
+                base_date,
+                day_count: finstack_quant_core::dates::DayCount::Act365F,
+                kappa: 0.03,
+                sigma: 0.01,
+            },
+        )
+        .expect("HW1F model block")
 }
 
 fn capture_result(
@@ -263,6 +271,11 @@ fn bench_bermudan_hw_tree(c: &mut Criterion) {
             &market,
         )
         .expect("fitted HW1F parameters");
+        let hw_params = finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams::new(
+            hw_params.kappa(),
+            hw_params.get_sigma(0.0).expect("sigma"),
+        )
+        .expect("positive HW1F params");
         let ttm = swaption.time_to_maturity(as_of).expect("ttm");
         let disc = market.get_discount("USD-OIS").expect("USD-OIS");
         let cached = PreparedHullWhiteModel::prepare(

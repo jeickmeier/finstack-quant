@@ -35,20 +35,21 @@ fn rbergomi_market(
     hurst: f64,
     rho: f64,
 ) -> finstack_quant_core::market_data::context::MarketContext {
-    use finstack_quant_core::market_data::scalars::MarketScalar;
     build_standard_market(as_of, spot, vol, rate, 0.0)
-        .insert_price(
-            "ROUGH_BERGOMI_ETA",
-            MarketScalar::unitless(eta).expect("valid scalar"),
+        .insert_stochastic_vol_model(
+            finstack_quant_core::market_data::context::StochasticVolModel {
+                underlying: "AAPL".into(),
+                base_date: as_of,
+                day_count: finstack_quant_core::dates::DayCount::Act365F,
+                parameters:
+                    finstack_quant_core::market_data::context::StochasticVolParameters::RoughBergomi {
+                        eta,
+                        hurst,
+                        rho,
+                    },
+            },
         )
-        .insert_price(
-            "ROUGH_BERGOMI_HURST",
-            MarketScalar::unitless(hurst).expect("valid scalar"),
-        )
-        .insert_price(
-            "ROUGH_BERGOMI_RHO",
-            MarketScalar::unitless(rho).expect("valid scalar"),
-        )
+        .expect("rough Bergomi block")
 }
 
 fn rough_call(
@@ -384,8 +385,8 @@ fn rbergomi_missing_scalars_error() {
     );
     let msg = result.unwrap_err().to_string();
     assert!(
-        msg.contains("ROUGH_BERGOMI_ETA"),
-        "error should name the missing scalar, got: {msg}"
+        msg.contains("rough_bergomi") && msg.contains("AAPL"),
+        "error should name missing rough_bergomi block, got: {msg}"
     );
 }
 

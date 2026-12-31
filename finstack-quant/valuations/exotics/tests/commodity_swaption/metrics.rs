@@ -171,7 +171,7 @@ fn commodity_swaption_zero_vol_greeks_are_unavailable_and_regular_limit_matches_
                 .expect("insert market curve")
                 .insert_surface(flat_vol_surface(
                     "NG-VOL",
-                    &[0.5, 1.0],
+                    &[0.25, 1.0],
                     &[2.0, 3.5, 5.0],
                     0.0,
                     None,

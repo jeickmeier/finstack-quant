@@ -382,6 +382,8 @@ mod tests {
             .with_hw1f_sigma(0.01)
             .with_hw1f_mean_reversion(0.03)
             .with_tree_steps(16);
+        bond.instrument_pricing_overrides.model_config.tree_model =
+            Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
         let market = MarketContext::new()
             .insert(
                 DiscountCurve::builder("USD-OIS")

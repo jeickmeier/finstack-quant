@@ -207,6 +207,12 @@ pub struct MarketContextState {
     /// Complete cap/floor calibrations in deterministic market-role order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cap_floor_hw1f_models: Vec<super::CapFloorHullWhiteModel>,
+    /// Scoped swaption/tree Hull-White parameter blocks in curve-ID order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swaption_hw1f_models: Vec<super::SwaptionHullWhiteModel>,
+    /// Scoped stochastic-volatility parameter blocks in deterministic key order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stochastic_vol_models: Vec<super::StochasticVolModel>,
     /// Generic time series
     pub series: Vec<ScalarTimeSeries>,
     /// Inflation indices
@@ -323,6 +329,28 @@ fn validate_restore_references(
         duplicate_id_diagnostics(
             &mut report,
             "cap_floor_hw1f_models",
+            model_keys.iter().map(String::as_str),
+        );
+    }
+    if state.swaption_hw1f_models.len() > 1 {
+        duplicate_id_diagnostics(
+            &mut report,
+            "swaption_hw1f_models",
+            state
+                .swaption_hw1f_models
+                .iter()
+                .map(|m| m.curve_id.as_str()),
+        );
+    }
+    if state.stochastic_vol_models.len() > 1 {
+        let model_keys: Vec<String> = state
+            .stochastic_vol_models
+            .iter()
+            .map(|m| m.key().to_string())
+            .collect();
+        duplicate_id_diagnostics(
+            &mut report,
+            "stochastic_vol_models",
             model_keys.iter().map(String::as_str),
         );
     }
@@ -525,6 +553,8 @@ impl TryFrom<&MarketContext> for MarketContextState {
             prices,
             student_t_fits: ctx.student_t_fits.values().cloned().collect(),
             cap_floor_hw1f_models: ctx.cap_floor_hw1f_models.values().cloned().collect(),
+            swaption_hw1f_models: ctx.swaption_hw1f_models.values().cloned().collect(),
+            stochastic_vol_models: ctx.stochastic_vol_models.values().cloned().collect(),
             series,
             inflation_indices,
             dividends,
@@ -593,6 +623,14 @@ fn restore_market_context(
 
     for model in state.cap_floor_hw1f_models {
         ctx.insert_cap_floor_hw1f_mut(model)?;
+    }
+
+    for model in state.swaption_hw1f_models {
+        ctx.insert_swaption_hw1f_mut(model)?;
+    }
+
+    for model in state.stochastic_vol_models {
+        ctx.insert_stochastic_vol_model_mut(model)?;
     }
 
     if !state.series.is_empty() {

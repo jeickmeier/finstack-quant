@@ -16,7 +16,7 @@
     "screenshots": []
   },
   "kind": "pricing",
-  "model": "black76",
+  "model": "black_scholes",
   "market": {
     "kind": "envelope",
     "envelope": {

@@ -79,8 +79,8 @@ impl HwGreekParams {
             &context.curves,
         )?;
         Ok(Self {
-            kappa: params.kappa,
-            sigma: params.sigma,
+            kappa: params.kappa(),
+            sigma: params.get_sigma(0.0)?,
         })
     }
 }

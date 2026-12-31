@@ -264,10 +264,11 @@ pub(crate) fn bond_tree_settings(bond: &Bond) -> TreePricerConfig {
 /// - `model_config.tree_model = black_karasinski` selects Black-Karasinski with
 ///   the lognormal volatility `model_config.bk_sigma` and the positive mean
 ///   reversion `model_config.bk_mean_reversion`; both are required.
-/// - Otherwise the Hull-White tree takes `(κ, σ)` from
-///   [`resolve_hw1f_params`]: a complete `model_config.hw1f_mean_reversion` /
-///   `model_config.hw1f_sigma` pair, or else the complete pre-fitted
-///   swaption-family market scalar pair keyed by the tree discount curve.
+/// - `model_config.tree_model = hull_white` selects the Hull-White tree taking
+///   `(κ, σ)` from [`resolve_hw1f_params`]: a complete
+///   `model_config.hw1f_mean_reversion` / `model_config.hw1f_sigma` pair, or
+///   else the complete scoped `SwaptionHullWhiteModel` block keyed by the tree
+///   discount curve.
 /// - An explicit `model_config.hw1f_sigma = 0` (with a positive
 ///   `hw1f_mean_reversion`) selects deterministic rates. This is the only
 ///   rates-only setting that prices floating coupons.
@@ -305,7 +306,13 @@ pub(crate) fn bond_tree_config(
     use finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel;
 
     let model = &bond.instrument_pricing_overrides.model_config;
-    let selected = model.tree_model.unwrap_or(ShortRateTreeModel::HullWhite);
+    let selected = model.tree_model.ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "Bond '{}' requires an explicit short-rate model in instrument_pricing_overrides.model_config.tree_model \
+             (hull_white, black_derman_toy, or black_karasinski)",
+            bond.id.as_str()
+        ))
+    })?;
     let selected_name = match selected {
         ShortRateTreeModel::HullWhite => "hull_white",
         ShortRateTreeModel::BlackDermanToy => "black_derman_toy",
@@ -399,10 +406,15 @@ pub(crate) fn bond_tree_config(
                     &format!("Bond '{}' Hull-White tree", bond.id.as_str()),
                     market,
                 )?;
-                TreeModelChoice::HullWhite {
-                    kappa: params.kappa,
-                    sigma: params.sigma,
+                let kappa = params.kappa();
+                let sigma = params.get_sigma(0.0)?;
+                if kappa <= 0.0 || sigma <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Bond '{}' Hull-White tree requires positive kappa and sigma for stochastic pricing (got kappa={kappa}, sigma={sigma})",
+                        bond.id.as_str()
+                    )));
                 }
+                TreeModelChoice::HullWhite { kappa, sigma }
             }
         }
     };
@@ -570,10 +582,18 @@ mod tests {
     }
 
     #[test]
+    fn omitted_tree_model_is_rejected() {
+        let bond = black_karasinski_bond(serde_json::json!({}));
+        let err = bond_tree_config(&bond, &MarketContext::new())
+            .expect_err("omitted tree_model must be rejected");
+        assert!(err.to_string().contains("tree_model"), "{err}");
+    }
+
+    #[test]
     fn short_rate_inputs_of_an_unselected_model_are_rejected() {
         for (model_config, field, selected) in [
             (
-                serde_json::json!({ "bk_sigma": 0.20 }),
+                serde_json::json!({ "tree_model": "hull_white", "bk_sigma": 0.20 }),
                 "bk_sigma",
                 "hull_white",
             ),
@@ -602,7 +622,7 @@ mod tests {
                 "black_karasinski",
             ),
             (
-                serde_json::json!({ "bdt_sigma": 0.20 }),
+                serde_json::json!({ "tree_model": "hull_white", "bdt_sigma": 0.20 }),
                 "bdt_sigma",
                 "hull_white",
             ),

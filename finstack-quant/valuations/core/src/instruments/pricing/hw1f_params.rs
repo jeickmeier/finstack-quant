@@ -1,9 +1,10 @@
 //! Resolve already-fitted HW1F short-rate parameters for valuation.
 //!
 //! Pricing accepts either a complete explicit `(kappa, sigma)` override, a
-//! complete pair supplied by the pricer, or a complete pair written to the
-//! market by a prior calibration step. It never reads a volatility surface,
-//! performs a fit, or substitutes model defaults.
+//! complete pair supplied by the pricer, or a complete scoped
+//! [`SwaptionHullWhiteModel`](finstack_quant_core::market_data::context::SwaptionHullWhiteModel)
+//! block written to the market by a prior calibration step. It never reads a
+//! volatility surface, performs a fit, or substitutes model defaults.
 
 use crate::instruments::pricing_overrides::ModelConfig;
 use finstack_quant_core::Result;
@@ -11,10 +12,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::{
     CapFloorHullWhiteKey, CapFloorHullWhiteVolatility, MarketContext,
 };
-use finstack_quant_core::market_data::scalars::MarketScalar;
-use finstack_quant_models::rates::hull_white::{
-    HullWhiteCalibrationParams, HullWhiteParams, hw1f_scalar_keys,
-};
+use finstack_quant_models::rates::hull_white::{HullWhiteCalibrationParams, HullWhiteParams};
 
 /// Resolve one cap/floor strip for analytic pricing, risk or rate-note paths.
 /// Explicit instrument settings take precedence over an authored pricer pair
@@ -103,48 +101,37 @@ pub fn resolve_cap_floor_hw1f(
     }
 }
 
-fn scalar_as_unitless_positive_f64(scalar: &MarketScalar, key: &str, context: &str) -> Result<f64> {
-    let Some(value) = scalar.get_unitless() else {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "{context}: calibrated HW1F scalar '{key}' must be unitless, got Money"
-        )));
-    };
-    if value.is_finite() && value > 0.0 {
-        Ok(value)
-    } else {
-        Err(finstack_quant_core::Error::Validation(format!(
-            "{context}: calibrated HW1F scalar '{key}' must be positive and finite, got {value}"
-        )))
-    }
-}
-
-fn override_positive_f64(value: Option<f64>, key: &str) -> Result<Option<f64>> {
+fn override_nonnegative_f64(value: Option<f64>, key: &str) -> Result<Option<f64>> {
     match value {
         None => Ok(None),
-        Some(value) if value.is_finite() && value > 0.0 => Ok(Some(value)),
+        Some(value) if value.is_finite() && value >= 0.0 => Ok(Some(value)),
         Some(value) => Err(finstack_quant_core::Error::Validation(format!(
-            "{key} override must be positive and finite, got {value}"
+            "{key} override must be non-negative and finite, got {value}"
         ))),
     }
 }
 
-/// Resolve a complete HW1F parameter pair without fitting during pricing.
+/// Resolve a complete constant HW1F parameter block without fitting during pricing.
 ///
 /// Precedence: a complete `(hw1f_mean_reversion, hw1f_sigma)` pair on
 /// `config` wins; a partial pair is an error. Otherwise `fallback` (a pair the
-/// pricer was constructed with) is used when present; otherwise the complete
-/// swaption scalar pair selected by `curve_id`.
+/// pricer was constructed with) is used when present; otherwise the scoped
+/// [`SwaptionHullWhiteModel`](finstack_quant_core::market_data::context::SwaptionHullWhiteModel)
+/// block keyed by `curve_id` in `market`.
+///
+/// Exact zero `kappa` and `sigma` are admitted where the downstream model
+/// kernel supports the deterministic limit.
 ///
 /// # Arguments
 ///
-/// * `curve_id` - Discount curve identifier selecting the fitted swaption scalar keys.
+/// * `curve_id` - Discount curve identifier selecting the scoped fitted HW1F block.
 /// * `config` - Instrument model configuration carrying the optional
 ///   `hw1f_mean_reversion` (κ, inverse years) and `hw1f_sigma` (short-rate
 ///   absolute volatility, annual decimal) overrides.
-/// * `fallback` - Optional complete pair supplied by the pricer, consulted
-///   only when `config` sets neither override.
+/// * `fallback` - Optional complete parameter block supplied by the pricer,
+///   consulted only when `config` sets neither override.
 /// * `context` - Instrument or pricing-path label included in validation errors.
-/// * `market` - Market containing the swaption scalar pair.
+/// * `market` - Market containing the scoped `SwaptionHullWhiteModel` block.
 ///
 /// # Errors
 ///
@@ -153,70 +140,59 @@ fn override_positive_f64(value: Option<f64>, key: &str) -> Result<Option<f64>> {
 pub fn resolve_hw1f_params(
     curve_id: &str,
     config: &ModelConfig,
-    fallback: Option<HullWhiteCalibrationParams>,
+    fallback: Option<HullWhiteParams>,
     context: &str,
     market: &MarketContext,
-) -> Result<HullWhiteCalibrationParams> {
+) -> Result<HullWhiteParams> {
     if config.hw1f_sigma_schedule.is_some() {
         return Err(finstack_quant_core::Error::Validation(format!(
             "{context}: this Hull-White pricing path requires scalar volatility; instrument_pricing_overrides.model_config.hw1f_sigma_schedule requires a schedule-capable engine"
         )));
     }
-    let override_kappa = override_positive_f64(
+    let override_kappa = override_nonnegative_f64(
         config.hw1f_mean_reversion,
         "instrument_pricing_overrides.model_config.hw1f_mean_reversion",
     )?;
-    let override_sigma = override_positive_f64(
+    let override_sigma = override_nonnegative_f64(
         config.hw1f_sigma,
         "instrument_pricing_overrides.model_config.hw1f_sigma",
     )?;
     match (override_kappa, override_sigma) {
-        (Some(kappa), Some(sigma)) => return HullWhiteCalibrationParams::new(kappa, sigma),
+        (Some(kappa), Some(sigma)) => return HullWhiteParams::constant(kappa, sigma),
         (None, None) => {}
         (kappa, sigma) => {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "{context}: partial HW1F override (instrument_pricing_overrides.model_config.hw1f_mean_reversion={kappa:?}, \
-                 instrument_pricing_overrides.model_config.hw1f_sigma={sigma:?}); supply both positive finite parameters"
+                 instrument_pricing_overrides.model_config.hw1f_sigma={sigma:?}); supply both non-negative finite parameters"
             )));
         }
     }
     if let Some(params) = fallback {
-        return HullWhiteCalibrationParams::new(params.kappa, params.sigma);
+        return Ok(params);
     }
 
-    let (kappa_key, sigma_key) = hw1f_scalar_keys(curve_id);
-    let kappa = market
-        .get_price(&kappa_key)
-        .ok()
-        .map(|scalar| scalar_as_unitless_positive_f64(scalar, &kappa_key, context))
-        .transpose()?;
-    let sigma = market
-        .get_price(&sigma_key)
-        .ok()
-        .map(|scalar| scalar_as_unitless_positive_f64(scalar, &sigma_key, context))
-        .transpose()?;
-    match (kappa, sigma) {
-        (Some(kappa), Some(sigma)) => HullWhiteCalibrationParams::new(kappa, sigma),
-        (None, None) => Err(finstack_quant_core::Error::Validation(format!(
+    let model = market.get_swaption_hw1f(curve_id).map_err(|_| {
+        finstack_quant_core::Error::Validation(format!(
             "{context}: missing HW1F parameters for curve '{curve_id}'; provide both \
-             instrument_pricing_overrides.model_config.hw1f_mean_reversion and instrument_pricing_overrides.model_config.hw1f_sigma or pre-calibrate market scalars '{kappa_key}' and '{sigma_key}'"
-        ))),
-        (kappa, sigma) => Err(finstack_quant_core::Error::Validation(format!(
-            "{context}: partial calibrated HW1F scalars for curve '{curve_id}' \
-             ({kappa_key}={kappa:?}, {sigma_key}={sigma:?}); both must be present"
-        ))),
-    }
+             instrument_pricing_overrides.model_config.hw1f_mean_reversion and \
+             instrument_pricing_overrides.model_config.hw1f_sigma or install a \
+             SwaptionHullWhiteModel block for '{curve_id}'"
+        ))
+    })?;
+    HullWhiteParams::constant(model.kappa, model.sigma)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::context::SwaptionHullWhiteModel;
+    use time::macros::date;
 
     #[test]
     fn dated_sigma_rolls_on_the_exact_fixing_calendar() {
         use finstack_quant_core::market_data::context::CapFloorHullWhiteModel;
         use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
-        use time::macros::date;
 
         let key = CapFloorHullWhiteKey {
             discount_curve_id: "D".into(),
@@ -283,14 +259,14 @@ mod tests {
 
     fn resolve(
         config: &ModelConfig,
-        fallback: Option<HullWhiteCalibrationParams>,
+        fallback: Option<HullWhiteParams>,
         market: &MarketContext,
-    ) -> Result<HullWhiteCalibrationParams> {
+    ) -> Result<HullWhiteParams> {
         resolve_hw1f_params("USD-OIS", config, fallback, "test", market)
     }
 
     #[test]
-    fn complete_override_is_used() {
+    fn complete_override_and_exact_zero_limits_are_accepted() {
         let config = ModelConfig {
             hw1f_mean_reversion: Some(0.05),
             hw1f_sigma: Some(0.012),
@@ -299,19 +275,25 @@ mod tests {
         let params = resolve(&config, None, &MarketContext::new()).expect("complete override");
         assert_eq!(
             params,
-            HullWhiteCalibrationParams::new(0.05, 0.012).expect("valid")
+            HullWhiteParams::constant(0.05, 0.012).expect("valid")
         );
+
+        let zero_config = ModelConfig {
+            hw1f_mean_reversion: Some(0.0),
+            hw1f_sigma: Some(0.0),
+            ..Default::default()
+        };
+        let zero = resolve(&zero_config, None, &MarketContext::new()).expect("exact zero allowed");
+        assert_eq!(zero.kappa(), 0.0);
+        assert_eq!(zero.get_sigma(0.0).expect("sigma"), 0.0);
     }
 
     #[test]
-    fn missing_parameters_are_rejected() {
+    fn missing_parameters_and_partial_overrides_are_rejected() {
         let error = resolve(&ModelConfig::default(), None, &MarketContext::new())
             .expect_err("missing parameters");
         assert!(error.to_string().contains("missing HW1F parameters"));
-    }
 
-    #[test]
-    fn partial_override_is_rejected() {
         let config = ModelConfig {
             hw1f_mean_reversion: Some(0.05),
             ..Default::default()
@@ -321,74 +303,35 @@ mod tests {
     }
 
     #[test]
-    fn fallback_is_used_when_config_is_silent() {
-        let fallback = HullWhiteCalibrationParams::new(0.02, 0.007).expect("valid");
+    fn fallback_and_scoped_market_block_are_used() {
+        let fallback = HullWhiteParams::constant(0.02, 0.007).expect("valid");
         let params = resolve(
             &ModelConfig::default(),
-            Some(fallback),
+            Some(fallback.clone()),
             &MarketContext::new(),
         )
         .expect("fallback pair");
         assert_eq!(params, fallback);
-    }
 
-    #[test]
-    fn complete_market_pair_is_used() {
-        let (kappa_key, sigma_key) = hw1f_scalar_keys("USD-OIS");
         let market = MarketContext::new()
-            .insert_price(
-                kappa_key,
-                MarketScalar::unitless(0.04).expect("valid scalar"),
-            )
-            .insert_price(
-                sigma_key,
-                MarketScalar::unitless(0.009).expect("valid scalar"),
-            );
-        let params = resolve(&ModelConfig::default(), None, &market).expect("complete market pair");
-        assert_eq!(
-            params,
-            HullWhiteCalibrationParams::new(0.04, 0.009).expect("valid")
-        );
-    }
+            .insert_swaption_hw1f(SwaptionHullWhiteModel {
+                curve_id: "USD-OIS".into(),
+                base_date: date!(2025 - 01 - 01),
+                day_count: DayCount::Act365F,
+                kappa: 0.04,
+                sigma: 0.009,
+            })
+            .expect("scoped block");
+        let resolved = resolve(&ModelConfig::default(), None, &market).expect("scoped market");
+        assert_eq!(resolved.kappa(), 0.04);
+        assert_eq!(resolved.get_sigma(0.0).expect("sigma"), 0.009);
 
-    #[test]
-    fn money_and_non_positive_market_scalars_are_rejected_explicitly() {
-        use finstack_quant_core::currency::Currency;
-        use finstack_quant_core::money::Money;
-
-        let (kappa_key, sigma_key) = hw1f_scalar_keys("USD-OIS");
-        let price_market = MarketContext::new()
-            .insert_price(
-                &kappa_key,
-                MarketScalar::price(Money::from((1_i64, Currency::USD))),
-            )
-            .insert_price(&sigma_key, MarketScalar::unitless(0.01).expect("valid"));
-        let price_err = resolve(&ModelConfig::default(), None, &price_market)
-            .expect_err("Money scalar must be rejected");
-        assert!(price_err.to_string().contains("must be unitless"));
-
-        for bad in [0.0, -0.01] {
-            let mut bad_market = MarketContext::new()
-                .insert_price(&kappa_key, MarketScalar::unitless(0.03).expect("valid"));
-            bad_market = bad_market.insert_price(
-                &sigma_key,
-                MarketScalar::unitless(bad).expect("finite unitless scalar"),
-            );
-            let err = resolve(&ModelConfig::default(), None, &bad_market)
-                .expect_err("non-positive scalar must fail explicitly");
-            assert!(err.to_string().contains("must be positive and finite"));
-        }
-
-        let bad_fallback = HullWhiteCalibrationParams {
-            kappa: -0.05,
-            sigma: 0.01,
+        // Negative override rejected.
+        let bad_config = ModelConfig {
+            hw1f_mean_reversion: Some(-0.01),
+            hw1f_sigma: Some(0.01),
+            ..Default::default()
         };
-        let fallback_err = resolve(
-            &ModelConfig::default(),
-            Some(bad_fallback),
-            &MarketContext::new(),
-        )
-        .expect_err("invalid fallback pair must fail");
-        assert!(!fallback_err.to_string().is_empty());
+        assert!(resolve(&bad_config, None, &MarketContext::new()).is_err());
     }
 }

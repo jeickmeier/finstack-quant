@@ -188,6 +188,14 @@ pub struct MarketContext {
     pub(super) cap_floor_hw1f_models:
         Arc<std::collections::BTreeMap<super::CapFloorHullWhiteKey, super::CapFloorHullWhiteModel>>,
 
+    /// Scoped swaption/tree Hull-White parameter blocks by discount curve ID.
+    pub(super) swaption_hw1f_models:
+        Arc<std::collections::BTreeMap<CurveId, super::SwaptionHullWhiteModel>>,
+
+    /// Scoped stochastic-volatility parameter blocks by `(model, underlying)`.
+    pub(super) stochastic_vol_models:
+        Arc<std::collections::BTreeMap<super::StochasticVolModelKey, super::StochasticVolModel>>,
+
     /// Exact, atomic single-tranche Student-t fits by authored ID.
     pub(super) student_t_fits: Arc<std::collections::BTreeMap<String, super::StudentTFit>>,
     /// Generic time series
@@ -233,6 +241,8 @@ impl Default for MarketContext {
             surfaces: None,
             prices: None,
             cap_floor_hw1f_models: Arc::default(),
+            swaption_hw1f_models: Arc::default(),
+            stochastic_vol_models: Arc::default(),
             student_t_fits: Arc::default(),
             series: None,
             inflation_indices: None,
@@ -463,6 +473,8 @@ impl MarketContext {
             surfaces: self.surfaces.clone(),
             prices: self.prices.clone(),
             cap_floor_hw1f_models: Arc::clone(&self.cap_floor_hw1f_models),
+            swaption_hw1f_models: Arc::clone(&self.swaption_hw1f_models),
+            stochastic_vol_models: Arc::clone(&self.stochastic_vol_models),
             student_t_fits: Arc::clone(&self.student_t_fits),
             series: self.series.clone(),
             inflation_indices: self.inflation_indices.clone(),

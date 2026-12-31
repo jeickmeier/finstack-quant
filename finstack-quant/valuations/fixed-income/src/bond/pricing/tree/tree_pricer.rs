@@ -740,6 +740,8 @@ mod tests {
             .attributes(Attributes::new())
             .build()
             .expect("rolled-maturity test bond");
+        bullet.instrument_pricing_overrides.model_config.tree_model =
+            Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
         bullet
             .instrument_pricing_overrides
             .model_config

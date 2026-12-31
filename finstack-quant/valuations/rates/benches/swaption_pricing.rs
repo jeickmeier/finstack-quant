@@ -408,10 +408,17 @@ fn bench_swaption_greeks(c: &mut Criterion) {
 fn bench_swaption_metric_reuse(c: &mut Criterion) {
     let mut group = c.benchmark_group("swaption_metric_reuse");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let (kappa, sigma) = hw1f_scalar_keys("USD-OIS");
     let market = create_market()
-        .insert_price(kappa, MarketScalar::unitless(0.03).expect("HW1F kappa"))
-        .insert_price(sigma, MarketScalar::unitless(0.01).expect("HW1F sigma"));
+        .insert_swaption_hw1f(
+            finstack_quant_core::market_data::context::SwaptionHullWhiteModel {
+                curve_id: "USD-OIS".into(),
+                base_date: as_of,
+                day_count: DayCount::Act365F,
+                kappa: 0.03,
+                sigma: 0.01,
+            },
+        )
+        .expect("HW1F model block");
     let european = create_swaption(18, 5);
     let maturity = as_of.add_months(60).unwrap();
     let bermudan = BermudanSwaption::new(BermudanSwaptionParams {

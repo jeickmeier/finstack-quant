@@ -21,16 +21,9 @@ use finstack_quant_valuations_core::pricer::expect_inst;
 /// characteristic function and performing numerical Fourier inversion via the
 /// Lewis (2000) single-integral formula.
 ///
-/// Rough Heston parameters are read from required market scalars:
-///
-/// | Scalar Key | Description |
-/// |---|---|
-/// | `ROUGH_HESTON_V0` | Initial variance |
-/// | `ROUGH_HESTON_KAPPA` | Mean reversion speed |
-/// | `ROUGH_HESTON_THETA` | Long-run variance |
-/// | `ROUGH_HESTON_SIGMA_V` | Vol-of-vol |
-/// | `ROUGH_HESTON_RHO` | Spot-vol correlation |
-/// | `ROUGH_HESTON_HURST` | Hurst exponent |
+/// Rough Heston parameters are read from the scoped
+/// [`StochasticVolParameters::RoughHeston`](finstack_quant_core::market_data::context::StochasticVolParameters::RoughHeston)
+/// block keyed by `(RoughHeston, underlying_ticker)` in `MarketContext`.
 pub(crate) struct EquityOptionRoughHestonFourierPricer;
 
 impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonFourierPricer {
@@ -83,11 +76,14 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonF
         )
         .model(finstack_quant_valuations_core::pricer::ModelKey::RoughHestonFourier);
 
-        // Source production rough-Heston parameters from explicit market scalars.
-        let s = super::rough_heston_market::RoughHestonScalars::from_market_strict(market)
-            .map_err(|e| {
-                finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
-            })?;
+        // Source production rough-Heston parameters from the scoped market block.
+        let s = super::rough_heston_market::RoughHestonScalars::from_market_strict(
+            market,
+            &equity_option.underlying_ticker,
+        )
+        .map_err(|e| {
+            finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
+        })?;
 
         let params =
             finstack_quant_models::volatility::rough_heston::RoughHestonFourierParams::new(
@@ -195,30 +191,23 @@ mod tests {
                 "SPX-SPOT",
                 MarketScalar::unitless(100.0).expect("valid scalar"),
             )
-            .insert_price(
-                "ROUGH_HESTON_V0",
-                MarketScalar::unitless(0.04).expect("valid scalar"),
+            .insert_stochastic_vol_model(
+                finstack_quant_core::market_data::context::StochasticVolModel {
+                    underlying: "SPX".into(),
+                    base_date: as_of,
+                    day_count: DayCount::Act365F,
+                    parameters:
+                        finstack_quant_core::market_data::context::StochasticVolParameters::RoughHeston {
+                            v0: 0.04,
+                            kappa: 2.0,
+                            theta: 0.04,
+                            vol_of_vol: 0.3,
+                            rho: -0.7,
+                            hurst: 0.1,
+                        },
+                },
             )
-            .insert_price(
-                "ROUGH_HESTON_KAPPA",
-                MarketScalar::unitless(2.0).expect("valid scalar"),
-            )
-            .insert_price(
-                "ROUGH_HESTON_THETA",
-                MarketScalar::unitless(0.04).expect("valid scalar"),
-            )
-            .insert_price(
-                "ROUGH_HESTON_SIGMA_V",
-                MarketScalar::unitless(0.3).expect("valid scalar"),
-            )
-            .insert_price(
-                "ROUGH_HESTON_RHO",
-                MarketScalar::unitless(-0.7).expect("valid scalar"),
-            )
-            .insert_price(
-                "ROUGH_HESTON_HURST",
-                MarketScalar::unitless(0.1).expect("valid scalar"),
-            )
+            .expect("rough Heston block")
     }
 
     fn option(expiry: Date) -> EquityOption {

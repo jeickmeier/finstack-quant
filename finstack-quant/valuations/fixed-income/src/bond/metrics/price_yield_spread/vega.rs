@@ -376,6 +376,8 @@ mod tests {
         let mut model = InstrumentPricingOverrides::default()
             .with_hw1f_sigma(0.01)
             .with_hw1f_mean_reversion(0.03);
+        model.model_config.tree_model =
+            Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
         model.model_config.oas_quote_compounding =
             Some(finstack_quant_core::math::Compounding::Continuous);
         let market = MarketContext::new()

@@ -129,7 +129,7 @@
     "source_detail": "QuantLib 1.43 BinomialVanillaEngine('lr', 201); Greeks by repricing at Finstack's tree bumps. Converged QdFpAmericanEngine value 633.0509931342106 for comparison.",
     "valuation_date": "2026-04-30"
   },
-  "model": "black76",
+  "model": "tree",
   "schema": "finstack_quant.golden/1",
   "tolerances": {
     "delta": {

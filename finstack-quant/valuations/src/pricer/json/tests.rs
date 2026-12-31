@@ -163,10 +163,13 @@ fn default_model_resolves_to_instrument_native_model() {
     );
 
     let equity_option = EquityOption::example().expect("equity option");
+    assert_eq!(
+        resolve_model_key(&equity_option, "default").expect("model"),
+        ModelKey::BlackScholes
+    );
     let swaption = Swaption::example().expect("example");
     let commodity_spot_option = CommoditySpotOption::example().expect("example");
     for instrument in [
-        &equity_option as &dyn Instrument,
         &swaption as &dyn Instrument,
         &commodity_spot_option as &dyn Instrument,
     ] {

@@ -470,7 +470,7 @@ fn production_factorization_preserves_negative_extra_and_early_exit() {
 fn deterministic_zero_vol_mbs_oas_matches_analytical_annuity() {
     let mut fx = fixture(0);
     let model = &mut fx.pool.instrument_pricing_overrides.model_config;
-    model.mc_paths = Some(1);
+    model.mc_paths = Some(2);
     model.hw1f_mean_reversion = Some(0.05);
     model.hw1f_sigma = Some(0.0);
     let config = McOasConfig::resolve(&fx.pool).expect("deterministic MC-OAS config");

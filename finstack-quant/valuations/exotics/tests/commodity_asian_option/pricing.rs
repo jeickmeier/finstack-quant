@@ -273,6 +273,11 @@ fn test_flat_forward_put_positive() {
     let mut option = base_option(fixing_dates, settlement);
     option.option_type = OptionType::Put;
     option.strike = 80.0;
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
 
     let market = build_commodity_market(as_of, 75.0, 0.30, 0.05);
 
@@ -358,6 +363,11 @@ fn test_seasoned_option_uses_realized_fixings() {
     let settlement = date(2025, 7, 2);
 
     let mut option = base_option(fixing_dates, settlement);
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     // Realized fixings at high prices (ITM)
     option.past_fixings = vec![
         (date(2025, 1, 31), 80.0),

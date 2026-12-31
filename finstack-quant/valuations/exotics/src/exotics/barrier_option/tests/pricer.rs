@@ -93,19 +93,30 @@ fn capture_barrier_labels_only_the_mapped_civil_dates_under_gbm_and_heston() {
     let expiry = date(2026, 1, 1);
     let observation = date(2025, 6, 5);
     let mut inst = down_and_out_call(expiry, 100.0, 70.0);
+    inst.instrument_pricing_overrides.model_config.mc_paths = Some(100_000);
+    inst.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("base".into());
     inst.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
         observation_dates: vec![observation, expiry],
     };
-    let mut market = market(as_of, 100.0, 0.2, 0.03, 0.0);
-    for (id, value) in [
-        ("HESTON_KAPPA", 1.0),
-        ("HESTON_THETA", 0.04),
-        ("HESTON_SIGMA_V", 0.2),
-        ("HESTON_RHO", -0.5),
-        ("HESTON_V0", 0.04),
-    ] {
-        market = market.insert_price(id, MarketScalar::unitless(value).unwrap());
-    }
+    let market = market(as_of, 100.0, 0.2, 0.03, 0.0)
+        .insert_stochastic_vol_model(
+            finstack_quant_core::market_data::context::StochasticVolModel {
+                underlying: inst.underlying_ticker.clone(),
+                base_date: as_of,
+                day_count: DayCount::Act365F,
+                parameters:
+                    finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                        v0: 0.04,
+                        kappa: 1.0,
+                        theta: 0.04,
+                        vol_of_vol: 0.2,
+                        rho: -0.5,
+                    },
+            },
+        )
+        .expect("Heston block");
     let request = CaptureRequest {
         paths: Some(PathRequest::sample(2, 11)),
         tree: None,
@@ -145,10 +156,14 @@ fn discrete_barrier_uses_intermediate_discount_curve_carry() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("nonflat curve");
-    let mut market = market(as_of, 100.0, 0.0, 0.0, 0.0)
+    let market = market(as_of, 100.0, 0.0, 0.0, 0.0)
         .insert(curve)
         .expect("insert market curve");
     let mut inst = down_and_out_call(expiry, 100.0, 110.0);
+    inst.instrument_pricing_overrides.model_config.mc_paths = Some(100_000);
+    inst.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("base".into());
     inst.barrier_type = BarrierType::UpAndOut;
     inst.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
         observation_dates: vec![observation],
@@ -159,15 +174,23 @@ fn discrete_barrier_uses_intermediate_discount_curve_carry() {
         .0;
     // S(mid) = 100/.99 < 110; terminal S=125, discounted payoff=20.
     assert!((pv.amount() - 20.0).abs() < 1e-9, "{}", pv.amount());
-    for (id, value) in [
-        ("HESTON_KAPPA", 1.0),
-        ("HESTON_THETA", 1e-24),
-        ("HESTON_SIGMA_V", 1e-24),
-        ("HESTON_RHO", 0.0),
-        ("HESTON_V0", 1e-24),
-    ] {
-        market = market.insert_price(id, MarketScalar::unitless(value).expect("valid scalar"));
-    }
+    let market = market
+        .insert_stochastic_vol_model(
+            finstack_quant_core::market_data::context::StochasticVolModel {
+                underlying: inst.underlying_ticker.clone(),
+                base_date: as_of,
+                day_count: DayCount::Act365F,
+                parameters:
+                    finstack_quant_core::market_data::context::StochasticVolParameters::Heston {
+                        v0: 1e-24,
+                        kappa: 1.0,
+                        theta: 1e-24,
+                        vol_of_vol: 1e-24,
+                        rho: 0.0,
+                    },
+            },
+        )
+        .expect("Heston block");
     let pv = super::super::heston_mc_pricer::BarrierOptionHestonMcPricer::new()
         .price_dyn(&inst, &market, as_of)
         .expect("Heston");

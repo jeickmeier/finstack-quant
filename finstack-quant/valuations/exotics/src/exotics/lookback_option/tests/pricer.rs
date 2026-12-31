@@ -439,6 +439,11 @@ fn discrete_lookback_live_to_expiry_preserves_monitoring_payoff() {
             } else {
                 fixed_strike_put(expiry, strike, Some(100.0))
             };
+            option
+                .instrument_pricing_overrides
+                .model_config
+                .vol_surface_extrapolation =
+                finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
             option.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
                 observation_dates: if include_expiry {
                     vec![date(2025, 1, 29), expiry]

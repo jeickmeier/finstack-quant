@@ -316,8 +316,8 @@ fn single_path_mc_is_rejected() {
 
     let err = result.expect_err("mc_paths = 1 must be rejected at construction");
     assert!(
-        err.to_string().contains("mc_paths"),
-        "error should mention mc_paths, got: {err}"
+        err.to_string().contains("2..=10000000"),
+        "error should state the 2..=10000000 domain, got: {err}"
     );
 }
 

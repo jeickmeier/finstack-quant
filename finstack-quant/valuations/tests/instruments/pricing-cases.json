@@ -143,7 +143,20 @@
         "path": "finstack-quant/valuations/tests/instruments/json_examples/asian_option.json",
         "pointer": []
       },
-      "instrumentPatches": [],
+      "instrumentPatches": [
+        {
+          "path": [
+            "instrument",
+            "spec",
+            "instrument_pricing_overrides"
+          ],
+          "value": {
+            "model_config": {
+              "vol_surface_extrapolation": "clamp"
+            }
+          }
+        }
+      ],
       "marketSource": {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
         "pointer": []
@@ -1681,7 +1694,7 @@
       "marketPatches": [],
       "request": {
         "asOf": "2023-12-28",
-        "model": "black76",
+        "model": "black_scholes",
         "metrics": [],
         "metricPricingOverrides": null,
         "marketHistory": null
@@ -2667,7 +2680,20 @@
         "path": "finstack-quant/valuations/tests/instruments/json_examples/range_accrual.json",
         "pointer": []
       },
-      "instrumentPatches": [],
+      "instrumentPatches": [
+        {
+          "path": [
+            "instrument",
+            "spec",
+            "instrument_pricing_overrides"
+          ],
+          "value": {
+            "model_config": {
+              "vol_surface_extrapolation": "clamp"
+            }
+          }
+        }
+      ],
       "marketSource": {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
         "pointer": []

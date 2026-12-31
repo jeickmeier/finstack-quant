@@ -249,6 +249,8 @@ fn callable_risk_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
         .with_quoted_clean_price_pct(105.0)
         .with_hw1f_sigma(0.01)
         .with_hw1f_mean_reversion(0.03);
+    bond.instrument_pricing_overrides.model_config.tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     bond
 }
 
@@ -439,6 +441,11 @@ fn test_callable_no_quote_dv01_respects_risk_basis() {
     callable
         .instrument_pricing_overrides
         .model_config
+        .tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    callable
+        .instrument_pricing_overrides
+        .model_config
         .hw1f_sigma = Some(0.01);
     callable
         .instrument_pricing_overrides
@@ -525,6 +532,11 @@ fn test_callable_workout_duration_uses_workout_yield_denominator() {
         .with_quoted_clean_price_pct(115.0)
         .with_hw1f_sigma(0.01)
         .with_hw1f_mean_reversion(0.03);
+    callable
+        .instrument_pricing_overrides
+        .model_config
+        .tree_model =
+        Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
     let market = callable_risk_market(as_of);
 
     let result = callable

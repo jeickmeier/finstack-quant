@@ -49,6 +49,7 @@
 //! ```
 
 mod cap_floor_hw1f;
+mod model_params;
 mod student_t;
 pub use student_t::StudentTFit;
 mod curve_storage;
@@ -73,6 +74,10 @@ pub use curve_storage::CurveStorage;
 pub(crate) use curve_storage::for_each_context_curve;
 use market_context::ScratchBumpState;
 pub use market_context::{ContextScratchBump, ConvertedMoney, MarketContext, RateFixingSnapshot};
+pub use model_params::{
+    StochasticVolModel, StochasticVolModelKey, StochasticVolModelKind, StochasticVolParameters,
+    SwaptionHullWhiteModel,
+};
 pub use state_serde::{
     CreditCompositionState, CreditIndexState, CreditMemberState, CurveState, MarketContextState,
 };
