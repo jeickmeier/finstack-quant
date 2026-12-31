@@ -427,7 +427,9 @@ fn bench_z_spread_discount_factor(c: &mut Criterion) {
         ("simple", Compounding::Simple),
     ] {
         group.bench_function(name, |b| {
-            let df = z_spread_discount_factor(df_base, t, z, conv).expect("z_spread_df");
+            let df = conv
+                .spread_discount_factor(df_base, t, z)
+                .expect("z_spread_df");
             assert!(df.is_finite());
             b.iter(|| {
                 black_box(

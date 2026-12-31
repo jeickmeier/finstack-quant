@@ -30,8 +30,8 @@ a case that projects from the 25-knot curve below.
 | `cashflow_build_floating` | An overnight coupon with a five-day lookback | 5, 10 and 30 years, quarterly |
 | `cashflow_build_structured` | Amortization in four forms, a periodic fee, step-ups, fixed to floating, margin steps, a PIK split and a delayed draw loan | 5, 10 and 30 years. Margin steps 5, 7 and 10, PIK 5, 10 and 15, delayed draw 3, 5 and 7 |
 | `cashflow_build_periods` | `build_periods` with IMM and month-end stubs | 5, 10 and 30 years |
-| `cashflow_json_bridge` | Build, validate and dated flows, each from and to JSON | 5, 10 and 30 years, quarterly |
-| `cashflow_schedule_lifecycle` | Validation, balances, dated flows, normalizing a seasoned loan and rebuilding a schedule from flows | 5, 10 and 30 years, monthly. PIK dated flows 5, 10 and 15 |
+| `cashflow_json_bridge` | Build, validate and settlements, each from and to JSON | 5, 10 and 30 years, quarterly |
+| `cashflow_schedule_lifecycle` | Validation, balances, settlements, completing a seasoned loan and rebuilding a schedule from flows | 5, 10 and 30 years, monthly. PIK settlements 5, 10 and 15 |
 | `cashflow_extract_and_npv` | Dated cash and its present value | 5, 10 and 30 years, semiannual |
 | `cashflow_aggregate_by_period` | Totals by period and currency, on sorted and shuffled flows | 500, 1,000 and 3,000 flows in four currencies, and one sparse case |
 | `cashflow_clone_and_merge_schedules` | Cloning the inputs and merging them | 5, 20 and 100 schedules |
@@ -40,7 +40,7 @@ a case that projects from the 25-knot curve below.
 | `cashflow_accrued_variants` | One accrued-interest query, in and out of an ex-coupon window | 5 years |
 | `ccm_build_term_history`, `ccm_build_overnight_history` | Builds with past fixings, `mixed_p{windows}_hist{fixings}` | 64 coupons; 1, 4 and 16 margin windows; 250, 1,250 and 2,500 weekday fixings |
 
-`cashflow_extract_and_npv` includes the validation inside `dated_flows()`. The
+`cashflow_extract_and_npv` includes the validation inside `get_settlements()`. The
 JSON cases include decoding and encoding, and none runs the JSON Schema
 validator.
 
@@ -70,7 +70,7 @@ super-linear term. The unit is coupons, flows or queries, by group.
 | --- | --- | --- |
 | `sculpting` | `sculpt_debt` with fixed, floating and stepped terms, a monthly forecast summed to quarters, and two searches under a debt cap or a cover limit | 10, 20 and 30 years. The two plain fixed cases and exact alignment run one size |
 | `fixings` | Rolling a mixed term and overnight portfolio one quarter | 20, 100 and 500 schedules with 250, 1,250 and 2,500 extra fixings |
-| `fixings/project_fixings` | Projecting the fixings of one overnight schedule | 5, 10 and 30 years |
+| `fixings/roll_fixings` | Rolling one overnight schedule. In the `stale` cases the history already holds a crossed date, so the roll is refused | 5, 10 and 30 years |
 | `replay/overnight_*` | Compiling an observation schedule, replaying it, and replaying it with checkpoints | Quarterly, semiannual and annual periods; 10, 20 and 40 checkpoints |
 | `replay/compiled_floating_coupon` | One coupon through its life, term and overnight | One size |
 | `replay/registered_index_*` | SOFR and Euribor schedules on their registered conventions, and the lookups alone | 5, 10 and 30 years |
@@ -87,7 +87,7 @@ super-linear term. The unit is coupons, flows or queries, by group.
 
 Schedules start on January 15, 2025 with USD 1,000,000 and a 6% ACT/365F coupon
 unless a case says otherwise. Curves have 25 knots with zero rates that rise from
-3% to 4.5%. The projection curve starts 45 days before issue, so an ordinary
+3% to 4.5%. The projection curves start 45 days before issue, so an ordinary
 floating case needs no fixings.
 
 `tests/performance/accrual_work.rs` names the ids of the accrual groups and

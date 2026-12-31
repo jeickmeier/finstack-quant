@@ -1,8 +1,10 @@
 //! Dates, amounts and forward curves shared by every cashflow bench.
 
-use finstack_quant_cashflows::builder::{RollRule, ScheduleParams};
+use finstack_quant_cashflows::builder::{ScheduleParams, ScheduleParamsInput};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor};
+use finstack_quant_core::dates::{
+    BusinessDayConvention, Date, DateExt, DayCount, GridMode, StubKind, Tenor,
+};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
@@ -37,17 +39,27 @@ pub(crate) fn usd(amount: f64) -> Money {
 
 /// Weekends-only modified-following schedule on unadjusted accrual dates.
 pub(crate) fn schedule_params(frequency: Tenor, day_count: DayCount) -> ScheduleParams {
-    ScheduleParams {
+    schedule_params_with(frequency, day_count, |_| {})
+}
+
+/// [`schedule_params`] with `change` applied before validation.
+pub(crate) fn schedule_params_with(
+    frequency: Tenor,
+    day_count: DayCount,
+    change: impl FnOnce(&mut ScheduleParamsInput),
+) -> ScheduleParams {
+    let mut input = ScheduleParamsInput {
         frequency,
         day_count,
         business_day_convention: BusinessDayConvention::ModifiedFollowing,
-        calendar_id: "weekends_only".into(),
+        calendar_id: Some("weekends_only".into()),
         stub: StubKind::None,
-        end_of_month: false,
+        grid: GridMode::Natural,
         payment_lag_days: 0,
         adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    }
+    };
+    change(&mut input);
+    ScheduleParams::new(input).expect("valid schedule conventions")
 }
 
 /// Zero rate rising from 3% to 4.5%, times `time`.

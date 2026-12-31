@@ -172,7 +172,7 @@ fn bench_cholesky_psd(c: &mut Criterion) {
     for n in [8usize, 32, 64] {
         group.bench_with_input(BenchmarkId::new("dense", n), &n, |b, &n| {
             let corr = dense_correlation(n);
-            validate_correlation_matrix(&corr, n).expect("valid dense correlation");
+            validate_correlation_matrix(&corr, n, 1e-10).expect("valid dense correlation");
             b.iter(|| {
                 black_box(
                     cholesky_psd(
@@ -187,7 +187,7 @@ fn bench_cholesky_psd(c: &mut Criterion) {
 
         group.bench_with_input(BenchmarkId::new("rank_deficient", n), &n, |b, &n| {
             let corr = deficient_correlation(n, n / 2);
-            validate_correlation_matrix(&corr, n).expect("valid PSD correlation");
+            validate_correlation_matrix(&corr, n, 1e-10).expect("valid PSD correlation");
             b.iter(|| {
                 black_box(
                     cholesky_psd(
@@ -213,7 +213,8 @@ fn bench_symmetric_eigen(c: &mut Criterion) {
             &n,
             |b, &n| {
                 let a = toeplitz_covariance(n);
-                let (vals, vecs) = symmetric_eigen(&a, n).expect("symmetric_eigen");
+                let (vals, vecs) =
+                    symmetric_eigen(&a, n, f64::EPSILON, 1000).expect("symmetric_eigen");
                 assert_eq!(vals.len(), n);
                 assert_eq!(vecs.len(), n * n);
                 drop((vals, vecs));
@@ -246,7 +247,8 @@ fn bench_nearest_correlation(c: &mut Criterion) {
                 min_eig < -1e-3,
                 "n={n}: min eigenvalue {min_eig} must be genuinely negative"
             );
-            let opts = NearestCorrelationOpts::default();
+            let opts = NearestCorrelationOpts::new(1e-12, 200, f64::EPSILON, 1000, 1e-10, 10.0)
+                .expect("valid controls");
             b.iter(|| {
                 black_box(
                     nearest_correlation(black_box(input.as_slice()), black_box(n), black_box(opts))

@@ -2,15 +2,15 @@
 //!
 //! `generate_numerics.py`, beside the data, writes the six fixtures.
 
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DayCount;
+use finstack_quant_core::market_data::scalars::InflationSeries;
 use finstack_quant_core::market_data::term_structures::InflationCurve;
 use finstack_quant_core::math::distributions::binomial_pmf_all_into;
 use finstack_quant_core::math::integration::{GaussHermiteQuadrature, gauss_legendre_grid};
-use finstack_quant_core::math::interp::{
-    ExtrapolationPolicy, InterpStyle, Interpolator, LinearStrategy,
-};
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle, Interpolator};
 use finstack_quant_core::math::linalg::{
-    NearestCorrelationOpts, cholesky_correlation, nearest_correlation,
+    NearestCorrelationOpts, cholesky_psd, nearest_correlation,
 };
 use finstack_quant_goldens::data_path;
 use finstack_quant_goldens::suite::{GoldenSuite, load_suite_from_path};
@@ -132,9 +132,8 @@ struct Factor {
 fn rank_deficient_correlation_factor_matches_numpy() {
     let suite = load::<Factor>("correlation_factor", 1);
     for case in &suite.cases {
-        let factor =
-            cholesky_correlation(&case.matrix, case.n, case.pivot_tolerance).expect("factor");
-        let actual = factor.factor_matrix();
+        let factor = cholesky_psd(&case.matrix, case.n, case.pivot_tolerance).expect("factor");
+        let actual = factor.get_factor();
         assert_eq!(actual.len(), case.factor.len(), "{}", case.id);
         let columns = (0..case.n)
             .filter(|&column| {
@@ -158,16 +157,37 @@ fn rank_deficient_correlation_factor_matches_numpy() {
 struct Nearest {
     id: String,
     n: usize,
+    options: NearestOptions,
     matrix: Vec<f64>,
     nearest: Vec<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NearestOptions {
+    tolerance: f64,
+    max_iterations: usize,
+    eigen_epsilon: f64,
+    eigen_max_iterations: usize,
+    pivot_tolerance: f64,
+    max_distance: f64,
 }
 
 #[test]
 fn nearest_correlation_matches_numpy_projections() {
     let suite = load::<Nearest>("nearest_correlation", 2);
     for case in &suite.cases {
-        let actual = nearest_correlation(&case.matrix, case.n, NearestCorrelationOpts::default())
-            .expect("nearest correlation");
+        let options = NearestCorrelationOpts::new(
+            case.options.tolerance,
+            case.options.max_iterations,
+            case.options.eigen_epsilon,
+            case.options.eigen_max_iterations,
+            case.options.pivot_tolerance,
+            case.options.max_distance,
+        )
+        .expect("controls");
+        let actual =
+            nearest_correlation(&case.matrix, case.n, options).expect("nearest correlation");
         assert_eq!(actual.len(), case.nearest.len(), "{}", case.id);
         for (i, (&value, &expected)) in actual.iter().zip(&case.nearest).enumerate() {
             let label = format!("{} row {} column {}", case.id, i / case.n, i % case.n);
@@ -195,6 +215,13 @@ fn cpi_between_knots_and_linear_left_extension_match_their_closed_forms() {
             "cpi" => {
                 let curve = InflationCurve::builder("US-CPI")
                     .base_date(time::macros::date!(2025 - 01 - 01))
+                    .series(InflationSeries::new(
+                        "US-CPI-U",
+                        "fixture=100",
+                        false,
+                        Currency::USD,
+                        "first",
+                    ))
                     .day_count(DayCount::Act365F)
                     .knots(case.knots.clone())
                     .interp(InterpStyle::LogLinear)
@@ -205,7 +232,8 @@ fn cpi_between_knots_and_linear_left_extension_match_their_closed_forms() {
             }
             "linear" => {
                 let (times, values): (Vec<f64>, Vec<f64>) = case.knots.iter().copied().unzip();
-                let curve = Interpolator::<LinearStrategy>::new(
+                let curve = Interpolator::new(
+                    InterpStyle::Linear,
                     times.into(),
                     values.into(),
                     ExtrapolationPolicy::Extend,

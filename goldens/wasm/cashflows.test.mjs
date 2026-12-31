@@ -165,13 +165,18 @@ test('BUS/252 coupons match QuantLib business-day counts', () => {
   const [{ coupons }] = cases;
   const builder = cashflows.CashFlowSchedule.builder();
   const built = builder
-    .principal(usd('1000000'), ISSUE, '2055-01-15')
+    .principal(usd('1000000'), ISSUE, ISSUE, '2055-01-15')
+    .principalExchange('initial_and_final')
+    .amortization('none')
     .fixedCf({
       ...fixed('0.06'),
-      frequency: { count: 1, unit: 'months' },
-      day_count: 'bus_252',
-      business_day_convention: 'modified_following',
-      calendar_id: 'usny',
+      schedule: {
+        ...schedule,
+        frequency: { count: 1, unit: 'months' },
+        day_count: 'bus_252',
+        business_day_convention: 'modified_following',
+        calendar_id: 'usny',
+      },
     })
     .build();
   const actual = JSON.parse(built.toJson()).flows.filter(({ kind }) => kind === 'fixed');

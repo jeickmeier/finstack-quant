@@ -230,18 +230,20 @@ def test_business_252_coupons_match_quantlib() -> None:
     suite = load("cashflows/business_252.json")
     tolerance = suite["meta"]["extra"]["tolerance"]
     (case,) = suite["cases"]
-    spec = {
+    terms = {
         **SCHEDULE,
-        "rate": "0.06",
         "frequency": {"count": 1, "unit": "months"},
         "day_count": "bus_252",
         "business_day_convention": "modified_following",
         "calendar_id": "usny",
     }
+    spec = {"schedule": terms, "coupon_type": "cash", "rate": "0.06"}
     schedule = (
         CashFlowSchedule
         .builder()
-        .principal(_usd(1_000_000), ISSUE, dt.date(2055, 1, 15))
+        .principal(_usd(1_000_000), ISSUE, ISSUE, dt.date(2055, 1, 15))
+        .principal_exchange(PrincipalExchange.INITIAL_AND_FINAL)
+        .amortization(AmortizationSpec.NONE)
         .fixed_cf(FixedCouponSpec.from_json(json.dumps(spec)))
         .build()
     )

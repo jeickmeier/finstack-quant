@@ -358,15 +358,15 @@ fn bench_realized_vol(c: &mut Criterion) {
                 let prev = needs_prev_close.then_some(ohlc.prev_close);
                 b.iter(|| {
                     black_box(
-                        realized_variance_ohlc(
-                            black_box(ohlc.open.as_slice()),
-                            black_box(ohlc.high.as_slice()),
-                            black_box(ohlc.low.as_slice()),
-                            black_box(ohlc.close.as_slice()),
-                            black_box(Some(method)),
-                            black_box(Some(252.0)),
-                            black_box(prev),
-                        )
+                        realized_variance_ohlc(OhlcParams {
+                            open: black_box(ohlc.open.as_slice()),
+                            high: black_box(ohlc.high.as_slice()),
+                            low: black_box(ohlc.low.as_slice()),
+                            close: black_box(ohlc.close.as_slice()),
+                            method: black_box(method),
+                            annualization_factor: black_box(252.0),
+                            previous_close: black_box(prev),
+                        })
                         .expect("realized_variance_ohlc"),
                     )
                 });

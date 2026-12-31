@@ -11,7 +11,7 @@ keeps benchmark runtime an explicit decision.
 
 ## Suites
 
-The 21 targets register 584 cases. Each is `harness = false`
+The 21 targets register 582 cases. Each is `harness = false`
 (Criterion owns `main`). Registration counts do not establish successful
 execution or a timing baseline.
 
@@ -33,7 +33,7 @@ execution or a timing baseline.
 | `sobol` | 6 | Advancing-state seeded and unscrambled Sobol standard-normal generation; 1,024 points per call, with scalar count proportional to dimension. |
 | `correlation_apply` | 8 | Allocation-excluded triangular and pivoted-dense covariance-factor application; factorization is untimed. |
 | `binomial_pmf` | 5 | Allocation-excluded dense binomial PMF evaluation into a reusable output buffer across ordinary and extreme-tail probabilities. |
-| `special_functions` | 35 | Scalar and 1024-element normal `cdf`/`cdf_unchecked`/`pdf`/`log_norm_cdf`/`inv_cdf`, `erf`, `ln_gamma`, Student-t CDF/inv-CDF, chi-squared quantiles, lower/upper-tail Poisson inverse CDF, and `PiecewiseConstantCurve::integrate`. |
+| `special_functions` | 33 | Scalar and 1024-element normal `cdf`/`pdf`/`log_norm_cdf`/`inv_cdf`, `erf`, `ln_gamma`, Student-t CDF/inv-CDF, chi-squared quantiles, lower/upper-tail Poisson quantiles, and `PiecewiseConstantCurve::integrate`. |
 | `stats_operations` | 80 | Centering translated, negative, subnormal and opposite-extreme samples, compensated and scaled sums and dots, sample dispersion, MAD scores and excess ratios, batch moments and exact-fallback correlations, `OnlineStats` stream/merge, quantiles/ES/tail mean, log returns and OHLC realized variance over 252, 2,000 and 16,000 rows, and dense OLS with 10 features over 252, 1,000 and 10,000 rows. |
 | `linalg_operations` | 28 | Dense Cholesky factorization and solve (5, 20 and 50 variables); pivoted correlations of full and half rank, and nearest correlations (8, 32 and 64); symmetric eigenvalues (8, 32 and 128); Ledoit-Wolf shrinkage of 252 rows by 10, 50 and 100 columns; scaled and exact quadratic forms, prepared projections and repeated solves. |
 | `quadrature` | 20 | `GaussHermiteQuadrature::new`/`integrate` (orders 7/15/20), Gauss-Legendre grid/composite/adaptive (orders 8/16), and scalar/pair `adaptive_simpson` on smooth Runge and damped oscillatory integrands. |

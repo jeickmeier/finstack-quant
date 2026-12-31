@@ -22,11 +22,6 @@ fn bench_normal_scalar(c: &mut Criterion) {
         b.iter(|| black_box(norm_cdf(black_box(x)).expect("norm_cdf")));
     });
 
-    group.bench_function("norm_cdf_unchecked", |b| {
-        let x = 0.75;
-        b.iter(|| black_box(norm_cdf_unchecked(black_box(x))));
-    });
-
     group.bench_function("norm_pdf", |b| {
         let x = 0.75;
         b.iter(|| black_box(norm_pdf(black_box(x)).expect("norm_pdf")));
@@ -77,19 +72,6 @@ fn bench_normal_batch_1024(c: &mut Criterion) {
         b.iter(|| {
             for (dst, &x) in out.iter_mut().zip(black_box(xs.as_slice())) {
                 *dst = norm_cdf(x).expect("norm_cdf batch");
-            }
-            black_box(out.as_slice());
-        });
-    });
-
-    group.bench_function("norm_cdf_unchecked", |b| {
-        let xs: Vec<f64> = (0..N)
-            .map(|i| -4.0 + 8.0 * (i as f64 + 0.5) / N as f64)
-            .collect();
-        let mut out = vec![0.0; N];
-        b.iter(|| {
-            for (dst, &x) in out.iter_mut().zip(black_box(xs.as_slice())) {
-                *dst = norm_cdf_unchecked(x);
             }
             black_box(out.as_slice());
         });

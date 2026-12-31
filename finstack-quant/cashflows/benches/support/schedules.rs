@@ -1,12 +1,14 @@
 //! Schedule builders shared by the hot-path and scaling benches.
 
-use super::common::{INDEX_ID, curve_base, maturity_of, schedule_params, usd};
-use finstack_quant_cashflows::builder::{
-    AmortizationSpec, CashFlowMeta, CashFlowSchedule, CouponType, FixedCouponSpec,
-    FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
-    OvernightIndexConstraintApplication, PrincipalExchange, ScheduleParams,
+use super::common::{
+    INDEX_ID, curve_base, forward_curve, maturity_of, rising_rate, schedule_params,
+    schedule_params_with, usd,
 };
-use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows};
+use finstack_quant_cashflows::builder::{
+    AmortizationSpec, CashFlowBuilder, CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+    CouponType, FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
+    Opening, OvernightIndexConstraintApplication, PrincipalExchange,
+};
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DateExt, DayCount, Tenor};
@@ -14,6 +16,8 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
+
+const OVERNIGHT_ID: &str = "USD-SOFR";
 
 /// Require a valid schedule of `expected_rows` finite flows before timing it.
 pub(crate) fn require_rows(schedule: &CashFlowSchedule, expected_rows: usize) {
@@ -35,10 +39,33 @@ pub(crate) fn fixed_spec(frequency: Tenor) -> FixedCouponSpec {
     }
 }
 
+/// Builder with par principal, both exchanges and the given repayment.
+pub(crate) fn loan(
+    principal: Money,
+    issue: Date,
+    maturity: Date,
+    amortization: AmortizationSpec,
+) -> CashFlowBuilder {
+    let mut builder = CashFlowSchedule::builder();
+    let _ = builder
+        .principal(principal, issue, issue, maturity)
+        .expect("valid principal")
+        .principal_exchange(PrincipalExchange::InitialAndFinal)
+        .expect("valid principal exchange")
+        .amortization(amortization)
+        .expect("valid amortization");
+    builder
+}
+
+/// USD 1mm repaid at maturity.
+pub(crate) fn bullet(issue: Date, maturity: Date) -> CashFlowBuilder {
+    loan(usd(1_000_000.0), issue, maturity, AmortizationSpec::None)
+}
+
 pub(crate) fn fixed_schedule(base: Date, years: i32, frequency: Tenor) -> CashFlowSchedule {
-    CashFlowSchedule::builder()
-        .principal(usd(1_000_000.0), base, maturity_of(base, years))
+    bullet(base, maturity_of(base, years))
         .fixed_cf(fixed_spec(frequency))
+        .expect("valid coupon")
         .build(None, None)
         .expect("valid fixed schedule")
 }
@@ -59,20 +86,24 @@ pub(crate) fn amortizing_monthly_schedule(
         .principal(
             usd(1_000_000.0),
             base,
+            base,
             base.add_months(months).expect("valid maturity"),
         )
+        .expect("valid principal")
         .principal_exchange(exchange)
+        .expect("valid principal exchange")
         .amortization(AmortizationSpec::LinearTo {
             final_notional: usd(0.0),
         })
+        .expect("valid amortization")
         .fixed_cf(FixedCouponSpec {
-            schedule: ScheduleParams {
-                business_day_convention,
-                payment_lag_days,
-                ..schedule_params(Tenor::monthly(), DayCount::Act365F)
-            },
+            schedule: schedule_params_with(Tenor::monthly(), DayCount::Act365F, |input| {
+                input.business_day_convention = business_day_convention;
+                input.payment_lag_days = payment_lag_days;
+            }),
             ..fixed_spec(Tenor::monthly())
         })
+        .expect("valid coupon")
         .build(None, None)
         .expect("valid monthly amortizing schedule")
 }
@@ -93,18 +124,16 @@ pub(crate) fn installment_schedule(base: Date, n_periods: usize) -> CashFlowSche
                 .expect("valid installment")
         })
         .collect();
-    schedule_from_classified_flows(
-        flows,
-        DayCount::Act365F,
-        ScheduleBuildOpts {
-            notional_hint: Some(usd(1_000_000.0)),
-            meta: CashFlowMeta {
-                issue_date: Some(base),
-                ..Default::default()
-            },
-        },
-    )
-    .expect("valid installment schedule")
+    let opening = Opening {
+        opening_date: base,
+        balance: usd(1_000_000.0),
+        through_date: base + time::Duration::days(90 * n_periods as i64),
+    };
+    let meta = CashFlowMeta {
+        issue_date: Some(base),
+        ..CashFlowMeta::new(CashflowRepresentation::Contractual)
+    };
+    CashFlowSchedule::from_flows(flows, Some(opening), meta).expect("valid installment schedule")
 }
 
 /// Three-month term coupon plus 200 bp, reset two business days before accrual.
@@ -112,7 +141,7 @@ pub(crate) fn term_float_spec(frequency: Tenor) -> FloatingCouponSpec {
     FloatingCouponSpec {
         rate_spec: FloatingRateSpec {
             index_id: INDEX_ID.into(),
-            forward_curve_id: INDEX_ID.into(),
+            forward_curve_id: Some(INDEX_ID.into()),
             spread_bp: dec!(200),
             gearing: Decimal::ONE,
             gearing_includes_spread: true,
@@ -120,12 +149,10 @@ pub(crate) fn term_float_spec(frequency: Tenor) -> FloatingCouponSpec {
             all_in_cap_bp: None,
             all_in_floor_bp: None,
             index_cap_bp: None,
-            overnight_index_constraints: OvernightIndexConstraintApplication::Daily,
-            reset_frequency: frequency,
-            index_tenor: None,
+            overnight_index_constraints: None,
             reset_lag_days: 2,
             fixing_calendar_id: None,
-            compounding: None,
+            compounding: FloatingLegCompounding::Simple,
             overnight_basis: None,
             index_day_count: None,
         },
@@ -142,14 +169,28 @@ pub(crate) fn overnight_float_spec(
     let term = term_float_spec(frequency);
     FloatingCouponSpec {
         rate_spec: FloatingRateSpec {
+            index_id: OVERNIGHT_ID.into(),
+            forward_curve_id: Some(OVERNIGHT_ID.into()),
             reset_lag_days: 0,
             fixing_calendar_id: Some("weekends_only".into()),
-            compounding: Some(method),
+            compounding: method,
+            overnight_index_constraints: Some(OvernightIndexConstraintApplication::Daily),
             overnight_basis: Some(DayCount::Act360),
             ..term.rate_spec
         },
         ..term
     }
+}
+
+pub(crate) fn overnight_market(base: Date) -> MarketContext {
+    MarketContext::new()
+        .insert(forward_curve(
+            OVERNIGHT_ID,
+            curve_base(base),
+            None,
+            rising_rate,
+        ))
+        .expect("insert overnight curve")
 }
 
 pub(crate) fn overnight_schedule(
@@ -158,9 +199,9 @@ pub(crate) fn overnight_schedule(
     method: FloatingLegCompounding,
     market: &MarketContext,
 ) -> CashFlowSchedule {
-    CashFlowSchedule::builder()
-        .principal(usd(1_000_000.0), base, maturity_of(base, years))
+    bullet(base, maturity_of(base, years))
         .floating_cf(overnight_float_spec(Tenor::quarterly(), method))
+        .expect("valid coupon")
         .build(Some(market), Some(curve_base(base)))
         .expect("valid overnight schedule")
 }

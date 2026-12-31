@@ -43,10 +43,10 @@ for (const { id, inputs, expected } of load('core/realized_variance.json').cases
   });
 }
 
-test('choleskyCorrelation matches NumPy on a rank-deficient matrix', () => {
+test('choleskyPsd matches NumPy on a rank-deficient matrix', () => {
   const { meta, cases } = load('core/correlation_factor.json');
   const [{ matrix, n, pivot_tolerance, factor }] = cases;
-  const actual = models.correlation.choleskyCorrelation(matrix, n, pivot_tolerance).flat();
+  const actual = models.correlation.choleskyPsd(matrix, n, pivot_tolerance).flat();
   assert.equal(actual.length, factor.length);
   actual.forEach((entry, i) =>
     assert.ok(Math.abs(entry - factor[i]) <= meta.extra.tolerance.absolute, `entry ${i}: ${entry}`)
@@ -56,8 +56,17 @@ test('choleskyCorrelation matches NumPy on a rank-deficient matrix', () => {
 test('nearestCorrelation matches NumPy projections', () => {
   const { meta, cases } = load('core/nearest_correlation.json');
   assert.equal(cases.length, 2);
-  for (const { id, matrix, n, nearest } of cases) {
-    const actual = models.correlation.nearestCorrelation(matrix, n).flat();
+  for (const { id, matrix, n, options, nearest } of cases) {
+    const actual = models.correlation
+      .nearestCorrelation(matrix, n, {
+        tolerance: options.tolerance,
+        maxIterations: options.max_iterations,
+        eigenEpsilon: options.eigen_epsilon,
+        eigenMaxIterations: options.eigen_max_iterations,
+        pivotTolerance: options.pivot_tolerance,
+        maxDistance: options.max_distance,
+      })
+      .flat();
     assert.equal(actual.length, nearest.length);
     actual.forEach((entry, i) =>
       assert.ok(
@@ -75,6 +84,13 @@ test('InflationCurve.cpi matches its closed form between knots', () => {
     id: 'US-CPI',
     baseDate: '2025-01-01',
     knots: knots.flat(),
+    series: {
+      series_id: 'US-CPI-U',
+      reference_base: 'fixture=100',
+      seasonally_adjusted: false,
+      currency: 'USD',
+      selection: 'first',
+    },
     dayCount: 'act_365f',
     interp: 'log_linear',
     extrapolation: 'extend',

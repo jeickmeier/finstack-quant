@@ -175,7 +175,7 @@ fn t3_fa1_fa8_schedule_and_period_plan_canonical_digest_and_contract_limits() {
         content_hash(&plan).expect("ph0")
     );
 
-    // Compact sorted JSON and its SHA-256 in the c1 domain, prepared in Python.
+    // Compact sorted JSON and its SHA-256 in the c2 domain, prepared in Python.
     let clock_bytes = to_canonical_bytes(&clock).expect("vc bytes");
     assert_eq!(
         clock_bytes,
@@ -183,7 +183,7 @@ fn t3_fa1_fa8_schedule_and_period_plan_canonical_digest_and_contract_limits() {
     );
     assert_eq!(
         content_hash(&clock).expect("vh0"),
-        "sha256:9da29bd25ed00d73df1d13529353e1d290bfb1c73cb55da0071e1d87a39f39a6"
+        "sha256:34ae98ba36167776d128f9c5d9f8b68e7cc3b4f93be2204bb8dc998f3aa256d9"
     );
     let clock_rt: VolatilityClock = serde_json::from_slice(&clock_bytes).expect("vc de");
     assert_eq!(clock_rt, clock);

@@ -19,9 +19,8 @@ It writes six suites beside this script:
   the chosen block, and the remaining rows solve against it. Rows and columns are
   in input order: the column of each pivot keeps that variable's index.
 - ``nearest_correlation.json``: the closest matrix with a unit diagonal and
-  eigenvalues of at least 1e-8, the floor that the engine documents. Dykstra's
-  alternating projections use ``numpy.linalg.eigh`` and run until no entry moves by
-  1e-15.
+  no negative eigenvalue. Dykstra's alternating projections use
+  ``numpy.linalg.eigh`` and run until no entry moves by 1e-15.
 - ``interpolation.json``: a log-linear CPI curve between its knots and a linear
   curve extended to the left of its first knot. Both have a closed form,
   evaluated in 50-digit ``Decimal``.
@@ -41,11 +40,18 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 COMMAND = "uv run --no-sync python goldens/data/core/generate_numerics.py"
+NEAREST_OPTIONS = {
+    "tolerance": 1e-12,
+    "max_iterations": 1000,
+    "eigen_epsilon": 2.0**-52,
+    "eigen_max_iterations": 1000,
+    "pivot_tolerance": 1e-10,
+    "max_distance": 10.0,
+}
 BINOMIAL = [(25, 0.01), (125, 0.2), (1000, 0.5), (125, 1e-8), (125, 0.99999999)]
 GRIDS = [(8, 1), (8, 8), (16, 1), (16, 8)]
 HERMITE_ORDERS = [5, 7, 10, 15, 20]
 DIMENSION, RANK, SEED = 32, 16, 20261230
-EIGENVALUE_FLOOR = 1e-8
 
 
 def binomial_case(trials: int, probability: float) -> dict[str, Any]:
@@ -122,14 +128,20 @@ def nearest_case(n: int) -> dict[str, Any]:
     while change > 1e-15:
         shifted = current - correction
         values, vectors = np.linalg.eigh(shifted)
-        projected = (vectors * np.maximum(values, EIGENVALUE_FLOOR)) @ vectors.T
+        projected = (vectors * np.maximum(values, 0.0)) @ vectors.T
         projected = (projected + projected.T) / 2
         correction = projected - shifted
         following = projected.copy()
         np.fill_diagonal(following, 1.0)
         change = float(np.abs(following - current).max())
         current = following
-    return {"id": f"n{n}", "n": n, "matrix": matrix.ravel().tolist(), "nearest": current.ravel().tolist()}
+    return {
+        "id": f"n{n}",
+        "n": n,
+        "options": NEAREST_OPTIONS,
+        "matrix": matrix.ravel().tolist(),
+        "nearest": current.ravel().tolist(),
+    }
 
 
 def interpolation_cases() -> list[dict[str, Any]]:
@@ -212,7 +224,7 @@ def main() -> None:
     )
     write(
         "nearest_correlation",
-        "Closest correlation matrix with eigenvalues of at least 1e-8 to an indefinite one",
+        "Closest positive semidefinite correlation matrix to an indefinite one",
         "Dykstra projections with NumPy eigh",
         {"absolute": 1e-9},
         [nearest_case(n) for n in (8, 32)],

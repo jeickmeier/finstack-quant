@@ -309,9 +309,9 @@ gives each method.
 
 The references are exact to binary64 rounding, so most bounds allow only the
 engine's own accumulated rounding. The nearest correlation also allows for its
-stopping rule, a relative change of 1e-10 in the whole matrix. Its eigenvalues
-are kept at 1e-8 or above, as the engine documents; that floor moves entries by
-several 1e-9, so a projection without it fails the bound. The tail cells need a relative bound because an
+stopping rule, a relative change of 1e-12 in the whole matrix. Its eigenvalues
+are zero or above, without a positive floor; a floor of 1e-8 moves entries by
+several 1e-9 and fails the bound. The tail cells need a relative bound because an
 absolute one accepts any value near zero. The floor covers cells too small for
 binary64 to hold with full precision. The correlation matrix has 32 variables
 because the factorization takes a different path above 16.

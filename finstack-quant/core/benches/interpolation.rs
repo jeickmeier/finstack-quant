@@ -21,15 +21,15 @@ fn split(curve: Vec<(f64, f64)>) -> (Box<[f64]>, Box<[f64]>) {
 }
 
 macro_rules! create_interp {
-    ($strategy:ty, $curve:expr) => {{
+    ($strategy:expr, $curve:expr) => {{
         let (knots, dfs) = split($curve);
-        Interpolator::<$strategy>::new(knots, dfs, ExtrapolationPolicy::Flat)
+        Interpolator::new($strategy, knots, dfs, ExtrapolationPolicy::Flat)
             .expect("valid positive, increasing interpolation fixture")
     }};
 }
 
 macro_rules! bench_strategy {
-    ($c:expr, $strategy:ty, $name:expr) => {{
+    ($c:expr, $strategy:expr, $name:expr) => {{
         $c.bench_function(&format!("interp_{}_single", $name), |b| {
             let interp = create_interp!($strategy, flat_discount_knots(0.04, 20));
             assert!(interp.interp(2.5).expect("valid query").is_finite());
@@ -59,14 +59,14 @@ macro_rules! bench_strategy {
 }
 
 fn bench_scalar_and_batch(c: &mut Criterion) {
-    bench_strategy!(c, LinearStrategy, "linear");
-    bench_strategy!(c, LogLinearStrategy, "log_linear");
-    bench_strategy!(c, CubicHermiteStrategy, "cubic_hermite");
-    bench_strategy!(c, MonotoneConvexStrategy, "monotone_convex");
+    bench_strategy!(c, InterpStyle::Linear, "linear");
+    bench_strategy!(c, InterpStyle::LogLinear, "log_linear");
+    bench_strategy!(c, InterpStyle::CubicHermite, "cubic_hermite");
+    bench_strategy!(c, InterpStyle::MonotoneConvex, "monotone_convex");
 }
 
 macro_rules! bench_comparison {
-    ($group:expr, $strategy:ty, $name:expr) => {{
+    ($group:expr, $strategy:expr, $name:expr) => {{
         $group.bench_function($name, |b| {
             let interp = create_interp!($strategy, flat_discount_knots(0.04, 50));
             let times: Vec<f64> = (0..100).map(|i| i as f64 * 0.05).collect();
@@ -86,13 +86,13 @@ macro_rules! bench_comparison {
 
 fn bench_interp_comparison(c: &mut Criterion) {
     let mut group = c.benchmark_group("interp_comparison");
-    bench_comparison!(&mut group, LinearStrategy, "linear");
-    bench_comparison!(&mut group, LogLinearStrategy, "log_linear");
-    bench_comparison!(&mut group, CubicHermiteStrategy, "CubicHermite");
-    bench_comparison!(&mut group, MonotoneConvexStrategy, "MonotoneConvex");
+    bench_comparison!(&mut group, InterpStyle::Linear, "linear");
+    bench_comparison!(&mut group, InterpStyle::LogLinear, "log_linear");
+    bench_comparison!(&mut group, InterpStyle::CubicHermite, "CubicHermite");
+    bench_comparison!(&mut group, InterpStyle::MonotoneConvex, "MonotoneConvex");
     bench_comparison!(
         &mut group,
-        PiecewiseQuadraticForwardStrategy,
+        InterpStyle::PiecewiseQuadraticForward,
         "PiecewiseQuadraticForward"
     );
     group.finish();
@@ -123,7 +123,7 @@ fn bench_interp_extrapolation(c: &mut Criterion) {
     ] {
         c.bench_function(name, |b| {
             let (knots, dfs) = split(flat_discount_knots(0.04, 10));
-            let interp = Interpolator::<LinearStrategy>::new(knots, dfs, policy)
+            let interp = Interpolator::new(InterpStyle::Linear, knots, dfs, policy)
                 .expect("valid extrapolation fixture");
             assert!(interp.interp(time).expect("valid query").is_finite());
             b.iter(|| black_box(black_box(&interp).interp(black_box(time))));

@@ -2,7 +2,8 @@
 
 use super::{common, monthly_schedule};
 use criterion::{BenchmarkId, Criterion, Throughput};
-use finstack_quant_cashflows::accrual::{AccrualConfig, AccrualIndex};
+use finstack_quant_cashflows::accrual::AccrualIndex;
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DateExt};
 use std::hint::black_box;
 
@@ -22,7 +23,6 @@ pub(super) fn register(c: &mut Criterion) {
                 |b, &first_coupon| {
                     let base = common::base_date();
                     let schedule = monthly_schedule(base, years);
-                    let config = AccrualConfig::default();
                     // Four queries on each of `periods / 4` consecutive mid-coupon dates.
                     let dates: Vec<Date> = (0..periods)
                         .map(|i| {
@@ -32,13 +32,17 @@ pub(super) fn register(c: &mut Criterion) {
                         })
                         .collect();
                     b.iter(|| {
-                        let index = AccrualIndex::build(black_box(&schedule), black_box(&config))
-                            .expect("timed accrual index");
+                        let index = AccrualIndex::build(
+                            black_box(&schedule),
+                            Currency::USD,
+                            black_box(&[]),
+                        )
+                        .expect("timed accrual index");
 
                         for &date in &dates {
                             black_box(
                                 index
-                                    .accrued_at(black_box(date))
+                                    .get_accrued(black_box(date))
                                     .expect("timed query")
                                     .amount(),
                             );

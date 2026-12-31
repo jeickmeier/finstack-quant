@@ -1233,7 +1233,7 @@ fn tier1_builder_floating_margin_steps_step_up_and_windows() {
     );
     assert_eq!(rows(CFKind::Notional), [(y4_n, 121_275.0)]);
     let cash: Vec<(time::Date, f64)> = nested_sched
-        .dated_flows()
+        .get_settlements(time::Date::MIN, true)
         .expect("dated cash")
         .iter()
         .filter(|(date, _)| *date > y0)

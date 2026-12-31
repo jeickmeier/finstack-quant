@@ -7,7 +7,7 @@
 //! existing factor to a fixed complete shock vector.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use finstack_quant_core::math::linalg::cholesky_correlation;
+use finstack_quant_core::math::linalg::cholesky_psd;
 use std::hint::black_box;
 
 #[path = "support/matrices.rs"]
@@ -25,7 +25,7 @@ fn bench_correlation_apply(c: &mut Criterion) {
             // is lower triangular.
             let correlation = symmetric(n, |i, j| if i == j { 1.0 } else { RHO });
             let triangular =
-                cholesky_correlation(&correlation, n, 1e-10).expect("valid equicorrelation matrix");
+                cholesky_psd(&correlation, n, 1e-10).expect("valid equicorrelation matrix");
             let mut out = vec![0.0; n];
             triangular.apply(&z, &mut out).expect("matching dimensions");
             assert!(out.iter().all(|value| value.is_finite()));
@@ -44,8 +44,7 @@ fn bench_correlation_apply(c: &mut Criterion) {
                 let corr = if i == j { 1.0 } else { RHO };
                 (1.0 + 0.01 * i as f64) * (1.0 + 0.01 * j as f64) * corr
             });
-            let pivoted =
-                cholesky_correlation(&covariance, n, 1e-10).expect("valid covariance matrix");
+            let pivoted = cholesky_psd(&covariance, n, 1e-10).expect("valid covariance matrix");
             let mut out = vec![0.0; n];
             pivoted.apply(&z, &mut out).expect("matching dimensions");
             assert!(out.iter().all(|value| value.is_finite()));
