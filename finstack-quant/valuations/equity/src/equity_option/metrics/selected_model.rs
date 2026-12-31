@@ -352,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn selected_heston_theta_preserves_per_day_reporting_basis() {
+    fn selected_heston_theta_does_not_rescale_by_day_basis() {
         let (mut option, market) = fixture();
         let theta = |option: &EquityOption| {
             crate::EQUITY
@@ -370,7 +370,7 @@ mod tests {
         };
         let calendar = theta(&option);
         // QuantLib 1.43 AnalyticHestonEngine rolls over 1 and 7 days,
-        // USD per reporting day for daily theta and USD for period theta.
+        // USD for daily and weekly period theta (no 365/252 rescaling).
         assert!(
             (calendar - (-0.009357351017865945)).abs() < 1e-6,
             "daily {calendar}"

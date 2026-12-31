@@ -737,7 +737,7 @@ fn factor_quantity_delta_is_not_fx_converted() {
     use finstack_quant_valuations::instruments::equity::spot::Equity;
 
     let as_of = base_date();
-    let equity = Equity::new("EQ-AAPL", "AAPL", Currency::USD, "USD").with_quoted_spot(100.0);
+    let equity = Equity::new("EQ-AAPL", "AAPL", Currency::USD, "USD").with_spot_id("AAPL-SPOT");
     let position = Position::new(
         "POS_AAPL",
         "E1",
@@ -759,8 +759,14 @@ fn factor_quantity_delta_is_not_fx_converted() {
     quotes
         .set_quotes(&[(Currency::USD, Currency::EUR, 0.92)])
         .unwrap();
-    let market =
-        market_with_eur().insert_fx(finstack_quant_core::money::fx::FxMatrix::new(quotes, None));
+    let market = market_with_eur()
+        .insert_price(
+            "AAPL-SPOT",
+            finstack_quant_core::market_data::scalars::MarketScalar::price(
+                Money::new(100.0, Currency::USD).unwrap(),
+            ),
+        )
+        .insert_fx(finstack_quant_core::money::fx::FxMatrix::new(quotes, None));
     let valuation = finstack_quant_portfolio::valuation::value_portfolio(
         &portfolio,
         &market,
@@ -1080,10 +1086,10 @@ fn direct_and_wrapped_eur_shares_are_quantities_in_usd_book() {
 
     let eur = Equity::new("EUR-LEG", "EUR-LEG", Currency::EUR, "EUR")
         .with_quantity(1.0)
-        .with_quoted_spot(100.0);
+        .with_spot_id("EUR-LEG-SPOT");
     let usd = Equity::new("USD-LEG", "USD-LEG", Currency::USD, "USD")
         .with_quantity(1.0)
-        .with_quoted_spot(100.0);
+        .with_spot_id("USD-LEG-SPOT");
     let wrapped = CompositeSpec::new(
         "WRAPPED",
         Currency::USD,
@@ -1102,7 +1108,20 @@ fn direct_and_wrapped_eur_shares_are_quantities_in_usd_book() {
     provider
         .set_quotes(&[(Currency::EUR, Currency::USD, 1.20)])
         .unwrap();
-    let market = MarketContext::new().insert_fx(FxMatrix::new(provider, None));
+    let market = MarketContext::new()
+        .insert_price(
+            "EUR-LEG-SPOT",
+            finstack_quant_core::market_data::scalars::MarketScalar::price(
+                Money::new(100.0, Currency::EUR).unwrap(),
+            ),
+        )
+        .insert_price(
+            "USD-LEG-SPOT",
+            finstack_quant_core::market_data::scalars::MarketScalar::price(
+                Money::new(100.0, Currency::USD).unwrap(),
+            ),
+        )
+        .insert_fx(FxMatrix::new(provider, None));
     for instrument in [Arc::new(eur) as Arc<dyn Instrument>, Arc::new(wrapped)] {
         for lots in [1.0, -2.0] {
             let position = Position::new(

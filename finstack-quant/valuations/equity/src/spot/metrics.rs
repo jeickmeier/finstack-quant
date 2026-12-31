@@ -190,4 +190,19 @@ mod tests {
             .expect_err("negative horizon must propagate Validation error");
         assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
     }
+
+    #[test]
+    fn delta_is_zero_for_frozen_quoted_spot() {
+        let (equity, market, as_of) = test_equity_and_market();
+        let equity = equity.with_quantity(50.0);
+        let base_value = equity.value(&market, as_of).expect("pv");
+        let mut ctx = MetricContext::new(
+            Arc::new(equity),
+            Arc::new(market),
+            as_of,
+            base_value,
+            MetricContext::default_config(),
+        );
+        assert_eq!(DeltaCalculator.calculate(&mut ctx).expect("delta"), 0.0);
+    }
 }

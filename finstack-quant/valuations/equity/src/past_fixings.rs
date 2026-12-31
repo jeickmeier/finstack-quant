@@ -65,3 +65,29 @@ pub(crate) fn validate_positive_fixings(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::macros::date;
+
+    #[test]
+    fn fixing_on_and_validate_reject_duplicate_dates() {
+        let d1 = date!(2025 - 01 - 10);
+        let d2 = date!(2025 - 02 - 10);
+        let unique = [(d1, 100.0), (d2, 105.0)];
+        assert_eq!(fixing_on(&unique, d1).expect("unique"), Some(100.0));
+        assert_eq!(
+            fixing_on(&unique, date!(2025 - 03 - 10)).expect("absent"),
+            None
+        );
+        validate_positive_fixings(&"Test", &unique).expect("valid unique fixings");
+
+        let dup = [(d1, 100.0), (d2, 105.0), (d1, 101.0)];
+        let err = fixing_on(&dup, d1).expect_err("duplicate date must fail lookup");
+        assert!(err.to_string().contains("duplicate"), "{err}");
+        let err = validate_positive_fixings(&"Test", &dup)
+            .expect_err("duplicate date must fail validation");
+        assert!(err.to_string().contains("duplicate"), "{err}");
+    }
+}

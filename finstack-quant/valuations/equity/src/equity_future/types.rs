@@ -740,4 +740,17 @@ mod tests {
             .expect_err("money-valued dividend yield must fail");
         assert!(error.to_string().contains("unitless"));
     }
+
+    #[test]
+    fn spot_delta_is_zero_for_frozen_quoted_price() {
+        let as_of = date!(2026 - 01 - 01);
+        let mut future = EquityFuture::example().expect("example future");
+        future.terms.quoted_price = Some(5_210.0);
+        assert_eq!(
+            future
+                .spot_delta(&MarketContext::new(), as_of)
+                .expect("delta"),
+            0.0
+        );
+    }
 }

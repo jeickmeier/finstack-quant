@@ -866,4 +866,76 @@ mod tests {
             assert!((carry - expected).abs() < 1e-9, "got {carry}");
         }
     }
+
+    #[test]
+    fn nav01_leaves_historical_distributions_fixed_and_dpi_tvpi_reject_zero_paid_in() {
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::types::{Attributes, InstrumentId};
+
+        let as_of = test_date(2023, 1, 1);
+        let curves = MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("curve"))
+            .expect("market");
+        let spec = PeFundWaterfallSpec {
+            style: crate::private_markets_fund::WaterfallStyle::European,
+            tranches: smallvec::smallvec![
+                PeFundWaterfallTranche::ReturnOfCapital,
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.0,
+                    lp_share: 1.0,
+                    gp_share: 0.0,
+                },
+            ],
+            ..Default::default()
+        };
+        let events = vec![
+            FundEvent::contribution(test_date(2021, 1, 1), Money::from((100_i64, Currency::USD))),
+            FundEvent::distribution(test_date(2022, 1, 1), Money::from((50_i64, Currency::USD))),
+            FundEvent::distribution(test_date(2024, 1, 1), Money::from((200_i64, Currency::USD))),
+        ];
+        let fund = PrivateMarketsFund::builder()
+            .id(InstrumentId::new("NAV01-FUTURE-ONLY"))
+            .currency(Currency::USD)
+            .waterfall_spec(spec.clone())
+            .events(events)
+            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
+            .attributes(Attributes::default())
+            .build()
+            .expect("fund");
+        let value = fund.value(&curves, as_of).expect("value");
+        let mut ctx = MetricContext::new(
+            Arc::new(fund),
+            Arc::new(curves.clone()),
+            as_of,
+            value,
+            MetricContext::default_config(),
+        );
+        // Only the future 200 distribution scales by ±1% → ±2.0 (historical 50 fixed).
+        let nav01 = Nav01Calculator.calculate(&mut ctx).expect("nav01");
+        assert!((nav01 - 2.0).abs() < 1e-9, "expected 2.0, got {nav01}");
+
+        // Zero paid-in capital to date rejects DPI and TVPI instead of returning 0.0.
+        let future_only = PrivateMarketsFund::builder()
+            .id(InstrumentId::new("ZERO-PAID-IN"))
+            .currency(Currency::USD)
+            .waterfall_spec(spec)
+            .events(vec![FundEvent::contribution(
+                test_date(2024, 1, 1),
+                Money::from((100_i64, Currency::USD)),
+            )])
+            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
+            .attributes(Attributes::default())
+            .build()
+            .expect("future-only fund");
+        let zero = future_only.value(&curves, as_of).expect("pv");
+        let mut empty_ctx = MetricContext::new(
+            Arc::new(future_only),
+            Arc::new(curves),
+            as_of,
+            zero,
+            MetricContext::default_config(),
+        );
+        assert!(DpiLpCalculator.calculate(&mut empty_ctx).is_err());
+        assert!(TvpiLpCalculator.calculate(&mut empty_ctx).is_err());
+    }
 }

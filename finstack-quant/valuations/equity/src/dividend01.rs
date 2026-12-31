@@ -126,6 +126,8 @@ mod tests {
         // two-sided yield endpoints [q-1bp, q+1bp]. Zero is not floored.
         for (q, expected) in [
             (0.02, -0.004900993439876296),
+            (0.00003, -0.0053975210700656),
+            (0.0, -0.0053982784313895),
             (-0.005, -0.005524938046280944),
         ] {
             let curves = market

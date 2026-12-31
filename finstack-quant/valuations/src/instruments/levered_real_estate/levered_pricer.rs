@@ -262,4 +262,58 @@ mod tests {
             "expected CurrencyMismatch(USD vs EUR), got {err:?}"
         );
     }
+
+    #[test]
+    fn gross_liability_pv_does_not_net_negative_asset_against_debt() {
+        use crate::instruments::fixed_income::bond::Bond;
+        use crate::instruments::levered_real_estate::RealEstateFinancing;
+        use crate::instruments::rates::repo::{CollateralSpec, Repo};
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::scalars::MarketScalar;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use time::macros::date;
+
+        let as_of = date!(2025 - 01 - 02);
+        let maturity = date!(2026 - 01 - 02);
+        let market = MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("curve"))
+            .expect("market")
+            .insert_price("COL", MarketScalar::unitless(1_200.0).expect("col"));
+        let debt = Bond::fixed(
+            "DEBT",
+            Money::from((1_000_i64, Currency::USD)),
+            finstack_quant_core::types::Rate::ZERO,
+            as_of,
+            maturity,
+            finstack_quant_core::dates::StubKind::None,
+            "USD-OIS",
+        )
+        .expect("debt bond");
+        let neg_repo = Repo::term(
+            "REV-REPO",
+            Money::from((1_000_i64, Currency::USD)),
+            CollateralSpec::new("COL", 1.0, "COL"),
+            0.0,
+            as_of,
+            maturity,
+            "USD-OIS",
+        )
+        .expect("repo");
+        let mut equity = LeveredRealEstateEquity::example().expect("example");
+        equity.financing = vec![
+            RealEstateFinancing::Bond(debt),
+            RealEstateFinancing::Repo(neg_repo),
+        ];
+        // At 5% continuous ACT/365F over 1 year:
+        // zero-coupon debt PV = 1000 * exp(-0.05) = 951.229424500714 > 0
+        // zero-rate repo PV   = 1000 * (exp(-0.05) - 1) = -48.77057549928599 < 0
+        // Net financing PV is 902.458849001428, while gross liability PV must stay 951.229424500714.
+        let net = financing_pv(&equity, &market, as_of).expect("net");
+        let gross = gross_liability_pv(&equity, &market, as_of).expect("gross");
+        assert!((net - 902.458_849_001_428).abs() < 1e-6, "got net={net}");
+        assert!(
+            (gross - 951.229_424_500_714).abs() < 1e-6,
+            "got gross={gross}"
+        );
+    }
 }

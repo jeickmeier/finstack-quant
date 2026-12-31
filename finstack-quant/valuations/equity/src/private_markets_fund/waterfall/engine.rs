@@ -489,3 +489,39 @@ impl<'a> EquityWaterfallEngine<'a> {
         Ok(allocations)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::private_markets_fund::waterfall::spec::{CatchUpMode, PeFundWaterfallSpec};
+    use finstack_quant_core::currency::Currency;
+    use time::macros::date;
+
+    #[test]
+    fn waterfall_rejects_unreachable_partial_catch_up() {
+        let spec = PeFundWaterfallSpec {
+            catch_up_mode: CatchUpMode::Partial,
+            tranches: smallvec::smallvec![
+                PeFundWaterfallTranche::ReturnOfCapital,
+                PeFundWaterfallTranche::PreferredIrr { hurdle_irr: 0.10 },
+                PeFundWaterfallTranche::CatchUp { gp_share: 0.15 },
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.10,
+                    lp_share: 0.80,
+                    gp_share: 0.20,
+                },
+            ],
+            ..Default::default()
+        };
+        let events = vec![
+            FundEvent::contribution(date!(2022 - 01 - 01), Money::from((100_i64, Currency::USD))),
+            FundEvent::distribution(date!(2023 - 01 - 01), Money::from((200_i64, Currency::USD))),
+        ];
+        let engine = EquityWaterfallEngine::new(&spec);
+        let mut rows = Vec::new();
+        let err = engine
+            .run_european(&events, &mut rows)
+            .expect_err("catchup_share <= target_gp_share must fail");
+        assert!(err.to_string().contains("must exceed"), "{err}");
+    }
+}
