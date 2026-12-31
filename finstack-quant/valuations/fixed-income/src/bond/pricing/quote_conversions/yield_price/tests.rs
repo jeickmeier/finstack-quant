@@ -650,7 +650,7 @@ fn price_from_ytw_lowers_return_floor_only_bond_into_workout_paths() {
         "USD-OIS",
     )
     .expect("bond");
-    let floored = bullet
+    let mut floored = bullet
         .clone()
         .with_return_floor(
             ReturnFloorSpec::moic(0.50).window(ProtectionWindow::Between {
@@ -658,7 +658,17 @@ fn price_from_ytw_lowers_return_floor_only_bond_into_workout_paths() {
                 end: exercise_date.next_day().expect("following date"),
             }),
         );
-    assert!(floored.call_put.is_none());
+    // Attach separately authorized contractual call matching the test window
+    // (VALUATIONS-BONDS-05).
+    floored.call_put = Some(CallPutSchedule {
+        calls: vec![CallPut {
+            start: exercise_date,
+            end: exercise_date.next_day().expect("following date"),
+            price_pct_of_par: 100.0,
+            make_whole: None,
+        }],
+        puts: Vec::new(),
+    });
 
     let market = MarketContext::new();
     let target_ytw = 0.0;

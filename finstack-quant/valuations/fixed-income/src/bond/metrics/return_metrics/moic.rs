@@ -77,8 +77,8 @@ fn lifetime_dated_cashflows(
         .collect())
 }
 
-/// Held-to-maturity money multiple: all positive holder inflows strictly
-/// after the cost-basis date `t0`, divided by `v0`.
+/// Held-to-maturity money multiple: signed net holder cashflows strictly
+/// after the cost-basis date `t0`, divided by `v0` (VALUATIONS-BONDS-20).
 fn held_to_maturity_moic(
     flows: &[(
         finstack_quant_core::dates::Date,
@@ -90,7 +90,7 @@ fn held_to_maturity_moic(
     flows
         .iter()
         .filter(|(d, _)| *d > t0)
-        .map(|(_, m)| m.amount().max(0.0))
+        .map(|(_, m)| m.amount())
         .sum::<f64>()
         / v0
 }
@@ -162,8 +162,8 @@ fn exit_paths(ctx: &MetricContext) -> finstack_quant_core::Result<ExitPaths> {
 
 /// MOIC if held to maturity.
 ///
-/// Computes the sum of all positive cashflows received by the holder strictly
-/// after the issue date, divided by `V0`.
+/// Computes the sum of signed net holder cashflows strictly after the issue
+/// date, divided by `V0`.
 ///
 /// # Returns
 ///
@@ -224,11 +224,11 @@ impl MetricCalculator for MoicToWorstCalculator {
         // Worst across maturity and each call/put candidate.
         let mut worst = held_to_maturity_moic(&flows, t0, v0);
         for (exit_date, redemption) in exits {
-            // Coupons received in (issue, exit_date].
+            // Signed net holder flows received in (issue, exit_date].
             let coupons: f64 = flows
                 .iter()
                 .filter(|(d, _)| *d > t0 && *d <= exit_date)
-                .map(|(_, m)| m.amount().max(0.0))
+                .map(|(_, m)| m.amount())
                 .sum();
             worst = worst.min((coupons + redemption) / v0);
         }
@@ -452,5 +452,93 @@ mod tests {
 
         assert!((make_whole - maturity).abs() < 1e-12);
         assert!(make_whole - fixed_strike > 0.25);
+    }
+
+    #[test]
+    fn moic_and_moic_to_worst_use_signed_net_intermediate_flows() {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation, Opening,
+        };
+        use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
+
+        let t0 = date!(2025 - 01 - 01);
+        let mid = date!(2025 - 07 - 01);
+        let mat = date!(2026 - 01 - 01);
+        let mut bond = Bond::fixed(
+            "MOIC-SIGNED-NET",
+            Money::from((100_i64, Currency::USD)),
+            Rate::from_decimal(0.0).expect("rate"),
+            t0,
+            mat,
+            finstack_quant_core::dates::StubKind::ShortFront,
+            "USD-OIS",
+        )
+        .expect("bond");
+        bond.settlement_convention = None;
+        bond.call_put = Some(CallPutSchedule {
+            calls: vec![CallPut {
+                start: mid,
+                end: mid,
+                price_pct_of_par: 100.0,
+                make_whole: None,
+            }],
+            puts: vec![],
+        });
+        let neg_fee = CashFlow::new(CashFlowParams {
+            date: mid,
+            reset_date: None,
+            amount: Money::new(-10.0, Currency::USD).expect("money"),
+            kind: CFKind::Fee,
+            accrual_factor: 0.0,
+            rate: None,
+            accrual: None,
+            principal_date: None,
+            settlement_source: None,
+            principal_delta: None,
+        })
+        .expect("fee");
+        let redemption = CashFlow::new(CashFlowParams {
+            date: mat,
+            reset_date: None,
+            amount: Money::new(120.0, Currency::USD).expect("money"),
+            kind: CFKind::Notional,
+            accrual_factor: 0.0,
+            rate: None,
+            accrual: None,
+            principal_date: Some(mat),
+            settlement_source: None,
+            principal_delta: Some(Money::new(-100.0, Currency::USD).expect("delta")),
+        })
+        .expect("redemption");
+        bond.custom_cashflows = Some(
+            CashFlowSchedule::from_flows(
+                vec![neg_fee, redemption],
+                Some(Opening {
+                    opening_date: t0,
+                    balance: Money::from((100_i64, Currency::USD)),
+                    through_date: mat,
+                }),
+                CashFlowMeta::new(CashflowRepresentation::Contractual),
+            )
+            .expect("schedule"),
+        );
+
+        let curves = Arc::new(MarketContext::new());
+        let mut ctx = MetricContext::new(
+            Arc::new(bond),
+            curves,
+            t0,
+            Money::from((100_i64, Currency::USD)),
+            MetricContext::default_config(),
+        );
+        // Signed net held to maturity: (-10 + 120) / 100 = 1.10 (not 1.20).
+        let moic = MoicCalculator.calculate(&mut ctx).expect("MOIC");
+        assert!((moic - 1.10).abs() < 1e-12, "got {moic}");
+
+        // Signed net called at par on `mid`: (-10 + 100) / 100 = 0.90 (not 1.00).
+        let worst = MoicToWorstCalculator
+            .calculate(&mut ctx)
+            .expect("MOIC to worst");
+        assert!((worst - 0.90).abs() < 1e-12, "got {worst}");
     }
 }

@@ -512,7 +512,9 @@ def _validate_required_pricing_risk_metrics(fixture: GoldenFixture) -> None:
         assert _has_expected_metric(fixture, "dv01"), "rates pricing fixtures must assert dv01"
 
     if domain.startswith("fixed_income."):
-        assert _has_expected_metric(fixture, "dv01"), "fixed-income pricing fixtures must assert dv01"
+        assert _has_expected_metric(fixture, "dv01") or _has_expected_metric(
+            fixture, "yield_dv01"
+        ), "fixed-income pricing fixtures must assert dv01 or yield_dv01"
 
     if domain.startswith("credit."):
         assert _has_expected_metric(fixture, "dv01"), "credit pricing fixtures must assert dv01"

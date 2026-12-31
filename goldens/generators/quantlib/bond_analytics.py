@@ -74,13 +74,13 @@ def _expected(bond: ql.Bond, quoted_clean: float, *, accrued: bool) -> dict[str,
     ytm = ql.BondFunctions.bondYield(bond, price, DAY_COUNT, ql.Compounded, ql.Semiannual, settlement)
     rate = ql.InterestRate(ytm, DAY_COUNT, ql.Compounded, ql.Semiannual)
     expected = {
-        "convexity": ql.BondFunctions.convexity(bond, rate, settlement) / 100.0,
+        "convexity": ql.BondFunctions.convexity(bond, rate, settlement),
         "duration_mac": ql.BondFunctions.duration(bond, rate, ql.Duration.Macaulay, settlement),
         "duration_mod": ql.BondFunctions.duration(bond, rate, ql.Duration.Modified, settlement),
         "ytm": ytm,
     }
     accrued_amount = ql.BondFunctions.accruedAmount(bond, settlement)
-    expected["dv01"] = -(quoted_clean + accrued_amount) * expected["duration_mod"] * 1e-4
+    expected["yield_dv01"] = -(quoted_clean + accrued_amount) * expected["duration_mod"] * 1e-4
     if accrued:
         expected["accrued"] = accrued_amount
     return expected

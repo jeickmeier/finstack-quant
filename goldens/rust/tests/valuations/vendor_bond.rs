@@ -159,3 +159,38 @@ fn street_yield_uses_may_fifth_settlement_and_unadjusted_cash() {
         }
     }
 }
+
+/// Decision #7 Option B (VALUATIONS-BONDS-04 §7): retain lattice kink smoothing
+/// and verify the 15%-vol BDT boundary stress case against the independent
+/// 56-digit Decimal smoothed reference column in `goldens/reconciliation/bond.md`.
+#[test]
+fn bdt_smoothed_exercise_boundary_matches_decimal_reference() {
+    let case: Value =
+        serde_json::from_str(include_str!("../../../data/valuations/vendor_bond.json"))
+            .expect("BDT control");
+    let market: MarketContext = serde_json::from_value(case["market"].clone()).expect("curve");
+    for (steps, expected_holder) in [(365, -576.663_357_661_3), (730, -576.524_024_477_3)] {
+        let mut input = case["instrument"].clone();
+        input["instrument"]["spec"]["call_put"]["calls"][0]["price_pct_of_par"] = json!(102.5);
+        input["instrument"]["spec"]["instrument_pricing_overrides"]["model_config"]["bdt_sigma"] =
+            json!(0.15);
+        input["instrument"]["spec"]["instrument_pricing_overrides"]["model_config"]["tree_steps"] =
+            json!(steps);
+        let parsed = parse_boxed_instrument_from_json(&input.to_string(), None, None)
+            .expect("callable BDT boundary bond");
+        let result = price_instrument(
+            &parsed,
+            &market,
+            case["valuation_date"].as_str().expect("valuation date"),
+            case["model"].as_str().expect("model"),
+            &["embedded_option_value".into()],
+            PricingOptions::default(),
+        )
+        .expect("price BDT boundary stress case");
+        let actual = result.get_measures()["embedded_option_value"];
+        assert!(
+            (actual - expected_holder).abs() <= 1e-5,
+            "{steps} steps: embedded_option_value {actual} vs smoothed ref {expected_holder}"
+        );
+    }
+}

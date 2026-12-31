@@ -48,6 +48,7 @@ impl ReplayTemplate {
                 )
             })
             .collect::<BTreeMap<_, _>>();
+        let ex_coupon = bond.ex_terms();
         let currency = bond.notional.currency();
         let mut floating = Vec::new();
         // Composite cash and PIK rows need the original parent's identity. Match
@@ -65,8 +66,13 @@ impl ReplayTemplate {
             let active = match flow.get_kind() {
                 CFKind::Pik => flow.get_balance_date().is_some_and(|date| date >= as_of),
                 CFKind::Floating => {
-                    flow.get_date() > as_of
-                        || (flow.get_date() == as_of && include_as_of_option_cash)
+                    let detached = ex_coupon
+                        .map(|rule| rule.is_detached(flow.get_date(), as_of))
+                        .transpose()?
+                        .unwrap_or(false);
+                    !detached
+                        && (flow.get_date() > as_of
+                            || (flow.get_date() == as_of && include_as_of_option_cash))
                 }
                 _ => {
                     return Err(Error::Validation(
@@ -93,7 +99,12 @@ impl ReplayTemplate {
                     "floating parent payment or coupon terms disagree with schedule".into(),
                 ));
             }
+            let detached = ex_coupon
+                .map(|rule| rule.is_detached(payment, as_of))
+                .transpose()?
+                .unwrap_or(false);
             let pays_cash = !spec.coupon_type.get_cash_fraction().is_zero()
+                && !detached
                 && (payment > as_of || (payment == as_of && include_as_of_option_cash));
             let capitalizes = !spec.coupon_type.get_pik_fraction().is_zero() && end >= as_of;
             if !pays_cash && !capitalizes {

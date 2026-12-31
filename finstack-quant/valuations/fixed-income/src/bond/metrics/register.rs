@@ -66,15 +66,6 @@ pub(crate) fn reprice_selected(
     }
 }
 
-pub(crate) fn bond_risk_basis(
-    context: &finstack_quant_valuations_core::metrics::MetricContext,
-) -> finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis {
-    context.get_metric_pricing_overrides().map_or_else(
-        finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis::default,
-        |overrides| overrides.bond_risk_basis_or_default(),
-    )
-}
-
 /// [`quoted_workout_path`](crate::bond::pricing::quote_conversions::quoted_workout_path) for the context's bond on its entitled flows at
 /// the quote date, computed once per metric request and cached on the
 /// context.

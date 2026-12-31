@@ -52,10 +52,6 @@ fn short_rate_sigma(
         TreeModelChoice::BlackKarasinski { sigma, .. } => {
             Ok((ShortRateSigma::BlackKarasinski, sigma))
         }
-        TreeModelChoice::HoLee { .. } => Err(finstack_quant_core::Error::Validation(format!(
-            "bond '{}' embedded_option_vega: the tree selected no short-rate volatility input",
-            bond.id
-        ))),
     }
 }
 

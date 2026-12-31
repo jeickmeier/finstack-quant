@@ -72,11 +72,10 @@ fn effective_duration_convexity(
     let risk_bond: &Bond = context.instrument_as()?;
     let base_price = context.reprice_instrument_raw(risk_bond, &context.curves, context.as_of)?;
 
-    if base_price.abs() < 1e-10 {
-        return Ok(EffectiveDurationResult {
-            duration: 0.0,
-            convexity: 0.0,
-        });
+    if !base_price.is_finite() || base_price == 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "effective duration/convexity is undefined for zero or non-finite base price ({base_price})"
+        )));
     }
 
     let curve_id = option_risk_curve_id(risk_bond);

@@ -468,7 +468,9 @@ pub(crate) fn solve_workout_exits(
     let mut exits = Vec::new();
     for path in workout_cashflow_paths(bond, curves, flows, as_of, schedule)? {
         let yield_rate = solve_workout_path_yield(bond, &path.flows, as_of, dirty_price_target)?;
-        if yield_rate < best_yield {
+        // Retain puts in the ladder, but exclude voluntary holder puts from
+        // issuer yield-to-worst (VALUATIONS-BONDS-11).
+        if path.exit.kind != WorkoutExitKind::Put && yield_rate < best_yield {
             best_yield = yield_rate;
             worst = Some(exits.len());
         }
@@ -648,9 +650,7 @@ pub(crate) fn price_from_i_spread(
             return Ok(price);
         }
     }
-    candidates.first().map(|&(price, _)| price).ok_or_else(|| {
-        finstack_quant_core::Error::Validation(
-            "I-spread inversion produced no workout paths".to_string(),
-        )
-    })
+    Err(finstack_quant_core::Error::Validation(
+        "I-spread inversion has no self-consistent fixed workout path".to_string(),
+    ))
 }

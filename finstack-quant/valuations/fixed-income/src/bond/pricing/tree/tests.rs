@@ -233,7 +233,10 @@ fn test_windowed_call_lowers_pv_vs_endpoint_only_exercise() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let pricer = TreePricer::with_config(super::TreePricerConfig {
         tree_steps: 200,
-        tree_model: super::TreeModelChoice::HoLee { sigma: 0.01 },
+        tree_model: super::TreeModelChoice::HullWhite {
+            kappa: 0.03,
+            sigma: 0.01,
+        },
         tree_discount_curve_id: None,
         tree_compounding: finstack_quant_core::math::Compounding::Continuous,
     });

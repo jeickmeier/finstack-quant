@@ -172,11 +172,11 @@ def bond() -> dict[str, Any]:
     base = grow(rate)
     second = sum(cash * time * (time + D("0.5")) / base ** (2 * time + 2) for cash, time in flows) / price
     return {
-        "source": "DV01 is the signed half difference for a one-year USD 100 zero coupon at continuous rates of plus and minus 1 bp. ICMA dirty price 101 settles halfway through the coupon on 2024-05-31. Solve the semiannual yield of payments 2 and 102 at 0.25 and 0.75 years, then take the first two price moments. Duration in years, convexity per 100.",
+        "source": "DV01 is the signed half difference for a one-year USD 100 zero coupon at continuous rates of plus and minus 1 bp. ICMA dirty price 101 settles halfway through the coupon on 2024-05-31. Solve the semiannual yield of payments 2 and 102 at 0.25 and 0.75 years, then take the first two price moments. Duration in years, convexity unscaled (1/P) d²P/dy².",
         "dv01": float(100 * (D("-0.0001").exp() - D("0.0001").exp()) / 2),
         "ytm": float(rate),
         "duration_mac": float(sum(cash * time / base ** (2 * time) for cash, time in flows) / price),
-        "convexity": float(second / 100),
+        "convexity": float(second),
     }
 
 

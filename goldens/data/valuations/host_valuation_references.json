@@ -49,11 +49,11 @@
     "cross_gamma_spot_vol": 0.04209654242417237
   },
   "bond": {
-    "source": "DV01 is the signed half difference for a one-year USD 100 zero coupon at continuous rates of plus and minus 1 bp. ICMA dirty price 101 settles halfway through the coupon on 2024-05-31. Solve the semiannual yield of payments 2 and 102 at 0.25 and 0.75 years, then take the first two price moments. Duration in years, convexity per 100.",
+    "source": "DV01 is the signed half difference for a one-year USD 100 zero coupon at continuous rates of plus and minus 1 bp. ICMA dirty price 101 settles halfway through the coupon on 2024-05-31. Solve the semiannual yield of payments 2 and 102 at 0.25 and 0.75 years, then take the first two price moments. Duration in years, convexity unscaled (1/P) d²P/dy².",
     "dv01": -0.010000000016666667,
     "ytm": 0.039932454774938085,
     "duration_mac": 0.74019639667845,
-    "convexity": 0.008870200944418503
+    "convexity": 0.8870200944418503
   },
   "mortgage": {
     "source": "TBA receives a full 4% monthly coupon on USD 1000 less ten days accrued. At 4% continuous, discount the receipt and payment over 57 and 10 days. CMO IO receives one month at 1% on USD 60000. FNMA roll uses 4.5% WAC, first-month 100 PSA, 0.14834530612447 paydown per 100, 30/360 coupon carry and a half-point drop over 31 ACT/360 days. Repo is zero. Financing is decimal and specialness is in bp.",

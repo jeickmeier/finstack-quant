@@ -403,6 +403,17 @@ mod tests {
     #[test]
     fn floor_only_bond_has_option_value_against_fully_straight_leg() {
         let mut bond = create_straight_bond();
+        // Attach the separately authorized contractual call (VALUATIONS-BONDS-05)
+        // matching the independent par-call reference window.
+        bond.call_put = Some(CallPutSchedule {
+            calls: vec![CallPut {
+                start: time::macros::date!(2027 - 01 - 01),
+                end: time::macros::date!(2027 - 01 - 02),
+                price_pct_of_par: 100.0,
+                make_whole: None,
+            }],
+            puts: Vec::new(),
+        });
         bond.return_floor = Some(
             ReturnFloorSpec::moic(1.0).window(ProtectionWindow::Between {
                 start: time::macros::date!(2027 - 01 - 01),

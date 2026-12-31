@@ -29,8 +29,7 @@ pub use yield_price::discounting::{df_from_yield, price_from_ytm};
 pub use yield_price::workout::price_from_ytw;
 
 pub(crate) use annuity::{
-    asw_index_conventions, asw_leg_schedule, curve_par_rate, floating_leg_pv_and_annuity,
-    i_spread_horizon, require_bullet_principal, settlement_asw_components,
+    AssetSwapTerms, build_asset_swap_terms, curve_par_rate, i_spread_horizon, require_asw_principal,
 };
 pub(crate) use compute::{clear_price_driving_overrides, settlement_dirty_from_quote_overrides};
 pub(crate) use spread_price::{

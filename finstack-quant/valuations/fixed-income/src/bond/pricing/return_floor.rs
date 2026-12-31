@@ -323,7 +323,7 @@ pub(crate) fn lower_return_floor(
             // to the total-return target.
             let accrued = accrual_index.get_accrued(date)?.amount();
             let clean_required = dirty_required - accrued;
-            floor_by_date.insert(date, (100.0 * clean_required / outstanding).max(100.0));
+            floor_by_date.insert(date, 100.0 * clean_required / outstanding);
         }
     }
 
@@ -350,16 +350,6 @@ pub(crate) fn lower_return_floor(
                         floor.max(call.price_pct_of_par)
                     }),
                 make_whole: call.make_whole.clone(),
-            });
-        }
-    }
-    for (date, floor_pct) in floor_by_date {
-        if !contractual_dates.contains(&date) {
-            calls.push(CallPut {
-                start: date,
-                end: date,
-                price_pct_of_par: floor_pct,
-                make_whole: None,
             });
         }
     }

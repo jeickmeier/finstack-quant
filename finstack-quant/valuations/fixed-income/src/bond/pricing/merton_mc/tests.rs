@@ -1674,4 +1674,95 @@ fn solve_effective_spread_converges_and_rejects_invalid_or_unbracketable_targets
         pv: 100.0,
     };
     assert!(MertonMcEngine::solve_effective_spread(&terms, 40.0, &unbracketable).is_err());
+
+    // Negative effective spread (target_pv > rf_pv):
+    // target_pv = 100 * exp(+0.05 * 5) = 128.40254166877415 -> exactly -500 bp.
+    let neg_spread =
+        MertonMcEngine::solve_effective_spread(&terms, 128.402_541_668_774_15, &single)
+            .expect("signed negative effective spread must converge");
+    assert!(
+        (neg_spread + 500.0).abs() < 1e-6,
+        "expected -500 bp, got {neg_spread} bp"
+    );
+}
+
+#[test]
+fn merton_mc_and_calibration_reject_custom_cashflows() {
+    use crate::bond::Bond;
+    use crate::bond::pricing::merton_mc::calibration::calibrate_parameter_to_market;
+    use finstack_quant_cashflows::builder::{
+        CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+    };
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::Date;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_core::money::Money;
+    use finstack_quant_core::types::Rate;
+    use time::Month;
+
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
+    let maturity = Date::from_calendar_date(2027, Month::January, 1).expect("date");
+    let mut bond = Bond::fixed(
+        "MERTON-CUSTOM-CF",
+        Money::from((100_i64, Currency::USD)),
+        Rate::from_decimal(0.05).expect("rate"),
+        as_of,
+        maturity,
+        finstack_quant_core::dates::StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .expect("bond");
+    bond.custom_cashflows = Some(
+        CashFlowSchedule::from_flows(
+            Vec::new(),
+            None,
+            CashFlowMeta::new(CashflowRepresentation::NoResidual),
+        )
+        .expect("empty custom schedule"),
+    );
+    let market = MarketContext::new()
+        .insert(
+            DiscountCurve::builder("USD-OIS")
+                .base_date(as_of)
+                .knots([(0.0, 1.0), (2.0, 0.92)])
+                .day_count(finstack_quant_core::dates::DayCount::Act365F)
+                .interp(InterpStyle::LogLinear)
+                .extrapolation(ExtrapolationPolicy::Extend)
+                .build()
+                .expect("curve"),
+        )
+        .expect("insert");
+    let model = MertonModel::new(
+        150.0,
+        0.25,
+        100.0,
+        0.03,
+        0.0,
+        MertonBarrierType::Terminal,
+        AssetDynamics::GeometricBrownian,
+    )
+    .expect("model");
+    let cfg = MertonMcConfig::new(model, 0.4).expect("cfg");
+    let run = MertonMcRun {
+        capture: None,
+        num_paths: 16,
+        seed: 7,
+        antithetic: false,
+    };
+    let err = bond
+        .price_merton_mc_with_run(&cfg, &run, 0.03, as_of)
+        .expect_err("custom_cashflows must be rejected by Merton MC");
+    assert!(
+        err.to_string().to_lowercase().contains("custom"),
+        "unexpected error: {err}"
+    );
+    let spec = MertonMcCalibrationSpec::default();
+    let cal_err = calibrate_parameter_to_market(&bond, &market, as_of, 0.03, &cfg, &spec)
+        .expect_err("custom_cashflows must be rejected by Merton calibration");
+    assert!(
+        cal_err.to_string().to_lowercase().contains("custom"),
+        "unexpected error: {cal_err}"
+    );
 }

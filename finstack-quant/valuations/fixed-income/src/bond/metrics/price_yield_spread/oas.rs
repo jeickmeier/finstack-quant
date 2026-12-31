@@ -372,6 +372,15 @@ mod tests {
         )
         .expect("bond should build");
         bond.settlement_convention = None;
+        bond.call_put = Some(crate::bond::CallPutSchedule {
+            calls: vec![crate::bond::CallPut {
+                start: date!(2027 - 01 - 15),
+                end: date!(2027 - 01 - 16),
+                price_pct_of_par: 100.0,
+                make_whole: None,
+            }],
+            puts: Vec::new(),
+        });
         bond.return_floor = Some(
             ReturnFloorSpec::moic(1.0).window(ProtectionWindow::Between {
                 start: date!(2027 - 01 - 15),

@@ -168,7 +168,9 @@ impl ReplayTemplate {
                 let factor = path_state(path, step)?;
                 let state = terms.step_state(&step_states, low_step, step);
                 let interval = terms.interval(factor)?;
-                let recovery = self.recovery_rate * state.outstanding * interval.frp_weight;
+                let recovery = self.recovery_rate
+                    * (state.outstanding + self.recovery_lag_adjustment[step])
+                    * interval.frp_weight;
                 let cash = if step > from { state.current_cash } else { 0.0 };
                 b += a * (recovery + cash);
                 a *= interval.risky_df;
@@ -254,8 +256,9 @@ impl ReplayTemplate {
             for step in (from..to).rev() {
                 let interval = terms.interval(&path[step])?;
                 let q = interval.risky_df;
-                let recovery =
-                    self.recovery_rate * outstanding_after_events[step] * interval.frp_weight;
+                let recovery = self.recovery_rate
+                    * (outstanding_after_events[step] + self.recovery_lag_adjustment[step])
+                    * interval.frp_weight;
                 a *= q;
                 b = q * b + recovery;
                 if step > from {
@@ -395,7 +398,6 @@ impl ReplayTemplate {
                         })?
                         .redemption(
                             entry.date,
-                            outstanding,
                             cumulative_distribution_cash,
                             cumulative_distribution_target_pv,
                             accrued,
@@ -460,7 +462,7 @@ impl ReplayTemplate {
             }
         }
         if let (Some(call), Some(put)) = (call, put)
-            && put > call + 1.0e-10
+            && put > call
         {
             return Err(Error::Validation(format!(
                 "Bond '{}' has incompatible path-dependent barriers at step {step}: holder put {put} exceeds issuer call {call}",

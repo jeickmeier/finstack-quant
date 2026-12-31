@@ -124,17 +124,25 @@ fn fixtures() -> [ExerciseCase; 6] {
         puts: vec![right(date!(2028 - 01 - 01), date!(2030 - 01 - 01), 100.0)],
     });
 
-    let moic = bond("MOIC-FLOOR", 0.03, date!(2030 - 01 - 01)).with_return_floor(
+    let mut moic = bond("MOIC-FLOOR", 0.03, date!(2030 - 01 - 01)).with_return_floor(
         ReturnFloorSpec::moic(1.10).window(ProtectionWindow::Between {
             start: date!(2026 - 01 - 01),
             end: date!(2029 - 01 - 01),
         }),
     );
+    moic.call_put = Some(CallPutSchedule {
+        calls: vec![right(date!(2026 - 01 - 01), date!(2029 - 01 - 01), 100.0)],
+        puts: Vec::new(),
+    });
 
-    let xirr = bond("XIRR-FLOOR", 0.04, date!(2032 - 01 - 01)).with_return_floor(
+    let mut xirr = bond("XIRR-FLOOR", 0.04, date!(2032 - 01 - 01)).with_return_floor(
         ReturnFloorSpec::xirr(finstack_quant_core::types::Rate::from_decimal(0.06).expect("rate"))
             .window(ProtectionWindow::From(date!(2027 - 01 - 01))),
     );
+    xirr.call_put = Some(CallPutSchedule {
+        calls: vec![right(date!(2027 - 01 - 01), date!(2031 - 12 - 31), 100.0)],
+        puts: Vec::new(),
+    });
 
     let mut rates_credit = bond("RATES-CREDIT-CALL", 0.05, date!(2030 - 01 - 01));
     rates_credit.credit_curve_id = Some(CurveId::new("USD-HAZARD"));

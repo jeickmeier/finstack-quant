@@ -194,8 +194,7 @@ impl TreePricer {
         match &self.config.tree_model {
             TreeModelChoice::HullWhite { sigma, .. }
             | TreeModelChoice::BlackDermanToy { sigma, .. }
-            | TreeModelChoice::BlackKarasinski { sigma, .. }
-            | TreeModelChoice::HoLee { sigma } => *sigma == 0.0,
+            | TreeModelChoice::BlackKarasinski { sigma, .. } => *sigma == 0.0,
         }
     }
 
@@ -536,9 +535,6 @@ impl TreePricer {
             }
             model => {
                 let tree_config = match model {
-                    TreeModelChoice::HoLee { sigma } => {
-                        ShortRateTreeConfig::ho_lee(self.config.tree_steps, sigma)
-                    }
                     TreeModelChoice::BlackDermanToy { sigma } => ShortRateTreeConfig::bdt(
                         self.lognormal_steps(&tree_bond, as_of, time_to_maturity)?,
                         sigma,

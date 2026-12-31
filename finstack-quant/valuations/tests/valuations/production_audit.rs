@@ -269,21 +269,21 @@ fn b11_icma_bond_duration_and_convexity_use_yield_clock() {
         .expect("insert market curve");
     // Two ICMA cashflows (USD 2 and USD 102). Solve the semiannual
     // yield offline, then take price-weighted time and second derivative
-    // on that clock. Convexity is reported per 100.
+    // on that clock. Convexity is unscaled relative convexity (1/P) d²P/dy².
     for (as_of, dirty, ytm, expected_duration, expected_convexity) in [
         (
             start,
             100.0,
             0.04,
             0.990_196_078_431_372_5,
-            0.014_229_067_251_660_375,
+            1.422_906_725_166_037_5,
         ),
         (
             date!(2024 - 05 - 31),
             101.0,
             0.039_932_454_774_937_79,
             0.740_196_396_678_449_9,
-            0.008_870_200_944_418_503,
+            0.887_020_094_441_850_3,
         ),
     ] {
         let result = bond

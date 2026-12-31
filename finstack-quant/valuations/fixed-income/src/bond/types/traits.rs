@@ -26,20 +26,6 @@ impl Bond {
             || (self.credit_curve_id.is_some()
                 && matches!(model, ModelKey::HazardRate | ModelKey::RatesCredit))
     }
-
-    pub(crate) fn uses_workout_dv01(
-        &self,
-        basis: finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis,
-    ) -> bool {
-        use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
-
-        basis != BondRiskBasis::CallableOas
-            && (self.has_exercise_rights()
-                || self
-                    .instrument_pricing_overrides
-                    .market_quotes
-                    .has_price_driver())
-    }
 }
 
 // Explicit Instrument trait implementation (replaces macro for better IDE visibility)
@@ -211,11 +197,8 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         use finstack_quant_valuations_core::pricer::ModelKey;
 
         let mut basis = registry.declared_basis(id, self.key())?;
-        let risk = self.metric_pricing_overrides.bond_risk_basis_or_default();
         let base = id.base_str();
-        if base == MetricId::Dv01.as_str() && self.uses_workout_dv01(risk) {
-            basis.shock = ShockBasis::WorkoutYield;
-        } else if basis.shock == ShockBasis::DirectRate
+        if basis.shock == ShockBasis::DirectRate
             && (self.has_exercise_rights()
                 || (self
                     .instrument_pricing_overrides
@@ -459,7 +442,7 @@ impl Bond {
     /// Reject embedded bondholder or issuer rights that the Merton MC payoff
     /// kernel does not model.
     pub(crate) fn validate_merton_mc_embedded_rights(&self) -> finstack_quant_core::Result<()> {
-        if self.has_exercise_rights() {
+        if self.has_exercise_rights() || self.return_floor.is_some() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Merton MC pricing does not support embedded call, put, or return-floor rights for bond '{}'; select model 'tree' for rates-only optionality or 'rates_credit' for joint rates-credit optionality",
                 self.id
@@ -564,6 +547,13 @@ impl Bond {
         use finstack_quant_cashflows::builder::CouponType;
 
         self.validate_merton_mc_embedded_rights()?;
+        if self.custom_cashflows.is_some() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Merton MC pricing does not support custom_cashflows (bond '{}'): the engine \
+                 rebuilds contractual coupon amounts from cashflow_spec rates",
+                self.id.as_str()
+            )));
+        }
 
         let notional = self.notional.amount();
 

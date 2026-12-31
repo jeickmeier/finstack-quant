@@ -163,11 +163,9 @@ pub(crate) fn price_with_components(
     else {
         return Ok(0.0);
     };
-    let minimum_steps = bond
-        .instrument_pricing_overrides
-        .model_config
-        .tree_steps
-        .unwrap_or(1);
+    // Deterministic hazard pricing always uses the exact daily calendar grid
+    // rather than letting `tree_steps` act as a hidden minimum resolution.
+    let minimum_steps = 1;
     let targets = build_daily_bond_rates_credit_targets(
         disc.as_ref(),
         hazard.as_ref(),
@@ -400,11 +398,7 @@ impl PreparedHazardBond {
             });
         };
 
-        let minimum_steps = bond
-            .instrument_pricing_overrides
-            .model_config
-            .tree_steps
-            .unwrap_or(1);
+        let minimum_steps = 1;
         let layout =
             crate::rates_credit::daily_grid_layout(as_of, final_payment_date, minimum_steps)?;
         let span_days = layout.span_days;

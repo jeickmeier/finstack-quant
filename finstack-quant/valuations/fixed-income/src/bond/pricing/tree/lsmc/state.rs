@@ -54,7 +54,6 @@ impl ReturnFloorTemplate {
     pub(super) fn redemption(
         self,
         date: Date,
-        outstanding: f64,
         cumulative_cash: f64,
         cumulative_target_pv: f64,
         accrued: f64,
@@ -76,7 +75,7 @@ impl ReturnFloorTemplate {
                 "return-floor redemption at {date} is not finite"
             )));
         }
-        Ok((required - accrued).max(outstanding).max(0.0))
+        Ok((required - accrued).max(0.0))
     }
 
     pub(super) fn target_pv(self, date: Date, amount: f64) -> Result<f64> {
@@ -224,6 +223,10 @@ pub(super) struct ReplayTemplate {
     pub(super) step_dates: Vec<Option<Date>>,
     pub(super) static_cash: Vec<Vec<CashEvent>>,
     pub(super) balance_events: Vec<Vec<BalanceEvent>>,
+    /// Per-step difference `recoverable_par - economic_outstanding` for principal
+    /// repayments whose cash settlement date follows their economic balance date.
+    /// Aligns LSMC default recovery with `recovery_principal_path` (Rec 06 & 17).
+    pub(super) recovery_lag_adjustment: Vec<f64>,
     pub(super) floating: Vec<FloatingCoupon>,
     pub(super) floating_reset_ids: Vec<Vec<usize>>,
     pub(super) floating_accrual_start_ids: Vec<Vec<usize>>,

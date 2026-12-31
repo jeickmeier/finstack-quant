@@ -1,28 +1,18 @@
-//! Bond price, yield, spread, duration, and risk metric calculations.
+//! Bond quoted-yield convexity calculation (unscaled `(1/P) · d²P/dy²`).
 //!
 use crate::bond::Bond;
-use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
+use crate::bond::pricing::quote_conversions::YieldCompounding;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
-use std::borrow::Cow;
 
-/// Calculates convexity for bonds.
+/// Calculates unscaled convexity for bonds on the quoted-yield basis.
 ///
-/// Convexity measures the curvature of the price/yield relationship and is
-/// computed using the closed-form second derivative of price with respect to yield:
 /// ```text
-/// Convexity = (1 / P) * d²P/dy² / 100
+/// Convexity = (1 / P) * d²P/dy²
 /// ```
-/// where `P` is the yield-implied price and `y` uses the bond's yield compounding
-/// convention (street/periodic by default). The `/100` matches the
-/// Bloomberg/street quoting convention (verified against the Bloomberg YAS
-/// golden): the price impact of a yield move is
-/// `ΔP/P ≈ −ModDur·Δy + (1/2)·Convexity·100·Δy²`.
-///
-/// # Quote-Date Convention
-///
-/// Convexity is computed relative to the **quote date** (settlement date when
-/// `settlement_days` is set, otherwise `as_of`), consistent with YTM and duration.
-/// Time to each cashflow is measured from the quote date.
+/// where `P` is the yield-implied dirty price and `y` uses the bond's yield
+/// compounding convention (Street/periodic by default, Simple, or Moosmüller).
+/// Effective (curve-bumped / OAS) convexity belongs to the effective risk
+/// metrics rather than `bond_risk_basis` (VALUATIONS-BONDS-14 & -15).
 ///
 /// # Dependencies
 ///
@@ -34,31 +24,7 @@ impl MetricCalculator for ConvexityCalculator {
         &[MetricId::Ytm]
     }
 
-    fn dynamic_dependencies<'a>(&'a self, context: &MetricContext) -> Cow<'a, [MetricId]> {
-        let Ok(bond) = context.instrument_as::<Bond>() else {
-            return Cow::Borrowed(self.dependencies());
-        };
-        let has_options = bond.has_exercise_rights();
-        if has_options && super::bond_risk_basis(context) == BondRiskBasis::CallableOas {
-            Cow::Borrowed(&[])
-        } else {
-            Cow::Borrowed(self.dependencies())
-        }
-    }
-
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let bond: &Bond = context.instrument_as()?;
-
-        // Callable/OAS model risk is opt-in. The default matches Bloomberg YAS
-        // Workout risk: quoted-yield convexity on maturity/workout cashflows.
-        let has_options = bond.has_exercise_rights();
-        if has_options && super::bond_risk_basis(context) == BondRiskBasis::CallableOas {
-            return Ok(
-                super::effective::effective_duration_convexity_cached(context, None)?.convexity
-                    / 100.0,
-            );
-        }
-        // YTM dependency ensures cashflows are already built and cached
         let super::YieldRiskBasis {
             yield_rate,
             timed,
@@ -67,37 +33,71 @@ impl MetricCalculator for ConvexityCalculator {
         } = super::yield_risk_basis(context)?;
         let bond: &Bond = context.instrument_as()?;
         let frequency = bond.cashflow_spec.frequency();
-
-        // Calculate convexity using quote_date as time origin. Street
-        // compounding: DF = (1 + y/m)^(-c) with c = m·t, so
-        // d²DF/dy² = c·(c + 1) / (m + y)² · DF.
         let m = frequency.payments_per_year()?.max(1.0);
+
+        let moosmuller_first_w = if matches!(compounding, YieldCompounding::Moosmuller) {
+            timed.iter().map(|&(_, yf, _)| yf).find(|&yf| yf > 0.0)
+        } else {
+            None
+        };
+        let mut moosmuller_k: u32 = 0;
+        let mut moosmuller_date = None;
+
         let mut d2_price = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-        for &(_, t, amount) in timed.iter() {
+        for &(date, t, amount) in timed.iter() {
             if t <= 0.0 {
                 continue;
             }
-            let df = crate::bond::pricing::quote_conversions::df_from_yield(
-                yield_rate,
-                t,
-                compounding,
-                frequency,
-            )?;
-            let normalized_curvature = if matches!(
-                compounding,
-                crate::bond::pricing::quote_conversions::YieldCompounding::Rate(
-                    finstack_quant_core::math::Compounding::Simple,
-                )
-            ) {
-                2.0 * (t * df).powi(2)
-            } else {
-                let c = m * t;
-                c * (c + 1.0) / (m + yield_rate).powi(2)
+            let (df, normalized_curvature) = match (compounding, moosmuller_first_w) {
+                (YieldCompounding::Moosmuller, Some(w)) => {
+                    if moosmuller_date != Some(date) {
+                        moosmuller_k = moosmuller_k.saturating_add(1);
+                        moosmuller_date = Some(date);
+                    }
+                    let p = f64::from(moosmuller_k.saturating_sub(1));
+                    let simple_denom = 1.0 + yield_rate * w;
+                    let periodic_base = 1.0 + yield_rate / m;
+                    if simple_denom <= 0.0 || (p > 0.0 && periodic_base <= 0.0) {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "Moosmüller compounding denominator must be positive for convexity"
+                                .into(),
+                        ));
+                    }
+                    let u = 1.0 / simple_denom;
+                    let v = 1.0 / periodic_base;
+                    let df = if p <= 0.0 {
+                        u
+                    } else {
+                        u * periodic_base.powf(-p)
+                    };
+                    let g1 = w * u + (p / m) * v;
+                    let curv = g1 * g1 + w * w * u * u + (p / (m * m)) * v * v;
+                    (df, curv)
+                }
+                (YieldCompounding::Rate(finstack_quant_core::math::Compounding::Simple), _) => {
+                    let df = crate::bond::pricing::quote_conversions::df_from_yield(
+                        yield_rate,
+                        t,
+                        compounding,
+                        frequency,
+                    )?;
+                    (df, 2.0 * (t * df).powi(2))
+                }
+                _ => {
+                    let df = crate::bond::pricing::quote_conversions::df_from_yield(
+                        yield_rate,
+                        t,
+                        compounding,
+                        frequency,
+                    )?;
+                    let c = m * t;
+                    (df, c * (c + 1.0) / (m + yield_rate).powi(2))
+                }
             };
             d2_price.add(amount.amount() * df * normalized_curvature)?;
         }
 
-        Ok(d2_price.get_total()? / price / 100.0)
+        Ok(d2_price.get_total()? / price)
     }
 }
 
@@ -150,5 +150,96 @@ mod tests {
             )
             .expect("convexity result");
         assert!(*result.get_measures().get("convexity").expect("convexity") > 0.0);
+    }
+
+    #[test]
+    fn moosmuller_single_and_multi_period_duration_and_convexity() {
+        use super::ConvexityCalculator;
+        use crate::bond::metrics::YieldRiskBasis;
+        use crate::bond::pricing::quote_conversions::YieldCompounding;
+        use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
+        use std::sync::Arc;
+
+        let as_of = date!(2025 - 01 - 01);
+        let d1 = date!(2025 - 04 - 01);
+        let d2 = date!(2025 - 10 - 01);
+        let bond = Bond::fixed(
+            "MOOS-TEST",
+            Money::from((100_i64, Currency::USD)),
+            finstack_quant_core::types::Rate::from_decimal(0.06).expect("rate"),
+            as_of,
+            date!(2026 - 01 - 01),
+            finstack_quant_core::dates::StubKind::ShortFront,
+            "USD-OIS",
+        )
+        .expect("bond");
+        let curves = Arc::new(MarketContext::new());
+
+        // Single-period: y = 0.06, m = 2, w = 0.25, CF = 102.
+        // P = 100.49261083743843, D_mod = 0.246305418719212, C = 0.121332718580893.
+        let mut ctx1 = MetricContext::new(
+            Arc::new(bond.clone()),
+            Arc::clone(&curves),
+            as_of,
+            Money::new(100.492_610_837_438_43, Currency::USD).expect("money"),
+            MetricContext::default_config(),
+        );
+        ctx1.computed.insert(MetricId::Ytm, 0.06);
+        ctx1.computed.insert(MetricId::DurationMac, 0.25);
+        ctx1.set_ext(YieldRiskBasis {
+            price: 100.492_610_837_438_43,
+            yield_rate: 0.06,
+            compounding: YieldCompounding::Moosmuller,
+            timed: Arc::new(vec![(d1, 0.25, Money::from((102_i64, Currency::USD)))]),
+        });
+        let dmod1 = super::super::duration_modified::ModifiedDurationCalculator
+            .calculate(&mut ctx1)
+            .expect("single-period Moosmuller D_mod");
+        let conv1 = ConvexityCalculator
+            .calculate(&mut ctx1)
+            .expect("single-period Moosmuller convexity");
+        assert!(
+            (dmod1 - 0.246_305_418_719_212).abs() < 1e-12,
+            "dmod1={dmod1}"
+        );
+        assert!(
+            (conv1 - 0.121_332_718_580_893).abs() < 1e-12,
+            "conv1={conv1}"
+        );
+
+        // Multi-period: y = 0.06, m = 2, w = 0.25, CFs = [(d1, 3), (d2, 103)].
+        // P = 101.47783251231529, D_mod = 0.717603373286089, C = 0.811070028339678.
+        let mut ctx2 = MetricContext::new(
+            Arc::new(bond),
+            curves,
+            as_of,
+            Money::new(101.477_832_512_315_29, Currency::USD).expect("money"),
+            MetricContext::default_config(),
+        );
+        ctx2.computed.insert(MetricId::Ytm, 0.06);
+        ctx2.computed.insert(MetricId::DurationMac, 0.74);
+        ctx2.set_ext(YieldRiskBasis {
+            price: 101.477_832_512_315_29,
+            yield_rate: 0.06,
+            compounding: YieldCompounding::Moosmuller,
+            timed: Arc::new(vec![
+                (d1, 0.25, Money::from((3_i64, Currency::USD))),
+                (d2, 0.75, Money::from((103_i64, Currency::USD))),
+            ]),
+        });
+        let dmod2 = super::super::duration_modified::ModifiedDurationCalculator
+            .calculate(&mut ctx2)
+            .expect("multi-period Moosmuller D_mod");
+        let conv2 = ConvexityCalculator
+            .calculate(&mut ctx2)
+            .expect("multi-period Moosmuller convexity");
+        assert!(
+            (dmod2 - 0.717_603_373_286_089).abs() < 1e-12,
+            "dmod2={dmod2}"
+        );
+        assert!(
+            (conv2 - 0.811_070_028_339_678).abs() < 1e-12,
+            "conv2={conv2}"
+        );
     }
 }

@@ -12,7 +12,6 @@ use crate::{
 };
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::{InputError, Result};
 use finstack_quant_models::credit::{AssetDynamics, MertonBarrierType, MertonModel};
 
@@ -91,7 +90,7 @@ fn target_pv_from_quote(
             clean_price_from_japanese_simple_yield(bond, quote_date, simple_yield)?,
         )?,
         BondQuoteInput::Ytm(ytm) => {
-            let flows = bond.pricing_dated_cashflows(market, as_of)?;
+            let flows = quote_ctx.entitled_flows(bond, market, as_of)?;
             price_from_ytm(bond, &flows, quote_date, ytm)?
         }
         BondQuoteInput::Ytw(ytw) => price_from_ytw(bond, market, as_of, ytw)?,
@@ -108,13 +107,15 @@ fn target_pv_from_quote(
         }
     };
 
-    let disc = market.get_discount(&bond.discount_curve_id)?;
-    let df_settle = if quote_date > as_of {
-        disc.df_between_dates(as_of, quote_date)?
-    } else {
-        1.0
-    };
-    Ok(dirty_quote_currency * df_settle)
+    // Carry the dirty settlement quote back to `as_of` including any
+    // buyer-claim / detached-cash bridge Δ (VALUATIONS-BONDS-09).
+    crate::bond::pricing::settlement::quote_dirty_at_as_of(
+        bond,
+        market,
+        as_of,
+        quote_date,
+        dirty_quote_currency,
+    )
 }
 
 fn mc_cash_pv(
@@ -163,6 +164,12 @@ pub fn calibrate_parameter_to_market(
     base_config: &MertonMcConfig,
     spec: &MertonMcCalibrationSpec,
 ) -> Result<MertonMcCalibrationOutput> {
+    if bond.custom_cashflows.is_some() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Merton MC calibration does not support custom_cashflows (bond '{}')",
+            bond.id.as_str()
+        )));
+    }
     let bond_cash = cash_equivalent_bond(bond)?;
     let target_pv = target_pv_from_quote(&bond_cash, market, as_of, &spec.target)?;
 

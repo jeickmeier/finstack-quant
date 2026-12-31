@@ -939,7 +939,6 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
     use finstack_quant_valuations::instruments::fixed_income::bond::{
         Bond, CallPut, CallPutSchedule,
     };
-    use finstack_quant_valuations::instruments::pricing_overrides::BondRiskBasis;
     use time::macros::date;
 
     let as_of = date!(2025 - 01 - 01);
@@ -952,8 +951,8 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
         .build()
         .unwrap();
     let market = MarketContext::new().insert(curve).unwrap();
-    let mut long = Bond::fixed(
-        "WORKOUT",
+    let mut callable = Bond::fixed(
+        "CALLABLE",
         Money::from((1_000_000_i64, Currency::USD)),
         Rate::from_decimal(0.05).unwrap(),
         as_of,
@@ -962,7 +961,7 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
         "USD-OIS",
     )
     .unwrap();
-    long.call_put = Some(CallPutSchedule {
+    callable.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2027 - 01 - 01),
             end: date!(2027 - 01 - 01),
@@ -971,16 +970,22 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
         }],
         puts: vec![],
     });
-    long.instrument_pricing_overrides = long
+    callable.instrument_pricing_overrides = callable
         .instrument_pricing_overrides
         .with_hw1f_sigma(0.01)
         .with_hw1f_mean_reversion(0.03);
-    let mut short = long.clone();
-    short.id = "DIRECT".into();
-    short.metric_pricing_overrides = short
-        .metric_pricing_overrides
-        .with_bond_risk_basis(BondRiskBasis::CallableOas);
-    let book = |long: Bond| {
+    let mut bullet = Bond::fixed(
+        "DIRECT",
+        Money::from((1_000_000_i64, Currency::USD)),
+        Rate::from_decimal(0.05).unwrap(),
+        as_of,
+        date!(2030 - 01 - 01),
+        StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .unwrap();
+    bullet.id = "DIRECT".into();
+    let book = |long: Bond, short: Bond| {
         Portfolio::builder("BONDS")
             .base_currency(Currency::USD)
             .as_of(as_of)
@@ -989,7 +994,7 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
                 Position::new(
                     "L",
                     "FUND",
-                    "WORKOUT",
+                    "CALLABLE",
                     Arc::new(long),
                     1.0,
                     PositionUnit::Units,
@@ -1001,7 +1006,7 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
                     "S",
                     "FUND",
                     "DIRECT",
-                    Arc::new(short.clone()),
+                    Arc::new(short),
                     -1.0,
                     PositionUnit::Units,
                 )
@@ -1010,11 +1015,13 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
             .build()
             .unwrap()
     };
-    let pair = book(long.clone());
     let cfg = FinstackConfig::default();
-    let valuation = value_portfolio(&pair, &market, &cfg, &Default::default()).unwrap();
+    // After retiring bond_risk_basis (VALUATIONS-BONDS-15), callable bonds always
+    // report CallableOas and bullet bonds always report DirectRate, so pairing
+    // them still keeps subtotals separated rather than netting incompatible bases.
+    let mixed = book(callable.clone(), bullet);
+    let valuation = value_portfolio(&mixed, &market, &cfg, &Default::default()).unwrap();
     let totals = aggregate_metrics(&valuation).unwrap();
-    assert_eq!(valuation.total_base_currency.amount(), 0.0);
     assert!(totals.get_total("dv01").is_none());
     assert!(
         totals
@@ -1025,19 +1032,32 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
     );
     let groups = &totals.subtotals["dv01"];
     assert_eq!(groups.len(), 2);
-    assert_eq!(groups[0].basis.shock, ShockBasis::WorkoutYield);
-    assert_eq!(groups[1].basis.shock, ShockBasis::CallableOas);
-    // The Friday 2027-01-01 (New Year) call settles Monday 2027-01-04 at par,
-    // beside that day's coupon. Independent NumPy 100-step exact-OU
-    // state-price integration through the Jan 2, 2030 payment gives
-    // USD 990,731.70425254. Carry to T+1 and solve the Street annuity
-    // with 179/180 periods to the next coupon, giving 0.0521372779211513
-    // yield. Differentiate that annuity for the workout line. A parallel
-    // +/-1 bp zero bump gives 990,386.1818166664 and 991,076.6280042059.
-    // Euler with a Jan 1 horizon reproduced the retired 432.594296 and
-    // 345.226938 controls (portfolio_workout_dv01.py, portfolio_callable_dv01.py).
-    assert!((groups[0].total + 432.593_486_537_759_2).abs() < 1e-5);
-    assert!((groups[1].total - 345.223_093_769_745_9).abs() < 1e-5);
+    assert!(
+        groups
+            .iter()
+            .any(|g| g.basis.shock == ShockBasis::CallableOas)
+    );
+    assert!(
+        groups
+            .iter()
+            .any(|g| g.basis.shock == ShockBasis::DirectRate)
+    );
+    let callable_group = groups
+        .iter()
+        .find(|g| g.basis.shock == ShockBasis::CallableOas)
+        .unwrap();
+    assert!((callable_group.total + 345.223_093_769_745_9).abs() < 1e-5);
+
+    // Opposite identical callable bonds share CallableOas and cancel cleanly to zero.
+    let mut short_callable = callable.clone();
+    short_callable.id = "DIRECT".into();
+    let pair = book(callable, short_callable);
+    let matching = value_portfolio(&pair, &market, &cfg, &Default::default()).unwrap();
+    assert_eq!(matching.total_base_currency.amount(), 0.0);
+    assert_eq!(
+        aggregate_metrics(&matching).unwrap().get_total("dv01"),
+        Some(0.0)
+    );
     for bp in [1.0, -1.0] {
         let shocked = market
             .bump([MarketDataTarget::DiscountCurve("USD-OIS".into())
@@ -1055,14 +1075,6 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
         .unwrap();
         assert_eq!(value.total_base_currency.amount(), 0.0);
     }
-    long.metric_pricing_overrides = long
-        .metric_pricing_overrides
-        .with_bond_risk_basis(BondRiskBasis::CallableOas);
-    let matching = value_portfolio(&book(long), &market, &cfg, &Default::default()).unwrap();
-    assert_eq!(
-        aggregate_metrics(&matching).unwrap().get_total("dv01"),
-        Some(0.0)
-    );
 }
 
 #[test]

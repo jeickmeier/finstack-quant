@@ -1630,10 +1630,9 @@
     "z_spread": 0.05244,
     "i_spread": 0.05299,
     "oas": 0.04771,
-    "asw_market": 0.05334,
+    "asw_par": 0.05334,
     "duration_mod": 3.206,
-    "convexity": 0.129,
-    "dv01": -333.0,
+    "convexity": 12.9,
     "yield_dv01": -333.0,
     "embedded_option_value": -19800.0,
     "option_free_ytm": 0.08815,
@@ -1672,21 +1671,17 @@
       "abs": 5e-06,
       "tolerance_reason": "Half a 0.1 bp OAS1 display tick in decimal spread."
     },
-    "asw_market": {
+    "asw_par": {
       "abs": 0.0001,
-      "tolerance_reason": "The Bloomberg ASW screen quotes a 5.334% workout asset-swap spread. The tolerance is 1 bp."
+      "tolerance_reason": "The Bloomberg ASW screen quotes a 5.334% par-par workout asset-swap spread. The tolerance is 1 bp."
     },
     "duration_mod": {
       "abs": 0.005,
       "tolerance_reason": "Bloomberg modified duration is displayed to three decimals; tolerance allows for the YTW solver's more precise workout yield."
     },
     "convexity": {
-      "abs": 0.001,
-      "tolerance_reason": "Bloomberg convexity is displayed to three decimals."
-    },
-    "dv01": {
-      "abs": 0.5,
-      "tolerance_reason": "Bloomberg DV01 is displayed as 333 on 1MM face."
+      "abs": 0.1,
+      "tolerance_reason": "Bloomberg convexity is displayed to three decimals (per-100); unscaled relative convexity scales both value and display tolerance by 100."
     },
     "yield_dv01": {
       "abs": 0.5,

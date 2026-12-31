@@ -24,6 +24,13 @@ pub(crate) const DEFAULT_BOND_LSMC_PATHS: usize = 20_000;
 pub(super) const TRAINING_DOMAIN: &str = "bond_hazard_lsmc_training";
 pub(super) const MAKE_WHOLE_TRAINING_DOMAIN: &str = "bond_hazard_lsmc_make_whole_training";
 pub(super) const PRICING_DOMAIN: &str = "bond_hazard_lsmc_pricing";
+/// Reserved Philox logical base-ID offsets keeping pricing, exercise training
+/// and make-whole training streams strictly disjoint (VALUATIONS-BONDS-07).
+/// Pricing keeps offset `0` to preserve existing independent Philox reference
+/// vectors (`cashflow_references.json`).
+pub(super) const PRICING_BASE_ID_OFFSET: u64 = 0;
+pub(super) const TRAINING_BASE_ID_OFFSET: u64 = 10_000_000;
+pub(super) const MAKE_WHOLE_BASE_ID_OFFSET: u64 = 20_000_000;
 pub(super) const FEATURE_COUNT: usize = 8;
 /// Decision snapshots one training block may hold before training is split into
 /// checkpointed blocks. A few exercise dates fit in one block, which needs no
@@ -306,7 +313,12 @@ fn simulate(
                         .as_ref()
                         .filter(|rec| rec.includes(id))
                         .map(PathRecorder::request);
-                    tree.sample_path_into(pricing_seed, group as u64, reflected, sampled)?;
+                    tree.sample_path_into(
+                        pricing_seed,
+                        PRICING_BASE_ID_OFFSET + group as u64,
+                        reflected,
+                        sampled,
+                    )?;
                     buffers.floating_cash = request
                         .is_some_and(|request| request.cashflows && !template.floating.is_empty())
                         .then(Vec::new);
@@ -462,6 +474,7 @@ pub(super) fn build_training_checkpoints(
     template: &ReplayTemplate,
     simulated_paths: usize,
     boundaries: &[usize],
+    base_id_offset: u64,
 ) -> Result<Vec<Vec<TrainingCheckpoint>>> {
     let TrainingRun {
         tree,
@@ -476,7 +489,7 @@ pub(super) fn build_training_checkpoints(
             .map(|physical| {
                 let (path_index, leg) = physical_path_identity(physical, config.antithetic);
                 Ok(TrainingCheckpoint {
-                    factor: tree.root_checkpoint(seed, path_index, leg)?,
+                    factor: tree.root_checkpoint(seed, base_id_offset + path_index, leg)?,
                     product: product.clone(),
                 })
             })
@@ -485,7 +498,7 @@ pub(super) fn build_training_checkpoints(
     }
     let per_path = map_paths(simulated_paths, Vec::new, |sampled, physical| {
         let (path_index, antithetic) = physical_path_identity(physical, config.antithetic);
-        tree.sample_path_into(seed, path_index, antithetic, sampled)?;
+        tree.sample_path_into(seed, base_id_offset + path_index, antithetic, sampled)?;
         let mut cursor = ReplayCursor::new(template)?;
         let mut captured = Vec::with_capacity(boundaries.len());
         let mut boundary_index = 0_usize;

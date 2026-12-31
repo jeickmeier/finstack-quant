@@ -139,7 +139,7 @@ fn every_exit_has_a_row_in_date_order_with_its_redemption() {
 }
 
 #[test]
-fn a_put_gets_a_row_and_can_be_the_worst_exit() {
+fn a_put_gets_a_row_but_is_excluded_from_issuer_ytw() {
     let mut bond = bullet("LADDER-PUT");
     bond.call_put = Some(CallPutSchedule {
         calls: vec![],
@@ -149,6 +149,8 @@ fn a_put_gets_a_row_and_can_be_the_worst_exit() {
     let ladder = bond_workout_ladder(&bond, &market(), AS_OF).expect("ladder");
     assert_eq!(ladder.rows.len(), 2);
     assert_eq!(ladder.rows[0].kind, WorkoutExitKind::Put);
+    // Voluntary holder puts remain in the ladder, while issuer YTW selects maturity.
+    assert_eq!(worst(&ladder).kind, WorkoutExitKind::Maturity);
     assert_eq!(
         worst(&ladder).yield_rate,
         Some(measure(&bond, MetricId::Ytw, "ytw"))
@@ -242,13 +244,22 @@ fn exercise_rights_without_a_quote_fail_as_the_metric_does() {
 #[test]
 fn a_return_floor_is_lowered_into_call_rows() {
     let exercise = date!(2026 - 07 - 15);
-    let floored = quoted(bullet("LADDER-FLOOR"), 104.0).with_return_floor(
+    let mut floored = quoted(bullet("LADDER-FLOOR"), 104.0).with_return_floor(
         ReturnFloorSpec::moic(1.20).window(ProtectionWindow::Between {
             start: exercise,
             end: exercise.next_day().expect("following date"),
         }),
     );
-    assert!(floored.call_put.is_none());
+    // Separately authorized contractual call (VALUATIONS-BONDS-05).
+    floored.call_put = Some(CallPutSchedule {
+        calls: vec![CallPut {
+            start: exercise,
+            end: exercise.next_day().expect("following date"),
+            price_pct_of_par: 100.0,
+            make_whole: None,
+        }],
+        puts: Vec::new(),
+    });
     let ladder = bond_workout_ladder(&floored, &market(), AS_OF).expect("ladder");
     assert!(
         ladder

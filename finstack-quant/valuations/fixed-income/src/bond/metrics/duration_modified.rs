@@ -1,65 +1,81 @@
-//! Bond price, yield, spread, duration, and risk metric calculations.
+//! Bond quoted-yield modified duration calculation.
 //!
 use crate::bond::Bond;
-use finstack_quant_valuations_core::instruments::pricing_overrides::BondRiskBasis;
+use crate::bond::pricing::quote_conversions::YieldCompounding;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
-use std::borrow::Cow;
 
-/// Calculates modified duration for bonds.
+/// Calculates modified duration for bonds on the quoted-yield basis.
 ///
-/// For bonds **without** embedded options, computes yield-based modified duration:
 /// ```text
-/// D_mod = D_mac / (1 + y/m)
+/// D_mod = -(1 / P) * dP/dy
 /// ```
-///
-/// For bonds **with** embedded options (call, put, or return-floor rights),
-/// computes effective duration via parallel curve bumps, which accounts for
-/// changes in exercise behavior as rates shift.
+/// Under periodic/Street compounding this reduces to `D_mac / (1 + y/m)`.
+/// Under Moosmüller compounding it evaluates the exact first derivative
+/// `Σ CF_k · DF_k · (w / (1 + y·w) + (k − 1) / (m + y)) / P`.
+/// Effective (curve-bumped / OAS) duration belongs to the effective risk
+/// metrics rather than `bond_risk_basis` (VALUATIONS-BONDS-14 & -15).
 ///
 /// # Dependencies
 ///
-/// Requires `DurationMac` and `Ytm` metrics for straight bonds.
+/// Requires `DurationMac` and `Ytm` metrics.
 pub(crate) struct ModifiedDurationCalculator;
 
 impl MetricCalculator for ModifiedDurationCalculator {
     fn dependencies(&self) -> &[MetricId] {
-        // Ytm is required for straight bonds in addition to DurationMac. Declaring
-        // it explicitly lets the topological resolver schedule Ytm ahead of us even
-        // when no other metric in the batch depends on it.
         &[MetricId::DurationMac, MetricId::Ytm]
-    }
-
-    fn dynamic_dependencies<'a>(&'a self, context: &MetricContext) -> Cow<'a, [MetricId]> {
-        let Ok(bond) = context.instrument_as::<Bond>() else {
-            return Cow::Borrowed(self.dependencies());
-        };
-        let has_options = bond.has_exercise_rights();
-        if has_options && super::bond_risk_basis(context) == BondRiskBasis::CallableOas {
-            Cow::Borrowed(&[])
-        } else {
-            Cow::Borrowed(self.dependencies())
-        }
     }
 
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let bond: &Bond = context.instrument_as()?;
-
-        // Callable/OAS model risk is opt-in. The default matches Bloomberg YAS
-        // Workout risk: quoted-yield duration on maturity/workout cashflows.
-        let has_options = bond.has_exercise_rights();
-        if has_options && super::bond_risk_basis(context) == BondRiskBasis::CallableOas {
-            return Ok(
-                super::effective::effective_duration_convexity_cached(context, None)?.duration,
-            );
-        }
         let frequency = bond.cashflow_spec.frequency().payments_per_year()?.max(1.0);
         let d_mac = context.computed_metric(&MetricId::DurationMac)?;
         let basis = super::yield_risk_basis(context)?;
+        if matches!(basis.compounding, YieldCompounding::Moosmuller) {
+            let Some(w) = basis
+                .timed
+                .iter()
+                .map(|&(_, yf, _)| yf)
+                .find(|&yf| yf > 0.0)
+            else {
+                return Ok(0.0);
+            };
+            let simple_denom = 1.0 + basis.yield_rate * w;
+            let periodic_base = 1.0 + basis.yield_rate / frequency;
+            if simple_denom <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Modified duration requires positive Moosmüller denominators".into(),
+                ));
+            }
+            let u = 1.0 / simple_denom;
+            let mut d_price = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+            let mut k: u32 = 0;
+            let mut prev_date = None;
+            for &(date, t, amount) in basis.timed.iter() {
+                if t <= 0.0 {
+                    continue;
+                }
+                if prev_date != Some(date) {
+                    k = k.saturating_add(1);
+                    prev_date = Some(date);
+                }
+                let p = f64::from(k.saturating_sub(1));
+                let (df, tail_term) = if p <= 0.0 {
+                    (u, 0.0)
+                } else {
+                    if periodic_base <= 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "Modified duration requires positive Moosmüller denominators".into(),
+                        ));
+                    }
+                    (u * periodic_base.powf(-p), (p / frequency) / periodic_base)
+                };
+                d_price.add(amount.amount() * df * (w * u + tail_term))?;
+            }
+            return Ok(d_price.get_total()? / basis.price);
+        }
         let denom = if matches!(
             basis.compounding,
-            crate::bond::pricing::quote_conversions::YieldCompounding::Rate(
-                finstack_quant_core::math::Compounding::Simple,
-            )
+            YieldCompounding::Rate(finstack_quant_core::math::Compounding::Simple)
         ) {
             1.0 + basis.yield_rate * d_mac
         } else {
