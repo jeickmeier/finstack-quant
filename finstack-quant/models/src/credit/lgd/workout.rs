@@ -736,6 +736,35 @@ mod tests {
         );
     }
 
+    /// Costs are a share of the exposure and come off the capped recovery.
+    /// Both amounts are discounted at 6% for two and a half years.
+    #[test]
+    fn recovery_above_the_exposure_is_capped_before_costs_and_discounting() {
+        let model = WorkoutLgd::builder()
+            .collateral(
+                CollateralPiece::new(WorkoutCollateralType::Cash, 130.7, 0.0)
+                    .expect("valid collateral"),
+            )
+            .workout_years(2.5)
+            .discount_rate(0.06)
+            .costs(WorkoutCosts::new(0.05, 0.03).expect("valid costs"))
+            .build()
+            .expect("valid model");
+        for (ead, net_recovery, lgd) in [
+            (55.0, 43.740_712_562_546_78, 0.204_714_317_044_603_9),
+            (200.0, 99.151_378_081_504_27, 0.504_243_109_592_478_6),
+        ] {
+            let result = model.evaluate(ead).expect("valid ead");
+            let actual = result.net_recovery;
+            assert!((actual - net_recovery).abs() < 1e-10, "EAD {ead}: {actual}");
+            assert!(
+                (result.lgd - lgd).abs() < 1e-14,
+                "EAD {ead}: {}",
+                result.lgd
+            );
+        }
+    }
+
     #[test]
     fn workout_lgd_ead_validation() {
         let model = WorkoutLgd::builder()

@@ -150,6 +150,9 @@ of a bench, compare its covered rows with the named tests once more.
 
 **Stays** is added to the four classes above. It marks a shape or setup
 precondition, which rule 2 allows.
+A converted bench keeps such a line only while it still applies. Lines that
+measured a deleted reference array, a repeated run or a size now fixed in code went
+with the check they served.
 
 | Crate | Reproduce | Pin | Covered | Delete | Stays |
 | --- | --: | --: | --: | --: | --: |
@@ -204,7 +207,9 @@ precondition, which rule 2 allows.
 - No gate runs a bench, so an old check can be stale. Run each target with
   `--test` before converting it, and explain any failure before removing the
   check. A panic also stops the checks after it: run those with `--filter`. In
-  core, one of 21 targets failed (nearest correlation).
+  core, one of 21 targets failed (nearest correlation). In slice 4, two of 19
+  failed (`volatility_models` and `credit_calibration`): their SABR references came
+  from the series that the exact CEV distance of MODELS-ANALYTIC-13 replaced.
 
 **Covered rows need the second comparison**
 
@@ -222,6 +227,11 @@ precondition, which rule 2 allows.
   factor. In cashflows, eight were weak. In the other three, seven had a gap and
   four named the wrong test. Tests or golden fields were added for all 15 gaps,
   and the rows below now name the right tests.
+- Slice 4 compared its 174 covered rows. Nine checks had no test of the same
+  strength: the workout recovery cap, a Hull-White call on several dates, five CDS
+  and CDS option risk measures under quote replay, an OIS factor with a payment
+  lag, and a zero equilibrium residual. Each has one now. Where another test than
+  the named one held a check, the row names it as well.
 - The usual causes were a looser bound, a smaller input that misses a branch, and
   a test that compares the engine with itself.
 
@@ -233,7 +243,7 @@ precondition, which rule 2 allows.
   to `tests/data` unchanged.
 - cashflows: `tests/performance/history.rs` compiles `history_workloads.rs` and
   its 8 data files. Move its check and data into the tests.
-- Benches in calibration, econ, factor, features, portfolio and valuations read
+- Benches in portfolio and valuations read
   files outside `benches/`. Remove the read from the bench. Keep each file that a
   test, an example or a host benchmark uses.
 
@@ -254,23 +264,19 @@ precondition, which rule 2 allows.
   the first. Changing the generated input changes the digest in the recorded
   baselines.
 - `benchmarks/credit-calibration-evidence` records digests of
-  `credit_calibration.rs` and `sabr_slice.rs`.
-
+  `credit_calibration.rs` and `sabr_slice.rs` as they were for each measured run.
+  Nothing checks them.
 - `core/tests/performance/context_bump_work.rs` names `context_bump.rs` as its
   fixture source.
 - Every bench in the seven valuations family crates includes
-  `valuations/benches/support`, and so do the calibration credit benches.
-  Convert that folder first in slice 5, or keep it until calibration is done.
+  `valuations/benches/support`. Convert that folder first in slice 5.
 
 **Test sources that benches include by `#[path]`**
 
-- calibration: `tests/support/calibration.rs` and
-  `valuations/tests/support/credit.rs`
 - cashflows: `tests/performance/support/accrual_fixture.rs`
 - core: `tests/market_data/hierarchy_json.rs` and
   `tests/performance/context_bump_inputs.rs`
-- econ: `tests/data/structural_controls.rs` and `tests/data/bootstrap_controls.rs`,
-  which embeds JSON
+- econ: `tests/data/structural_controls.rs`, which holds no data file
 - portfolio: `tests/common/linked.rs` and
   `valuations/tests/performance/context_bump_fixture.rs`
 - valuations family: `tests/support/{credit,options,rates}.rs` and
@@ -280,8 +286,7 @@ precondition, which rule 2 allows.
 
 - `materialization.rs` writes raw samples when `FQ_MATERIALIZATION_RAW_OUTPUT` is
   set. `scripts/benchmarks/materialization_bench.sh` uses them.
-- `credit_calibration.rs` writes evidence files when `FQ_CREDIT_EVIDENCE_DIR` is
-  set. `valuations/benches/support/record.rs` prints its records instead, when
+- `valuations/benches/support/record.rs` prints its records when
   `FQ_BENCH_CAPTURE=1`.
 
 **Text to correct**
@@ -327,7 +332,7 @@ scenarios, which existed before this slice.
 | Reproduce | models/pde_solvers.rs | 353 | One implicit Euler heat step on a sine mode | NumPy: the discrete Dirichlet sine mode divided by 1 + dt (4/h^2) sin^2(h/2) for each grid. Tests pin Crank-Nicolson to 1e-10 but the implicit scheme only to 0.025. |
 | Reproduce | models/tree_pricing.rs | 397 | Coupon bond on Ho-Lee, BDT and BK lattices | A calibrated lattice must reprice a straight bond at the sum of cash flows times discount factors, so Python can compute it from the curve. callable_bond_tree_prices_are_bit_pinned holds a callable bond on the same lattices, but to engine values. Keep the 1e-5 bound. |
 | Reproduce | models/volatility_models.rs | 854 | Skewed-smile variance replication | Python math.erfc Black premiums under the SVI smile, trapezoids on the forward-split refined mesh, flat wings from truncated lognormal moments. Model tests use flat smiles. The skewed variance-swap golden checks the same replication through a swap, but allows 2.3e-5 where the bench allows 1e-10. |
-| Reproduce | calibration/credit_cs01_pricing.rs | 885 | tranche correlation delta per correlation point | No default-tier test asserts a value, only that it is finite. An #[ignore]d slow-tier test (cds_tranche::pricing::performance_diagnostics::tranche_check_exact_reference) checks it within 3.8 on 18,949.53. That frozen case has the same id, contract, quotes, discount and base correlation curves, but a stored hazard curve and a base PV of -770,947 against -809,978 here, so its numbers cannot be reused for this market. Comment names the method: 125-name Gaussian conditional binomial, 160-point Gauss-Legendre over +/-9 sigma. Compute PV at correlation +/-0.01 with an explicit hazard curve; extend goldens/generators/academic/valuation_tranche_reference.py. |
+| Reproduce | calibration/credit_cs01_pricing.rs | 885 | tranche correlation delta per correlation point | Only the slow test tranche_check_exact_reference asserts a value, on a stored hazard curve and another market. NumPy: 125-name Gaussian conditional binomial over the common factor, repriced at correlation +/-0.01 on an explicit hazard curve. |
 | Reproduce | calibration/support/fras.rs | 15 | projection factors at FRA dates | No test asserts the projection factor, and the rate tests do not fix its level between the anchor and the first reset. Comment gives the closed form: linear factors from the anchor to the July reset, then 1/(1 + 0.048 \* 92/360) to October. Assert df_on_date at both dates. |
 | Reproduce | valuations/bucketed_risk.rs | 356, 360, 363 | Parallel DV01 and bucketed DV01 total equal independent reference | Only the 10Y and 30Y swaps. Bond DV01 and all 11 buckets, a one-coupon swap and the 5Y swap are covered (fixed_bond_dv01_matches_full_repricing_in_every_bucket, adjacent_projection_parallel_and_bucketed_coupon_controls, QuantLib golden). The generator for line 358 can give these too. |
 | Reproduce | valuations/bucketed_risk.rs | 358 | Bond and IRS PV equals independent reference | Partly covered: the quantlib goldens (slow tier) hold 5Y swap PV at 1e-8, but bond PV only within 0.02 per 100, and no test prices 20Y or 30Y or discounts these PVs on a monotone-convex curve. Rebuild with QuantLib US settlement and SOFR calendars, Hagan-West discounting and log-linear 3M projection: PV of five 5 percent bonds (2 to 30Y) and three payer swaps (5, 10, 30Y). The comment gives the method but no script; curve knots are in the bench. |
@@ -678,19 +683,19 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 
 | Bench | Lines | Control | Class | Tests or reason |
 | --- | --- | --- | --- | --- |
-| closed_form_and_rates.rs | 84 | Closed-form and yield-panel grids match reference arrays | Covered | `vanilla_prices_and_greeks_in_native_units`, `barrier_prices_match_independent_bridge_premiums`, `fixed_call_premiums_include_seasoned_and_unreached_strikes`, `fixed_put_premiums_include_seasoned_and_unreached_strikes`, `quanto_call_and_put_by_correlation`, `zcb_option_matches_independent_call_and_put`, `pca_fit_basic`, `test_vol_models_quantlib_parity` |
+| closed_form_and_rates.rs | 84 | Closed-form and yield-panel grids match reference arrays | Covered | `vanilla_prices_and_greeks_in_native_units`, `barrier_prices_match_independent_bridge_premiums`, `fixed_call_premiums_include_seasoned_and_unreached_strikes`, `fixed_put_premiums_include_seasoned_and_unreached_strikes`, `quanto_call_and_put_by_correlation`, `zcb_option_matches_independent_call_and_put`, `pca_fit_basic`, `test_vol_models_quantlib_parity`, `floating_strike_with_zero_and_nonzero_carry`, `black76_unit_premiums_match_independent_quotes`, `bachelier_price_checks_domain_and_atm_unit_premium` |
 | closed_form_and_rates.rs | 238, 243–244, 329–330 | Black-Scholes prices, delta and vega | Covered | `vanilla_prices_and_greeks_in_native_units`, `broadcast_rows_match_scalar_prices_and_greeks_exactly` |
-| closed_form_and_rates.rs | 384 | Black implied volatility recovers the input | Covered | `black_implied_volatility_from_independent_call_and_put_quotes`, `test_implied_vol_round_trip_quantlib_prices` |
-| closed_form_and_rates.rs | 419, 459 | ATM Black-76 and Bachelier prices | Covered | `test_vol_models_quantlib_parity`, `vanilla_prices_and_greeks_in_native_units` |
-| closed_form_and_rates.rs | 506, 508, 526 | Asian prices, including the single-fixing vanilla limit | Covered | `irregular_forwards_match_independent_joint_normal_references`, `golden_pricing_fixtures_quantlib` |
+| closed_form_and_rates.rs | 384 | Black implied volatility recovers the input | Covered | `black_implied_volatility_from_independent_call_and_put_quotes`, `test_implied_vol_round_trip_quantlib_prices`, `implied_vol_adapters_reprice_calls_and_puts_with_carry`, `test_implied_vol_recovers_market_vol`, `test_implied_vol_put_option` |
+| closed_form_and_rates.rs | 419, 459 | ATM Black-76 and Bachelier prices | Covered | `test_vol_models_quantlib_parity`, `vanilla_prices_and_greeks_in_native_units`, `black76_unit_premiums_match_independent_quotes`, `bachelier_price_checks_domain_and_atm_unit_premium` |
+| closed_form_and_rates.rs | 506, 508, 526 | Asian prices, including the single-fixing vanilla limit | Covered | `irregular_forwards_match_independent_joint_normal_references`, `golden_pricing_fixtures_quantlib`, `tiny_atm_premiums_match_the_first_order_vega_limit` |
 | closed_form_and_rates.rs | 577, 587 | Reiner-Rubinstein barrier prices | Covered | `barrier_prices_match_independent_bridge_premiums` |
 | closed_form_and_rates.rs | 686–687 | Quanto price at zero and non-zero correlation | Covered | `test_quanto_zero_correlation_vs_vanilla`, `quanto_call_and_put_by_correlation` |
 | closed_form_and_rates.rs | 725 | Hull-White bond volatility | Covered | `constant_and_scheduled_bond_vol_agree` |
 | closed_form_and_rates.rs | 730 | ATM zero-coupon bond option prices | Covered | `zcb_option_matches_independent_call_and_put` |
 | closed_form_and_rates.rs | 880–881 | HW1F Monte Carlo forward mean and standard error | Covered | `prepared_rate_driver_preserves_rates_banks_and_event_order`, `term_forward_on_flat_curve_includes_state_convexity`, `short_rate_european_call_matches_analytical`, `pair_estimate_uses_sample_stderr_and_student_t_interval` |
-| closed_form_and_rates.rs | 882–883, 887, 899 | Seeded Monte Carlo run repeats the same bits | Covered | `test_serial_vs_parallel_bit_identical_for_varying_payoff`, `test_default_chunking_bit_identical_across_thread_pool_sizes` |
+| closed_form_and_rates.rs | 882–883, 887, 899 | Seeded Monte Carlo run repeats the same bits | Covered | `test_serial_vs_parallel_bit_identical_for_varying_payoff`, `test_default_chunking_bit_identical_across_thread_pool_sizes`, `equal_simulation_budgets_count_antithetic_pairs_once` |
 | closed_form_and_rates.rs | 952 | HW1F zero-volatility term forward | Covered | `term_forward_on_flat_curve_includes_state_convexity` |
-| closed_form_and_rates.rs | 1028–1029 | HW1F LSMC mean and standard error | Covered | `heldout_single_call_agrees_with_bond_less_issuer_option`, `issuer_lsmc_prices_four_exercise_dates_and_a_discounted_first_call` |
+| closed_form_and_rates.rs | 1028–1029 | HW1F LSMC mean and standard error | Covered | `heldout_single_call_agrees_with_bond_less_issuer_option`, `issuer_lsmc_prices_four_exercise_dates_and_a_discounted_first_call`, `an_issuer_call_on_twelve_dates_matches_numpy_regression` |
 | closed_form_and_rates.rs | 1030–1031, 1035, 1047 | Seeded Monte Carlo run repeats the same bits | Covered | `heldout_single_call_agrees_with_bond_less_issuer_option` |
 | closed_form_and_rates.rs | 1088 | Diebold-Li fit quality | Covered | `extract_factors_recovers_known_ns` |
 | closed_form_and_rates.rs | 1114 | VAR forecast lies inside its interval | Covered | `var_fit_and_forecast_basic` |
@@ -710,11 +715,11 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | correlation_and_credit.rs | 433–434, 471–472 | Merton calibration and first-passage default probability | Covered | `merton_models_match_external_references`, `first_passage_pd_higher_than_terminal`, `first_passage_nonzero_drift_reflection_sign` |
 | correlation_and_credit.rs | 510–511 | Simulated Merton terminal mean and seed repeat | Covered | `simulate_paths_gbm_mean_converges`, `merton_seeded_paths_match_pcg_reference`, `simulate_paths_is_reproducible_per_seed` |
 | correlation_and_credit.rs | 565, 588 | Per-name default events repeat and have a plausible count | Covered | `per_name_simulation_is_deterministic`, `per_name_marginals_recover_input_pd` |
-| correlation_and_credit.rs | 615, 627–628 | Conditional, expected and sampled monthly default rate | Covered | `test_negative_factor_increases_mdr`, `test_copula_based_creation`, `conditional_probabilities_match_gaussian_reference`, `gaussian_latent_variable_marginal_recovers_pd` |
+| correlation_and_credit.rs | 615, 627–628 | Conditional, expected and sampled monthly default rate | Covered | `test_negative_factor_increases_mdr`, `test_copula_based_creation`, `conditional_probabilities_match_gaussian_reference`, `gaussian_latent_variable_marginal_recovers_pd`, `test_conditional_mdr_at_zero_factor`, `monthly_model_reuses_its_law_but_checks_every_factor_realization` |
 | correlation_and_credit.rs | 688 | Conditional prepayment rate at a rate incentive | Covered | `test_refi_incentive_increases_prepay` |
 | correlation_and_credit.rs | 729 | Seeded Monte Carlo run repeats the same bits | Covered | `one_path_major_pcg_stream_drives_both_actions` |
 | correlation_and_credit.rs | 732–733 | Nested toggle action difference and breaches | Covered | `one_path_major_pcg_stream_drives_both_actions` |
-| correlation_and_credit.rs | 775–777 | Workout recovery and loss given default | Covered | `workout_lgd_returns_net_recovery_and_lgd` |
+| correlation_and_credit.rs | 775–777 | Workout recovery and loss given default | Covered | `workout_lgd_returns_net_recovery_and_lgd`, `workout_lgd_multiple_collateral`, `recovery_above_the_exposure_is_capped_before_costs_and_discounting` |
 | correlation_and_credit.rs | 835 | Entity recovery waterfall pays the expected cash | Covered | `random_groups_match_the_independent_references`, `one_entity_pays_by_rank_and_keeps_every_cent` |
 | correlation_and_credit.rs | 73–74, 504 | Finite result with the expected sign | Delete | Sign of any correct result; the reference comparison beside it is stronger. Keep a finiteness check if wanted. |
 | correlation_and_credit.rs | 76–78 | Expected loss, VaR and shortfall ordering | Delete | True of any loss distribution with these definitions. |
@@ -741,7 +746,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | liquidity.rs | 118–119, 126–127 | Shapes and finite positive output | Stays | |
 | mc_extended.rs | 93 | Reported standard error stays below its ceiling | Covered | `independent_pair_statistics`, `test_path_dependent_pricer_lookback`, `gbm_price_records_selected_discounted_values_and_grid` |
 | mc_extended.rs | 105, 109, 113, 127, 141, 145–146 | Serial, parallel and repeated estimates are identical | Covered | `test_serial_vs_parallel_bit_identical_for_varying_payoff`, `test_default_chunking_bit_identical_across_thread_pool_sizes` |
-| mc_extended.rs | 573 | Zero-volatility autocallable | Covered | `early_autocall_is_discounted_to_contractual_payment_date`, `memory_coupons_accrue_unpaid_earlier_coupons_on_autocall`, `autocall_redemption_uses_contractual_payment_discount_ratio` |
+| mc_extended.rs | 573 | Zero-volatility autocallable | Covered | `early_autocall_is_discounted_to_contractual_payment_date`, `memory_coupons_accrue_unpaid_earlier_coupons_on_autocall`, `autocall_redemption_uses_contractual_payment_discount_ratio`, `capture_autocall_knock_in_and_final_observation_follow_each_physical_leg` |
 | mc_extended.rs | 679 | Zero-volatility cliquet | Covered | `test_cliquet_local_cap_floor`, `golden_pricing_fixtures_quantlib` |
 | mc_extended.rs | 840, 846 | Rough Bergomi call and forward | Covered | `rough_bergomi_streams_match_independent_volterra_paths`, `rough_bergomi_spot_recovers_the_forward_under_every_generator`, `rbergomi_spot_is_a_martingale`, `rbergomi_small_eta_converges_to_black_scholes_atm_call` |
 | mc_extended.rs | 841, 847, 924 | Rough Bergomi and Cheyette standard-error ceilings | Covered | `confidence_intervals_account_for_estimated_small_sample_variance` |
@@ -773,7 +778,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | mc_scaling.rs | 312 | LMM drift vector | Covered | `lmm_scalar_drift_and_denominator_probes` |
 | mc_scaling.rs | 494, 517 | LMM martingale mean and displaced Black caplet | Covered | `terminal_forward_law_and_displaced_black_caplet`, `lmm_forwards_fix_stay_positive_and_the_last_is_a_martingale`, `lmm_seeded_paths_and_terminal_measure_fixings` |
 | mc_scaling.rs | 580 | Volterra increments match the direct convolution | Covered | `all_volterra_impulses_match_the_normalized_kernel` |
-| mc_scaling.rs | 584 | Volterra generation repeats over a dirty buffer | Covered | `generation_is_deterministic` |
+| mc_scaling.rs | 584 | Volterra generation repeats over a dirty buffer | Covered | `generation_is_deterministic`, `consecutive_paths_reset_volterra_state_and_history` |
 | mc_scaling.rs | 629 | Exact GBM under a constant shock | Covered | `test_exact_gbm_with_shock`, `test_exact_gbm_multiple_steps` |
 | mc_scaling.rs | 285, 314, 577 | Loose sign checks on states, drift and increments | Delete | Weaker than the paths.json comparison in the same block. |
 | mc_scaling.rs | 287, 349, 438, 630 | Repeated call returns the same bits | Delete | A pure function called twice on the same input. Any seed and scratch buffer are reset first, so it guards nothing and states no value. |
@@ -830,7 +835,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | tree_pricing.rs | 427–428 | No hazard floor or rate clamping | Delete | Diagnostics have their own tests on calm and violent lattices; here they restate the fixture choice. |
 | tree_pricing.rs | 583 | Floating-rate price lies between 0.5 and 1.2 | Delete | Too wide to catch an error; line 587 and the rollback test are stronger. |
 | tree_pricing.rs | 155, 287, 429, 686 | Shape, counts, configuration and finite output | Stays | |
-| volatility_models.rs | 139, 143 | SABR smile and ATM volatility | Covered | `sabr_preparation_matches_independent_expansion_grid`, `test_vol_models_quantlib_parity`, `test_sabr_atm_implied_volatility_matches_hagan_eq_2_18` |
+| volatility_models.rs | 139, 143 | SABR smile and ATM volatility | Covered | `sabr_preparation_matches_independent_expansion_grid`, `test_vol_models_quantlib_parity`, `test_sabr_atm_implied_volatility_matches_hagan_eq_2_18`, `test_sabr_smile_generator`, `atm_delta_strikes_match_independent_black_inversion` |
 | volatility_models.rs | 204, 210–214, 218–220 | SABR calibration recovers parameters and repeats | Covered | `strict_sabr_recovery_budget`, `prepared_sabr_fits_match_independent_quotes_and_report_work` |
 | volatility_models.rs | 263–264, 267 | SVI fit accuracy and positive density | Covered | `fitted_svi_acceptance_checks_density_after_quote_replay`, `calibrate_svi_from_independent_quotes` |
 | volatility_models.rs | 328, 348 | Black implied volatility inversion and repricing | Covered | `black_implied_volatility_from_independent_call_and_put_quotes`, `test_implied_vol_round_trip_quantlib_prices` |
@@ -853,22 +858,22 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | calibration.rs | 218 | deposit discount factors by date | Covered | `discount_curve_bootstrap_is_order_independent`, `test_residual_normalization_invariance` |
 | calibration.rs | 420, 423–424 | FRA PV and DV01 on the calibrated market | Covered | `golden_pricing_fixtures_bloomberg`, `golden_pricing_fixtures_quantlib` (slow tier only) |
 | calibration.rs | 418 | result count | Stays | |
-| credit_calibration.rs | 193 | CDS survival by date across tenors, distress, upfront and bumps | Covered | `example_03_single_name_hazard_composes_on_initial_market`, `hazard_curve_cds_survival_and_repricing`, `hazard_calibration_handles_extreme_high_spread`, `hazard_calibration_upfront_reprices_to_zero_clean_pv`, `conventional_spreads_fit_flat_model_upfronts_and_replay_as_term_par`, `source_cache_shares_identity_across_bucket_order_and_zero_bumps`, `source_cache_concurrent_distinct_and_duplicate_bumps_solve_b_plus_one` |
+| credit_calibration.rs | 193 | CDS survival by date across tenors, distress, upfront and bumps | Covered | `example_03_single_name_hazard_composes_on_initial_market`, `hazard_curve_cds_survival_and_repricing`, `hazard_calibration_handles_extreme_high_spread`, `hazard_calibration_upfront_reprices_to_zero_clean_pv`, `conventional_spreads_fit_flat_model_upfronts_and_replay_as_term_par`, `source_cache_shares_identity_across_bucket_order_and_zero_bumps`, `source_cache_concurrent_distinct_and_duplicate_bumps_solve_b_plus_one`, `parallel_cs01_uses_the_configured_credit_spread_bump` |
 | credit_calibration.rs | 289 | largest residual within the report tolerance | Covered | `test_for_type_with_tolerance_success`, `test_for_type_with_tolerance_fails_exceeds_tolerance` |
 | credit_calibration.rs | 347 | one-year OIS factor under the CDX market | Covered | `example_01_usd_discount_builds_queryable_curve` |
 | credit_calibration.rs | 381–382, 390 | base correlations at each detachment, monotone | Covered | `example_05_cdx_base_correlation_builds_queryable_curve` |
-| credit_calibration.rs | 395, 399 | calibrated correlation is written back to the credit index | Covered | `solve_returns_refreshed_index_and_requires_the_index` |
+| credit_calibration.rs | 395, 399 | calibrated correlation is written back to the credit index | Covered | `solve_returns_refreshed_index_and_requires_the_index`, `base_correlation_step_builds_curve_and_reprices_settlement_quoted_trades` |
 | credit_calibration.rs | 609 | CDX option volatility surface | Covered | `example_06_cdx_index_vol_builds_queryable_surface` |
 | credit_calibration.rs | 715 | SABR fits at 41 held-out strikes, free and pinned | Covered | `prepared_sabr_fits_match_independent_quotes_and_report_work` |
 | credit_calibration.rs | 761 | SABR formula volatility | Covered | `sabr_preparation_matches_independent_expansion_grid`, `golden_sabr_fixtures_from_existing_json_files` |
 | credit_calibration.rs | 380 | fallback correlations equal the authored 20-24% input | Delete | Restates correlations the bench itself authored; no solve is involved. |
 | credit_calibration.rs | 73, 267, 277–286, 288, 300, 310–311, 318–319, 377, 471, 605–607, 692 | success, step, quote and residual counts, finite report fields; curve, grid, quote-set sizes and echoed vol grid | Stays | |
-| credit_cs01_pricing.rs | 128, 130, 143, 591 | CDS, index, option and tranche PV, CS01, DV01 and buckets | Covered | `bucketed_cs01_quote_uses_each_off_grid_replay_pillar_once`, `test_cds_dv01_recalibrates_hazard_on_bumped_discount_market`, `test_bucketed_cs01_reconciles_with_parallel_under_cds_convention`, `dv01_rebootstraps_calibrated_index_hazard_from_unchanged_spreads`, `golden_pricing_fixtures_quantlib`, `golden_pricing_fixtures_bloomberg`, `rate_buckets_reconcile_with_hazard_replay`, `rate_buckets_reconcile_with_hazard_replay`, `rate_buckets_reconcile_with_hazard_replay`, `rate_buckets_reconcile_with_hazard_replay`, `test_parallel_cs01_reconciles_with_bucketed_cs01`, `valuation_value_preserves_selected_pricer` |
+| credit_cs01_pricing.rs | 128, 130, 143, 591 | CDS, index, option and tranche PV, CS01, DV01 and buckets | Covered | `bucketed_cs01_quote_uses_each_off_grid_replay_pillar_once`, `test_cds_dv01_recalibrates_hazard_on_bumped_discount_market`, `test_bucketed_cs01_reconciles_with_parallel_under_cds_convention`, `dv01_rebootstraps_calibrated_index_hazard_from_unchanged_spreads`, `golden_pricing_fixtures_quantlib`, `golden_pricing_fixtures_bloomberg`, `rate_buckets_reconcile_with_hazard_replay`, `rate_buckets_reconcile_with_hazard_replay`, `rate_buckets_reconcile_with_hazard_replay`, `rate_buckets_reconcile_with_hazard_replay`, `test_parallel_cs01_reconciles_with_bucketed_cs01`, `valuation_value_preserves_selected_pricer`, `spread_risk_is_reported_per_hazard_curve_and_quote_pillar`, `rate_risk_by_key_depends_on_whether_the_hazard_curve_is_refitted`, `option_greeks_match_a_worksheet_that_refits_the_par_spreads` |
 | credit_cs01_pricing.rs | 495–496 | shared source replay equals standalone pricing | Covered | `dependency_replay_shares_one_source_and_twenty_four_targets_across_positions` |
 | credit_cs01_pricing.rs | 886 | tranche jump to default | Covered | `jump_is_the_payout_plus_the_change_in_value_of_what_remains` |
 | credit_cs01_pricing.rs | 887 | tranche par spread | Covered | `par_spread_reprices_both_sides_to_zero`, `golden_pricing_fixtures_published` |
 | credit_cs01_pricing.rs | 134, 167, 423, 453, 578, 633 | finite measures, bucket counts, single-curve and calibrated preconditions | Stays | |
-| df_bootstrap.rs | 86 | two-year OIS factor | Covered | `usd_isda_ois_bootstrap_matches_spot_normalized_annual_cashflows`, `discount_curve_bootstrap_is_order_independent` |
+| df_bootstrap.rs | 86 | two-year OIS factor | Covered | `usd_isda_ois_bootstrap_matches_spot_normalized_annual_cashflows`, `discount_curve_bootstrap_is_order_independent`, `ois_bootstrap_pays_annual_coupons_after_the_payment_lag` |
 | df_bootstrap.rs | 77 | calibration succeeds | Stays | |
 | fwd_curve.rs | 68 | calibration succeeds | Stays | |
 | global_calibration.rs | 287, 312 | discount factors from the global solve | Covered | `usd_isda_ois_bootstrap_matches_spot_normalized_annual_cashflows`, `discount_curve_bootstrap_is_order_independent`, `discount_curve_swap_repricing`, `discount_curve_global_solve_smoke`, `test_bloomberg_usd_ois_calibration_accuracy` |
@@ -877,7 +882,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | sabr_slice.rs | 77, 79–80, 95 | calibration succeeds; surface grid equals the requested grid | Stays | |
 | support/checked_calibration.rs | 9, 14–15 | calibration and every step succeed | Stays | |
 | support/fras.rs | 34 | quoted FRA rates are repriced | Covered | `example_02_usd_3m_forward_builds_queryable_curve`, `forward_curve_fra_repricing`, `multiple_forward_deposits_use_distinct_end_parameters_and_df_residuals` |
-| support/ois.rs | 18 | OIS discount factors at quoted dates | Covered | `usd_isda_ois_bootstrap_matches_spot_normalized_annual_cashflows`, `discount_curve_bootstrap_is_order_independent` |
+| support/ois.rs | 18 | OIS discount factors at quoted dates | Covered | `usd_isda_ois_bootstrap_matches_spot_normalized_annual_cashflows`, `discount_curve_bootstrap_is_order_independent`, `ois_bootstrap_pays_annual_coupons_after_the_payment_lag` |
 
 #### econ
 
@@ -887,7 +892,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | econ.rs | 211, 228 | bridge mean and conditional VAR path | Covered | `september_bridge_and_guided_path_match_numpy_least_squares` |
 | econ.rs | 245, 261 | ARDL coefficient and simulated median | Covered | `ardl_predict_and_simulate_ardl_compose_on_borrower_fixture` |
 | econ.rs | 207–208, 242 | history lengths and last period | Stays | |
-| econ/estimation.rs | 83–84, 86 | lagged sample rows, values and reasons | Covered | `exact_period_lags_match_the_shared_five_date_corpus` |
+| econ/estimation.rs | 83–84, 86 | lagged sample rows, values and reasons | Covered | `exact_period_lags_match_the_shared_five_date_corpus`, `selection_uses_both_inclusive_cutoffs_and_preserves_input_provenance` |
 | econ/quantile_prediction.rs | 54 | quantile predictions by row | Covered | `one_design_predicts_all_deciles_and_rejects_late_invalid_coefficients`, `unique_fits_objectives_and_holdout_predictions_match_r_quantreg` |
 | econ/quantile_prediction.rs | 51–52 | prediction dimensions | Stays | |
 | econ/research.rs | 42, 61 | local-level covariance after unobserved rows, filtered mean | Covered | `local_level_mask_does_not_condition_on_placeholders` |
@@ -897,7 +902,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | econ/research.rs | 82 | Markov next-period probability | Covered | `likelihood_ratio_three_gives_the_prescribed_update_and_next_prior` |
 | econ/research.rs | 91 | conditional variance two-step forecast | Covered | `hand_two_step_recursion_and_replacement_news` |
 | econ/research.rs | 100 | posterior conditional covariance | Covered | `simulation_draws_recover_the_normal_posterior_and_monte_carlo_error` |
-| econ/research.rs | 109 | mixed-frequency monthly stock-flow value | Covered | `fixed_forecasts_and_responses_reproduce_stage_nine_scalar_var`, `stock_flow_and_average_close_on_quarter_ends` |
+| econ/research.rs | 109 | mixed-frequency monthly stock-flow value | Covered | `fixed_forecasts_and_responses_reproduce_stage_nine_scalar_var`, `stock_flow_and_average_close_on_quarter_ends`, `mixed_releases_condition_every_path_and_match_gaussian_quantiles` |
 | econ/research.rs | 127 | vintage bridge growth estimate | Covered | `frozen_quarterly_growth_estimates_match_first_release_scores` |
 | econ/research.rs | 137 | AR spectrum variance | Covered | `ar_density_matches_r_conditional_lm` |
 | econ/research.rs | 146 | ARDL bounds long-run coefficient | Covered | `fitted_levels_and_error_correction_predictions_match_r` |
@@ -909,7 +914,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | econ/research.rs | 198 | cointegrated VAR long-run impact | Covered | `trend_and_spread_innovations_have_the_expected_signs_and_long_run_limit` |
 | econ/research.rs | 201 | forecast error variance share | Covered | `one_step_impacts_two_step_shares_and_dated_history` |
 | econ/research.rs | 223–224 | penalized regression choice and coefficient | Covered | `selects_on_matured_labels_only_and_predicts_in_input_units` |
-| econ/research.rs | 239, 241 | event study matches and mean abnormal return | Covered | `event_window_uses_prior_market_fit_and_mean_clusters` |
+| econ/research.rs | 239, 241 | event study matches and mean abnormal return | Covered | `event_window_uses_prior_market_fit_and_mean_clusters`, `exact_trackers_stay_descriptive_but_resolved_events_match_r` |
 | econ/research.rs | 257–258 | issuer and residual variance components | Covered | `balanced_and_population_means` |
 | econ/research.rs | 271, 273 | competing-risk counts and log likelihood | Covered | `multinomial_without_predictor_variation_uses_closed_form_mle` |
 | econ/research.rs | 284–285 | panel projection effects at two horizons | Covered | `matches_panel_dummy_fit_and_whole_date_scores` |
@@ -927,7 +932,7 @@ Covered rows name the tests that hold the control. Deleted rows give the reason.
 | econ/sparse_io.rs | 90, 96, 100 | sparse totals and values, direct and adjoint | Covered | `dense_and_blocked_sparse_solutions_match_independent_lapack_controls`, `adjoint_aggregation_handles_both_orientations` |
 | econ/sparse_io.rs | 97–98 | aggregation route used and values omitted when asked | Stays | |
 | econ/structural.rs | 70 | equilibrium residual is zero | Covered | `analytic_levels_require_residual_and_open_domain` |
-| econ/structural.rs | 83–84 | policy solution stationary with the expected impact | Covered | `two_sided_scalar_selects_the_stable_quadratic_root`, `new_keynesian_monetary_rules_match_independent_impact_controls` |
+| econ/structural.rs | 83–84 | policy solution stationary with the expected impact | Covered | `two_sided_scalar_selects_the_stable_quadratic_root`, `new_keynesian_monetary_rules_match_independent_impact_controls`, `boundary_diagnostics_do_not_move_the_stability_cutoff` |
 | econ/structural.rs | 106–107 | simulated state and reconstruction error | Covered | `propagation_separates_the_initial_state_from_innovation_history` |
 | econ/structural.rs | 125–126 | household consumption and assets in equilibrium | Covered | `equilibrium_matches_direct_joint_transition_and_euler_bisection` |
 | econ/structural.rs | 129 | first-date consumption after a transfer | Covered | `fake_news_matches_explicitly_resolved_news_at_each_date`, `heterogeneous_households_use_the_declared_transfer_date` |

@@ -1,83 +1,40 @@
-//! Fwd curve benchmarks for valuations.
+//! Calibration of a three-month forward curve on a fixed discount curve, from the
+//! quotes to a rebuilt market. The strips span one, two and three years.
 
-#[path = "support/fras.rs"]
-mod fras;
+#[path = "support/fra_quotes.rs"]
+mod fra_quotes;
+#[path = "support/plan.rs"]
+mod plan;
+#[path = "support/prior.rs"]
+mod prior;
 
-use criterion::{Criterion, criterion_group, criterion_main};
-use finstack_quant_calibration::CalibrationConfig;
-use finstack_quant_calibration::api::schema::{ForwardCurveParams, StepParams};
-use finstack_quant_calibration::quotes::MarketQuote;
-use finstack_quant_calibration::quotes::RateQuote;
-use finstack_quant_calibration::quotes::{Pillar, QuoteId};
-use finstack_quant_core::currency::Currency;
+use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use finstack_quant_calibration::api::prior_market::PriorMarketObject;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::types::IndexId;
-#[allow(dead_code, unused_imports, clippy::expect_used, clippy::unwrap_used)]
-#[path = "../tests/support/calibration.rs"]
-mod calibration_support;
-use calibration_support::execute_step;
+use finstack_quant_core::math::interp::InterpStyle;
+use fra_quotes::{forward_step, fra_strip};
+use plan::{calibrate, plan};
+use prior::discount_curve;
 use std::hint::black_box;
-use time::Month;
+use time::macros::date;
 
 fn bench_forward_curve(c: &mut Criterion) {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let disc = DiscountCurve::builder("USD-OIS")
-        .base_date(base_date)
-        .knots([(0.0, 1.0), (1.0, 0.95), (5.0, 0.80)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
-    let ctx = MarketContext::new()
-        .insert(disc)
-        .expect("insert market curve");
-    let quotes = [
-        RateQuote::Fra {
-            id: QuoteId::new("FRA-3x6"),
-            index: IndexId::new("USD-SOFR-3M"),
-            start: Pillar::Date(time::macros::date!(2025 - 04 - 01)),
-            end: Pillar::Date(time::macros::date!(2025 - 07 - 01)),
-            rate: 0.047,
-        },
-        RateQuote::Fra {
-            id: QuoteId::new("FRA-6x9"),
-            index: IndexId::new("USD-SOFR-3M"),
-            start: Pillar::Date(time::macros::date!(2025 - 07 - 01)),
-            end: Pillar::Date(time::macros::date!(2025 - 10 - 01)),
-            rate: 0.048,
-        },
-    ];
-    let settings = CalibrationConfig::default();
-    let params = ForwardCurveParams {
-        curve_id: "USD-SOFR-3M-FWD".into(),
-        currency: Currency::USD,
-        base_date,
-        index_tenor: Some(finstack_quant_core::dates::Tenor::quarterly()),
-        discount_curve_id: "USD-OIS".into(),
-        interpolation: finstack_quant_core::math::interp::InterpStyle::Linear,
-        extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-        conventions: Default::default(),
-    };
-    let step = StepParams::Forward(params);
-    let market_quotes: Vec<MarketQuote> = quotes.iter().cloned().map(MarketQuote::Rates).collect();
-    let (market, report) =
-        execute_step(&step, &market_quotes, &ctx, &settings).expect("calibration");
-    assert!(report.success);
-    fras::check_fras(&market);
-    c.bench_function("fwd_curve_fra_strip", |b| {
-        b.iter(|| {
-            execute_step(
-                black_box(&step),
-                black_box(&market_quotes),
-                black_box(&ctx),
-                black_box(&settings),
-            )
-            .unwrap()
-        })
-    });
+    const BASE_DATE: Date = date!(2025 - 01 - 02);
+    let discount = discount_curve(BASE_DATE);
+    let mut group = c.benchmark_group("fwd_curve_fra_strip");
+    for n in [4, 8, 12] {
+        let step = forward_step(BASE_DATE, InterpStyle::Linear);
+        let mut envelope = plan("fwd_curve", [("forward", fra_strip(n), step)]);
+        envelope.prior_market = vec![PriorMarketObject::DiscountCurve(discount.clone())];
+        group.bench_function(BenchmarkId::from_parameter(n), |b| {
+            b.iter(|| {
+                MarketContext::try_from(calibrate(black_box(&envelope)).result.final_market)
+                    .expect("calibrated market")
+            })
+        });
+    }
+    group.finish();
 }
 
 criterion_group!(benches, bench_forward_curve);

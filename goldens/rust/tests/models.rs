@@ -6,6 +6,8 @@ mod binomial_tree;
 mod entity_recovery;
 #[path = "models/merton.rs"]
 mod merton;
+#[path = "models/model_prices.rs"]
+mod model_prices;
 #[path = "models/sabr.rs"]
 mod sabr;
 #[path = "models/volatility.rs"]

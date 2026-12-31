@@ -65,17 +65,37 @@ fn linear_moments(c: &mut Criterion) {
     });
 }
 
-/// Random effects on the Grunfeld panel and pooled mean group on 20 entities by 40 periods.
+/// Random effects on 10 firms by 20 years and pooled mean group on 20 entities by 40 periods.
 fn panels(c: &mut Criterion) {
+    // Investment on firm value and capital, in USD millions, with a firm effect.
+    let mut data = econ::StaticPanelData {
+        names: vec!["value".into(), "capital".into()],
+        x: vec![],
+        y: vec![],
+        entities: vec![],
+        periods: vec![],
+    };
+    for firm in 0..10 {
+        for year in 0..20 {
+            let k = 3 * (20 * firm + year);
+            let value = 400. * (firm + 1) as f64 * (1. + 0.02 * year as f64 + 0.3 * noise(k));
+            let capital = 40. * (year + 1) as f64 * (1. + 0.5 * noise(k + 1));
+            let effect = 200. * noise(firm);
+            data.x.push(vec![value, capital]);
+            data.y
+                .push(0.11 * value + 0.31 * capital + effect + 100. * noise(k + 2));
+            data.entities.push(firm as i32);
+            data.periods.push(1935 + year as i32);
+        }
+    }
     let panel = econ::StaticPanelSpec {
-        data: serde_json::from_str(include_str!("../../tests/data/static_panel_grunfeld.json"))
-            .unwrap(),
+        data,
         method: econ::StaticPanelMethod::Random,
         level: 0.95,
         covariance: None,
         effects: vec![],
     };
-    measure(c, "grunfeld", || {
+    measure(c, "random_effects/200", || {
         econ::static_panel(black_box(&panel)).expect("random effects")
     });
 

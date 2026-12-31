@@ -1,15 +1,10 @@
-//! Selected-case validity and scaling guards for model workloads.
+//! Path, step, asset and forward-rate axes of the Monte Carlo kernels.
 //!
-//! Each case constructs and checks its fixture only after Criterion selects it.
-//! Throughput units are explicit below; nonlinear kernels are not assumed linear.
-
-#![allow(clippy::unwrap_used)]
-#![allow(clippy::expect_used)]
+//! Each case builds its inputs before timing. Throughput units are explicit
+//! below; nonlinear kernels are not assumed linear.
 
 #[path = "support/fixtures.rs"]
 mod fixtures;
-#[path = "support/validity.rs"]
-mod validity;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
@@ -17,11 +12,14 @@ use finstack_quant_core::math::fractional::HurstExponent;
 use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_models::closed_form::bs_price;
+use finstack_quant_models::monte_carlo::discretization::exact::ExactMultiGbm;
+use finstack_quant_models::monte_carlo::discretization::lmm_predictor_corrector::LmmPredictorCorrector;
 use finstack_quant_models::monte_carlo::discretization::rough_heston::RoughHestonHybrid;
 use finstack_quant_models::monte_carlo::engine::McPricingInputs;
 use finstack_quant_models::monte_carlo::pricer::european::EuropeanPricer;
 use finstack_quant_models::monte_carlo::pricer::lsmc::{LsmcPricer, LsmcSettings};
 use finstack_quant_models::monte_carlo::pricer::lsq::solve_least_squares;
+use finstack_quant_models::monte_carlo::process::gbm::{GbmParams, MultiGbmProcess};
 use finstack_quant_models::monte_carlo::process::lmm::{LmmParams, LmmProcess};
 use finstack_quant_models::monte_carlo::process::rough_heston::{
     RoughHestonParams, RoughHestonProcess,
@@ -32,32 +30,10 @@ use finstack_quant_models::monte_carlo::traits::{Discretization, RandomStream, S
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::heston::HestonParams;
 use fixtures::{
-    SEED, SPOT, discount, european_call, exact_gbm, gbm, heston, lmm_process, lmm_scheme,
-    multi_gbm, philox, qe_heston, serial_engine,
+    DIV, RATE, SEED, SPOT, VOL, discount, european_call, exact_gbm, gbm, heston, heston_discount,
+    philox, qe_heston, serial_engine,
 };
 use std::hint::black_box;
-use validity::{
-    check_bermudan, check_estimate, check_gbm, check_heston, check_lsq, check_repeat,
-    check_rough_first_step,
-};
-
-// Independent two-factor terminal-measure lognormal paths and initial
-// covariance drifts. Volterra uses NumPy PCG64 seed 42, exact integrated
-// weights and direct convolution. The stored levels are the cumulative sums of those independent differences.
-#[derive(serde::Deserialize)]
-struct PathControls {
-    drift: std::collections::BTreeMap<String, Vec<f64>>,
-    terminal: std::collections::BTreeMap<String, f64>,
-    volterra: std::collections::BTreeMap<String, Volterra>,
-}
-#[derive(serde::Deserialize)]
-struct Volterra {
-    normals: Vec<f64>,
-    levels: Vec<f64>,
-}
-fn controls() -> PathControls {
-    serde_json::from_str(include_str!("support/paths.json")).expect("independent paths")
-}
 
 fn scaling_european_paths(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_european_paths");
@@ -67,9 +43,11 @@ fn scaling_european_paths(c: &mut Criterion) {
             let process = gbm();
             let payoff = european_call(52);
             let df = discount();
-            let pricer =
-                EuropeanPricer::new(n, SEED, false, false).expect("at least two estimators");
-            // Keep the consumed TimeGrid and pricer-internal preparation timed.
+            let pricer = EuropeanPricer::new(n)
+                .expect("at least two estimators")
+                .with_seed(SEED)
+                .with_parallel(false);
+            // The pricer consumes its grid, so building it is timed.
             let price = || {
                 pricer
                     .price(
@@ -83,10 +61,8 @@ fn scaling_european_paths(c: &mut Criterion) {
                     .expect("European pricing")
                     .estimate
             };
-            let first = price();
-            check_estimate(&first, n, n);
-            check_gbm(&first);
-            check_repeat(&first, &price());
+            let estimate = price();
+            assert_eq!((estimate.num_paths, estimate.num_simulated_paths), (n, n));
             b.iter(price);
         });
     }
@@ -117,10 +93,11 @@ fn scaling_european_steps(c: &mut Criterion) {
                     .expect("European pricing")
                     .estimate
             };
-            let first = price();
-            check_estimate(&first, 2_000, 2_000);
-            check_gbm(&first);
-            check_repeat(&first, &price());
+            let estimate = price();
+            assert_eq!(
+                (estimate.num_paths, estimate.num_simulated_paths),
+                (2_000, 2_000)
+            );
             b.iter(price);
         });
     }
@@ -144,16 +121,16 @@ fn scaling_heston_paths(c: &mut Criterion) {
                 initial_state: &[SPOT, 0.04],
                 payoff: &payoff,
                 currency: Currency::USD,
-                discount_factor: 0.970_445_533_548_508_2,
+                discount_factor: heston_discount(),
             };
             let result = engine.price(inputs).expect("Heston QE pricing");
             assert!(result.capture.is_none());
-            let first = result.estimate;
-            check_estimate(&first, n, n);
-            check_heston(&first);
-            check_repeat(
-                &first,
-                &engine.price(inputs).expect("repeat Heston price").estimate,
+            assert_eq!(
+                (
+                    result.estimate.num_paths,
+                    result.estimate.num_simulated_paths
+                ),
+                (n, n)
             );
             b.iter(|| engine.price(inputs).expect("Heston QE pricing"));
         });
@@ -197,11 +174,11 @@ fn scaling_lsmc_paths(c: &mut Criterion) {
                     .expect("LSMC pricing")
                     .estimate
             };
-            let checked = price();
-            check_estimate(&checked, n, 2 * n);
-            check_repeat(&checked, &price());
-            // Allow for policy approximation and tree convergence in this smoke test.
-            check_bermudan(&checked);
+            let estimate = price();
+            assert_eq!(
+                (estimate.num_paths, estimate.num_simulated_paths),
+                (n, 2 * n)
+            );
             b.iter(price);
         });
     }
@@ -222,7 +199,7 @@ fn scaling_lsq_observations(c: &mut Criterion) {
                 y[i] = 1.0 + 2.0 * x + 3.0 * x * x;
             }
             let beta = solve_least_squares(&design, &y, n, k).expect("full-rank least squares");
-            check_lsq(&beta, &[1.0, 2.0, 3.0], &design, &y);
+            assert_eq!(beta.len(), k);
             b.iter(|| {
                 solve_least_squares(black_box(&design), black_box(&y), n, k)
                     .expect("full-rank least squares")
@@ -255,11 +232,6 @@ fn scaling_rough_heston_steps(c: &mut Criterion) {
                 let scheme = RoughHestonHybrid::new(&times, &process).expect("valid rough scheme");
                 let z = [0.5_f64, -0.3, 0.2];
                 let mut work = vec![0.0; scheme.work_size(&process)];
-                let mut first_step = [SPOT, 0.04];
-                scheme
-                    .step(&process, 0.0, dt, &mut first_step, &z, &mut work)
-                    .expect("valid simulation step");
-                check_rough_first_step(&first_step, n);
                 let path = |work: &mut [f64]| {
                     let mut x = [SPOT, 0.04];
                     work.fill(0.0);
@@ -278,11 +250,8 @@ fn scaling_rough_heston_steps(c: &mut Criterion) {
                     assert!(x[0].is_finite() && x[1].is_finite());
                     x
                 };
-                let first = path(&mut work);
-                assert!(first[0] > 0.0 && first[1] >= 0.0);
-                let repeated = path(&mut work);
-                assert_eq!(first.map(f64::to_bits), repeated.map(f64::to_bits));
-                assert_eq!(work.len(), n);
+                path(&mut work);
+                assert_eq!(work[n], n as f64);
                 b.iter(|| black_box(path(&mut work)));
             },
         );
@@ -290,39 +259,38 @@ fn scaling_rough_heston_steps(c: &mut Criterion) {
     group.finish();
 }
 
-fn check_lmm_fixture(process: &LmmProcess, terminal: &[f64], steps: usize) {
-    let params = process.params();
-    let n = params.num_forwards;
-    assert_eq!(terminal.len(), n);
-    assert!(terminal.iter().all(|value| value.is_finite()));
-    assert!(terminal.iter().all(|value| *value > -0.005));
-    assert_eq!(terminal[0].to_bits(), 0.03_f64.to_bits());
-    assert_ne!(terminal[1].to_bits(), 0.03_f64.to_bits());
-    let reference = controls();
-    let expected = reference.terminal[&format!("{n}/{steps}")];
-    assert!((terminal[n - 1] - expected).abs() < 1e-12);
-    let mut drift = vec![0.0; n];
-    process
-        .drift(0.0, &vec![0.03; n], &mut drift)
-        .expect("valid drift");
-    let targets = &reference.drift[&n.to_string()];
-    assert_eq!(drift.len(), targets.len());
-    for (actual, target) in drift.iter().zip(targets) {
-        assert!((actual - target).abs() < 1e-15);
+/// `num_forwards` annual forwards rising from 3% to 4.5%, with a 50 bp
+/// displacement and two factors.
+fn lmm_params(num_forwards: usize) -> LmmParams {
+    let years = |i: usize| i as f64;
+    LmmParams {
+        num_forwards,
+        num_factors: 2,
+        tenors: (0..=num_forwards).map(years).collect(),
+        accrual_factors: vec![1.0; num_forwards],
+        displacements: vec![0.005; num_forwards],
+        vol_times: vec![],
+        vol_values: vec![
+            (0..num_forwards)
+                .map(|i| [0.15 - 0.002 * years(i), 0.05, 0.0])
+                .collect(),
+        ],
+        initial_forwards: (0..num_forwards)
+            .map(|i| 0.045 - 0.015 * (-years(i) / 4.0).exp())
+            .collect(),
     }
-    assert!(drift[1] < 0.0);
 }
 
 fn bench_lmm_case(b: &mut criterion::Bencher<'_>, forwards: usize, steps: usize) {
-    let process = lmm_process(forwards);
-    let scheme = lmm_scheme();
+    let process = LmmProcess::new(lmm_params(forwards));
+    let scheme = LmmPredictorCorrector::new();
     let grid = TimeGrid::uniform(2.0, steps).expect("two-year LMM grid");
     process
         .validate_time_grid(&grid)
         .expect("all annual fixing knots represented");
     let mut work = vec![0.0; scheme.work_size(&process)];
     let z = [0.4_f64, -0.2];
-    let initial = vec![0.03; forwards];
+    let initial = process.params().initial_forwards.clone();
     let mut path = || {
         // Retain the initial-state clone and work reset in the measured boundary.
         let mut x = initial.clone();
@@ -331,8 +299,8 @@ fn bench_lmm_case(b: &mut criterion::Bencher<'_>, forwards: usize, steps: usize)
             scheme
                 .step(
                     &process,
-                    grid.get_time(step).unwrap(),
-                    grid.get_dt(step).unwrap(),
+                    grid.get_time(step).expect("grid time"),
+                    grid.get_dt(step).expect("grid step"),
                     &mut x,
                     black_box(&z),
                     &mut work,
@@ -342,21 +310,13 @@ fn bench_lmm_case(b: &mut criterion::Bencher<'_>, forwards: usize, steps: usize)
         assert!(x.iter().all(|value| value.is_finite()));
         x
     };
-    let first = path();
-    check_lmm_fixture(&process, &first, steps);
-    let repeated = path();
-    assert!(
-        first
-            .iter()
-            .zip(&repeated)
-            .all(|(a, b)| a.to_bits() == b.to_bits())
-    );
+    assert_eq!(path().len(), forwards);
     b.iter(|| black_box(path()));
 }
 
 fn scaling_lmm_forwards(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_lmm_forwards_fixed_2y_8_steps");
-    for &n in &[10_usize, 20, 40, 80] {
+    for &n in &[10_usize, 20, 40] {
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
             bench_lmm_case(b, n, 8)
@@ -384,7 +344,7 @@ fn scaling_lmm_controls(c: &mut Criterion) {
     ] {
         group.throughput(Throughput::Elements(forwards as u64));
         group.bench_function(id, |b| {
-            let mut params = lmm_process(forwards).params().clone();
+            let mut params = lmm_params(forwards);
             params.num_factors = factors;
             if factors == 3 {
                 for loading in &mut params.vol_values[0] {
@@ -399,9 +359,9 @@ fn scaling_lmm_controls(c: &mut Criterion) {
                     base.iter().map(|row| [0.8 * row[0], -0.04, 0.0]).collect(),
                 ];
             }
-            params.validate().expect("supported LMM control");
-            let process = LmmProcess::new(params).expect("valid LMM");
-            let scheme = lmm_scheme();
+            params.validate().expect("valid LMM parameters");
+            let process = LmmProcess::new(params);
+            let scheme = LmmPredictorCorrector::new();
             let grid = TimeGrid::uniform(2.0, 8).expect("two-year LMM grid");
             process
                 .validate_time_grid(&grid)
@@ -415,8 +375,8 @@ fn scaling_lmm_controls(c: &mut Criterion) {
                     scheme
                         .step(
                             &process,
-                            grid.get_time(step).unwrap(),
-                            grid.get_dt(step).unwrap(),
+                            grid.get_time(step).expect("grid time"),
+                            grid.get_dt(step).expect("grid step"),
                             &mut state,
                             black_box(&z[..factors]),
                             work,
@@ -426,20 +386,7 @@ fn scaling_lmm_controls(c: &mut Criterion) {
                 assert!(state.iter().all(|value| value.is_finite()));
                 state
             };
-            let checked = path(&mut work);
-            assert_eq!(checked.len(), forwards);
-            assert_eq!(checked[0].to_bits(), 0.03_f64.to_bits());
-            assert_ne!(checked[1].to_bits(), 0.03_f64.to_bits());
-            assert!(checked.iter().all(|forward| *forward > -0.005));
-            let expected = controls().terminal[id];
-            assert!((checked[forwards - 1] - expected).abs() < 1e-12);
-            let repeated = path(&mut work);
-            assert!(
-                checked
-                    .iter()
-                    .zip(&repeated)
-                    .all(|(a, b)| a.to_bits() == b.to_bits())
-            );
+            assert_eq!(path(&mut work).len(), forwards);
             b.iter(|| black_box(path(&mut work)));
         });
     }
@@ -452,7 +399,7 @@ fn run_lmm_paths(params: &LmmParams, grid: &TimeGrid) -> OnlineStats {
     process
         .validate_time_grid(grid)
         .expect("valid caplet simulation grid");
-    let scheme = lmm_scheme();
+    let scheme = LmmPredictorCorrector::new();
     let root_rng = philox();
     let mut state = params.initial_forwards.clone();
     let mut work = vec![0.0; scheme.work_size(&process)];
@@ -467,8 +414,8 @@ fn run_lmm_paths(params: &LmmParams, grid: &TimeGrid) -> OnlineStats {
             scheme
                 .step(
                     &process,
-                    grid.get_time(step).unwrap(),
-                    grid.get_dt(step).unwrap(),
+                    grid.get_time(step).expect("grid time"),
+                    grid.get_dt(step).expect("grid step"),
                     &mut state,
                     &z,
                     &mut work,
@@ -486,19 +433,8 @@ fn bench_lmm_caplet(c: &mut Criterion) {
     let mut group = c.benchmark_group("lmm_terminal_measure");
     group.throughput(Throughput::Elements(2048));
     group.bench_function("forwards40_estimators2048_steps8", |b| {
-        let params = lmm_process(40).params().clone();
+        let params = lmm_params(40);
         let grid = TimeGrid::uniform(2.0, 8).expect("two-year LMM grid");
-        let checked = run_lmm_paths(&params, &grid);
-        // Driftless terminal forward, five analytic sampling errors.
-        assert!(
-            (checked
-                .get_mean()
-                .expect("valid mean")
-                .expect("terminal forward draws")
-                - 0.03)
-                .abs()
-                < 0.000_48
-        );
         b.iter(|| run_lmm_paths(black_box(&params), black_box(&grid)));
     });
     group.throughput(Throughput::Elements(1));
@@ -512,14 +448,26 @@ fn bench_lmm_caplet(c: &mut Criterion) {
             time_to_expiry: 2.0,
             option_type: OptionType::Call,
         };
-        // QuantLib blackFormula, unit notional, no discounting.
-        assert!(
-            (bs_price(&market).expect("displaced Black call") - 0.003_041_349_098_047_757).abs()
-                < 1e-14
-        );
         b.iter(|| bs_price(black_box(&market)).expect("displaced Black call"));
     });
     group.finish();
+}
+
+/// Equicorrelated multi-asset GBM with exact correlated log steps.
+fn multi_gbm(num_assets: usize) -> MultiGbmProcess {
+    let params = (0..num_assets)
+        .map(|i| GbmParams::new(RATE, DIV, VOL + 0.01 * i as f64).expect("valid GBM params"))
+        .collect();
+    let corr = (0..num_assets * num_assets)
+        .map(|cell| {
+            if cell % (num_assets + 1) == 0 {
+                1.0
+            } else {
+                0.30
+            }
+        })
+        .collect();
+    MultiGbmProcess::new(params, Some(corr)).expect("valid multi-GBM")
 }
 
 fn scaling_multi_gbm_assets(c: &mut Criterion) {
@@ -527,7 +475,9 @@ fn scaling_multi_gbm_assets(c: &mut Criterion) {
     for &n in &[2_usize, 5, 10] {
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
-            let (process, disc, spots) = multi_gbm(n);
+            let process = multi_gbm(n);
+            let disc = ExactMultiGbm::new();
+            let spots = vec![SPOT; n];
             let payoff = european_call(52);
             let engine = serial_engine(2_000, 52);
             let rng = philox();
@@ -542,17 +492,12 @@ fn scaling_multi_gbm_assets(c: &mut Criterion) {
             };
             let result = engine.price(inputs).expect("multi-GBM pricing");
             assert!(result.capture.is_none());
-            let first = result.estimate;
-            check_estimate(&first, 2_000, 2_000);
-            // European reads the first marginal, not a basket. Correlating other
-            // assets must not change that marginal's Black-Scholes value.
-            check_gbm(&first);
-            check_repeat(
-                &first,
-                &engine
-                    .price(inputs)
-                    .expect("repeat multi-GBM price")
-                    .estimate,
+            assert_eq!(
+                (
+                    result.estimate.num_paths,
+                    result.estimate.num_simulated_paths
+                ),
+                (2_000, 2_000)
             );
             b.iter(|| engine.price(inputs).expect("multi-GBM pricing"));
         });
@@ -565,20 +510,21 @@ fn scaling_volterra_steps(c: &mut Criterion) {
     for &n in &[64_usize, 128, 256] {
         group.throughput(Throughput::Elements((n * (n + 1) / 2) as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
-            let generator = RiemannLiouvilleVolterra::new(
-                &TimeGrid::uniform(1., n).unwrap(),
-                HurstExponent::new(0.1).unwrap(),
-            )
-            .unwrap();
-            let original = controls();
-            let Volterra { normals, levels } = &original.volterra[&n.to_string()];
-            let out = generator.generate(normals).unwrap();
-            assert_eq!(out.len(), levels.len());
-            for (actual, target) in out.iter().zip(levels) {
-                assert!((actual - target).abs() < 1e-11);
-            }
-            assert_eq!(out, generator.generate(normals).unwrap());
-            b.iter(|| black_box(generator.generate(black_box(normals)).unwrap()));
+            let generator = RiemannLiouvilleVolterra::new(1.0, n, 0.1).expect("valid Volterra");
+            assert_eq!(generator.num_steps(), n);
+            assert_eq!(generator.normals_per_step(), 2);
+            let mut normals = vec![0.0; 2 * n];
+            philox()
+                .fill_std_normals(&mut normals)
+                .expect("normal draws");
+            let mut out = vec![0.0; n];
+            generator.generate(&normals, &mut out);
+            assert!(out.iter().all(|value| value.is_finite()));
+            b.iter(|| {
+                generator.generate(black_box(&normals), &mut out);
+                assert!(out[n - 1].is_finite());
+                black_box(&out);
+            });
         });
     }
     group.finish();
@@ -586,7 +532,7 @@ fn scaling_volterra_steps(c: &mut Criterion) {
 
 fn scaling_exact_gbm_steps(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_exact_gbm_steps");
-    for &n in &[52_usize, 126, 252, 504] {
+    for &n in &[52_usize, 126, 252] {
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
             let process = gbm();
@@ -605,17 +551,6 @@ fn scaling_exact_gbm_steps(c: &mut Criterion) {
                 assert!(x[0].is_finite());
                 x
             };
-            // Lognormal solution under the declared constant shock.
-            let expected = match n {
-                52 => 207.738_575_590_124_87,
-                126 => 310.339_668_359_971_4,
-                252 => 494.042_216_790_629_65,
-                504 => 953.524_021_839_515_1,
-                _ => unreachable!("GBM grid"),
-            };
-            let first = path();
-            assert!((first[0] - expected).abs() < 1e-11 * expected);
-            assert_eq!(first.map(f64::to_bits), path().map(f64::to_bits));
             b.iter(|| black_box(path()));
         });
     }

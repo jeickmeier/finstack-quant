@@ -14,6 +14,7 @@ are in [goldens/rust/tests/models/](../../rust/tests/models/); run them with
 | `sabr/*.json` | `sabr.rs`, and the Python SABR goldens | `generators/academic/sabr_smile_reference.py` |
 | `models_independent.json`, `models_credit_independent.json` | WASM `models_independent.test.mjs` | `generate_models_independent.py`, `generate_models_credit.py` |
 | `credit_levels.json` | `../factor/credit_levels.rs`, and the Python and WASM factor goldens | `generate_credit_levels.py` |
+| `model_prices.json` | `model_prices.rs`; the Python and WASM suites read the cap/floor strip and variance-gamma cases | `generate_model_prices.py` |
 | `entity_recovery.json` | `entity_recovery.rs` | `generators/academic/entity_recovery_reference.py` |
 
 ## Suites
@@ -182,3 +183,25 @@ engine's PIK, toggle, endogenous-hazard and dynamic-recovery features.
 
 References: MathWorks `mertonmodel`; Hull (2022); QuantLib 1.43; Black & Cox
 (1976); Merton (1974, 1976); Haug (1998); O'Kane (2008); Crosbie & Bohn (2003).
+
+### `model_prices.json` — 16 cases
+
+Prices and laws that the crate tests hold only loosely, or for one period only.
+`uv run --no-sync python -m goldens.data.models.generate_model_prices` writes it
+in about half a minute with QuantLib and NumPy.
+
+| `model` | Cases | Reference | Tolerance |
+|---------|-------|-----------|-----------|
+| `hull_white_cap_floor` | 1 | Black formula on bond ratios, 80 quarterly periods, stepped volatility | 1e-12 abs |
+| `richard_roll_expected_smm` | 1 | Gauss-Hermite over the rate factor, 60 months | 1e-11 abs |
+| `variance_gamma` | 2 | Black-Scholes averaged over the gamma clock, `nu` = 1e-4 | 1e-8 abs |
+| `implicit_heat_step` | 2 | Exact decay of the first sine mode, 50 and 200 nodes | 1e-12 abs |
+| `lattice_bond` | 1 | Discount factors of the input curve | 1e-5 abs |
+| `variance_replication` | 2 | Carr-Madan sum over SVI prices, 64 and 256 strikes | 1e-10 abs |
+| `cir_call` | 1 | Noncentral chi-square law | four standard errors |
+| `autocallable`, `credit_line_call`, `cheyette_rough_call`, `hull_white_callable` | 4 | NumPy simulation | four standard errors |
+| `migration` | 2 | Matrix exponential, 5 and 10 states | five standard errors plus five paths per cell |
+
+The bands come from the reference samples or the exact law and were fixed before
+the engine ran. The engine's own standard error plays no part, so a wrong error
+estimate cannot widen its own band.

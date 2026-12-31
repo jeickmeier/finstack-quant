@@ -1,6 +1,6 @@
 //! End-to-end demand and price studies. Dense accounts include both inverse
 //! matrices and linkage statistics. Sparse cases return only the named outputs.
-//! Each pair repeats the independent two-sector control in reference/sparse_io.md.
+//! Each account repeats one pair of linked sectors.
 
 use criterion::Criterion;
 use finstack_quant_econ::{IoSpec, SparseIoEdge, SparseIoSpec, leontief, sparse_io};
@@ -63,12 +63,7 @@ pub(super) fn systems(c: &mut Criterion) {
     let mut group = c.benchmark_group("sparse_io");
     let dense = accounts();
     group.bench_function("dense_accounts_128", |b| {
-        let run = || leontief(black_box(&dense)).expect("balanced sector pairs");
-        let fit = run();
-        assert!((fit.leontief_inverse[0][0] - 1.282051282051282).abs() < 2e-13);
-        assert!((fit.leontief_inverse[1][0] - 0.2564102564102564).abs() < 2e-13);
-        drop(fit);
-        b.iter(run);
+        b.iter(|| leontief(black_box(&dense)).expect("balanced sector pairs"));
     });
 
     for (name, spec) in [
@@ -85,22 +80,7 @@ pub(super) fn systems(c: &mut Criterion) {
         ("grouped_price_8002", sparse(8002, None, true, true)),
     ] {
         group.bench_function(name, |b| {
-            let run = || sparse_io(black_box(&spec)).expect("productive sparse pairs");
-            let fit = run();
-            assert!((fit.totals[0][0] - 1.282051282051282).abs() < 2e-13);
-            let second = if spec.transpose {
-                0.1282051282051282
-            } else {
-                0.2564102564102564
-            };
-            assert!((fit.totals[0][1] - second).abs() < 2e-13);
-            assert_eq!(fit.dual_aggregation, spec.aggregate_only);
-            assert_eq!(fit.values.is_empty(), spec.aggregate_only);
-            if !spec.aggregate_only {
-                assert!((fit.values[0][1] - 0.2564102564102564).abs() < 2e-13);
-            }
-            drop(fit);
-            b.iter(run);
+            b.iter(|| sparse_io(black_box(&spec)).expect("productive sparse pairs"));
         });
     }
     group.finish();

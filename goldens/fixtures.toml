@@ -210,6 +210,12 @@ files = [
     "goldens/data/models/credit_levels.json",
 ]
 
+[external_generator.model_prices]
+script = "goldens/data/models/generate_model_prices.py"
+files = [
+    "goldens/data/models/model_prices.json",
+]
+
 [external_generator.models_credit_independent]
 script = "goldens/data/models/generate_models_credit.py"
 files = [
@@ -226,6 +232,12 @@ files = [
 script = "goldens/data/calibration/generate_student_t_upfront.py"
 files = [
     "goldens/data/calibration/student_t_upfront.json",
+]
+
+[external_generator.calibration_fra_strip]
+script = "goldens/data/calibration/generate_fra_strip.py"
+files = [
+    "goldens/data/calibration/fra_strip.json",
 ]
 
 [external_generator.curve_fit_sector_ladder]
@@ -486,6 +498,12 @@ files = [
     "goldens/data/models/merton_reference.json",
 ]
 
+[external_generator.tranche_risk]
+script = "goldens/data/valuations/generate_tranche_risk.py"
+files = [
+    "goldens/data/valuations/tranche_risk.json",
+]
+
 [external_generator.mortgage_pool]
 script = "goldens/data/valuations/generate_mortgage_pool.py"
 files = [
@@ -733,7 +751,6 @@ files = [
     "finstack-quant/econ/tests/data/volatility_returns.json",
     "finstack-quant/analytics/tests/data/price_returns.csv",
     "finstack-quant/analytics/tests/data/w60_inputs.csv",
-    "finstack-quant/models/benches/support/quadratic500.json",
     "finstack-quant-py/tests/data/models_parity_inputs.json",
     "finstack-quant-py/tests/data/sparse_vega.json",
     "finstack-quant-py/tests/fixtures/currency_ladder.json",
@@ -937,7 +954,6 @@ files = [
     "finstack-quant/analytics/tests/data/rolling_risk.csv",
     "finstack-quant/analytics/tests/data/rolling_sortino.csv",
     "finstack-quant/analytics/tests/data/rolling_w60.csv",
-    "finstack-quant/calibration/benches/support/credit_smiles.json",
     "finstack-quant/calibration/tests/fixtures/flat_calendar.json",
     # Four-name settlement rows from offline normal and gamma quadrature.
     # See the dated cash tests in calibration/src/targets/student_t.rs.
@@ -1019,19 +1035,6 @@ files = [
     "finstack-quant/factor/tests/data/credit_host_cases.json",
     "finstack-quant/margin/tests/fixtures/simm_v26_detail.json",
     "finstack-quant/margin/tests/fixtures/xva_rows.json",
-    "finstack-quant/models/benches/support/closed.json",
-    "finstack-quant/models/benches/support/execution.json",
-    "finstack-quant/models/benches/support/fbm128.json",
-    "finstack-quant/models/benches/support/fbm64.json",
-    "finstack-quant/models/benches/support/fourier.json",
-    "finstack-quant/models/benches/support/heat.json",
-    "finstack-quant/models/benches/support/mc_reference.json",
-    "finstack-quant/models/benches/support/migration.json",
-    "finstack-quant/models/benches/support/paths.json",
-    "finstack-quant/models/benches/support/pool.json",
-    "finstack-quant/models/benches/support/tree.json",
-    "finstack-quant/models/benches/support/volatility.json",
-    "finstack-quant/models/benches/support/yield_panel.json",
     "finstack-quant/models/src/credit/merton/tests/inactive_paired_paths.csv",
     "finstack-quant/models/src/credit/merton/tests/inactive_single_paths.csv",
     "finstack-quant/models/src/credit/merton/tests/paired_paths.csv",
@@ -1143,7 +1146,6 @@ files = [
     # High-precision Decimal derivatives for a unit test of private items.
     # Independently evaluated binary64 and rational controls.
     # Offline NumPy and HiGHS bootstrap references. See econ/tests/data/bootstrap.md.
-    # Offline NumPy and R samples. See models/benches/README.md.
     # Offline rational and Decimal benchmark controls. See credit_controls/README.md.
 ]
 

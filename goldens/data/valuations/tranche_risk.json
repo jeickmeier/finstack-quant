@@ -1,0 +1,87 @@
+{
+ "meta": {
+  "suite_id": "tranche_risk",
+  "description": "Value and correlation delta of a mezzanine index tranche",
+  "reference_source": {
+   "name": "Conditional binomial pool over a Gaussian factor",
+   "version": "NumPy 2.5.5"
+  },
+  "generated": {
+   "at": "2026-12-30",
+   "by": "generate_tranche_risk.py",
+   "command": "uv run --no-sync python -m goldens.data.valuations.generate_tranche_risk"
+  },
+  "status": "certified",
+  "schema_version": 1,
+  "extra": {
+   "tolerance": {
+    "pv": 0.01,
+    "correlation_delta": 0.01
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "cdx_ig_3_7",
+   "as_of": "2025-01-01",
+   "maturity": "2029-12-20",
+   "names": 125,
+   "recovery": 0.4,
+   "attach_pct": 3.0,
+   "detach_pct": 7.0,
+   "coupon_bp": 500.0,
+   "notional": 10000000.0,
+   "correlation": 0.25,
+   "discount_knots": [
+    [
+     0.0,
+     1.0
+    ],
+    [
+     1.0,
+     0.95
+    ],
+    [
+     3.0,
+     0.87
+    ],
+    [
+     5.0,
+     0.78
+    ],
+    [
+     7.0,
+     0.7
+    ],
+    [
+     10.0,
+     0.6
+    ]
+   ],
+   "hazard_knots": [
+    [
+     1.0,
+     0.01
+    ],
+    [
+     3.0,
+     0.014
+    ],
+    [
+     5.0,
+     0.02
+    ],
+    [
+     7.0,
+     0.027
+    ],
+    [
+     10.0,
+     0.032
+    ]
+   ],
+   "pv": -830446.3192919288,
+   "correlation_delta": 19859.435711813974
+  }
+ ]
+}

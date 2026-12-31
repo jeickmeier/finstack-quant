@@ -23,7 +23,7 @@ The Rust support files load fixed controls or construct model inputs.
 | Mixed panel | [Hierarchical model tests](../../src/hierarchical.rs) compare fitted effects and forecasts for known and new issuers. |
 | Investment credit and downside | The [trace checker](investment/investment.py) compares exported credit paths with the two reference panels. |
 | Investment fit controls | [Python investment tests](../../../../finstack-quant-py/tests/test_econ_investment.py) check the small fit examples against fixed references. |
-| [Bootstrap](bootstrap.json) and [variants](bootstrap_variants.json) | [Regression tests](../regression/bootstrap_profile.rs) and [benchmarks](../../benches/econ.rs) share the [fixture loader](bootstrap_controls.rs). See [construction and draw order](bootstrap.md) for the unsampled first row and repeated zero-based indices. |
+| [Bootstrap](bootstrap.json) and [variants](bootstrap_variants.json) | [Regression tests](../regression/bootstrap_profile.rs) read them through the [fixture loader](bootstrap_controls.rs). See [construction and draw order](bootstrap.md) for the unsampled first row and repeated zero-based indices. |
 | [Structural model inputs](structural_controls.rs) | [Policy tests](../structural/policy.rs) and [structural benchmarks](../../benches/econ/structural.rs) share explicit equations and variable declarations. See [structural references](../reference/2026-12-30-structural.md) for the independent comparisons. |
 
 ## Other inputs
