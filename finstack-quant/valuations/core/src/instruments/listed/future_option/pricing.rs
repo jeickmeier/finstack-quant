@@ -1302,33 +1302,53 @@ impl FutureOptionTerms {
         request: &OptionGreeksRequest,
     ) -> finstack_quant_core::Result<OptionGreeks> {
         let mut greeks = OptionGreeks::default();
+        self.validate()?;
+        let is_live_european = matches!(
+            self.lifecycle_state(None, as_of)?,
+            OptionLifecycleState::Live
+        ) && self.is_european_equivalent();
         match request.greek {
             OptionGreekKind::Delta => {
-                greeks.delta = Some(self.cash_delta_with_bump(
-                    model_config,
-                    implied_volatility,
-                    market,
-                    as_of,
-                    request.bumps.spot_bump_decimal,
-                )?);
+                greeks.delta = Some(if is_live_european {
+                    let volatility = Self::live_volatility(implied_volatility)?;
+                    self.analytic_european_greeks(market, as_of, volatility)?.0
+                } else {
+                    self.cash_delta_with_bump(
+                        model_config,
+                        implied_volatility,
+                        market,
+                        as_of,
+                        request.bumps.spot_bump_decimal,
+                    )?
+                });
             }
             OptionGreekKind::Gamma => {
-                greeks.gamma = Some(self.cash_gamma_with_bump(
-                    model_config,
-                    implied_volatility,
-                    market,
-                    as_of,
-                    request.bumps.spot_bump_decimal,
-                )?);
+                greeks.gamma = Some(if is_live_european {
+                    let volatility = Self::live_volatility(implied_volatility)?;
+                    self.analytic_european_greeks(market, as_of, volatility)?.1
+                } else {
+                    self.cash_gamma_with_bump(
+                        model_config,
+                        implied_volatility,
+                        market,
+                        as_of,
+                        request.bumps.spot_bump_decimal,
+                    )?
+                });
             }
             OptionGreekKind::Vega => {
-                greeks.vega = Some(self.cash_vega_with_bump(
-                    model_config,
-                    implied_volatility,
-                    market,
-                    as_of,
-                    request.bumps.vol_bump_decimal,
-                )?);
+                greeks.vega = Some(if is_live_european {
+                    let volatility = Self::live_volatility(implied_volatility)?;
+                    self.analytic_european_greeks(market, as_of, volatility)?.2
+                } else {
+                    self.cash_vega_with_bump(
+                        model_config,
+                        implied_volatility,
+                        market,
+                        as_of,
+                        request.bumps.vol_bump_decimal,
+                    )?
+                });
             }
             OptionGreekKind::Theta => {
                 greeks.theta =

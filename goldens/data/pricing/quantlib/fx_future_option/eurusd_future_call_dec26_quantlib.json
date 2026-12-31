@@ -1,6 +1,6 @@
 {
   "expected": {
-    "delta": 2100013.2501034467,
+    "delta": 2098614.764282876,
     "npv": 32632.046540622578
   },
   "instrument": {
@@ -85,11 +85,11 @@
   },
   "metadata": {
     "captured_by": "finstack-quant",
-    "captured_on": "2026-11-24",
+    "captured_on": "2026-12-31",
     "description": "European Black-76 call on a EUR/USD future with futures-style premium margining.",
     "domain": "listed.fx_future_option",
     "last_reviewed_by": "finstack-quant",
-    "last_reviewed_on": "2026-11-24",
+    "last_reviewed_on": "2026-12-31",
     "name": "eurusd_future_call_dec26_quantlib",
     "regen_command": "uv run python -m goldens.generators.quantlib.generate --product fx_future_option",
     "review_interval_months": 6,
@@ -103,7 +103,7 @@
   "tolerances": {
     "delta": {
       "rel": 1e-09,
-      "tolerance_reason": "Central difference of the QuantLib price over the futures-price bump Finstack defines for this sensitivity (1% relative for delta, 0.01% for the delta inside DV01); only the closed-form residual remains."
+      "tolerance_reason": "QuantLib analytic futures-price delta (BlackCalculator.deltaForward / Bachelier N(d)) and, for DV01, central \u00b11 bp FlatForward discount-curve bump repricing; only the normal-CDF residual remains."
     },
     "npv": {
       "rel": 1e-09,

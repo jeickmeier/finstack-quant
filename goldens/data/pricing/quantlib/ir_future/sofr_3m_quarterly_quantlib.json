@@ -37,6 +37,9 @@
           "last_trading_date": "2026-06-17",
           "multiplier": 2500.0,
           "position": "long",
+          "settlement": {
+            "type": "cash"
+          },
           "settlement_date": "2026-06-17"
         },
         "vol_surface_id": null

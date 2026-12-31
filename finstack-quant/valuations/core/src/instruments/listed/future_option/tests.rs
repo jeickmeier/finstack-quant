@@ -628,15 +628,18 @@ fn non_finite_greek_triggers_validation_error() {
 }
 
 #[test]
-fn option_greeks_honors_custom_spot_and_vol_bumps() {
+fn option_greeks_uses_analytic_european_and_custom_american_bumps() {
     let config = ModelConfig::default();
     let market = market(0.03);
     let as_of = date!(2026 - 01 - 01);
-    let mut terms = option(FutureOptionModel::Black76, OptionType::Call);
-    terms.strike = 100.0;
+    let mut european = option(FutureOptionModel::Black76, OptionType::Call);
+    european.strike = 100.0;
     let vol = Some(0.10);
 
-    let small_delta = terms
+    // European option_greeks returns exact analytic Black-76 Delta/Gamma/Vega
+    // regardless of requested finite-difference bump sizes (Decision #13).
+    // Offline Black-76 call: F=100, K=100, vol=10%, r=3% continuous, T=1, scale=10.
+    let small_delta = european
         .option_greeks(
             &config,
             vol,
@@ -651,10 +654,10 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
                 },
             },
         )
-        .expect("small delta")
+        .expect("european small-bump delta")
         .delta
         .expect("delta");
-    let wide_delta = terms
+    let wide_delta = european
         .option_greeks(
             &config,
             vol,
@@ -669,34 +672,30 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
                 },
             },
         )
-        .expect("wide delta")
+        .expect("european wide-bump delta")
         .delta
         .expect("delta");
-    // Offline QuantLib 1.43 Black-76 calls at 10% vol, 3% continuous
-    // discounting. USD per futures point for ±0.01 and ±25 price moves.
-    assert!((small_delta - 5.045_722_821_778_753).abs() < 1e-8);
-    assert!((wide_delta - 4.860_926_477_382_78).abs() < 1e-8);
-    assert!((small_delta - wide_delta).abs() > 1e-3);
+    assert!((small_delta - 5.045_722_918_443_936).abs() < 1e-9);
+    assert!((wide_delta - 5.045_722_918_443_936).abs() < 1e-9);
 
-    let small_vega = terms
+    let eu_gamma = european
         .option_greeks(
             &config,
             vol,
             &market,
             as_of,
             &OptionGreeksRequest {
-                greek: OptionGreekKind::Vega,
+                greek: OptionGreekKind::Gamma,
                 base_pv: None,
-                bumps: GreekBumps {
-                    vol_bump_decimal: 1e-4,
-                    ..GreekBumps::default()
-                },
+                bumps: GreekBumps::default(),
             },
         )
-        .expect("small vega")
-        .vega
-        .expect("vega");
-    let wide_vega = terms
+        .expect("european gamma")
+        .gamma
+        .expect("gamma");
+    assert!((eu_gamma - 0.386_668_116_802_849).abs() < 1e-9);
+
+    let eu_vega = european
         .option_greeks(
             &config,
             vol,
@@ -711,18 +710,98 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
                 },
             },
         )
-        .expect("wide vega")
+        .expect("european vega")
         .vega
         .expect("vega");
-    // Same call in USD per vol point: central FD at vol 10% ± 0.01%
-    // (Record 03 Cl. 8) and forward one-sided at vol 10% + 15% (lower step < 0).
-    assert!((small_vega - 3.866_681_166_424_524).abs() < 1e-8);
-    assert!((wide_vega - 3.855_828_408_383_346).abs() < 1e-8);
-    assert!((small_vega - wide_vega).abs() < 20.0);
-    assert!((small_vega - wide_vega).abs() > 1e-3);
+    assert!((eu_vega - 3.866_681_168_028_492).abs() < 1e-9);
+
+    // American futures-delivery options still use finite-difference stencils
+    // and honor caller-supplied spot/vol bumps while rejecting invalid bumps.
+    let mut american = european;
+    american.exercise_style = ExerciseStyle::American;
+    american.settlement = FutureOptionSettlement::Future {
+        underlying_last_trading_date: american.expiry,
+        underlying_settlement_date: american.expiry,
+        underlying_settlement_price: None,
+    };
+    let am_small_delta = american
+        .option_greeks(
+            &config,
+            vol,
+            &market,
+            as_of,
+            &OptionGreeksRequest {
+                greek: OptionGreekKind::Delta,
+                base_pv: None,
+                bumps: GreekBumps {
+                    spot_bump_decimal: 1e-4,
+                    ..GreekBumps::default()
+                },
+            },
+        )
+        .expect("american small delta")
+        .delta
+        .expect("delta");
+    let am_wide_delta = american
+        .option_greeks(
+            &config,
+            vol,
+            &market,
+            as_of,
+            &OptionGreeksRequest {
+                greek: OptionGreekKind::Delta,
+                base_pv: None,
+                bumps: GreekBumps {
+                    spot_bump_decimal: 0.25,
+                    ..GreekBumps::default()
+                },
+            },
+        )
+        .expect("american wide delta")
+        .delta
+        .expect("delta");
+    assert!((am_small_delta - am_wide_delta).abs() > 1e-3);
+
+    let am_small_vega = american
+        .option_greeks(
+            &config,
+            vol,
+            &market,
+            as_of,
+            &OptionGreeksRequest {
+                greek: OptionGreekKind::Vega,
+                base_pv: None,
+                bumps: GreekBumps {
+                    vol_bump_decimal: 1e-4,
+                    ..GreekBumps::default()
+                },
+            },
+        )
+        .expect("american small vega")
+        .vega
+        .expect("vega");
+    let am_wide_vega = american
+        .option_greeks(
+            &config,
+            vol,
+            &market,
+            as_of,
+            &OptionGreeksRequest {
+                greek: OptionGreekKind::Vega,
+                base_pv: None,
+                bumps: GreekBumps {
+                    vol_bump_decimal: 0.15,
+                    ..GreekBumps::default()
+                },
+            },
+        )
+        .expect("american wide vega")
+        .vega
+        .expect("vega");
+    assert!((am_small_vega - am_wide_vega).abs() > 1e-3);
 
     assert!(
-        terms
+        american
             .option_greeks(
                 &config,
                 vol,
@@ -740,7 +819,7 @@ fn option_greeks_honors_custom_spot_and_vol_bumps() {
             .is_err()
     );
     assert!(
-        terms
+        american
             .option_greeks(
                 &config,
                 vol,

@@ -22,23 +22,17 @@ from .common import (
     ql_date,
 )
 
-CAPTURED_ON = "2026-11-24"
+CAPTURED_ON = "2026-12-31"
 # Both sides evaluate the same closed form on the same inputs; the residual is
 # the difference between two normal-distribution implementations.
 CLOSED_FORM_REL = 1e-9
 RATE = 0.04
-# Finstack defines these sensitivities as central differences in the futures
-# price: delta at its default 1% relative bump, and the delta inside DV01 at a
-# fixed 0.01% relative bump. The references difference the QuantLib price over
-# the same bumps, so only the closed-form residual remains.
-DELTA_BUMP = 0.01
-DV01_DELTA_BUMP = 1e-4
 
 
-def _discount(date: str) -> float:
+def _discount(date: str, rate: float = RATE) -> float:
     evaluation_date = ql_date(VALUATION_DATE)
     ql.Settings.instance().evaluationDate = evaluation_date
-    return ql.FlatForward(evaluation_date, RATE, ql.Actual365Fixed(), ql.Continuous).discount(ql_date(date))
+    return ql.FlatForward(evaluation_date, rate, ql.Actual365Fixed(), ql.Continuous).discount(ql_date(date))
 
 
 def _build(
@@ -65,24 +59,36 @@ def _build(
     futures_style = reference_price is not None
     discount = 1.0 if futures_style else _discount(expiry)
 
-    def unit_price(forward: float) -> float:
+    def unit_price(forward: float, df: float = discount) -> float:
         if model == "black76":
-            return ql.blackFormula(ql_type, strike, forward, std_dev, discount)
-        return ql.bachelierBlackFormula(ql_type, strike, forward, std_dev, discount)
+            return ql.blackFormula(ql_type, strike, forward, std_dev, df)
+        return ql.bachelierBlackFormula(ql_type, strike, forward, std_dev, df)
+
+    def analytic_unit_delta(forward: float) -> float:
+        if model == "black76":
+            payoff = ql.PlainVanillaPayoff(ql_type, strike)
+            return ql.BlackCalculator(payoff, forward, std_dev, discount).deltaForward()
+        d = (forward - strike) / std_dev
+        cdf = ql.CumulativeNormalDistribution()(d)
+        return discount * (cdf if option_type == "call" else cdf - 1.0)
 
     scale = contracts * multiplier
     npv = scale * (unit_price(futures_price) - (reference_price or 0.0))
+    delta = scale * analytic_unit_delta(futures_price)
 
-    def delta(relative_bump: float) -> float:
-        bump = futures_price * relative_bump
-        return scale * (unit_price(futures_price + bump) - unit_price(futures_price - bump)) / (2.0 * bump)
-
-    expected = {"delta": delta(DELTA_BUMP), "npv": npv}
+    expected = {"delta": delta, "npv": npv}
     if price_change_per_bp is not None:
-        # One basis point moves the futures price by `price_change_per_bp` and,
-        # for a premium paid at expiry, the discount factor by -time * 1bp.
-        discounting = 0.0 if futures_style else -time * 1e-4 * npv
-        expected["dv01"] = delta(DV01_DELTA_BUMP) * price_change_per_bp + discounting
+        # One basis point moves the mapped futures price by `price_change_per_bp`
+        # and reprices the discount leg on FlatForward curves bumped ±1 bp.
+        if futures_style:
+            discount_dv01 = 0.0
+        else:
+            df_up = _discount(expiry, RATE + 1e-4)
+            df_down = _discount(expiry, RATE - 1e-4)
+            discount_dv01 = 0.5 * scale * (
+                unit_price(futures_price, df_up) - unit_price(futures_price, df_down)
+            )
+        expected["dv01"] = delta * price_change_per_bp + discount_dv01
 
     formula = "blackFormula" if model == "black76" else "bachelierBlackFormula"
     premium = (
@@ -95,8 +101,8 @@ def _build(
         "volatility and Act/365F expiry time; the residual is the normal-distribution implementation."
     )
     derivative_reason = (
-        "Central difference of the QuantLib price over the futures-price bump Finstack defines for this "
-        "sensitivity (1% relative for delta, 0.01% for the delta inside DV01); only the closed-form residual remains."
+        "QuantLib analytic futures-price delta (BlackCalculator.deltaForward / Bachelier N(d)) and, for DV01, "
+        "central ±1 bp FlatForward discount-curve bump repricing; only the normal-CDF residual remains."
     )
     terms: dict[str, Any] = {
         "underlying": f"{name.upper()}-UNDERLYING",
