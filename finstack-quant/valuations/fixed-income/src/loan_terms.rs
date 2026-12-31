@@ -608,13 +608,9 @@ pub(crate) fn settlement_date(
     let settlement_days = i32::try_from(settlement_days).map_err(|_| {
         finstack_quant_core::Error::Validation("settlement days exceed supported range".into())
     })?;
-    match calendar_id {
-        Some(calendar_id) => {
-            let calendar = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
-            as_of.add_business_days(settlement_days, calendar)
-        }
-        None => as_of.add_weekdays(settlement_days),
-    }
+    let cal_id = calendar_id.unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID);
+    let calendar = finstack_quant_core::dates::calendar_by_id_strict(cal_id)?;
+    as_of.add_business_days(settlement_days, calendar)
 }
 
 /// Configure a [`finstack_quant_cashflows::builder::CashFlowBuilder`] coupon leg

@@ -42,10 +42,13 @@ impl MetricCalculator for RollSpecialnessCalculator {
             back,
             finstack_quant_core::dates::DayCountContext::default(),
         )?;
-        let repo_curve_id = roll
-            .repo_curve_id
-            .as_ref()
-            .unwrap_or(&roll.discount_curve_id);
+        let repo_curve_id = roll.repo_curve_id.as_ref().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "DollarRoll '{}': explicit repo_curve_id is required for roll specialness \
+                 (no implicit fallback to discount_curve_id)",
+                roll.id
+            ))
+        })?;
         let curve = context.curves.get_discount(repo_curve_id)?;
         let df = curve.df_between_dates(front, back)?;
         let repo_rate = (-df.ln()).exp_m1() / accrual;

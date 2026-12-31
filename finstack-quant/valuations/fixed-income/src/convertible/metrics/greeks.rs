@@ -23,6 +23,7 @@ fn tree_greek(context: &mut MetricContext, requested: MetricId) -> Result<f64> {
         bumps,
         context.as_of,
         super::model::selected_model(context)?,
+        false,
     )?;
     let values = [
         (MetricId::Delta, greeks.delta),

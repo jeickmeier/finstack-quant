@@ -1,107 +1,111 @@
-//! CS01 calculator for convertible bonds.
+//! CS01 calculator and implied hazard spread solver for convertible bonds.
 //!
 //! With an issuer hazard curve, parallel and bucketed CS01 delegate to the
-//! canonical quote-recalibration service. Replayable calibration inputs are
-//! required; a direct credit-triangle hazard shock is not substituted.
+//! canonical quote-recalibration service. Without `credit_curve_id`, CS01 is
+//! unavailable rather than substituting a synthetic zero-hazard curve (Rec 03).
 //!
-//! Without `credit_curve_id`, reprice with a synthetic zero-hazard,
-//! zero-recovery curve. A 1 bp hazard shift affects survival and conditional
-//! equity drift on `tree`, not just a discount spread. On
-//! `tsiveriotis_fernandes` it changes only the cash discount. Hazard cannot
-//! go below zero, so use the forward difference `PV(+1 bp) − PV(0)`.
-//!
-//! Report signed holder P&L for widening. On `tree` the change in
-//! survival-conditioned equity drift can offset the loss on debt.
+//! [`implied_hazard_spread`] solves for the constant flat hazard rate matching
+//! the bond's quoted clean price.
 //!
 //! [canonical]: finstack_quant_valuations_core::metrics::sensitivities::cs01
 
 use crate::convertible::ConvertibleBond;
 use crate::convertible::pricing::{ConvertibleModel, price_convertible_bond_with_model};
-use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::HazardCurve;
+use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
-use finstack_quant_valuations_core::metrics::{STANDARD_BUCKETS_YEARS, format_bucket_label};
-use std::borrow::Cow;
+use finstack_quant_core::{Error, Result};
+use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
-/// Pricing setup for a CS01 shock: the bond to reprice, the market holding
-/// the synthetic hazard curve to shock and that curve's ID.
-struct Cs01Setup {
-    bond: ConvertibleBond,
-    market: MarketContext,
-    curve_id: CurveId,
-    /// Credit lattice every base and shocked value is priced on.
-    model: ConvertibleModel,
-}
-
-/// Prepare a synthetic hazard shock for a convertible with no credit curve.
+/// Solve the constant flat hazard rate (decimal annual intensity) matching a
+/// convertible bond's quoted clean price on `model` (Rec 03).
 ///
-/// The fallback inserts a zero-hazard, zero-recovery curve under a derived ID
-/// (knots on the standard CS01 buckets so key-rate shocks resolve per bucket,
-/// base date and day count of the risk-free curve) and repoints a bond clone
-/// at it with explicit zero recovery. Its base PV equals the bond's PV with no
-/// credit curve. The selected lattice determines how the shock enters.
+/// Requires `quoted_clean_price_pct` and an explicit `recovery_rate` in `[0, 1]`.
 ///
 /// # Arguments
 ///
-/// * `bond` - Convertible bond to shock; cloned (and, for the fallback,
-///   repointed at the synthetic curve).
-/// * `market` - Base market supplying the risk-free discount curve; cloned
-///   with the synthetic hazard curve inserted.
-/// * `model` - Lattice used for both base and shocked prices.
-fn cs01_setup(
+/// * `bond` - Convertible bond with `quoted_clean_price_pct` and `recovery_rate`.
+/// * `market` - Market context with discount curve, spot, vol, and dividend inputs.
+/// * `as_of` - Valuation date strictly before maturity.
+/// * `model` - Convertible pricing model (`Tree` or `TsiveriotisFernandes`).
+pub fn implied_hazard_spread(
     bond: &ConvertibleBond,
     market: &MarketContext,
+    as_of: Date,
     model: ConvertibleModel,
-) -> Result<Cs01Setup> {
-    tracing::debug!(
-        instrument = %bond.id.as_str(),
-        ?model,
-        "convertible CS01: no credit curve configured; using a zero-recovery hazard bump"
-    );
+) -> Result<f64> {
+    let Some(target_dirty) = super::quoted_dirty_target(bond, market, as_of)? else {
+        return Err(Error::Validation(format!(
+            "Convertible '{}': implied hazard spread is undefined on or after maturity ({})",
+            bond.id, bond.maturity
+        )));
+    };
+    let recovery = bond.recovery_rate.ok_or_else(|| {
+        Error::Validation(format!(
+            "Convertible '{}': explicit recovery_rate is required for implied_hazard_spread",
+            bond.id
+        ))
+    })?;
+    if !recovery.is_finite() || !(0.0..=1.0).contains(&recovery) {
+        return Err(Error::Validation(format!(
+            "Convertible '{}': recovery_rate must be in [0, 1], got {recovery}",
+            bond.id
+        )));
+    }
     let rf_curve = market.get_discount(bond.discount_curve_id.as_str())?;
-    let curve_id = CurveId::new(format!("{}::zspread-hazard", bond.id.as_str()));
-    let synthetic = HazardCurve::builder(curve_id.clone())
-        .base_date(rf_curve.base_date())
-        .day_count(rf_curve.day_count())
-        .recovery_rate(0.0)
-        .knots(STANDARD_BUCKETS_YEARS.iter().map(|&t| (t, 0.0)))
-        .build()?;
-    let mut shocked = bond.clone();
-    shocked.credit_curve_id = Some(curve_id.clone());
-    shocked.recovery_rate = Some(0.0);
-    Ok(Cs01Setup {
-        bond: shocked,
-        market: market.clone().insert(synthetic)?,
-        curve_id,
-        model,
-    })
-}
+    let curve_id = CurveId::new(format!("{}::implied-hazard", bond.id.as_str()));
+    let maturity_t = rf_curve.time_between_dates(as_of, bond.maturity)?.max(1.0);
 
-impl Cs01Setup {
-    /// Reprice after shocking the hazard curve with `spec`.
-    fn pv_with(&self, spec: BumpSpec, as_of: Date) -> Result<f64> {
-        let bumped = self
-            .market
-            .bump([MarketDataTarget::HazardCurve(self.curve_id.clone()).into_bump(spec)])?;
-        self.pv(&bumped, as_of)
-    }
+    let evaluate = |hazard: f64| -> Result<f64> {
+        let curve = HazardCurve::builder(curve_id.clone())
+            .base_date(rf_curve.base_date())
+            .day_count(rf_curve.day_count())
+            .recovery_rate(recovery)
+            .knots([(0.01, hazard), (maturity_t, hazard)])
+            .build()?;
+        let mut trial = bond.clone();
+        trial.credit_curve_id = Some(curve_id.clone());
+        trial.recovery_rate = Some(recovery);
+        let trial_market = market.clone().insert(curve)?;
+        let price = price_convertible_bond_with_model(&trial, &trial_market, as_of, model)?;
+        let dirty = crate::convertible::pricing::settlement_dirty_price(
+            &trial,
+            &trial_market,
+            as_of,
+            price.amount(),
+            model,
+        )?;
+        Ok((dirty - target_dirty) / bond.notional.amount())
+    };
 
-    /// Value of the prepared bond on `market`, on the selected lattice.
-    fn pv(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        Ok(price_convertible_bond_with_model(&self.bond, market, as_of, self.model)?.amount())
+    let lo = 0.0;
+    let hi = 2.0;
+    let f_lo = evaluate(lo)?;
+    if f_lo.abs() <= 1e-9 {
+        return Ok(lo);
     }
-
-    /// CS01 in currency per 1 bp of spread for the shock built by `spec_for`
-    /// from a signed basis-point size.
-    fn cs01(&self, as_of: Date, pv_base: f64, spec_for: impl Fn(f64) -> BumpSpec) -> Result<f64> {
-        let bump_bp = 1.0;
-        let pv_up = self.pv_with(spec_for(bump_bp), as_of)?;
-        Ok((pv_up - pv_base) / bump_bp)
+    let f_hi = evaluate(hi)?;
+    if f_hi.abs() <= 1e-9 {
+        return Ok(hi);
     }
+    if f_lo.signum() == f_hi.signum() {
+        return Err(Error::Validation(format!(
+            "Convertible '{}': clean-price quote is not bracketed for hazard intensity in [{lo}, {hi}]; residuals per unit notional are {f_lo} and {f_hi}",
+            bond.id
+        )));
+    }
+    let hazard = BrentSolver::new(1e-10, 100)?.solve_in_bracket(evaluate, lo, hi)?;
+    let residual = evaluate(hazard)?;
+    if !residual.is_finite() || residual.abs() > 1e-8 {
+        return Err(Error::Validation(format!(
+            "Convertible '{}': implied hazard spread {hazard} failed repricing residual check: {residual}",
+            bond.id
+        )));
+    }
+    Ok(hazard)
 }
 
 /// CS01 calculator for convertible bonds.
@@ -110,83 +114,33 @@ pub(crate) struct Cs01Calculator;
 impl MetricCalculator for Cs01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let bond: &ConvertibleBond = context.instrument_as()?;
-        let as_of = context.as_of;
-        if bond.credit_curve_id.is_some() {
-            return finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericParallelCs01.calculate(context);
+        if bond.credit_curve_id.is_none() {
+            return Err(Error::Validation(format!(
+                "Convertible '{}': explicit credit_curve_id is required for CS01 \
+                 (no synthetic zero-hazard fallback; use implied_hazard_spread for quote inversion)",
+                bond.id
+            )));
         }
-
-        let setup = cs01_setup(
-            bond,
-            context.curves.as_ref(),
-            super::model::selected_model(context)?,
-        )?;
-        let pv_base = setup.pv(&setup.market, as_of)?;
-        setup.cs01(as_of, pv_base, BumpSpec::parallel_bp)
+        finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericParallelCs01
+            .calculate(context)
     }
 }
 
-/// Triangular key-rate bump spec for bucket `i` of `buckets`.
-///
-/// The triangular weight runs `buckets[i-1] → buckets[i] → buckets[i+1]`, so
-/// the sum of all bucket bumps is a parallel bump (partition of unity) — hence
-/// the per-bucket CS01s sum to the parallel CS01. The wing buckets use the
-/// dedicated half-triangle constructors: a `prev = 0.0` sentinel would break
-/// the partition below the first bucket, and an infinite `next` sentinel is
-/// rejected by the curve bump paths (NaN weight beyond the last bucket).
-fn key_rate_spec(i: usize, bump_bp: f64, buckets: &[f64]) -> BumpSpec {
-    BumpSpec::triangular_key_rate_bucket_bp(
-        buckets[..i].last().copied(),
-        buckets[i],
-        buckets.get(i + 1).copied(),
-        bump_bp,
-    )
-}
-
 /// Key-rate (bucketed) CS01 calculator for convertible bonds.
-///
-/// With an issuer curve, delegate to the shared quote-replay calculator.
-/// Otherwise apply triangular 1 bp shocks to the synthetic hazard curve
-/// used by [`Cs01Calculator`] and store the signed changes under
-/// `bucketed_cs01::{instrument_id}`.
 pub(crate) struct BucketedCs01Calculator;
 
 impl MetricCalculator for BucketedCs01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let as_of = context.as_of;
-        // Clone the bond so no borrow of `context` outlives the reprice loop —
-        // `store_bucketed_series` below needs `&mut context`.
-        let bond: ConvertibleBond = context.instrument_as::<ConvertibleBond>()?.clone();
-
-        if bond.credit_curve_id.is_some() {
-            return finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericBucketedCs01.calculate(context);
+        let bond: &ConvertibleBond = context.instrument_as()?;
+        if bond.credit_curve_id.is_none() {
+            return Err(Error::Validation(format!(
+                "Convertible '{}': explicit credit_curve_id is required for bucketed CS01 \
+                 (no synthetic zero-hazard fallback)",
+                bond.id
+            )));
         }
-
-        let series_key = bond.id.as_str();
-        let setup = cs01_setup(
-            &bond,
-            context.curves.as_ref(),
-            super::model::selected_model(context)?,
-        )?;
-        // Price the prepared synthetic-curve bond once using the same model
-        // as every bumped value; the context may carry a different base model.
-        let pv_base = setup.pv(&setup.market, as_of)?;
-
-        let mut series: Vec<(Cow<'static, str>, f64)> = Vec::new();
-        let mut total = 0.0;
-        for (i, &t) in STANDARD_BUCKETS_YEARS.iter().enumerate() {
-            // $ per bp of spread at this bucket.
-            let cs01 = setup.cs01(as_of, pv_base, |bump_bp| {
-                key_rate_spec(i, bump_bp, &STANDARD_BUCKETS_YEARS)
-            })?;
-            series.push((format_bucket_label(t), cs01));
-            total += cs01;
-        }
-
-        context.store_bucketed_series(
-            MetricId::composite(&MetricId::BucketedCs01, &[series_key]),
-            series,
-        );
-        Ok(total)
+        finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericBucketedCs01
+            .calculate(context)
     }
 }
 
@@ -195,13 +149,14 @@ mod tests {
     use std::sync::Arc;
 
     use crate::convertible::ConvertibleBond;
+    use crate::convertible::pricing::{ConvertibleModel, price_convertible_bond_with_model};
     use crate::{AntiDilutionPolicy, ConversionPolicy, ConversionSpec, DividendAdjustment};
     use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec};
     use finstack_quant_core::config::FinstackConfig;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
     use finstack_quant_core::market_data::scalars::MarketScalar;
-    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
     use finstack_quant_core::money::Money;
     use finstack_quant_valuations_core::instruments::Instrument;
     use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
@@ -271,8 +226,6 @@ mod tests {
             .build()
             .expect("valid curve");
 
-        // Busted-convert setup (spot=50, conversion value=500 vs face=1000):
-        // the debt dominates the effect of the change in surviving stock drift.
         let market = finstack_quant_core::market_data::context::MarketContext::new()
             .insert(discount_curve)
             .expect("insert market curve")
@@ -298,50 +251,69 @@ mod tests {
     }
 
     #[test]
-    fn bucketed_cs01_matches_each_triangular_shock() {
-        use finstack_quant_valuations_core::metrics::MetricId;
-
+    fn cs01_and_bucketed_cs01_reject_missing_credit_curve() {
         let as_of = Date::from_calendar_date(2025, Month::June, 2).expect("valid date");
-        let bond = make_bond_without_credit_curve();
-        let mut ctx = make_context(bond.clone(), as_of);
-        // Contaminate base_value to guard against reading ctx.base_value instead of the prepared baseline.
-        ctx.set_base_value(Money::from((17_i64, Currency::USD)));
-        // Independent NumPy jump-to-default CRR calculation, daily nodes,
-        // ACT/365F coupons and zero recovery. Survival uses the exact
-        // area under each triangular 1 bp bump, flat before the first knot.
-        let expected = [
-            ("3m", -0.041_698_881_751),
-            ("6m", -0.041_067_489_844),
-            ("1y", -0.079_886_142_424),
-            ("2y", -0.102_423_305_824),
-            ("3y", -0.140_129_433_113),
-            ("5y", -0.058_238_438_745),
-            ("7y", 0.0),
-            ("10y", 0.0),
-            ("15y", 0.0),
-            ("20y", 0.0),
-            ("30y", 0.0),
-        ];
-        let total = super::BucketedCs01Calculator
+        let mut ctx = make_context(make_bond_without_credit_curve(), as_of);
+        let err = super::Cs01Calculator
             .calculate(&mut ctx)
-            .expect("bucketed CS01");
-        let key = MetricId::composite(&MetricId::BucketedCs01, &[bond.id.as_str()]);
-        for (label, val) in expected {
-            let bucket_key = MetricId::composite(&key, &[label]);
-            let actual = ctx.computed.get(&bucket_key).expect("CS01 bucket");
-            assert!((actual - val).abs() < 1e-9, "{label} {actual}");
-        }
-        assert!((total + 0.463_443_691_701).abs() < 1e-9, "{total}");
+            .expect_err("missing credit_curve_id must error");
+        assert!(err.to_string().contains("credit_curve_id"), "{err}");
+
+        let err = super::BucketedCs01Calculator
+            .calculate(&mut ctx)
+            .expect_err("missing credit_curve_id must error");
+        assert!(err.to_string().contains("credit_curve_id"), "{err}");
     }
 
     #[test]
-    fn cs01_without_credit_matches_parallel_hazard_shock() {
+    fn implied_hazard_spread_recovers_input_hazard() {
         let as_of = Date::from_calendar_date(2025, Month::June, 2).expect("valid date");
-        let mut ctx = make_context(make_bond_without_credit_curve(), as_of);
-        let parallel = super::Cs01Calculator
-            .calculate(&mut ctx)
-            .expect("parallel CS01");
-        // Same independent lattice with 1 bp on every interval.
-        assert!((parallel + 0.463_342_782_446).abs() < 1e-9, "{parallel}");
+        let target_h = 0.035;
+        let recovery = 0.40;
+        let mut bond = make_bond_without_credit_curve();
+        bond.credit_curve_id = Some("ISSUER-HZD".into());
+        bond.recovery_rate = Some(recovery);
+
+        let discount_curve = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (10.0, 0.90)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+            .day_count(DayCount::Act365F)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("valid curve");
+        let hazard = HazardCurve::builder("ISSUER-HZD")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .recovery_rate(recovery)
+            .knots([(0.01, target_h), (10.0, target_h)])
+            .build()
+            .expect("hazard");
+        let market = finstack_quant_core::market_data::context::MarketContext::new()
+            .insert(discount_curve)
+            .expect("disc")
+            .insert(hazard)
+            .expect("hazard")
+            .insert_price("AAPL", MarketScalar::unitless(50.0).expect("spot"))
+            .insert_price("AAPL-VOL", MarketScalar::unitless(0.25).expect("vol"))
+            .insert_price("AAPL-DIVYIELD", MarketScalar::unitless(0.0).expect("div"));
+
+        let model = ConvertibleModel::TsiveriotisFernandes;
+        let dirty = price_convertible_bond_with_model(&bond, &market, as_of, model)
+            .expect("price")
+            .amount();
+        let accrued =
+            crate::convertible::pricing::calculate_accrued_interest(&bond, &market, as_of)
+                .expect("accrued");
+        bond.instrument_pricing_overrides
+            .market_quotes
+            .quoted_clean_price_pct = Some((dirty - accrued) / bond.notional.amount() * 100.0);
+
+        let solved = super::implied_hazard_spread(&bond, &market, as_of, model)
+            .expect("implied hazard spread");
+        assert!(
+            (solved - target_h).abs() < 1e-7,
+            "solved={solved}, expected={target_h}"
+        );
     }
 }

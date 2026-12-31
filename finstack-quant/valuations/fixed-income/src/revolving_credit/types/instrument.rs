@@ -483,11 +483,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for RevolvingCredit
 
     fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
         // `validate` rejects an unknown `pricing_model`, so only a valid
-        // override or none reaches here.
+        // override or none reaches here. Stochastic facilities default to
+        // MonteCarloThreeFactor rather than auto-running MC under Discounting.
         self.pricing_model_override()
             .ok()
             .flatten()
-            .unwrap_or(finstack_quant_valuations_core::pricer::ModelKey::Discounting)
+            .unwrap_or_else(|| {
+                if self.is_deterministic() {
+                    finstack_quant_valuations_core::pricer::ModelKey::Discounting
+                } else {
+                    finstack_quant_valuations_core::pricer::ModelKey::MonteCarloThreeFactor
+                }
+            })
     }
 
     fn base_value(

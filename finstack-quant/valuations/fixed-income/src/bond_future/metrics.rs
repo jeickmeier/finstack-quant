@@ -128,10 +128,10 @@ impl MetricCalculator for ThetaCalculator {
         let (theta, horizon_days) = if rolled_date <= context.as_of {
             (0.0, 0)
         } else {
-            if rolled_date >= future.delivery_start {
+            if rolled_date > future.terms.settlement_date {
                 return Err(Error::Validation(format!(
-                    "BondFuture theta horizon reaches physical delivery on {}; use the typed delivery result",
-                    future.delivery_start
+                    "BondFuture theta horizon passes delivery window end on {}; use bond_future::delivery_invoice",
+                    future.terms.settlement_date
                 )));
             }
 

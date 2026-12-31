@@ -133,11 +133,26 @@ fn test_unified_pricer_stochastic() {
     let pv_direct = facility
         .value(&market, start)
         .expect("direct instrument lifecycle");
-    let registry_value = crate::FIXED_INCOME
+    let err_disc = crate::FIXED_INCOME
         .shared_pricers()
         .price_with_metrics(
             &facility,
             ModelKey::Discounting,
+            &market,
+            start,
+            &[],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .expect_err("stochastic facility must reject ModelKey::Discounting");
+    assert!(
+        err_disc.to_string().contains("MonteCarloThreeFactor"),
+        "{err_disc}"
+    );
+    let registry_value = crate::FIXED_INCOME
+        .shared_pricers()
+        .price_with_metrics(
+            &facility,
+            ModelKey::MonteCarloThreeFactor,
             &market,
             start,
             &[],

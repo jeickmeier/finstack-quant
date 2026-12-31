@@ -461,11 +461,27 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FiIndexTotalReturnSwap
         context: &MarketContext,
         as_of: Date,
     ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let (flows, projected_fixings) = super::pricer::net_cashflows(self, context, as_of)?;
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 
-        let schedule = finstack_quant_cashflows::schedule_from_dated_flows(
+        let (ret_flows, fin_flows, projected_fixings) =
+            super::pricer::leg_cashflows(self, context, as_of)?;
+        let mut flows = Vec::with_capacity(ret_flows.len() + fin_flows.len());
+        // Emit index-return settlements outside coupon/principal kinds (Rec 16 §6)
+        // and keep the financing leg separate with its own CFKind.
+        for (date, amount) in ret_flows {
+            flows.push(
+                CashFlowParams::new(date, None, amount, CFKind::DerivativeSettlement, 0.0, None)
+                    .build()?,
+            );
+        }
+        for (date, amount) in fin_flows {
+            flows.push(
+                CashFlowParams::new(date, None, amount, CFKind::Floating, 0.0, None).build()?,
+            );
+        }
+        flows.sort_by_key(|cf| cf.get_date());
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             flows,
-            finstack_quant_core::cashflow::CFKind::Fixed,
             None,
             finstack_quant_cashflows::builder::CashFlowMeta {
                 representation:
@@ -475,7 +491,6 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FiIndexTotalReturnSwap
                     finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
                 )
             },
-        )?;
-        Ok(schedule)
+        )
     }
 }

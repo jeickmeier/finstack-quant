@@ -683,17 +683,22 @@ pub(crate) fn calculate_mc_oas(
     // Solve for OAS using Brent's method
     let solver = BrentSolver::new(OAS_TOLERANCE, 200)?;
 
-    let result = solver.solve(objective, 0.0, -0.10, 0.20, 0.05, 10);
-
-    // Solver failure is now informative: the underlying pricing succeeded but
-    // no OAS bracketed the target market price (likely far-from-feasible
-    // bounds, or a market price outside the model's reachable PV range).
-    result.map_err(|e| {
+    let oas = solver.solve(objective, 0.0, -0.10, 0.20, 0.05, 10).map_err(|e| {
         Error::Validation(format!(
             "MC OAS Brent solver failed to converge within bounds [-10%, 20%]: {e}. \
              Check that market price {market_price_pct} pct is within the model's reachable PV range."
         ))
-    })
+    })?;
+    // Verify the solved OAS reprices the target dirty price within tolerance (Rec 14).
+    let residual = objective(oas)?.abs();
+    let tol = 1e-6 * mbs.current_face.amount().max(1.0);
+    if !residual.is_finite() || residual > tol {
+        return Err(Error::Validation(format!(
+            "MBS '{}' MC OAS {oas} failed repricing residual check: |PV(oas) - target| = {residual} > {tol}",
+            mbs.id
+        )));
+    }
+    Ok(oas)
 }
 
 #[cfg(test)]

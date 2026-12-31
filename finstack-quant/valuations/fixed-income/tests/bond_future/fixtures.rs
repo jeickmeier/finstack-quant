@@ -119,6 +119,7 @@ pub(super) fn create_test_bond_future(
         .repo_day_count(DayCount::Act360)
         .deliverable_basket(basket)
         .discount_curve_id(CurveId::new("USD-TREASURY"))
+        .repo_curve_id(CurveId::new("USD-TREASURY"))
         .attributes(finstack_quant_core::types::Attributes::new())
         .build()
         .expect("Failed to build test bond future")

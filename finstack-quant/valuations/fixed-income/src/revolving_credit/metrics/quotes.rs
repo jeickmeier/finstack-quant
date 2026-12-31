@@ -62,14 +62,14 @@ pub(crate) fn accrued_interest(
     if interest == 0.0 {
         return Ok(0.0);
     }
-    let ctx = if facility.day_count == finstack_quant_core::dates::DayCount::Act365L {
-        DayCountContext {
+    let ctx = match facility.day_count {
+        finstack_quant_core::dates::DayCount::Act365L
+        | finstack_quant_core::dates::DayCount::ActActIsma => DayCountContext {
             frequency: Some(facility.frequency),
             coupon_period: Some((period.get_accrual_start(), period.get_accrual_end())),
             ..Default::default()
-        }
-    } else {
-        DayCountContext::default()
+        },
+        _ => DayCountContext::default(),
     };
     let elapsed = facility
         .day_count
@@ -117,20 +117,44 @@ fn target_price(
     let disc = context
         .curves
         .get_discount(facility.discount_curve_id.as_str())?;
-    let carry = disc.df_between_dates(as_of, settlement)?;
-    if carry <= 0.0 {
+    let df_settle = disc.df_between_dates(as_of, settlement)?;
+    if df_settle <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
             "discount factor from {as_of} to settlement {settlement} must be positive"
         )));
     }
-    // The model value counts these flows; `holder_flows` does not, as for
-    // `TermLoan::value_at_settlement`. DF-only, like the term loan: survival
-    // over the settlement lag is not removed.
+    let hazard = match &facility.credit_curve_id {
+        Some(id) if facility.is_deterministic() => Some(context.curves.get_hazard(id.as_str())?),
+        _ => None,
+    };
+    let survival_between = |date: Date| -> Result<f64> {
+        let Some(ref h) = hazard else {
+            return Ok(1.0);
+        };
+        let t0 = h
+            .day_count()
+            .year_fraction(h.base_date(), as_of, h.day_count_context())?;
+        let t1 = h
+            .day_count()
+            .year_fraction(h.base_date(), date, h.day_count_context())?;
+        let sp0 = h.sp(t0)?;
+        let sp1 = h.sp(t1)?;
+        if !sp0.is_finite() || sp0 <= 0.0 || !sp1.is_finite() || sp1 <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "survival probability from {as_of} to {date} must be finite and positive"
+            )));
+        }
+        Ok(sp1 / sp0)
+    };
+    let carry = df_settle * survival_between(settlement)?;
+    // Remove interim flows paid in (as_of, settlement] on the same DF * survival basis.
     let mut pre_settlement = 0.0;
     for cf in schedule.get_flows().iter().filter(|cf| {
         cf.get_date() > as_of && cf.get_date() <= settlement && cf.get_kind().is_cash_settlement()
     }) {
-        pre_settlement += cf.get_amount().amount() * disc.df_between_dates(as_of, cf.get_date())?;
+        let d = cf.get_date();
+        pre_settlement +=
+            cf.get_amount().amount() * disc.df_between_dates(as_of, d)? * survival_between(d)?;
     }
     Ok((context.base_value.amount() - pre_settlement) / carry)
 }

@@ -89,7 +89,27 @@ impl MetricCalculator for TermLoanJumpToDefaultCalculator {
             )));
         }
         let schedule = cached_full_schedule(context)?;
-        let balance = schedule.outstanding_at_dates(&[context.as_of])?[0].amount();
-        Ok(recovery * balance - context.base_value.amount())
+        let funded_balance = schedule.outstanding_at_dates(&[context.as_of])?[0].amount();
+        let unpaid_due_par = crate::balance_path::principal_due_unpaid(&schedule, context.as_of);
+        let recoverable_par = funded_balance + unpaid_due_par;
+        // Surviving same-day non-principal cash claims (e.g. coupons/fees due on
+        // as_of) survive immediate default when the loan includes valuation-date
+        // cashflows (Rec 09 §9: R * N_rec + H_surviving - H0).
+        let h_surviving = {
+            let loan: &TermLoan = context.instrument_as()?;
+            if loan.includes_valuation_date_cashflows() {
+                schedule
+                    .get_flows()
+                    .iter()
+                    .filter(|cf| {
+                        cf.get_date() == context.as_of && !cf.get_kind().is_principal_like()
+                    })
+                    .map(|cf| cf.get_amount().amount())
+                    .sum::<f64>()
+            } else {
+                0.0
+            }
+        };
+        Ok(recovery * recoverable_par + h_surviving - context.base_value.amount())
     }
 }

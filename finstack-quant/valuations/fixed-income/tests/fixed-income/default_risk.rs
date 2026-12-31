@@ -375,6 +375,9 @@ fn revolver_without_a_credit_curve_is_an_error() {
     let market = market();
     for id in [MetricId::Recovery01, MetricId::JumpToDefault] {
         let error = error_of(&facility, &market, id);
-        assert!(error.contains("requires hazard pricing"), "{error}");
+        assert!(
+            error.contains("requires credit_curve_id or stochastic credit risk"),
+            "{error}"
+        );
     }
 }

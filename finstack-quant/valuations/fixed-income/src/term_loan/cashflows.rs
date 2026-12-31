@@ -131,26 +131,21 @@ fn build_schedule(
     // DDTL draws or upfront funding
     if let Some(ddtl) = &loan.ddtl {
         let contractual_stop = effective_draw_stop(loan);
-        let contractual_draws: Vec<&crate::loan_terms::DrawEvent> = ddtl
+        let active_draws: Vec<&crate::loan_terms::DrawEvent> = ddtl
             .draws
             .iter()
             .filter(|ev| {
                 ev.date >= ddtl.availability_start
                     && ev.date <= ddtl.availability_end
-                    && ev.date <= loan.maturity
+                    && ev.date <= effective_maturity
                     && contractual_stop.is_none_or(|ds| ev.date < ds)
+                    && draw_stop.is_none_or(|ds| ev.date < ds)
             })
             .collect();
         // Fixed-amount OID policies apply ONCE per facility, pro-rated across
-        // the contractual draws by draw size. Applying the full amount to every
-        // draw would withhold (or charge) N× the contractual OID on a multi-draw
-        // facility. A draw cancelled later takes its share with it: the shares of
-        // the draws before it are already paid.
-        let total_drawn: f64 = contractual_draws.iter().map(|ev| ev.amount.amount()).sum();
-        for ev in contractual_draws
-            .into_iter()
-            .filter(|ev| ev.date <= effective_maturity && draw_stop.is_none_or(|ds| ev.date < ds))
-        {
+        // active draws (respecting dynamic draw_stop and effective_maturity).
+        let total_drawn: f64 = active_draws.iter().map(|ev| ev.amount.amount()).sum();
+        for ev in active_draws {
             let draw_share = if total_drawn > 0.0 {
                 ev.amount.amount() / total_drawn
             } else {
@@ -418,6 +413,36 @@ fn build_schedule(
         plan = plan.with_funded_installments()?;
     }
     let schedule = plan.project_as_of(market, as_of)?;
+    // Reject contractual cash sweeps that exceed the live pre-sweep balance
+    // rather than silently capping them (Rec 07).
+    if let Some(cov) = &loan.covenants {
+        for sweep in &cov.cash_sweeps {
+            if sweep.amount.amount() > 0.0 && sweep.date <= effective_maturity {
+                let actual_prepay: f64 = schedule
+                    .get_flows()
+                    .iter()
+                    .filter(|cf| {
+                        cf.get_date() == sweep.date
+                            && cf.get_kind() == finstack_quant_core::cashflow::CFKind::PrePayment
+                    })
+                    .map(|cf| cf.get_amount().amount())
+                    .sum();
+                let pre_day = sweep.date.previous_day().unwrap_or(sweep.date);
+                let pre_bal = schedule.outstanding_at_dates(&[pre_day])?[0].amount();
+                if sweep.amount.amount() > pre_bal + 1e-6
+                    && actual_prepay + 1e-6 < sweep.amount.amount()
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Term loan '{}': cash sweep of {} on {} exceeds live balance {} (over-repaying sweeps are rejected)",
+                        loan.id,
+                        sweep.amount.amount(),
+                        sweep.date,
+                        pre_bal
+                    )));
+                }
+            }
+        }
+    }
     let commitment_fees = match &loan.ddtl {
         Some(ddtl) if !ddtl.commitment_fee_bp.is_zero() => {
             build_commitment_fee_flows(loan, ddtl, draw_stop, effective_maturity, &schedule)?

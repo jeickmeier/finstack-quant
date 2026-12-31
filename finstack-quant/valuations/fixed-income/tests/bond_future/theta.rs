@@ -173,7 +173,7 @@ fn theta_matches_held_market_repricing_across_ctd_coupon() {
     let error = long
         .cashflow_schedule(&market, as_of)
         .expect_err("future delivery must not become a standalone cash schedule");
-    assert!(error.to_string().contains("typed delivery result"));
+    assert!(error.to_string().contains("bond_future::delivery_invoice"));
 }
 
 #[test]
@@ -348,42 +348,36 @@ fn pre_delivery_carry_embeds_ctd_financing_without_receiving_its_coupon() {
 }
 
 #[test]
-fn theta_rejects_horizons_reaching_physical_delivery() {
+fn theta_rejects_horizons_passing_delivery_window() {
     let as_of = date!(2025 - 03 - 20);
     let mut future = future(Position::Long);
-    // A final price cannot turn physical delivery into an ordinary cash receipt.
     future.terms.settlement_price = Some(126.0);
-    let error = theta_result(&future, &market(as_of), as_of)
-        .expect_err("one-day horizon reaches the delivery start");
+    let error = future
+        .theta_observed_state(
+            &market(as_of),
+            as_of,
+            date!(2025 - 04 - 01),
+            finstack_quant_valuations_core::pricer::ModelKey::BondFutureCleanPriceProxy,
+        )
+        .err()
+        .expect("horizon passing delivery window end must error");
     assert!(
         error
             .to_string()
-            .contains("theta horizon reaches physical delivery on 2025-03-21")
+            .contains("passes delivery window end on 2025-03-31"),
+        "{error}"
     );
-
-    future.metric_pricing_overrides.theta_period = Some(Tenor::monthly());
-    let error = theta_result(&future, &market(as_of), as_of)
-        .expect_err("expiry-capping must not bypass physical delivery");
-    assert!(error.to_string().contains("typed delivery result"));
-    let error = future
-        .price_with_metrics(
-            &market(as_of),
-            as_of,
-            &[MetricId::CarryTotal],
-            PricingOptions::default(),
-        )
-        .expect_err("carry must respect the same delivery boundary");
-    assert!(error.to_string().contains("typed delivery result"));
 }
 
 #[test]
-fn theta_rejects_an_in_progress_delivery_window() {
+fn theta_allows_roll_inside_delivery_window() {
     let as_of = date!(2025 - 03 - 25);
     let mut future = future(Position::Long);
     future.terms.settlement_price = Some(126.0);
-    let error = theta_result(&future, &market(as_of), as_of)
-        .expect_err("delivery requires typed asset and cash state");
-    assert!(error.to_string().contains("typed delivery result"));
+    // Per Rec 01 §7, blanket rejection based only on delivery_start is removed.
+    let res = theta_result(&future, &market(as_of), as_of)
+        .expect("in-progress delivery window with official mark rolls cleanly");
+    assert_eq!(res.get_measures()["theta"], 0.0);
 }
 
 #[test]

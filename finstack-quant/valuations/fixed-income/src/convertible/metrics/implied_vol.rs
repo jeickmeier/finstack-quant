@@ -18,102 +18,183 @@ use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
+/// Explicit numerical controls for convertible implied-volatility inversion (Rec 03).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct IvControls {
+    /// Initial lower volatility probe when searching for the CRR admissible domain.
+    pub lower_init: f64,
+    /// Upper volatility bound for bracketing (annual decimal).
+    pub upper: f64,
+    /// Number of bisection steps used to refine the lower admissible boundary.
+    pub bracket_bisection_steps: usize,
+    /// Root solver coordinate tolerance.
+    pub solver_tol: f64,
+    /// Maximum Brent iterations.
+    pub max_iters: usize,
+    /// Absolute dirty-price residual tolerance per unit notional.
+    pub residual_tol: f64,
+}
+
+impl Default for IvControls {
+    fn default() -> Self {
+        Self {
+            lower_init: 1e-8,
+            upper: 3.0,
+            bracket_bisection_steps: 32,
+            solver_tol: 1e-12,
+            max_iters: 100,
+            residual_tol: 1e-10,
+        }
+    }
+}
+
+impl IvControls {
+    /// Validate that all numerical controls are finite and strictly positive.
+    pub fn validate(&self) -> Result<()> {
+        for (name, value) in [
+            ("lower_init", self.lower_init),
+            ("upper", self.upper),
+            ("solver_tol", self.solver_tol),
+            ("residual_tol", self.residual_tol),
+        ] {
+            if !value.is_finite() || value <= 0.0 {
+                return Err(Error::Validation(format!(
+                    "IvControls.{name} must be finite and positive, got {value}"
+                )));
+            }
+        }
+        if self.lower_init >= self.upper {
+            return Err(Error::Validation(format!(
+                "IvControls.lower_init ({}) must be less than upper ({})",
+                self.lower_init, self.upper
+            )));
+        }
+        if self.max_iters == 0 {
+            return Err(Error::Validation(
+                "IvControls.max_iters must be positive".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Solve implied equity volatility for a convertible bond with explicit controls.
+///
+/// # Arguments
+///
+/// * `bond` - Convertible bond with `quoted_clean_price_pct` populated.
+/// * `market` - Market context with spot, dividend yield, discount, and optional credit curves.
+/// * `as_of` - Valuation date strictly before maturity.
+/// * `model` - Selected convertible lattice (`Tree` or `TsiveriotisFernandes`).
+/// * `controls` - Explicit bracket, solver, and residual tolerances.
+pub fn implied_vol_with_controls(
+    bond: &ConvertibleBond,
+    market: &finstack_quant_core::market_data::context::MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+    model: crate::convertible::pricing::ConvertibleModel,
+    controls: IvControls,
+) -> Result<f64> {
+    controls.validate()?;
+    let Some(target_dirty) = super::quoted_dirty_target(bond, market, as_of)? else {
+        return Err(Error::Validation(format!(
+            "Convertible '{}': implied volatility is undefined on or after maturity ({})",
+            bond.id, bond.maturity
+        )));
+    };
+    if !target_dirty.is_finite() || target_dirty <= 0.0 {
+        return Err(Error::Validation(
+            "convertible implied volatility requires a finite positive dirty-price target".into(),
+        ));
+    }
+    crate::convertible::pricing::price_convertible_bond_with_model(bond, market, as_of, model)?;
+    let evaluate = |volatility: f64| -> Result<f64> {
+        let mut trial = bond.clone();
+        trial
+            .instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility = Some(volatility);
+        let price = crate::convertible::pricing::price_convertible_bond_with_model(
+            &trial, market, as_of, model,
+        )?;
+        let residual = (settlement_dirty_price(&trial, market, as_of, price.amount(), model)?
+            - target_dirty)
+            / bond.notional.amount();
+        if !residual.is_finite() {
+            return Err(Error::Validation(
+                "non-finite convertible implied-volatility residual".into(),
+            ));
+        }
+        Ok(residual)
+    };
+
+    let lower = admissible_lower_volatility(&evaluate, controls)?;
+    let low_residual = evaluate(lower)?;
+    let high_residual = evaluate(controls.upper)?;
+    if low_residual.abs() <= controls.residual_tol {
+        return Ok(lower);
+    }
+    if high_residual.abs() <= controls.residual_tol {
+        return Ok(controls.upper);
+    }
+    if low_residual.signum() == high_residual.signum() {
+        return Err(Error::Validation(format!(
+            "convertible clean-price quote is not bracketed on the selected lattice's admissible volatility interval [{lower}, {}]; dirty-price residuals per unit notional are {low_residual} and {high_residual}",
+            controls.upper
+        )));
+    }
+    let volatility = BrentSolver::new(controls.solver_tol, controls.max_iters)?.solve_in_bracket(
+        evaluate,
+        lower,
+        controls.upper,
+    )?;
+    let residual = evaluate(volatility)?;
+    if residual.abs() > controls.residual_tol {
+        return Err(Error::Validation(format!(
+            "convertible implied volatility failed repricing: dirty-price residual per unit notional {residual}"
+        )));
+    }
+    Ok(volatility)
+}
+
 pub(crate) struct ImpliedVolCalculator;
 
 impl MetricCalculator for ImpliedVolCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let bond: &ConvertibleBond = context.instrument_as()?;
-        let as_of = context.as_of;
-        let Some(target_dirty) = super::quoted_dirty_target(bond, &context.curves, as_of)? else {
-            return Err(Error::Validation(format!(
-                "Convertible '{}': implied volatility is undefined on or after maturity ({})",
-                bond.id, bond.maturity
-            )));
-        };
-        if !target_dirty.is_finite() || target_dirty <= 0.0 {
-            return Err(Error::Validation(
-                "convertible implied volatility requires a finite positive dirty-price target"
-                    .into(),
-            ));
-        }
-        // Validate the selected pricing path before probing its numerical domain.
-        // Inversion changes only the effective equity-volatility quote; every
-        // evaluation retains the caller's engine, curves and contractual fixings.
-        context.reprice_money(&context.curves, as_of)?;
-        let evaluate = |volatility: f64| -> Result<f64> {
-            let mut trial = bond.clone();
-            trial
-                .instrument_pricing_overrides
-                .market_quotes
-                .implied_volatility = Some(volatility);
-            let price = context.reprice_instrument_money(&trial, &context.curves, as_of)?;
-            // Price error per unit notional keeps the stopping rule independent
-            // of trade scale while preserving the settlement-date quote basis.
-            let residual = (settlement_dirty_price(
-                &trial,
-                &context.curves,
-                as_of,
-                price.amount(),
-                super::model::selected_model(context)?,
-            )? - target_dirty)
-                / bond.notional.amount();
-            if !residual.is_finite() {
-                return Err(Error::Validation(
-                    "non-finite convertible implied-volatility residual".into(),
-                ));
-            }
-            Ok(residual)
-        };
-
-        // The CRR grid has a positive minimum admissible volatility
-        // when drift is nonzero. Find that boundary before invoking Brent, so
-        // its entire bracket consists of valid lattice evaluations.
-        let upper = 3.0;
-        let lower = admissible_lower_volatility(&evaluate, upper)?;
-        let low_residual = evaluate(lower)?;
-        let high_residual = evaluate(upper)?;
-        if low_residual.abs() <= 1e-10 {
-            return Ok(lower);
-        }
-        if high_residual.abs() <= 1e-10 {
-            return Ok(upper);
-        }
-        if low_residual.signum() == high_residual.signum() {
-            return Err(Error::Validation(format!(
-                "convertible clean-price quote is not bracketed on the selected lattice's admissible volatility interval [{lower}, {upper}]; dirty-price residuals per unit notional are {low_residual} and {high_residual}"
-            )));
-        }
-        let volatility = BrentSolver::new(1e-12, 100)?.solve_in_bracket(evaluate, lower, upper)?;
-        let residual = evaluate(volatility)?;
-        if residual.abs() > 1e-10 {
-            return Err(Error::Validation(format!(
-                "convertible implied volatility failed repricing: dirty-price residual per unit notional {residual}"
-            )));
-        }
-        Ok(volatility)
+        let model = super::model::selected_model(context)?;
+        implied_vol_with_controls(
+            bond,
+            &context.curves,
+            context.as_of,
+            model,
+            IvControls::default(),
+        )
     }
 }
 
 /// Locate the selected lattice's lower numerical boundary; the base pricing
 /// path has already validated all non-volatility inputs. Invalid probes remain
 /// outside the root solver's bracket and are never converted into prices.
-fn admissible_lower_volatility(evaluate: &impl Fn(f64) -> Result<f64>, upper: f64) -> Result<f64> {
-    let mut lower = 1e-8;
+fn admissible_lower_volatility(
+    evaluate: &impl Fn(f64) -> Result<f64>,
+    controls: IvControls,
+) -> Result<f64> {
+    let mut lower = controls.lower_init;
     let mut invalid = 0.0;
     loop {
         match evaluate(lower) {
             Ok(_) => break,
             Err(error) => {
-                if lower >= upper {
+                if lower >= controls.upper {
                     return Err(error);
                 }
                 invalid = lower;
-                lower = (lower * 2.0).min(upper);
+                lower = (lower * 2.0).min(controls.upper);
             }
         }
     }
     if invalid > 0.0 {
-        for _ in 0..32 {
+        for _ in 0..controls.bracket_bisection_steps {
             let middle = 0.5 * (invalid + lower);
             if evaluate(middle).is_ok() {
                 lower = middle;
@@ -122,7 +203,7 @@ fn admissible_lower_volatility(evaluate: &impl Fn(f64) -> Result<f64>, upper: f6
             }
         }
         // Stay strictly inside the admissible interval to avoid rounding at p=0/1.
-        lower *= 1.0 + 1e-8;
+        lower *= 1.0 + controls.lower_init;
         evaluate(lower)?;
     }
     Ok(lower)

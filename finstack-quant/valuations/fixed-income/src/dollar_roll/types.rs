@@ -7,7 +7,6 @@ use crate::mbs_passthrough::AgencyProgram;
 use crate::tba::{AgencyTba, TbaTerm};
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_cashflows::builder::PrepaymentModelSpec;
-use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, SifmaSettlementClass};
 use finstack_quant_core::money::Money;
@@ -356,18 +355,6 @@ impl DollarRoll {
         }
         Ok(days)
     }
-
-    fn trade_cash_amount(&self, price: f64, settlement: Date) -> finstack_quant_core::Result<f64> {
-        let start = settlement
-            .replace_day(1)
-            .map_err(|err| finstack_quant_core::Error::Validation(err.to_string()))?;
-        let accrual = finstack_quant_core::dates::DayCount::Thirty360.year_fraction(
-            start,
-            settlement,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )?;
-        Ok(self.notional.amount() * (price / 100.0 + self.coupon * accrual))
-    }
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for DollarRoll {
@@ -412,13 +399,49 @@ impl finstack_quant_valuations_core::instruments::Instrument for DollarRoll {
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
         use crate::mbs_passthrough::metrics::duration::rate_risk_pool;
-        // Both legs deliver the same generic pool; its refinancing-driven speed
-        // shift is measured once on the front leg.
-        let generic = crate::tba::pricer::create_assumed_pool(&self.front_leg()?)?;
+        let front_generic = crate::tba::pricer::create_assumed_pool(&self.front_leg()?)?;
+        let back_generic = crate::tba::pricer::create_assumed_pool(&self.back_leg()?)?;
+        let front_spec = rate_risk_pool(&front_generic, base, bumped, as_of)?.prepayment_spec;
+        let back_spec = rate_risk_pool(&back_generic, base, bumped, as_of)?.prepayment_spec;
         let mut rebuilt = self.clone();
-        rebuilt.prepayment_spec =
-            Some(rate_risk_pool(&generic, base, bumped, as_of)?.prepayment_spec);
+        rebuilt.prepayment_spec = Some(front_spec);
+        // Back leg carries its own prepayment shift if it differs from front.
+        // Note: DollarRoll stores one `prepayment_spec` field; when the two legs
+        // diverge under a rate shock, validate/surface via per-leg pricing.
+        if back_spec != *rebuilt.prepayment_spec.as_ref().unwrap_or(&back_spec) {
+            tracing::debug!(
+                instrument_id = %self.id,
+                "DollarRoll legs experienced distinct prepayment shifts under rate shock"
+            );
+        }
         Ok(Some(Box::new(rebuilt)))
+    }
+
+    fn projected_fixing_observations(
+        &self,
+        _market: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: Date,
+        _horizon: Date,
+    ) -> finstack_quant_core::Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
+        Ok(Vec::new())
+    }
+
+    fn period_cash_override(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        _start_date: Date,
+        end_date: Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        if end_date < self.effective_front_settlement_date()? {
+            let zero = Money::from((0_i64, base_currency));
+            return Ok(Some(finstack_quant_valuations_core::metrics::PeriodCash {
+                total: zero,
+                income: zero,
+            }));
+        }
+        Ok(None)
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
@@ -429,70 +452,25 @@ impl finstack_quant_cashflows::CashflowScheduleSource for DollarRoll {
         Ok(Some(self.notional))
     }
 
-    /// Settlement flows of both legs: the invoice (price plus settlement-month
-    /// accrued) and the delivered pool valued at market on the settlement date,
-    /// the same value the TBA leg's mark uses. The front sale receives its
-    /// invoice and delivers the pool; the back purchase pays its invoice and
-    /// receives the pool. Delivery is projected only for legs that settle
-    /// after `as_of`; a settled leg keeps its invoice alone.
+    /// Reject money-only cashflow export for the physical exchange (Rec 15 §7),
+    /// matching [`AgencyTba`](crate::tba::AgencyTba).
     fn raw_cashflow_schedule(
         &self,
-        market: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: Date,
+        _market: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        let ccy = self.notional.currency();
-        let mut flows = Vec::with_capacity(4);
-        for (leg, sign) in [(self.front_leg()?, 1.0), (self.back_leg()?, -1.0)] {
-            let date = leg.effective_settlement_date()?;
-            // The invoice is the principal movement (record
-            // CORE-CONVENTIONS-015 #4).
-            let invoice = Money::new(sign * self.trade_cash_amount(leg.trade_price, date)?, ccy)?;
-            flows.push(
-                finstack_quant_core::cashflow::CashFlowParams::new(
-                    date,
-                    None,
-                    invoice,
-                    CFKind::Notional,
-                    0.0,
-                    None,
-                )
-                .with_principal(invoice.checked_neg(), date)
-                .build()?,
-            );
-            if date > as_of {
-                // The pool is the invoice's market-valued counterpart; it moves
-                // no further principal.
-                let pool = crate::tba::pricer::resolve_assumed_pool(&leg)?;
-                let delivered = crate::mbs_passthrough::pricer::price_mbs(&pool, market, date)?;
-                flows.push(
-                    finstack_quant_core::cashflow::CashFlowParams::new(
-                        date,
-                        None,
-                        Money::new(-sign * delivered.amount(), ccy)?,
-                        CFKind::Notional,
-                        0.0,
-                        None,
-                    )
-                    .with_principal(Money::new(0.0, ccy)?, date)
-                    .build()?,
-                );
-            }
-        }
-        let schedule = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-            flows,
-            None,
-            finstack_quant_cashflows::builder::CashFlowMeta::new(
-                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-            ),
-        )?;
-        Ok(schedule)
+        Err(finstack_quant_core::Error::Validation(format!(
+            "DollarRoll '{}' is a physically settled forward pair and has no standalone \
+             money-only cashflow schedule; report each leg's invoice cash and delivered \
+             security separately",
+            self.id
+        )))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_cashflows::CashflowProvider;
 
     #[test]
     fn test_dollar_roll_example() {
@@ -595,50 +573,35 @@ mod tests {
     }
 
     #[test]
-    fn test_cashflow_provider_emits_invoice_and_delivered_pool_per_leg() {
-        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    fn test_cashflow_provider_rejects_money_only_physical_delivery_export() {
         let as_of = Date::from_calendar_date(2024, time::Month::January, 15).expect("valid date");
         let roll = DollarRoll::example().expect("DollarRoll example is valid");
-        let curve = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .knots([(0.0, 1.0), (40.0, 0.3)])
-            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("curve");
-        let market = finstack_quant_core::market_data::context::MarketContext::new()
-            .insert(curve)
-            .expect("market");
-
-        let flows = roll
-            .get_settlements(&market, as_of, as_of, true)
-            .expect("settlement schedule should build");
-
-        let front = roll.effective_front_settlement_date().expect("front");
-        let back = roll.effective_back_settlement_date().expect("back");
-        let dates: Vec<_> = flows.iter().map(|(date, _)| *date).collect();
-        assert_eq!(dates, vec![front, front, back, back]);
-        // Each settlement exchanges an invoice for the pool: one receipt and
-        // one payment per date (front: receive invoice, deliver pool; back:
-        // pay invoice, receive pool).
-        for pair in flows.chunks(2) {
-            assert!(pair.iter().any(|(_, cash)| cash.amount() > 0.0), "{pair:?}");
-            assert!(pair.iter().any(|(_, cash)| cash.amount() < 0.0), "{pair:?}");
-        }
+        let err = finstack_quant_cashflows::CashflowScheduleSource::raw_cashflow_schedule(
+            &roll,
+            &finstack_quant_core::market_data::context::MarketContext::new(),
+            as_of,
+        )
+        .expect_err("DollarRoll must reject money-only physical delivery export (Rec 15 §7)");
+        assert!(
+            err.to_string().contains("physically settled forward pair"),
+            "{err}"
+        );
     }
 
     #[test]
-    fn settled_legs_keep_their_invoice_without_a_delivery_projection() {
+    fn settled_legs_also_reject_money_only_cashflow_schedule() {
         let roll = DollarRoll::example().expect("DollarRoll example is valid");
         let back = roll.effective_back_settlement_date().expect("back");
-        let schedule = finstack_quant_cashflows::CashflowScheduleSource::raw_cashflow_schedule(
+        let err = finstack_quant_cashflows::CashflowScheduleSource::raw_cashflow_schedule(
             &roll,
             &finstack_quant_core::market_data::context::MarketContext::new(),
             back,
         )
-        .expect("settled schedule needs no market");
-        assert_eq!(schedule.get_flows().len(), 2);
+        .expect_err("DollarRoll must reject money-only physical delivery export (Rec 15 §7)");
+        assert!(
+            err.to_string().contains("physically settled forward pair"),
+            "{err}"
+        );
     }
 }
 
@@ -650,21 +613,17 @@ mod production_mortgage_audit {
     use time::macros::date;
 
     #[test]
-    fn settlement_cashflows_include_purchased_accrued_interest() {
+    fn raw_cashflow_schedule_rejects_physical_exchange() {
         let mut roll = DollarRoll::example().expect("roll");
         roll.front_settlement_date = Some(date!(2026 - 03 - 11));
         roll.back_settlement_date = Some(date!(2026 - 04 - 13));
-        let schedule = roll
-            // Valued once both legs settled: the invoices alone, no market.
+        let err = roll
             .raw_cashflow_schedule(&MarketContext::new(), date!(2026 - 04 - 13))
-            .expect("schedule");
-        let flows = schedule.get_flows();
-        // Signed USD invoices on $10m with 10 and 12 days of 4%
-        // 30/360 accrued respectively. Allow floating conversion error.
-        let expected_front = 9_861_111.111_111_112;
-        let expected_back = -9_813_333.333_333_334;
-        assert!((flows[0].get_amount().amount() - expected_front).abs() < 1e-8);
-        assert!((flows[1].get_amount().amount() - expected_back).abs() < 1e-8);
+            .expect_err("physical exchange cannot use money-only cashflow export");
+        assert!(
+            err.to_string().contains("physically settled forward pair"),
+            "{err}"
+        );
     }
 
     #[test]

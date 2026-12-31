@@ -54,4 +54,5 @@ pub(crate) mod metrics;
 pub(crate) mod pricer;
 mod types;
 
+pub use carry::{financing_rate_from_surviving_face, surviving_face_financing_rate};
 pub use types::{DollarRoll, DollarRollBuilder};

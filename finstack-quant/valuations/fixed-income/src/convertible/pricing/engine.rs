@@ -27,7 +27,7 @@ use finstack_quant_valuations_core::pricer::ModelKey;
 
 /// Credit model of the convertible lattice.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum ConvertibleModel {
+pub enum ConvertibleModel {
     /// Jump-to-default equity lattice with recovery of principal
     /// ([`ModelKey::Tree`]).
     DefaultableEquity,
@@ -906,6 +906,7 @@ pub fn calculate_convertible_greeks(
             bumps,
             as_of,
             ConvertibleModel::DefaultableEquity,
+            true,
         )
     })
 }
@@ -913,13 +914,16 @@ pub fn calculate_convertible_greeks(
 /// Greeks of a convertible bond on the selected credit lattice.
 ///
 /// See [`calculate_convertible_greeks`] for the definitions and inputs; every
-/// bumped valuation reprices with `model`.
+/// bumped valuation reprices with `model`. When `include_theta` is `false`,
+/// skips the 1-day market roll so metric requests for Delta/Gamma/Vega/Rho do
+/// not run an implicit theta calculation (Rec 03).
 pub(crate) fn calculate_convertible_greeks_with_model(
     bond: &ConvertibleBond,
     market: &MarketContext,
     bumps: GreekBumps,
     as_of: Date,
     model: ConvertibleModel,
+    include_theta: bool,
 ) -> Result<ConvertibleGreeks> {
     bond.validate_for_pricing()?;
     tree_steps(bond)?;
@@ -1019,24 +1023,22 @@ pub(crate) fn calculate_convertible_greeks_with_model(
     }
 
     // ---- Theta: 1-day roll (forward difference), reported per calendar day ----
+    if include_theta
+        && inputs.time_to_maturity > 1.0 / 365.25
+        && let Some(next_day) = as_of.next_day()
     {
-        if inputs.time_to_maturity > 1.0 / 365.25
-            && let Some(next_day) = as_of.next_day()
-        {
-            // `condition(next_day)` evaluates every discount/forward/hazard
-            // curve from the next day as its conditional reference date while
-            // leaving frozen curves unchanged, so theta = price(conditioned, t+1d) - price(t)
-            // captures carry and roll-down.
-            //
-            // Conditioning fails when a curve cannot support the horizon
-            // (for example, `ExtrapolationPolicy::None` past the final knot);
-            // that error propagates rather than repricing on `t`.
-            let rolled_market = market.condition(next_day)?;
-            let fwd_price =
-                price_convertible_bond_with_model(bond, &rolled_market, next_day, model)?;
-            // Theta = P(t+1d) - P(t), reported as change per calendar day.
-            greeks.theta = fwd_price.amount() - greeks.price;
-        }
+        // `condition(next_day)` evaluates every discount/forward/hazard
+        // curve from the next day as its conditional reference date while
+        // leaving frozen curves unchanged, so theta = price(conditioned, t+1d) - price(t)
+        // captures carry and roll-down.
+        //
+        // Conditioning fails when a curve cannot support the horizon
+        // (for example, `ExtrapolationPolicy::None` past the final knot);
+        // that error propagates rather than repricing on `t`.
+        let rolled_market = market.condition(next_day)?;
+        let fwd_price = price_convertible_bond_with_model(bond, &rolled_market, next_day, model)?;
+        // Theta = P(t+1d) - P(t), reported as change per calendar day.
+        greeks.theta = fwd_price.amount() - greeks.price;
     }
 
     Ok(greeks)

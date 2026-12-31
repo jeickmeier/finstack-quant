@@ -1,7 +1,6 @@
 //! Forward deliverable price and registry pricer for bond futures.
 //!
-//! Every deliverable is carried with `repo_curve_id` or, when absent, the
-//! future's `discount_curve_id`.
+//! Every deliverable is carried with the contract's explicit `repo_curve_id`.
 
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;

@@ -105,21 +105,17 @@ fn test_dm_non_callable_succeeds() {
     let market = build_market();
     let as_of = date!(2025 - 01 - 01);
 
-    let result = loan
+    let err = loan
         .price_with_metrics(
             &market,
             as_of,
             &[MetricId::DiscountMargin],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("DM should succeed for non-callable loan");
-
-    let dm = *result.get_measures().get("discount_margin").unwrap();
-    // Without a quoted price the target is the model PV, so the curve DM
-    // (spread over the loan's own discount curve) must solve to ~zero.
+        .expect_err("unquoted non-callable DM must not self-target model PV (Rec 09)");
     assert!(
-        dm.abs() < 1e-6,
-        "curve DM vs the model PV must be ~0, got {dm}"
+        err.to_string().contains("requires quoted_clean_price_pct"),
+        "{err}"
     );
 }
 
@@ -149,7 +145,7 @@ fn test_dm_callable_without_price_rejects() {
     assert!(
         error
             .to_string()
-            .contains("requires quoted_clean_price_pct for callable loans"),
+            .contains("requires quoted_clean_price_pct"),
         "{error}"
     );
 }

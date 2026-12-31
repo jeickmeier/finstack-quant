@@ -16,11 +16,11 @@
 
 mod accrued_interest;
 mod conversion01;
-mod cs01;
+pub(crate) mod cs01;
 mod default_risk;
 mod dividend_risk;
 mod greeks;
-mod implied_vol;
+pub(crate) mod implied_vol;
 mod model;
 mod oas;
 mod register;
