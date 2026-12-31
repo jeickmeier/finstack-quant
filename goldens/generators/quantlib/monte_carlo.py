@@ -48,6 +48,7 @@ REFERENCE_SAMPLES = 1 << 20
 REFERENCE_SEED = 42
 CONTINUOUS_PATHS = 100_000
 CLIQUET_PATHS = 100_000
+CLIQUET_CAPTURED_ON = "2026-12-31"
 LOOKBACK_SAMPLES = 1 << 22
 LOOKBACK_SEED = 42
 
@@ -355,8 +356,11 @@ def build_cliquet_option() -> dict[str, Any]:
     surface = constant_vol_surface(
         "SPX-CLIQUET-VOL-QL", VOLATILITY, strikes=[50.0, SPOT, 150.0], reference_date=VALUATION_DATE
     )
-    # The first quarterly reset occurs 91 ACT/365F days from valuation.
-    surface["expiries"] = [times[0], 1.0, 2.0]
+    # The first quarterly reset occurs 91 ACT/365F days from valuation. Theta holds the
+    # quotes fixed in time to expiry, so a roll of up to one month reads the surface as
+    # short as 61 days: the one-month quote covers it.
+    surface["expiries"] = [30.0 / 365.0, times[0], 1.0, 2.0]
+    surface["vols_row_major"] = [VOLATILITY] * (len(surface["expiries"]) * len(surface["secondary_values"]))
     reason = (
         f"Three standard errors of a plain {CLIQUET_PATHS}-path estimator, from the closed-form variance of the "
         "independent period payoffs; Finstack's antithetic sampling can only reduce the error."
@@ -373,7 +377,8 @@ def build_cliquet_option() -> dict[str, Any]:
                 f"summed and discounted from expiry: {reference!r}. Discounted payoff standard deviation per unit "
                 f"notional {deviation!r}."
             ),
-        ),
+        )
+        | {"captured_on": CLIQUET_CAPTURED_ON, "last_reviewed_on": CLIQUET_CAPTURED_ON},
         "kind": "pricing",
         "model": "monte_carlo_gbm",
         "market": market_snapshot(
