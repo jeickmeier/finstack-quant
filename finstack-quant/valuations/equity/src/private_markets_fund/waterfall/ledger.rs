@@ -147,7 +147,7 @@ impl AllocationLedger {
 
         for row in &self.rows {
             let amt = row.to_lp.amount();
-            if amt.abs() > 1e-6 {
+            if amt != 0.0 {
                 currency = currency.or(Some(row.to_lp.currency()));
                 *by_date.entry(row.date).or_default() += amt;
             }
@@ -159,7 +159,7 @@ impl AllocationLedger {
 
         let mut flows: Vec<(Date, Money)> = by_date
             .into_iter()
-            .filter(|(_, amt)| amt.abs() > 1e-6)
+            .filter(|(_, amt)| *amt != 0.0)
             .map(|(date, amt)| Money::from_model_value(amt, ccy).map(|money| (date, money)))
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;
 

@@ -228,13 +228,28 @@ pub fn metric_metadata(keys: &[String]) -> finstack_quant_core::Result<Vec<Metri
                 && components.len() == 2
                 && components.iter().all(|component| !component.is_empty());
             let convention = id.convention();
+            let coordinates = components
+                .iter()
+                .enumerate()
+                .map(|(index, label)| {
+                    if (bucketed && index == 0)
+                        || base == MetricId::Pv01
+                        || base == MetricId::Dv01
+                        || base == MetricId::Cs01
+                    {
+                        MetricCoordinate {
+                            group: label.to_string(),
+                            value: None,
+                        }
+                    } else {
+                        MetricCoordinate::from_label(label)
+                    }
+                })
+                .collect();
             Ok(MetricMetadata {
                 key: key.clone(),
                 metric: base.to_string(),
-                coordinates: components
-                    .iter()
-                    .map(|label| MetricCoordinate::from_label(label))
-                    .collect(),
+                coordinates,
                 components,
                 unit: convention.unit,
                 normalization: convention.normalization,

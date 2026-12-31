@@ -95,12 +95,17 @@ fn book(instrument: CompositeInstrument) -> Portfolio {
 
 #[test]
 fn nesting_does_not_hide_qualified_equity_delta() {
-    let market = market();
+    let market = market().insert_price(
+        "AAPL-SPOT",
+        finstack_quant_core::market_data::scalars::MarketScalar::price(
+            Money::new(150.0, Currency::USD).expect("spot"),
+        ),
+    );
     let equity = |id: &str| {
         CompositeLegSpec::new(
             id,
             InstrumentJson::Equity(
-                Equity::new(id, "AAPL", Currency::USD, "USD").with_quoted_spot(150.0),
+                Equity::new(id, "AAPL", Currency::USD, "USD").with_spot_id("AAPL-SPOT"),
             ),
             1.0,
         )

@@ -80,16 +80,20 @@ impl<'a> EquityReturnModel<'a> {
     /// Resolution order: `past_fixings` entry for `period_start`, then
     /// `initial_level` when the period is the first one. An entry for a date
     /// the market does not know yet is ignored.
-    fn observed_period_start_level(&self, period_start: Date) -> Option<f64> {
-        self.recorded_level(period_start).or_else(|| {
-            (period_start == self.first_reset)
-                .then_some(self.trs.initial_level)
-                .flatten()
-        })
+    fn observed_period_start_level(&self, period_start: Date) -> Result<Option<f64>> {
+        if let Some(level) = self.recorded_level(period_start)? {
+            return Ok(Some(level));
+        }
+        Ok((period_start == self.first_reset)
+            .then_some(self.trs.initial_level)
+            .flatten())
     }
 
-    fn recorded_level(&self, date: Date) -> Option<f64> {
-        crate::past_fixings::fixing_on(&self.trs.past_fixings, date).filter(|_| date <= self.known)
+    fn recorded_level(&self, date: Date) -> Result<Option<f64>> {
+        Ok(
+            crate::past_fixings::fixing_on(&self.trs.past_fixings, date)?
+                .filter(|_| date <= self.known),
+        )
     }
 
     /// Whether the period return is fixed by its end level.
@@ -100,7 +104,7 @@ impl<'a> EquityReturnModel<'a> {
     fn is_completed(&self, period_end: Date, t_end: f64) -> Result<bool> {
         Ok(t_end <= 0.0
             || (period_end <= self.known
-                && (self.recorded_level(period_end).is_some()
+                && (self.recorded_level(period_end)?.is_some()
                     || self.trs.schedule.payment_date_for(period_end)? <= self.known)))
     }
 
@@ -110,7 +114,7 @@ impl<'a> EquityReturnModel<'a> {
     /// the observed level the realized move (and hence equity delta) cannot be
     /// computed.
     fn period_start_level(&self, period_start: Date) -> Result<f64> {
-        if let Some(level) = self.observed_period_start_level(period_start) {
+        if let Some(level) = self.observed_period_start_level(period_start)? {
             return Ok(level);
         }
         Err(finstack_quant_core::Error::Validation(format!(
@@ -123,7 +127,7 @@ impl<'a> EquityReturnModel<'a> {
     }
 
     fn period_end_level(&self, period_end: Date, as_of: Date) -> Result<f64> {
-        if let Some(level) = self.recorded_level(period_end) {
+        if let Some(level) = self.recorded_level(period_end)? {
             return Ok(level);
         }
         if period_end == as_of {
@@ -179,7 +183,7 @@ impl TrsReturnModel for EquityReturnModel<'_> {
         // first period, including a forward-starting first period.
         let completed = self.is_completed(period_end, t_end)?;
         let has_locked_start =
-            completed || t_start < 0.0 || self.observed_period_start_level(period_start).is_some();
+            completed || t_start < 0.0 || self.observed_period_start_level(period_start)?.is_some();
         let dt = self.trs.schedule.params.get_day_count().year_fraction(
             period_start,
             period_end,

@@ -91,7 +91,7 @@ pub(super) fn composite_history_row() -> Result<Vec<Value>> {
         "cashflows": {"amount": "0", "currency": "USD"},
         "pnl": {"amount": "12500", "currency": "USD"},
         "period_return": 0.0125,
-        "return_index": 1.0125,
+        "return_index": 101.25,
         "held_state_effective_date": "2025-01-02",
         "next_state_effective_date": null,
         "exposures": {"reporting_currency": "USD", "paths": [], "aggregates": []},

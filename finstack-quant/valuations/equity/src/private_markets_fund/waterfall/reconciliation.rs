@@ -35,7 +35,7 @@ impl<'a> EquityWaterfallEngine<'a> {
             }
         }
         for row in prior_rows {
-            if row.date <= allocation_date && row.to_lp.amount().abs() > 1e-9 {
+            if row.date <= allocation_date && row.to_lp.amount() != 0.0 {
                 flows.push((row.date, row.to_lp));
             }
         }

@@ -9,9 +9,8 @@ use finstack_quant_margin::Marginable;
 use finstack_quant_margin::types::NettingSetId;
 use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_margin::types::SimmSensitivities;
-use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::margin::{netting_set_id_from_spec, simm_ir_subcurve_deltas};
-use finstack_quant_valuations_core::metrics::MetricId;
 
 impl Marginable for EquityTotalReturnSwap {
     fn id(&self) -> &str {
@@ -37,17 +36,15 @@ impl Marginable for EquityTotalReturnSwap {
         let underlier = &self.underlying.ticker;
         // A pricing failure (missing curve or spot) is an error, not a static
         // notional proxy, so portfolio margin degrades the position.
-        let result =
-            self.price_with_metrics(market, as_of, &[MetricId::Delta], PricingOptions::default())?;
-        if as_of < self.schedule.reset_date_for(self.schedule.end)?
-            && let Some(&spot_delta) = result.get_measures().get(&MetricId::Delta)
-        {
-            let scalar = market.get_price(&self.underlying.spot_id)?;
-            let spot = finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-                scalar,
-                currency,
+        if as_of < self.schedule.reset_date_for(self.schedule.end)? {
+            let bumped = finstack_quant_valuations_core::metrics::bump_scalar_price(
+                market,
+                &self.underlying.spot_id,
+                0.01,
             )?;
-            let eq_delta_1pct = spot_delta * spot * 0.01;
+            let base_pv = self.value_raw(market, as_of)?;
+            let up_pv = self.value_raw(&bumped, as_of)?;
+            let eq_delta_1pct = up_pv - base_pv;
             if eq_delta_1pct.is_finite() && eq_delta_1pct != 0.0 {
                 sens.add_equity_delta(underlier, eq_delta_1pct);
             }

@@ -122,15 +122,15 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 QdFpAmericanEngine, high-precision scheme. Historical 2026-12-05 BDF2 grid refinement (200 space points and 100 time steps): 701.831864616771 on the production grid, 701.810272168939 with every dimension doubled.",
+    "source_detail": "QuantLib 1.43 QdFpAmericanEngine, high-precision scheme. Requalified 2026-12-31 for the 2026-12-30 3-grid Richardson projection solver (100/200/400 intervals): observed 701.808216879885 vs QuantLib 701.8037180517479 (abs_diff 0.004498828137, rel_diff 6.410379e-6).",
     "valuation_date": "2026-04-30"
   },
   "model": "pde_crank_nicolson_1d",
   "schema": "finstack_quant.golden/1",
   "tolerances": {
     "npv": {
-      "abs": 0.043184895663898715,
-      "tolerance_reason": "Retained from the 2026-12-05 BDF2 study at twice the price change when every dimension doubled."
+      "abs": 0.009,
+      "tolerance_reason": "Requalified 2026-12-31 for the 2026-12-30 3-grid Richardson projection solver (2x observed error 0.004498828137 against unchanged QuantLib QdFpAmericanEngine 701.8037180517479)."
     }
   }
 }

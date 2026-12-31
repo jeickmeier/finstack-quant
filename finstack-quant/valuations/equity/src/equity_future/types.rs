@@ -265,7 +265,7 @@ impl EquityFuture {
         let equity_surface = market.get_surface(vol_surface_id)?;
         equity_surface.require_quote_type(VolQuoteType::BlackLognormal)?;
         equity_surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
-        let equity_vol = finstack_quant_models::volatility::get_surface_vol_clamped(
+        let equity_vol = finstack_quant_models::volatility::get_surface_vol(
             &equity_surface,
             t,
             domestic_forward,
@@ -297,7 +297,7 @@ impl EquityFuture {
         fx_surface.require_quote_type(VolQuoteType::BlackLognormal)?;
         fx_surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
         let fx_vol =
-            finstack_quant_models::volatility::get_surface_vol_clamped(&fx_surface, t, fx_forward)?;
+            finstack_quant_models::volatility::get_surface_vol(&fx_surface, t, fx_forward)?;
         if !equity_vol.is_finite() || equity_vol < 0.0 || !fx_vol.is_finite() || fx_vol < 0.0 {
             return Err(finstack_quant_core::Error::Validation(
                 "EquityFuture quanto volatilities must be finite and non-negative".to_string(),
@@ -359,6 +359,10 @@ impl EquityFuture {
 
     /// Equity spot delta of the model futures P&L.
     ///
+    /// A held observed `quoted_price` has structural zero model spot delta.
+    /// For a quanto contract, the equity surface is resampled at the bumped
+    /// domestic forward (central 1bp relative spot difference).
+    ///
     /// # Arguments
     ///
     /// * `market` - Market context containing spot and carry inputs.
@@ -369,14 +373,29 @@ impl EquityFuture {
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
         self.validate()?;
-        if as_of > self.terms.last_trading_date {
+        if as_of > self.terms.last_trading_date || self.terms.quoted_price.is_some() {
             return Ok(0.0);
         }
-        let (domestic_forward, domestic_spot_derivative, t) =
-            self.domestic_projection(market, as_of)?;
-        let adjusted_forward = self.apply_quanto_adjustment(market, as_of, domestic_forward, t)?;
-        let quanto_factor = adjusted_forward / domestic_forward;
-        Ok(self.terms.point_delta()? * domestic_spot_derivative * quanto_factor)
+        if self.quanto.is_some() {
+            let spot = self.spot(market)?;
+            let rel = 1.0e-4;
+            let up_mkt = finstack_quant_valuations_core::metrics::bump_scalar_price(
+                market,
+                &self.spot_id,
+                rel,
+            )?;
+            let down_mkt = finstack_quant_valuations_core::metrics::bump_scalar_price(
+                market,
+                &self.spot_id,
+                -rel,
+            )?;
+            let f_up = self.fair_price(&up_mkt, as_of)?;
+            let f_down = self.fair_price(&down_mkt, as_of)?;
+            let width = 2.0 * spot * rel;
+            return Ok(self.terms.point_delta()? * (f_up - f_down) / width);
+        }
+        let (_, domestic_spot_derivative, _) = self.domestic_projection(market, as_of)?;
+        Ok(self.terms.point_delta()? * domestic_spot_derivative)
     }
 }
 
@@ -489,13 +508,13 @@ mod tests {
     fn flat_vol(id: &str, strike: f64, volatility: f64) -> VolSurface {
         VolSurface::builder(id)
             .expiries(&[1.0])
-            .secondary_values(&[strike])
+            .secondary_values(&[strike * 0.5, strike * 2.0])
             .secondary_axis(finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
             .interpolation_mode(
                 finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
             )
-            .row(&[volatility])
+            .row(&[volatility, volatility])
             .build()
             .expect("vol surface")
     }
@@ -720,5 +739,18 @@ mod tests {
             .fair_price(&market, as_of)
             .expect_err("money-valued dividend yield must fail");
         assert!(error.to_string().contains("unitless"));
+    }
+
+    #[test]
+    fn spot_delta_is_zero_for_frozen_quoted_price() {
+        let as_of = date!(2026 - 01 - 01);
+        let mut future = EquityFuture::example().expect("example future");
+        future.terms.quoted_price = Some(5_210.0);
+        assert_eq!(
+            future
+                .spot_delta(&MarketContext::new(), as_of)
+                .expect("delta"),
+            0.0
+        );
     }
 }

@@ -126,6 +126,21 @@ where
                 "Heston Monte Carlo requires an explicit mc_seed_scenario label".into(),
             )
         })?;
+    // Preflight trajectory-step budget before allocating paths or RNG state.
+    const MAX_HESTON_TRAJECTORY_STEPS: usize = 50_000_000;
+    let total_steps = num_paths
+        .checked_mul(req.time_grid.get_num_steps())
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "Heston Monte Carlo trajectory step count overflows usize".into(),
+            )
+        })?;
+    if total_steps > MAX_HESTON_TRAJECTORY_STEPS {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Heston Monte Carlo trajectory budget exceeded: {num_paths} paths × {} steps = {total_steps} > {MAX_HESTON_TRAJECTORY_STEPS}",
+            req.time_grid.get_num_steps()
+        )));
+    }
     let payoff = build_payoff(&req.time_grid)?;
     let mut process = HestonProcess::new(HestonProcessParams {
         r: req.r,
@@ -226,5 +241,60 @@ mod tests {
         assert_eq!(aapl.get_kappa(), 2.2);
         assert_eq!(aapl.get_v0(), 0.09);
         assert!(heston_params_from_market_strict(&market, "MSFT").is_err());
+    }
+
+    #[test]
+    fn heston_mc_rejects_excessive_trajectory_budget() {
+        let as_of = date!(2025 - 01 - 01);
+        let market = MarketContext::new()
+            .insert_stochastic_vol_model(StochasticVolModel {
+                underlying: "SPX".into(),
+                base_date: as_of,
+                day_count: DayCount::Act365F,
+                parameters: StochasticVolParameters::Heston {
+                    v0: 0.04,
+                    kappa: 1.5,
+                    theta: 0.04,
+                    vol_of_vol: 0.4,
+                    rho: -0.7,
+                },
+            })
+            .expect("SPX block");
+        let cfg = crate::instruments::pricing_overrides::ModelConfig {
+            mc_paths: Some(200_000),
+            mc_seed_scenario: Some("budget-test".into()),
+            ..Default::default()
+        };
+        let grid = finstack_quant_core::math::time_grid::TimeGrid::uniform(1.0, 252).expect("grid");
+        let err = price_heston_mc(
+            &market,
+            HestonMcRequest {
+                instrument_id: &finstack_quant_core::types::InstrumentId::new("TEST-HESTON"),
+                underlying: "SPX",
+                model_config: &cfg,
+                default_num_paths: None,
+                spot: 100.0,
+                r: 0.03,
+                q: 0.01,
+                discount_factor: 0.97,
+                settlement_date: date!(2026 - 01 - 01),
+                currency: finstack_quant_core::currency::Currency::USD,
+                time_grid: grid,
+                drift_schedule: None,
+            },
+            |g| {
+                finstack_quant_models::monte_carlo::payoff::vanilla::European::new(
+                    finstack_quant_models::types::OptionType::Call,
+                    100.0,
+                    1.0,
+                    g.get_num_steps(),
+                )
+            },
+        )
+        .expect_err("200k * 252 = 50.4M > 50M must fail preflight");
+        assert!(
+            err.to_string().contains("trajectory budget exceeded"),
+            "unexpected error: {err}"
+        );
     }
 }

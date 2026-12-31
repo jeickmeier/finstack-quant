@@ -36,9 +36,13 @@ impl MetricCalculator for WeightRiskCalculator {
         let total_weight: f64 = basket.constituents.iter().map(|c| c.weight).sum();
         for constituent in &basket.constituents {
             let total_other_weight = total_weight - constituent.weight;
-            if total_other_weight.abs() <= f64::EPSILON {
+            let donor_remaining = total_other_weight - WEIGHT_BUMP;
+            if total_other_weight == 0.0
+                || !donor_remaining.is_finite()
+                || (donor_remaining / total_other_weight) <= 0.0
+            {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "WeightRisk cannot fund a {WEIGHT_BUMP} reallocation into '{}' from the other weights",
+                    "WeightRisk cannot fund a {WEIGHT_BUMP} reallocation into '{}' from the other weights without zeroing or reversing donor weights",
                     constituent.id
                 )));
             }
@@ -185,5 +189,60 @@ mod tests {
             );
         }
         assert!((total_risk - 8_366.071_428_571_428).abs() < 1e-6);
+    }
+
+    #[test]
+    fn weight_risk_rejects_donor_sign_reversal() {
+        let constituents = vec![
+            BasketConstituent {
+                id: "LONG".to_string(),
+                reference: ConstituentReference::MarketData {
+                    price_id: PriceId::new("AAPL"),
+                    asset_type: BasketAssetType::Equity,
+                },
+                weight: 1.0,
+                units: None,
+                ticker: Some("AAPL".to_string()),
+            },
+            BasketConstituent {
+                id: "TINY-DONOR".to_string(),
+                reference: ConstituentReference::MarketData {
+                    price_id: PriceId::new("MSFT"),
+                    asset_type: BasketAssetType::Equity,
+                },
+                weight: 0.000_05, // Less than WEIGHT_BUMP = 0.0001 -> donor reverses sign.
+                units: None,
+                ticker: Some("MSFT".to_string()),
+            },
+        ];
+        let basket = Basket::builder()
+            .id(InstrumentId::new("BASKET-REVERSAL"))
+            .constituents(constituents)
+            .expense_ratio(0.0)
+            .expense(BasketExpense::None)
+            .reporting_currency(Currency::USD)
+            .notional(Money::from((1_000_i64, Currency::USD)))
+            .attributes(Attributes::new())
+            .pricing_config(BasketPricingConfig::default())
+            .build()
+            .expect("valid basket");
+        let market = Arc::new(
+            MarketContext::new()
+                .insert_price("AAPL", MarketScalar::unitless(100.0).expect("scalar"))
+                .insert_price("MSFT", MarketScalar::unitless(200.0).expect("scalar")),
+        );
+        let as_of = time::macros::date!(2025 - 01 - 01);
+        let base_pv = basket.value(market.as_ref(), as_of).expect("base pv");
+        let mut context = MetricContext::new(
+            Arc::new(basket),
+            market,
+            as_of,
+            base_pv,
+            MetricContext::default_config(),
+        );
+        let err = WeightRiskCalculator
+            .calculate(&mut context)
+            .expect_err("donor sign reversal must be rejected");
+        assert!(err.to_string().contains("reversing"), "{err}");
     }
 }

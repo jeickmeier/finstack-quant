@@ -244,7 +244,7 @@ impl EquityTotalReturnFuture {
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
         self.validate()?;
-        if as_of > self.terms.last_trading_date {
+        if as_of > self.terms.last_trading_date || self.terms.quoted_price.is_some() {
             return Ok(0.0);
         }
         Ok(self.terms.point_delta()? * self.projection(market, as_of)?.spot_derivative)
@@ -262,7 +262,7 @@ impl EquityTotalReturnFuture {
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
         self.validate()?;
-        if as_of > self.terms.last_trading_date {
+        if as_of > self.terms.last_trading_date || self.terms.quoted_price.is_some() {
             return Ok(0.0);
         }
         Ok(self.terms.point_delta()? * self.projection(market, as_of)?.spread_bp_derivative)
@@ -423,5 +423,24 @@ mod tests {
             .fair_price(&market, as_of)
             .expect_err("money-valued spread must fail");
         assert!(error.to_string().contains("unitless"));
+    }
+
+    #[test]
+    fn delta_and_spread01_are_zero_for_frozen_quoted_price() {
+        let as_of = date!(2026 - 01 - 01);
+        let mut future = EquityTotalReturnFuture::example().expect("example future");
+        future.terms.quoted_price = Some(5_260.0);
+        assert_eq!(
+            future
+                .spot_delta(&MarketContext::new(), as_of)
+                .expect("delta"),
+            0.0
+        );
+        assert_eq!(
+            future
+                .spread01(&MarketContext::new(), as_of)
+                .expect("spread01"),
+            0.0
+        );
     }
 }

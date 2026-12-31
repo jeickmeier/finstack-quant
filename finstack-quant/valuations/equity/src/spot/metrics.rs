@@ -42,25 +42,20 @@ impl MetricCalculator for DividendYieldCalculator {
 
 /// Computes the forward price per share over a horizon in years.
 ///
-/// Horizon resolution order:
-/// 1) Try `MarketContext::price("{ticker}-FWD_T")` as a unitless scalar (years)
-/// 2) Fallback to 0.0 (spot) when the key is not found
+/// Requires `MarketContext::price("{ticker}-FWD_T")` as a unitless scalar (years).
 pub(crate) struct ForwardPricePerShareCalculator;
 
 impl MetricCalculator for ForwardPricePerShareCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let equity: &Equity = context.instrument_as()?;
         let key = format!("{}-FWD_T", equity.ticker);
-        let t = match context.curves.get_price(&key) {
-            Ok(scalar) => scalar.get_unitless().ok_or_else(|| {
-                finstack_quant_core::Error::Validation(format!(
-                    "Forward horizon scalar '{key}' must be a unitless number of years, \
-                     not a monetary price"
-                ))
-            })?,
-            Err(err) if err.kind() == finstack_quant_core::ErrorKind::NotFound => 0.0,
-            Err(err) => return Err(err),
-        };
+        let scalar = context.curves.get_price(&key)?;
+        let t = scalar.get_unitless().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "Forward horizon scalar '{key}' must be a unitless number of years, \
+                 not a monetary price"
+            ))
+        })?;
         let money = equity.forward_price_per_share(&context.curves, context.as_of, t)?;
         Ok(money.amount())
     }
@@ -72,7 +67,11 @@ pub(crate) struct DeltaCalculator;
 impl MetricCalculator for DeltaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let equity: &Equity = context.instrument_as()?;
-        let delta = equity.quantity.unwrap_or(1.0);
+        let delta = if equity.quoted_spot.is_some() {
+            0.0
+        } else {
+            equity.quantity.unwrap_or(1.0)
+        };
 
         context.computed.insert(
             MetricId::composite(&MetricId::Delta, &[equity.ticker.as_str()]),
@@ -155,10 +154,11 @@ mod tests {
     }
 
     #[test]
-    fn forward_price_defaults_to_spot_when_horizon_key_is_absent() {
+    fn forward_price_rejects_missing_horizon_key() {
         let (equity, market, as_of) = test_equity_and_market();
-        let fwd = eval_forward_price(&equity, market, as_of).expect("absent FWD_T uses t=0");
-        assert!((fwd - 100.0).abs() < 1e-12);
+        let err = eval_forward_price(&equity, market, as_of)
+            .expect_err("absent FWD_T must return NotFound error");
+        assert_eq!(err.kind(), finstack_quant_core::ErrorKind::NotFound);
     }
 
     #[test]
@@ -189,5 +189,20 @@ mod tests {
         let err = eval_forward_price(&equity, market, as_of)
             .expect_err("negative horizon must propagate Validation error");
         assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
+    }
+
+    #[test]
+    fn delta_is_zero_for_frozen_quoted_spot() {
+        let (equity, market, as_of) = test_equity_and_market();
+        let equity = equity.with_quantity(50.0);
+        let base_value = equity.value(&market, as_of).expect("pv");
+        let mut ctx = MetricContext::new(
+            Arc::new(equity),
+            Arc::new(market),
+            as_of,
+            base_value,
+            MetricContext::default_config(),
+        );
+        assert_eq!(DeltaCalculator.calculate(&mut ctx).expect("delta"), 0.0);
     }
 }

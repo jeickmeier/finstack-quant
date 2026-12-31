@@ -17,7 +17,8 @@ impl MetricCalculator for GoingInCapRate {
 
         let noi_1 = pricer::first_noi(asset, context.as_of)?;
 
-        let denom = pricer::purchase_price(asset)?.unwrap_or_else(|| context.base_value.amount());
+        let denom = pricer::purchase_price(asset)?
+            .ok_or_else(|| Error::Validation("GoingInCapRate requires purchase_price".into()))?;
 
         if denom <= 0.0 {
             return Err(Error::Validation(

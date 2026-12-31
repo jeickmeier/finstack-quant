@@ -63,7 +63,7 @@ impl MetricCalculator for LpIrrCalculator {
         // Add Residual NAV as a terminal positive flow at as_of date
         // This aligns IRR with TVPI (mark-to-market performance)
         let nav = context.base_value;
-        if nav.amount().abs() > 1e-6 {
+        if nav.amount() != 0.0 {
             flows.push((context.as_of, nav));
         }
 
@@ -101,8 +101,10 @@ impl MetricCalculator for DpiLpCalculator {
         let total_contributions = paid_in_to_date(pe, context.as_of);
         let total_lp_distributions = ledger.realized_lp_to_date(context.as_of);
 
-        if total_contributions <= 1e-6 {
-            return Ok(0.0);
+        if total_contributions <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "DpiLp requires positive paid-in capital to date".into(),
+            ));
         }
 
         Ok(total_lp_distributions / total_contributions)
@@ -127,8 +129,10 @@ impl MetricCalculator for TvpiLpCalculator {
         // This correctly captures the NPV of future flows or the explicit valuation.
         let residual_nav = context.base_value.amount();
 
-        if total_contributions <= 1e-6 {
-            return Ok(0.0);
+        if total_contributions <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "TvpiLp requires positive paid-in capital to date".into(),
+            ));
         }
 
         Ok((realized_lp_distributions + residual_nav) / total_contributions)
@@ -328,7 +332,11 @@ impl MetricCalculator for Carry01Calculator {
             }
             // Shares pinned at opposite boundaries across tranches: no
             // consistent bump direction exists.
-            (false, false) => 0.0,
+            (false, false) => {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Carry01 cannot bump GP share consistently across tranches pinned at opposite boundaries".into(),
+                ));
+            }
         };
 
         Ok(carry01)
@@ -419,18 +427,22 @@ impl MetricCalculator for Hurdle01Calculator {
 /// Standard NAV bump: 1% (0.01)
 const NAV_BUMP_FRACTION: f64 = 0.01;
 
-/// Return a copy of the fund with all distribution/proceeds events and the
-/// stated `unrealized_nav` scaled by `1 + bump`.
+/// Return a copy of the fund with future (after `as_of`) distribution/proceeds
+/// events and the stated `unrealized_nav` scaled by `1 + bump`. Historical
+/// distributions on or before `as_of` are left fixed.
 fn scaled_fund(
     fund: &PrivateMarketsFund,
+    as_of: Date,
     bump: f64,
 ) -> finstack_quant_core::Result<PrivateMarketsFund> {
     let mut scaled = fund.clone();
     for event in &mut scaled.events {
-        if matches!(
-            event.kind,
-            FundEventKind::Distribution | FundEventKind::Proceeds
-        ) {
+        if event.date > as_of
+            && matches!(
+                event.kind,
+                FundEventKind::Distribution | FundEventKind::Proceeds
+            )
+        {
             event.amount = Money::from_model_value(
                 event.amount.amount() * (1.0 + bump),
                 event.amount.currency(),
@@ -454,10 +466,10 @@ impl MetricCalculator for Nav01Calculator {
         let fund: &PrivateMarketsFund = context.instrument_as()?;
         let as_of = context.as_of;
 
-        let pv_up = scaled_fund(fund, NAV_BUMP_FRACTION)?
+        let pv_up = scaled_fund(fund, as_of, NAV_BUMP_FRACTION)?
             .value(context.curves.as_ref(), as_of)?
             .amount();
-        let pv_down = scaled_fund(fund, -NAV_BUMP_FRACTION)?
+        let pv_down = scaled_fund(fund, as_of, -NAV_BUMP_FRACTION)?
             .value(context.curves.as_ref(), as_of)?
             .amount();
 
@@ -853,5 +865,77 @@ mod tests {
                 .expect("carry");
             assert!((carry - expected).abs() < 1e-9, "got {carry}");
         }
+    }
+
+    #[test]
+    fn nav01_leaves_historical_distributions_fixed_and_dpi_tvpi_reject_zero_paid_in() {
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::types::{Attributes, InstrumentId};
+
+        let as_of = test_date(2023, 1, 1);
+        let curves = MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("curve"))
+            .expect("market");
+        let spec = PeFundWaterfallSpec {
+            style: crate::private_markets_fund::WaterfallStyle::European,
+            tranches: smallvec::smallvec![
+                PeFundWaterfallTranche::ReturnOfCapital,
+                PeFundWaterfallTranche::PromoteTier {
+                    hurdle_irr: 0.0,
+                    lp_share: 1.0,
+                    gp_share: 0.0,
+                },
+            ],
+            ..Default::default()
+        };
+        let events = vec![
+            FundEvent::contribution(test_date(2021, 1, 1), Money::from((100_i64, Currency::USD))),
+            FundEvent::distribution(test_date(2022, 1, 1), Money::from((50_i64, Currency::USD))),
+            FundEvent::distribution(test_date(2024, 1, 1), Money::from((200_i64, Currency::USD))),
+        ];
+        let fund = PrivateMarketsFund::builder()
+            .id(InstrumentId::new("NAV01-FUTURE-ONLY"))
+            .currency(Currency::USD)
+            .waterfall_spec(spec.clone())
+            .events(events)
+            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
+            .attributes(Attributes::default())
+            .build()
+            .expect("fund");
+        let value = fund.value(&curves, as_of).expect("value");
+        let mut ctx = MetricContext::new(
+            Arc::new(fund),
+            Arc::new(curves.clone()),
+            as_of,
+            value,
+            MetricContext::default_config(),
+        );
+        // Only the future 200 distribution scales by ±1% → ±2.0 (historical 50 fixed).
+        let nav01 = Nav01Calculator.calculate(&mut ctx).expect("nav01");
+        assert!((nav01 - 2.0).abs() < 1e-9, "expected 2.0, got {nav01}");
+
+        // Zero paid-in capital to date rejects DPI and TVPI instead of returning 0.0.
+        let future_only = PrivateMarketsFund::builder()
+            .id(InstrumentId::new("ZERO-PAID-IN"))
+            .currency(Currency::USD)
+            .waterfall_spec(spec)
+            .events(vec![FundEvent::contribution(
+                test_date(2024, 1, 1),
+                Money::from((100_i64, Currency::USD)),
+            )])
+            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
+            .attributes(Attributes::default())
+            .build()
+            .expect("future-only fund");
+        let zero = future_only.value(&curves, as_of).expect("pv");
+        let mut empty_ctx = MetricContext::new(
+            Arc::new(future_only),
+            Arc::new(curves),
+            as_of,
+            zero,
+            MetricContext::default_config(),
+        );
+        assert!(DpiLpCalculator.calculate(&mut empty_ctx).is_err());
+        assert!(TvpiLpCalculator.calculate(&mut empty_ctx).is_err());
     }
 }

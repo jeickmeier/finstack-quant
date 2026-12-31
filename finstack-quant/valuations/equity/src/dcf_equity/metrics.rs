@@ -40,7 +40,8 @@ struct EquityValueCalculator;
 
 impl MetricCalculator for EquityValueCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        Ok(context.base_value.amount())
+        let dcf: &DiscountedCashFlow = context.instrument_as()?;
+        pricer::pv_with_rf_bump(dcf, 0.0)
     }
 }
 
@@ -67,14 +68,14 @@ struct EquityPricePerShareCalculator;
 impl MetricCalculator for EquityPricePerShareCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let dcf: &DiscountedCashFlow = context.instrument_as()?;
-        dcf.equity_value_per_share(context.base_value.amount())
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(format!(
-                    "DCF '{}' EquityPricePerShare requires shares_outstanding to be set \
+        let equity_value = pricer::pv_with_rf_bump(dcf, 0.0)?;
+        dcf.equity_value_per_share(equity_value).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "DCF '{}' EquityPricePerShare requires shares_outstanding to be set \
                  and diluted shares to be positive",
-                    dcf.id.as_str()
-                ))
-            })
+                dcf.id.as_str()
+            ))
+        })
     }
 }
 
@@ -88,13 +89,13 @@ struct EquitySharesCalculator;
 impl MetricCalculator for EquitySharesCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let dcf: &DiscountedCashFlow = context.instrument_as()?;
-        dcf.diluted_shares(context.base_value.amount())
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(format!(
-                    "DCF '{}' EquityShares requires shares_outstanding to be set",
-                    dcf.id.as_str()
-                ))
-            })
+        let equity_value = pricer::pv_with_rf_bump(dcf, 0.0)?;
+        dcf.diluted_shares(equity_value).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "DCF '{}' EquityShares requires shares_outstanding to be set",
+                dcf.id.as_str()
+            ))
+        })
     }
 }
 

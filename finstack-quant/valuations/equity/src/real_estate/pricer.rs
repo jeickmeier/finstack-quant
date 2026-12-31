@@ -103,8 +103,6 @@ pub(crate) fn pv_with_rf_bump_dcf(
         ));
     }
 
-    let pv_acq_cost = acquisition_cost_total(asset)?;
-
     let mut pv_flows = NeumaierAccumulator::new();
     for (date, amount) in &flows {
         let t = year_fraction(asset, as_of, *date)?;
@@ -120,7 +118,7 @@ pub(crate) fn pv_with_rf_bump_dcf(
         None => 0.0,
     };
 
-    let total = pv_flows + pv_terminal - pv_acq_cost;
+    let total = pv_flows + pv_terminal;
     if !total.is_finite() {
         return Err(Error::Validation("DCF present value must be finite".into()));
     }
@@ -129,7 +127,7 @@ pub(crate) fn pv_with_rf_bump_dcf(
 
 pub(crate) fn compute_npv_direct_cap(
     asset: &RealEstateAsset,
-    as_of: Date,
+    _as_of: Date,
 ) -> finstack_quant_core::Result<f64> {
     let cap_rate = asset
         .cap_rate
@@ -138,11 +136,9 @@ pub(crate) fn compute_npv_direct_cap(
         return Err(Error::Validation("cap_rate must be positive".into()));
     }
 
-    let noi = if let Some(noi) = asset.stabilized_noi {
-        noi
-    } else {
-        first_noi(asset, as_of)?
-    };
+    let noi = asset.stabilized_noi.ok_or_else(|| {
+        Error::Validation("DirectCap valuation requires explicit stabilized_noi".into())
+    })?;
 
     let npv = noi / cap_rate;
     if !npv.is_finite() {

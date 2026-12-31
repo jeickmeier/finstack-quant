@@ -170,12 +170,12 @@ fn spot_started_flat_surface_replicates_sigma_squared_with_dividends() {
     let vol = 0.20_f64;
     let strikes: Vec<f64> = (4..=60).map(|i| 5.0 * i as f64).collect(); // 20..300
     let mut builder = VolSurface::builder("SPX-VOL")
-        .expiries(&[0.25, 0.5, 1.0, 2.0])
+        .expiries(&[0.001, 0.25, 0.5, 1.0, 2.0])
         .secondary_values(&strikes)
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol);
-    for _ in 0..4 {
+    for _ in 0..5 {
         builder = builder.row(&vec![vol; strikes.len()]);
     }
     let surface = builder.build().expect("surface");
@@ -251,11 +251,12 @@ fn coarse_grid_daily_swap_and_market(
         .build()
         .expect("coarse-grid swap");
     let mut builder = VolSurface::builder("SPX-VOL")
-        .expiries(&[0.25, 0.5, 1.0, 2.0])
+        .expiries(&[0.001, 0.25, 0.5, 1.0, 2.0])
         .secondary_values(&[4400.0, 4800.0, 5200.0, 5600.0, 6000.0])
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
-        .interpolation_mode(VolInterpolationMode::Vol);
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&vols[0]);
     for row in vols {
         builder = builder.row(&row);
     }

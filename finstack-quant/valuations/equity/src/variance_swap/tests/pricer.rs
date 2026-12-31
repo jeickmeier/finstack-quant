@@ -45,7 +45,7 @@ fn replication_rejects_incompatible_surface_contracts() {
                     quote_type: VolQuoteType::ShiftedBlackLognormal,
                     interpolation_mode: base.interpolation_mode(),
                 },
-                Some(&[10.0; 4]),
+                Some(&[10.0; 5]),
             )
             .expect("shifted surface"),
             "black_lognormal",

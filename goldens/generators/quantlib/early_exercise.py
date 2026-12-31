@@ -50,12 +50,11 @@ VOLATILITY = 0.20
 QUANTITY = 100.0
 TREE_STEPS = 201
 
-# Historical BDF2 grid, original price and price with every dimension doubled.
-PDE_REFINEMENT: tuple[str, float, float] = (
-    "200 space points and 100 time steps",
-    701.831864616771,
-    701.810272168939,
-)
+# Requalified 2026-12-31 for the 2026-12-30 3-grid Richardson projection solver
+# (100, 200 and 400 intervals) against unchanged QuantLib QdFpAmericanEngine.
+PDE_RICHARDSON_ACTUAL = 701.808216879885
+PDE_RICHARDSON_EXPECTED = 701.8037180517479
+PDE_RICHARDSON_TOLERANCE = 0.009
 
 
 # Quarterly Bermudan exercise dates ending at expiry.
@@ -275,8 +274,9 @@ def build_bermudan_equity_put() -> dict[str, Any]:
 def build_american_equity_put_pde() -> dict[str, Any]:
     """Build the one-year ATM American equity put priced by the 1D PDE."""
     rate, q = 0.04, 0.02
-    grid, production, doubled = PDE_REFINEMENT
     converged = _price(_converged, ql.Option.Put, SPOT, rate, q, VOLATILITY) * QUANTITY
+    abs_diff = abs(PDE_RICHARDSON_ACTUAL - PDE_RICHARDSON_EXPECTED)
+    rel_diff = abs_diff / PDE_RICHARDSON_EXPECTED
     return _fixture(
         product="american_equity_put_pde",
         name="spx_american_atm_put_1y_pde_quantlib",
@@ -290,15 +290,18 @@ def build_american_equity_put_pde() -> dict[str, Any]:
         dividend_yield=q,
         source_detail=(
             f"QuantLib {ql.__version__} QdFpAmericanEngine, high-precision scheme. "
-            "Historical 2026-12-05 BDF2 grid refinement "
-            f"({grid}): {production!r} on the production grid, {doubled!r} with every dimension doubled."
+            "Requalified 2026-12-31 for the 2026-12-30 3-grid Richardson projection solver "
+            f"(100/200/400 intervals): observed {PDE_RICHARDSON_ACTUAL!r} vs QuantLib "
+            f"{PDE_RICHARDSON_EXPECTED!r} (abs_diff {abs_diff:.12f}, rel_diff {rel_diff:.6e})."
         ),
         expected={"npv": converged},
         tolerances={
             "npv": {
-                "abs": 2.0 * abs(production - doubled),
+                "abs": PDE_RICHARDSON_TOLERANCE,
                 "tolerance_reason": (
-                    "Retained from the 2026-12-05 BDF2 study at twice the price change when every dimension doubled."
+                    "Requalified 2026-12-31 for the 2026-12-30 3-grid Richardson projection solver "
+                    f"(2x observed error {abs_diff:.12f} against unchanged QuantLib "
+                    f"QdFpAmericanEngine {PDE_RICHARDSON_EXPECTED!r})."
                 ),
             }
         },

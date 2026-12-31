@@ -341,7 +341,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for PrivateMarketsFund {
             finstack_quant_core::cashflow::CFKind::Fixed,
             None,
             finstack_quant_cashflows::builder::CashFlowMeta::new(
-                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
             ),
         )
     }

@@ -71,6 +71,7 @@ fn test_real_estate_direct_cap_pricing() {
         .currency(Currency::USD)
         .valuation_method(RealEstateValuationMethod::DirectCap)
         .noi_schedule(vec![(noi1, 120.0)])
+        .stabilized_noi_opt(Some(120.0))
         .cap_rate_opt(Some(0.06))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
@@ -85,13 +86,13 @@ fn test_real_estate_direct_cap_pricing() {
 }
 
 #[test]
-fn test_real_estate_direct_cap_uses_first_future_noi_when_not_stabilized() {
+fn test_real_estate_direct_cap_rejects_missing_stabilized_noi() {
     let valuation_date = date(2025, 1, 1);
     let noi1 = date(2026, 1, 1);
     let noi2 = date(2027, 1, 1);
 
     let asset = RealEstateAsset::builder()
-        .id(InstrumentId::new("RE-CAP-FIRST-NOI"))
+        .id(InstrumentId::new("RE-CAP-NO-STABILIZED"))
         .currency(Currency::USD)
         .valuation_method(RealEstateValuationMethod::DirectCap)
         .noi_schedule(vec![(noi1, 100.0), (noi2, 200.0)])
@@ -102,8 +103,13 @@ fn test_real_estate_direct_cap_uses_first_future_noi_when_not_stabilized() {
         .expect("should build");
 
     let ctx = MarketContext::new();
-    let pv = asset.value(&ctx, valuation_date).expect("npv");
-    assert!((pv.amount() - 1_000.0).abs() < 1e-10);
+    let err = asset
+        .value(&ctx, valuation_date)
+        .expect_err("DirectCap without stabilized_noi must error");
+    assert!(
+        err.to_string().contains("stabilized_noi"),
+        "unexpected error: {err}"
+    );
 }
 
 #[test]
@@ -1146,6 +1152,7 @@ fn cap_rate01_matches_direct_cap_closed_form() {
         .currency(Currency::USD)
         .valuation_method(RealEstateValuationMethod::DirectCap)
         .noi_schedule(vec![(date(2026, 1, 1), noi)])
+        .stabilized_noi_opt(Some(noi))
         .cap_rate_opt(Some(cap))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
@@ -1294,6 +1301,7 @@ fn retired_real_estate_sensitivity_keys_are_not_registered() {
         .currency(Currency::USD)
         .valuation_method(RealEstateValuationMethod::DirectCap)
         .noi_schedule(vec![(date(2026, 1, 1), 100.0)])
+        .stabilized_noi_opt(Some(100.0))
         .cap_rate_opt(Some(0.06))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())

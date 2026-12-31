@@ -289,7 +289,7 @@ impl EquityOption {
         validation::validate_f64_finite(self.strike, "equity option strike")?;
         validation::validate_f64_positive(self.strike, "equity option strike")?;
         validation::validate_f64_finite(self.quantity, "equity option quantity")?;
-        if self.quantity.abs() < f64::EPSILON {
+        if self.quantity == 0.0 {
             return Err(finstack_quant_core::Error::Validation(
                 "EquityOption.quantity must be non-zero".into(),
             ));
@@ -492,7 +492,7 @@ impl EquityOption {
     ) -> finstack_quant_core::Result<f64> {
         use finstack_quant_core::{Error, math::solver::BrentSolver};
         let quantity = self.quantity;
-        if !target_price.is_finite() || !quantity.is_finite() || quantity.abs() < f64::EPSILON {
+        if !target_price.is_finite() || !quantity.is_finite() || quantity == 0.0 {
             return Err(Error::Validation(
                 "equity implied vol requires finite PV and finite non-zero quantity".into(),
             ));

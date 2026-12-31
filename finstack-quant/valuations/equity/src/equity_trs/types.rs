@@ -558,7 +558,7 @@ mod validation_tests {
         trs.past_fixings = vec![(trs.schedule.end, 110.0)];
         trs.validate().expect("final fixing is valid until payment");
         assert_eq!(
-            crate::past_fixings::fixing_on(&trs.past_fixings, trs.schedule.end),
+            crate::past_fixings::fixing_on(&trs.past_fixings, trs.schedule.end).expect("unique"),
             Some(110.0)
         );
         trs.past_fixings[0].0 = trs.schedule.end.next_day().expect("next day");

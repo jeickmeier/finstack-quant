@@ -189,7 +189,7 @@ impl PeFundWaterfallSpec {
                         ),
                     )?;
                     validation::require_or(
-                        (sum - 1.0).abs() <= 1e-6,
+                        (sum - 1.0).abs() <= 1e-12,
                         finstack_quant_core::Error::Validation(
                             "promote tier lp_share and gp_share must sum to one".to_string(),
                         ),

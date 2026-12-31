@@ -78,9 +78,9 @@ impl MetricCalculator for EquityDeltaCalculator {
 
         let scalar = context.curves.get_price(&trs.underlying.spot_id)?;
         let spot = finstack_quant_valuations_core::metrics::scalar_numeric_value(scalar);
-        if !spot.is_finite() || spot.abs() < 1e-10 {
+        if !spot.is_finite() || spot <= 0.0 {
             return Err(Error::Validation(
-                "Spot price too small for delta calculation".into(),
+                "Spot price must be finite and positive for delta calculation".into(),
             ));
         }
 

@@ -285,7 +285,14 @@ fn history_with_warmup(
             ));
         }
         if previous_value.is_some() {
-            return_index *= 1.0 + period_return;
+            let growth = 1.0 + period_return;
+            if !growth.is_finite() || growth <= 0.0 {
+                return Err(Error::Validation(format!(
+                    "composite history produced non-positive total-return growth factor (1 + period_return = {growth}) on {}",
+                    observation.date
+                )));
+            }
+            return_index *= growth;
         }
 
         let mut rebalance_trades = Vec::new();
@@ -344,12 +351,19 @@ fn validate_output_history(
 }
 
 fn rebalance_due(instrument: &CompositeInstrument, date: Date) -> Result<bool> {
-    Ok(instrument
-        .spec
-        .rebalance_rule
-        .dates_through(date)?
+    let scheduled = instrument.spec.rebalance_rule.dates_through(date)?;
+    if let Some(missed) = scheduled
+        .iter()
+        .copied()
+        .find(|&s| s > instrument.state.effective_date && s < date)
+    {
+        return Err(Error::Validation(format!(
+            "composite history missed scheduled rebalance date {missed} before observation {date}"
+        )));
+    }
+    Ok(scheduled
         .into_iter()
-        .any(|scheduled| scheduled > instrument.state.effective_date && scheduled <= date))
+        .any(|s| s == date && s > instrument.state.effective_date))
 }
 
 fn composite_cashflows_between(

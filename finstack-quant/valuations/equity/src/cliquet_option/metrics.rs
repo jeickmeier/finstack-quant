@@ -42,7 +42,6 @@ pub(crate) fn register_cliquet_option_metrics(
         instrument: InstrumentType::CliquetOption,
         metrics: [
             (Vega, finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::GenericFdVega),
-            (Rho, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_discount_only())),
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
             (Delta, SpotPinnedFd::<CliquetOption, _>::new(GenericFdDelta)),
@@ -155,9 +154,9 @@ mod rho_tests {
         ctx.set_metric_pricing_overrides(Some(option.metric_pricing_overrides.clone()));
         let res = crate::EQUITY
             .metrics()
-            .compute(&[MetricId::Rho], &mut ctx)
-            .expect("rho");
-        (pv.amount(), res[&MetricId::Rho])
+            .compute(&[MetricId::Dv01], &mut ctx)
+            .expect("dv01");
+        (pv.amount(), res[&MetricId::Dv01])
     }
 
     /// A fully observed cliquet is a fixed cashflow at `expiry`, so its rho is
