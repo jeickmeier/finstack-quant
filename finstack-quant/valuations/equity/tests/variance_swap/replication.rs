@@ -628,7 +628,6 @@ fn slice44_zero_vol_exact_carry_q04_completed_no_spot_and_first_close_partial() 
     q04_swap.start_date = date!(2025 - 01 - 01);
     q04_swap.maturity = date!(2026 - 01 - 01);
     q04_swap.observation_frequency = Tenor::annual();
-    q04_swap.trading_days_per_year = 1.0;
     q04_swap.trading_days_per_year = 1.0; // annualization = 1.0 for annual tenor
     q04_swap.instrument_pricing_overrides = q04_swap
         .instrument_pricing_overrides

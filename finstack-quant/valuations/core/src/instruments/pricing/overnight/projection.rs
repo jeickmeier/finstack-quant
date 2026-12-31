@@ -690,7 +690,7 @@ fn project_coupon(
                         )?;
                         let exact_step = (input.compounded_spread == 0.0
                             && rate_accrual_year_fraction.to_bits() == dcf.to_bits())
-                        .then_some((df_start, df_end));
+                        .then_some(ell);
                         (rate, exact_step)
                     }
                     curve @ OvernightProjectionCurve::Forward(_) => (
@@ -725,15 +725,9 @@ fn project_coupon(
         }
         // Preserve projected increments via log1p / Neumaier / scale_mul_exp
         // on both forward and discount curve projection branches. For unspread,
-        // unclipped discount blocks add `ln(df_start)` and `-ln(df_end)` directly
-        // so adjacent shared discount factors cancel bit-for-bit in Neumaier summation.
+        // unclipped discount blocks add the cancellation-free `ell` directly.
         if fixing.is_none() {
-            if let Some((df_start, df_end)) = exact_log_step {
-                projected_log_growth.add(log(df_start))?;
-                projected_log_growth.add(-log(df_end))?;
-            } else {
-                projected_log_growth.add(log1p(increment))?;
-            }
+            projected_log_growth.add(exact_log_step.unwrap_or_else(|| log1p(increment)))?;
             compound_factor = scale_mul_exp(prefix_factor, projected_log_growth.get_total()?)?;
         } else {
             compound_factor *= factor;

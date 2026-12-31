@@ -448,6 +448,12 @@ impl FutureOptionTerms {
                         "FutureOptionTerms eligible_exercise_dates must be non-empty".to_string(),
                     ));
                 }
+                if !dates.windows(2).all(|w| w[0] < w[1]) {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "FutureOptionTerms eligible_exercise_dates must be strictly increasing"
+                            .to_string(),
+                    ));
+                }
                 for &d in dates {
                     if d < as_of || d > expiry {
                         return Err(finstack_quant_core::Error::Validation(format!(

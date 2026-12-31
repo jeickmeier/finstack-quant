@@ -89,7 +89,6 @@ fn test_annualization_factor_weekly_uses_calendar_weeks() {
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
     swap.trading_days_per_year = 52.0;
-    swap.trading_days_per_year = 52.0;
 
     // Act
     let factor = swap.annualization_factor();
@@ -104,7 +103,6 @@ fn test_annualization_factor_monthly_equals_12() {
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::monthly();
     swap.trading_days_per_year = 12.0;
-    swap.trading_days_per_year = 12.0;
 
     // Act
     let factor = swap.annualization_factor();
@@ -118,7 +116,6 @@ fn test_annualization_factor_quarterly_equals_4() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::quarterly();
-    swap.trading_days_per_year = 4.0;
     swap.trading_days_per_year = 4.0;
 
     // Act

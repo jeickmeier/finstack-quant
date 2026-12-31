@@ -889,9 +889,17 @@ fn cutoff_bounds_and_distinct_quote_exposure_aggregation() {
     let distinct = proj.distinct_quote_exposures();
     assert_eq!(distinct.len(), 3);
     assert_eq!(distinct[2].observation_start, date!(2025 - 01 - 06));
-    let raw_sum = proj.observation_exposures[2].coupon_forward_derivative
-        + proj.observation_exposures[3].coupon_forward_derivative;
-    assert!((distinct[2].coupon_forward_derivative - raw_sum).abs() < 1e-15);
+    // Independent offline derivative for the reused 2025-01-06 quote across
+    // Mon->Tue (1/360) and Tue->Wed (1/360) on continuous 2% ACT/360 curve.
+    // Because USD-SOFR publishes T+1, the as_of=2025-01-02 fixing is unpublished
+    // and all 4 blocks (1d, 3d, 1d, 1d) are projected at 2%:
+    // (1/360)*2*exp(0.02*5/360)/(6/360) = 0.333_425_938_787_199.
+    assert!(distinct[0].projected, "USD-SOFR as_of fixing publishes T+1");
+    assert!(
+        (distinct[2].coupon_forward_derivative - 0.333_425_938_787_199).abs() < 1e-12,
+        "got {}",
+        distinct[2].coupon_forward_derivative
+    );
     assert!(
         (distinct[2].factor_accrual_year_fraction - 2.0 / 360.0).abs() < 1e-15,
         "aggregated weight must be 2/360"

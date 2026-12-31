@@ -831,7 +831,8 @@ impl TrsEngine {
                  Check that financing annuity is positive and scaled."
             )));
         }
-        let residual = (total_return_pv.amount() - (float_pv + par_spread_dec * annuity)).abs();
+        let repriced_spread = par_spread / BASIS_POINTS_PER_UNIT;
+        let residual = (total_return_pv.amount() - (float_pv + repriced_spread * annuity)).abs();
         if !residual.is_finite() || residual > residual_tolerance {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "TRS par spread failed repricing residual check: |residual| = {residual} > tolerance {residual_tolerance}"

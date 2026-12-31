@@ -1002,7 +1002,26 @@ fn record03_delivered_future_clears_reference_and_dated_lattice_benchmarks() {
         .expect_err("next close equals expiry must error");
     assert!(err.to_string().contains("both closes"), "{err}");
 
-    // 6. Wire JSON omitting `position` must fail deserialization.
+    // 6. Non-strictly-increasing eligible_exercise_dates (duplicate or unsorted) must fail.
+    for bad_dates in [vec![d1, d1, d2], vec![d2, d1]] {
+        let err = zv
+            .price_american_delivery_lattice(
+                &non_mono_mkt,
+                d0,
+                109.0,
+                0.0,
+                &DatedDeliveryLattice {
+                    subdivisions_per_day: 1,
+                    eligible_exercise_dates: Some(bad_dates),
+                    node_budget: 100_000,
+                    stability_tolerance: 1e-9,
+                },
+            )
+            .expect_err("duplicate or unsorted eligible_exercise_dates must fail");
+        assert!(err.to_string().contains("strictly increasing"), "{err}");
+    }
+
+    // 7. Wire JSON omitting `position` must fail deserialization.
     let mut wire = serde_json::to_value(&atm).expect("serialize");
     wire.as_object_mut().expect("obj").remove("position");
     assert!(serde_json::from_value::<FutureOptionTerms>(wire).is_err());
