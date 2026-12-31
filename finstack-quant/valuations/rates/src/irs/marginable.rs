@@ -2,7 +2,6 @@
 
 use super::InterestRateSwap;
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::CALENDAR_DAYS_PER_YEAR;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
@@ -12,50 +11,7 @@ use finstack_quant_margin::types::OtcMarginSpec;
 use finstack_quant_margin::types::SimmSensitivities;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::margin::netting_set_id_from_spec;
-use finstack_quant_valuations_core::margin::split_ir_tenor;
-
-/// Repriced key-rate DV01 `(tenor_years, dv01)` of `instrument` across every
-/// curve in `curve_ids`, from the bucketed-DV01 metric.
-///
-/// # Errors
-///
-/// Propagates the pricing error (for example a missing curve) and fails when
-/// pricing produced no bucket for any of the curves.
-fn repriced_bucketed_dv01(
-    instrument: &dyn Instrument,
-    market: &MarketContext,
-    as_of: Date,
-    curve_ids: &[finstack_quant_core::types::CurveId],
-) -> Result<Vec<(f64, f64)>> {
-    let result = instrument.price_with_metrics(
-        market,
-        as_of,
-        &[finstack_quant_valuations_core::metrics::MetricId::BucketedDv01],
-        finstack_quant_valuations_core::instruments::PricingOptions::default(),
-    )?;
-    let mut out = Vec::new();
-    for curve_id in curve_ids {
-        for (&tenor, label) in finstack_quant_valuations_core::metrics::STANDARD_BUCKETS_YEARS
-            .iter()
-            .zip(finstack_quant_valuations_core::metrics::STANDARD_BUCKET_LABELS.iter())
-        {
-            let key = finstack_quant_valuations_core::metrics::MetricId::composite(
-                &finstack_quant_valuations_core::metrics::MetricId::BucketedDv01,
-                &[curve_id.as_str(), label],
-            );
-            if let Some(&dv01) = result.get_measures().get(key.as_str()) {
-                out.push((tenor, dv01));
-            }
-        }
-    }
-    if out.is_empty() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "SIMM IR delta for '{}': pricing produced no bucketed DV01 on its rate curves",
-            instrument.id()
-        )));
-    }
-    Ok(out)
-}
+use finstack_quant_valuations_core::margin::simm_ir_subcurve_deltas;
 
 impl Marginable for InterestRateSwap {
     fn id(&self) -> &str {
@@ -67,23 +23,23 @@ impl Marginable for InterestRateSwap {
     }
 
     fn netting_set_id(&self) -> Option<NettingSetId> {
-        self.margin_spec.as_ref().map(netting_set_id_from_spec)
+        self.margin_spec.as_ref().and_then(netting_set_id_from_spec)
     }
 
     fn simm_sensitivities(&self, market: &MarketContext, as_of: Date) -> Result<SimmSensitivities> {
         let currency = self.notional.currency();
         let mut sens = SimmSensitivities::new(currency);
 
-        let days_to_maturity = (self.float_leg.end - as_of).whole_days().max(0) as f64;
-        if days_to_maturity / CALENDAR_DAYS_PER_YEAR <= 0.0 {
+        // Preserve exposure for unpaid delayed cash past accrual end.
+        let last_cash_date = self
+            .last_payment_date(market, as_of)?
+            .unwrap_or(self.float_leg.end.max(self.fixed_leg.end));
+        if as_of >= last_cash_date {
             return Ok(sens);
         }
 
-        // Repriced per-tenor (key-rate) DV01 across every rate curve the swap
-        // depends on. The sign already reflects the swap's `side`. A pricing
-        // failure (missing curve) is an error: there is no proxy fallback, so
-        // portfolio margin degrades the position instead of reporting a
-        // duration-based estimate as SIMM delta.
+        // Exact ISDA SIMM vertices (2W..30Y), upward +1 bp shock per curve
+        // subcurve without STANDARD_BUCKET_LABELS scanning or linear splitting.
         let deps = self.market_dependencies()?;
         let mut rate_curves: Vec<finstack_quant_core::types::CurveId> = deps
             .curves
@@ -95,17 +51,9 @@ impl Marginable for InterestRateSwap {
         rate_curves.sort();
         rate_curves.dedup();
 
-        let mut bucket_totals: std::collections::BTreeMap<&'static str, f64> =
-            std::collections::BTreeMap::new();
-        for (tenor, dv01) in repriced_bucketed_dv01(self, market, as_of, &rate_curves)? {
-            for (vertex, weight) in split_ir_tenor(tenor)? {
-                if weight > 0.0 {
-                    *bucket_totals.entry(vertex).or_insert(0.0) += weight * dv01;
-                }
-            }
-        }
-        for (bucket, dv01) in bucket_totals {
-            sens.add_ir_delta(currency, bucket, dv01);
+        for (curve_id, vertex, dv01) in simm_ir_subcurve_deltas(self, market, as_of, &rate_curves)?
+        {
+            sens.add_ir_subcurve_delta(currency, curve_id.as_str(), vertex, dv01);
         }
         Ok(sens)
     }

@@ -31,7 +31,14 @@ pub enum BreakevenTarget {
     /// Z-spread breakeven, in **basis points** (sensitivity: CS01).
     ZSpread,
     /// Yield-to-maturity breakeven, in **basis points** (sensitivity: DV01).
+    ///
+    /// Represents a move in an instrument's quoted YTM. For a direct parallel
+    /// continuous zero-rate shift across the selected discount and forward
+    /// curves, use [`Self::ParallelZeroRate`].
     Ytm,
+    /// Direct parallel continuous zero-rate breakeven on the exact selected
+    /// discount and forward curve scope, in **basis points** (sensitivity: DV01).
+    ParallelZeroRate,
     /// Implied volatility breakeven, in **vol points** where 1.0 = 1% absolute
     /// vol (sensitivity: Vega).
     ImpliedVol,
@@ -79,7 +86,7 @@ impl BreakevenTarget {
         match self {
             Self::ZSpread => Some(MetricId::Cs01),
             Self::Oas => None,
-            Self::Ytm => Some(MetricId::Dv01),
+            Self::Ytm | Self::ParallelZeroRate => Some(MetricId::Dv01),
             Self::ImpliedVol => Some(MetricId::Vega),
             Self::BaseCorrelation => Some(MetricId::Correlation01),
             Self::Price => Some(MetricId::Delta),
@@ -94,9 +101,12 @@ impl BreakevenTarget {
 
     pub(crate) fn unit(self) -> MetricUnit {
         match self {
-            Self::ZSpread | Self::Oas | Self::Ytm | Self::Wacc | Self::DiscountRate => {
-                MetricUnit::BasisPoints
-            }
+            Self::ZSpread
+            | Self::Oas
+            | Self::Ytm
+            | Self::ParallelZeroRate
+            | Self::Wacc
+            | Self::DiscountRate => MetricUnit::BasisPoints,
             Self::Price => MetricUnit::PricePoints,
             Self::VolIndex => MetricUnit::IndexPoints,
             Self::ImpliedVol | Self::BaseCorrelation | Self::Fx | Self::Nav | Self::BasketMark => {

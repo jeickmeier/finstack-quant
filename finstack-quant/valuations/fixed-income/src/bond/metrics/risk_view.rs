@@ -53,7 +53,7 @@ pub(super) fn active_model_consumes_credit(context: &MetricContext, bond: &Bond)
     )
 }
 
-pub(super) fn plain_rate_quote_requires_z_spread(context: &MetricContext, bond: &Bond) -> bool {
+pub(crate) fn plain_rate_quote_requires_z_spread(context: &MetricContext, bond: &Bond) -> bool {
     bond.instrument_pricing_overrides
         .market_quotes
         .has_price_driver()

@@ -186,9 +186,10 @@ fn equity_scalar_volatility_risk_is_separate_from_source_nodes() {
     option.instrument_pricing_overrides = option
         .instrument_pricing_overrides
         .with_implied_volatility(0.2);
+    let scalar_metrics = [MetricId::Vega, MetricId::Vanna, MetricId::Volga];
     for market in [&quoted, &bare] {
         let actual = option
-            .price_with_metrics(market, as_of, &metrics, PricingOptions::default())
+            .price_with_metrics(market, as_of, &scalar_metrics, PricingOptions::default())
             .expect("scalar risk");
         for key in ["vega", "vanna", "volga"] {
             assert!(reference.get_measures()[key].abs() > 1e-6);
@@ -197,14 +198,23 @@ fn equity_scalar_volatility_risk_is_separate_from_source_nodes() {
                 "{key}"
             );
         }
-        assert_eq!(actual.get_measures()["bucketed_vega"], 0.0);
-        assert_eq!(
-            MetricId::BucketedVegaResidual.unit(),
-            finstack_quant_valuations::metrics::MetricUnit::Currency
+        // Record 11 §7: scalar implied-vol overrides have no grid bucket series
+        // or BucketedVegaResidual.
+        assert!(
+            !actual.get_measures().contains_key("bucketed_vega_residual"),
+            "BucketedVegaResidual must be unavailable on scalar override"
         );
-        assert_eq!(
-            actual.get_measures()["bucketed_vega_residual"],
-            actual.get_measures()["vega"]
+        let err = option
+            .price_with_metrics(
+                market,
+                as_of,
+                &[MetricId::BucketedVega],
+                PricingOptions::default(),
+            )
+            .expect_err("bucketed vega must be unavailable on scalar override");
+        assert!(
+            err.to_string().contains("not applicable"),
+            "unexpected error: {err}"
         );
     }
 }

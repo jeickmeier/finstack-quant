@@ -471,18 +471,81 @@ impl CrossFactorCalculator {
     }
 }
 
+/// Provenance record identifying the exact rate curves shifted during a
+/// `Rates×Credit` cross-gamma evaluation (Decision #14 Option A: joint deal +
+/// hazard-calibration discount curves by default).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RatesCreditShiftedCurves {
+    /// Deduplicated deal and hazard-calibration curve IDs shifted together.
+    pub curve_ids: Vec<CurveId>,
+}
+
+/// Merge deal rate curves with every hazard curve's calibration discount curve
+/// so `Rates×Credit` cross-gamma moves both `r_deal` and `r_fit` jointly by
+/// default (VALUATIONS-FRAMEWORK-12 / Decision #14 Option A).
+fn expand_rates_credit_curves(
+    rates: &FactorBumper,
+    credit: &FactorBumper,
+) -> Result<Option<FactorBumper>> {
+    let FactorBumper::ParallelCurve { curve_ids, bump_bp } = rates else {
+        return Ok(None);
+    };
+    let FactorBumper::CreditQuote {
+        curve_ids: hazard_ids,
+        source_market,
+        provider,
+        ..
+    } = credit
+    else {
+        return Ok(None);
+    };
+    let mut joint = curve_ids.clone();
+    for hazard_id in hazard_ids {
+        let hazard = source_market.get_hazard(hazard_id.as_str())?;
+        let calib_disc = provider.get_hazard_discount_curve_id(&hazard)?;
+        if !joint.contains(&calib_disc) {
+            joint.push(calib_disc);
+        }
+    }
+    if joint.len() == curve_ids.len() {
+        return Ok(None);
+    }
+    Ok(Some(FactorBumper::ParallelCurve {
+        curve_ids: joint,
+        bump_bp: *bump_bp,
+    }))
+}
+
 impl MetricCalculator for CrossFactorCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let instrument_type = context.instrument.key().to_string();
         let not_applicable = |reason: &str| finstack_quant_core::Error::MetricNotApplicable {
             metric_id: format!("cross_factor ({reason})"),
-            instrument_type: context.instrument.key().to_string(),
+            instrument_type: instrument_type.clone(),
         };
-        let Some(bumper_a) = (self.factory_a)(context)? else {
+        let Some(mut bumper_a) = (self.factory_a)(context)? else {
             return Err(not_applicable("first risk factor unavailable"));
         };
-        let Some(bumper_b) = (self.factory_b)(context)? else {
+        let Some(mut bumper_b) = (self.factory_b)(context)? else {
             return Err(not_applicable("second risk factor unavailable"));
         };
+
+        // Decision #14 Option A: for Rates×Credit, expand the rates bumper to
+        // include every hazard curve's calibration discount curve jointly and
+        // record the exact shifted curves in context extensions.
+        if let Some(expanded) = expand_rates_credit_curves(&bumper_a, &bumper_b)? {
+            bumper_a = expanded;
+        } else if let Some(expanded) = expand_rates_credit_curves(&bumper_b, &bumper_a)? {
+            bumper_b = expanded;
+        }
+        if let (FactorBumper::ParallelCurve { curve_ids, .. }, FactorBumper::CreditQuote { .. })
+        | (FactorBumper::CreditQuote { .. }, FactorBumper::ParallelCurve { curve_ids, .. }) =
+            (&bumper_a, &bumper_b)
+        {
+            context.set_ext(RatesCreditShiftedCurves {
+                curve_ids: curve_ids.clone(),
+            });
+        }
 
         let market = context.curves.as_ref();
         let as_of = context.as_of;
@@ -953,5 +1016,212 @@ mod tests {
             err,
             finstack_quant_core::Error::MetricNotApplicable { .. }
         ));
+    }
+
+    #[test]
+    fn rates_credit_cross_gamma_jointly_bumps_deal_and_calibration_discount()
+    -> finstack_quant_core::Result<()> {
+        use crate::instruments::{Instrument, MarketDependencies};
+        use crate::metrics::MetricContext;
+        use crate::metrics::traits::MetricCalculator;
+        use crate::pricer::InstrumentType;
+        use crate::recalibration::{
+            DiscountCurveRecalibrationRequest, HazardRecalibrationAction,
+            HazardRecalibrationRequest, HazardSpreadRiskBucket, QuoteBump,
+            RateMarketRecalibrationRequest, RecalibrationProvider,
+        };
+        use finstack_quant_core::currency::Currency;
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::term_structures::{
+            DiscountCurve, HazardCalibrationInput, HazardCalibrationOrigin,
+            HazardCalibrationRecipe, HazardCurve,
+        };
+        use finstack_quant_core::money::Money;
+        use finstack_quant_core::types::Attributes;
+        use std::sync::Arc;
+        use time::macros::date;
+
+        // Exact Record 12 independent review toy credit fit:
+        //   0.60 * p * exp(-r_fit) = s * (1 - p) * exp(-2 * r_fit)
+        //   => p = s * exp(-r_fit) / (0.60 + s * exp(-r_fit))
+        //   Survival claim PV = 1_000_000 * (1 - p) * exp(-2 * r_deal)
+        // At r_fit = r_deal = 0.04, s = 0.02, ±1 bp:
+        //   Joint move (deal + fit): 0.04077501112 per bp^2
+        //   Deal-only move:          0.02775759780 per bp^2
+        struct ToyFitProvider {
+            calib_disc_id: CurveId,
+            base_spread: f64,
+        }
+        impl RecalibrationProvider for ToyFitProvider {
+            fn rebuild_rate_market(
+                &self,
+                _request: &RateMarketRecalibrationRequest,
+            ) -> finstack_quant_core::Result<Arc<MarketContext>> {
+                Err(finstack_quant_core::Error::Validation("unused".into()))
+            }
+            fn rebuild_discount_curve(
+                &self,
+                _request: &DiscountCurveRecalibrationRequest,
+            ) -> finstack_quant_core::Result<Arc<DiscountCurve>> {
+                Err(finstack_quant_core::Error::Validation("unused".into()))
+            }
+            fn hazard_spread_risk_buckets(
+                &self,
+                _hazard: &HazardCurve,
+            ) -> finstack_quant_core::Result<Vec<HazardSpreadRiskBucket>> {
+                Ok(Vec::new())
+            }
+            fn get_hazard_discount_curve_id(
+                &self,
+                _hazard: &HazardCurve,
+            ) -> finstack_quant_core::Result<CurveId> {
+                Ok(self.calib_disc_id.clone())
+            }
+            fn rebuild_hazard_curve(
+                &self,
+                request: &HazardRecalibrationRequest,
+            ) -> finstack_quant_core::Result<Arc<HazardCurve>> {
+                let HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(bp)) =
+                    request.action
+                else {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "unexpected action".into(),
+                    ));
+                };
+                let s = self.base_spread + bp * 1e-4;
+                let fit_disc = request
+                    .target_market
+                    .get_discount(self.calib_disc_id.as_str())?;
+                let r_fit = -fit_disc.df(1.0)?.ln();
+                let p = s * (-r_fit).exp() / (0.60 + s * (-r_fit).exp());
+                let lambda = -(1.0 - p).ln();
+                Ok(Arc::new(
+                    HazardCurve::builder(request.hazard.id().as_str())
+                        .base_date(fit_disc.base_date())
+                        .day_count(DayCount::Act365F)
+                        .recovery_rate(0.40)
+                        .knots([(1.0, lambda), (2.0, 0.0)])
+                        .build()?,
+                ))
+            }
+        }
+
+        #[derive(Clone, Default)]
+        struct SurvivalClaimStub {
+            attrs: Attributes,
+        }
+        crate::impl_empty_cashflow_provider!(
+            SurvivalClaimStub,
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        );
+        impl Instrument for SurvivalClaimStub {
+            fn includes_valuation_date_cashflows(&self) -> bool {
+                false
+            }
+            fn id(&self) -> &str {
+                "survival-claim"
+            }
+            fn key(&self) -> InstrumentType {
+                InstrumentType::Bond
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+            fn attributes(&self) -> &Attributes {
+                &self.attrs
+            }
+            fn attributes_mut(&mut self) -> &mut Attributes {
+                &mut self.attrs
+            }
+            fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
+                let mut deps = MarketDependencies::new();
+                deps.add_discount_curve("USD-CORP-DISC");
+                deps.add_credit_curve("ACME-HZD");
+                Ok(deps)
+            }
+            fn base_value(
+                &self,
+                market: &MarketContext,
+                _: Date,
+            ) -> finstack_quant_core::Result<Money> {
+                Money::new(
+                    self.base_value_raw(market, date!(2025 - 01 - 01))?,
+                    Currency::USD,
+                )
+            }
+            fn base_value_raw(
+                &self,
+                market: &MarketContext,
+                _: Date,
+            ) -> finstack_quant_core::Result<f64> {
+                let df2 = market.get_discount("USD-CORP-DISC")?.df(2.0)?;
+                let sp: f64 = market.get_hazard("ACME-HZD")?.sp(1.0)?;
+                Ok(1_000_000.0 * sp * df2)
+            }
+            fn clone_box(&self) -> Box<dyn Instrument> {
+                Box::new(self.clone())
+            }
+        }
+
+        let as_of = date!(2025 - 01 - 01);
+        let deal_disc = DiscountCurve::flat("USD-CORP-DISC", as_of, 0.04, DayCount::Act365F)?;
+        let calib_disc = DiscountCurve::flat("USD-SOFR-OIS", as_of, 0.04, DayCount::Act365F)?;
+        let base_p = 0.02 * (-0.04_f64).exp() / (0.60 + 0.02 * (-0.04_f64).exp());
+        let input = HazardCalibrationInput {
+            quote: serde_json::json!({"id": "q1", "type": "cds_par_spread", "entity": "ACME", "convention": {"currency": "USD", "doc_clause": "isda_na"}, "recovery_rate": 0.4, "spread_bp": 200.0, "pillar": {"date": "2026-01-01"}}),
+            pillar_date: as_of + time::Duration::days(365),
+            pillar_time: 1.0,
+        };
+        let recipe = HazardCalibrationRecipe::new(
+            HazardCalibrationOrigin::Benchmark,
+            serde_json::json!({}),
+            vec![input.clone()],
+            vec![input],
+            serde_json::json!({}),
+        )?;
+        let hazard = HazardCurve::builder("ACME-HZD")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .recovery_rate(0.40)
+            .knots([(1.0, -(1.0 - base_p).ln()), (2.0, 0.0)])
+            .hazard_calibration(recipe)
+            .build()?;
+
+        let market = Arc::new(
+            MarketContext::new()
+                .insert(deal_disc)?
+                .insert(calib_disc)?
+                .insert(hazard)?,
+        );
+        let mut ctx = MetricContext::new(
+            Arc::new(SurvivalClaimStub::default()),
+            market,
+            as_of,
+            Money::new(0.0, Currency::USD)?,
+            MetricContext::default_config(),
+        );
+        ctx.set_recalibration_provider(Some(Arc::new(ToyFitProvider {
+            calib_disc_id: CurveId::new("USD-SOFR-OIS"),
+            base_spread: 0.02,
+        })));
+
+        let calc =
+            super::CrossFactorCalculator::new(super::make_rates_bumper, super::make_credit_bumper);
+        let cross_gamma = calc.calculate(&mut ctx)?;
+        assert!(
+            (cross_gamma - 0.040_775_011_12).abs() < 1e-7,
+            "expected joint deal+calibration discount Rates×Credit 0.04077501112 (vs deal-only 0.02775759780), got {cross_gamma}"
+        );
+        let shifted = ctx
+            .ext::<super::RatesCreditShiftedCurves>()
+            .expect("shifted-curve provenance must be recorded");
+        assert_eq!(
+            shifted.curve_ids,
+            vec![CurveId::new("USD-CORP-DISC"), CurveId::new("USD-SOFR-OIS")]
+        );
+        Ok(())
     }
 }

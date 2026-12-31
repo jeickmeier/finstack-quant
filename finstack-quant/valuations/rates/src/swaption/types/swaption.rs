@@ -1105,16 +1105,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for Swaption {
         }
     }
 
-    fn default_rate_bump_bp(
-        &self,
-        model: finstack_quant_valuations_core::pricer::ModelKey,
-    ) -> Option<f64> {
-        // SWPM Key Rate Risk uses a 10 bp curve-instrument shift for DV01 and KRR.
-        (model == finstack_quant_valuations_core::pricer::ModelKey::Normal
-            && self.is_usd_overnight())
-        .then_some(10.0)
-    }
-
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         self.validate()
     }

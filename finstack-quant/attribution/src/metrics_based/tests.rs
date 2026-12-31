@@ -180,9 +180,9 @@ fn metrics_based_carry_without_horizon_stamp_rejects_multi_day_window() {
         as_of_t0,
         as_of_t1,
     )
-    .expect_err("multi-day carry without theta_period_days must fail");
+    .expect_err("multi-day carry without carry_period_days must fail");
     assert!(
-        err.to_string().contains("theta_period_days"),
+        err.to_string().contains("carry_period_days"),
         "error must require the horizon stamp, got: {err}"
     );
 
@@ -243,7 +243,7 @@ fn metrics_based_carry_matching_horizon_stamp_uses_metrics_as_is() {
     measures_t0.insert(MetricId::PullToPar, -15.0);
     measures_t0.insert(MetricId::RollDown, -5.0);
     measures_t0.insert(MetricId::FundingCost, 0.0);
-    measures_t0.insert(MetricId::ThetaPeriodDays, 5.0);
+    measures_t0.insert(MetricId::CarryPeriodDays, 5.0);
 
     let val_t0 = ValuationResult::stamped_with_meta(
         "TEST-CARRY-MATCHED-HORIZON",
@@ -293,7 +293,7 @@ fn production_carry_adds_back_funding_to_match_gross_total_pnl() {
     measures_t0.insert(MetricId::PullToPar, -15.0);
     measures_t0.insert(MetricId::RollDown, -5.0);
     measures_t0.insert(MetricId::FundingCost, 3.0);
-    measures_t0.insert(MetricId::ThetaPeriodDays, 5.0);
+    measures_t0.insert(MetricId::CarryPeriodDays, 5.0);
 
     let val_t0 = ValuationResult::stamped_with_meta(
         "TEST-CARRY-MATCHED-HORIZON",
@@ -345,7 +345,7 @@ fn metrics_based_carry_mismatched_horizon_rejects_even_with_coupon() {
     measures_t0.insert(MetricId::PullToPar, -8.2);
     measures_t0.insert(MetricId::RollDown, -10.0);
     measures_t0.insert(MetricId::FundingCost, 0.0);
-    measures_t0.insert(MetricId::ThetaPeriodDays, 1.0);
+    measures_t0.insert(MetricId::CarryPeriodDays, 1.0);
 
     let val_t0 = ValuationResult::stamped_with_meta(
         "TEST-CARRY-MISMATCHED-HORIZON",
@@ -373,7 +373,7 @@ fn metrics_based_carry_mismatched_horizon_rejects_even_with_coupon() {
     )
     .expect_err("coupon income does not make mismatched-horizon carry scalable");
 
-    assert!(error.to_string().contains("matching theta_period_days"));
+    assert!(error.to_string().contains("matching carry_period_days"));
 }
 
 #[test]
@@ -2373,7 +2373,7 @@ fn invalid_carry_horizon_is_not_treated_as_an_absent_stamp() {
         let opening = ValuationResult::stamped("HORIZON", start, value)
             .with_measures(IndexMap::from([
                 (MetricId::CarryTotal, 1.0),
-                (MetricId::ThetaPeriodDays, horizon),
+                (MetricId::CarryPeriodDays, horizon),
             ]))
             .expect("finite measures");
         let error = attribute_pnl_metrics_based(
@@ -2386,7 +2386,7 @@ fn invalid_carry_horizon_is_not_treated_as_an_absent_stamp() {
             end,
         )
         .unwrap_err();
-        assert!(error.to_string().contains("matching theta_period_days"));
+        assert!(error.to_string().contains("matching carry_period_days"));
     }
 }
 

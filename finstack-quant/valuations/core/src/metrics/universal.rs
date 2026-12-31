@@ -157,6 +157,16 @@ pub fn register_universal_metrics(
         )),
         &[],
     )?;
+    // Carry publishes its own realized horizon so ThetaPeriodDays stays
+    // exclusive to dated theta.
+    registry.register_metric(
+        MetricId::CarryPeriodDays,
+        Arc::new(ComputedMetricLookup::new(
+            MetricId::CarryPeriodDays,
+            MetricId::CarryTotal,
+        )),
+        &[],
+    )?;
     registry.register_metric(MetricId::Breakeven, Arc::new(BreakevenCalculator), &[])?;
     Ok(())
 }

@@ -20,7 +20,9 @@ pub struct BondBreakevenRow {
     pub horizon: Tenor,
     /// Net carry and roll-down in the bond currency over the allowed horizon.
     pub carry: f64,
-    /// Signed starting-date price change per basis point of the selected risk factor.
+    /// Signed price change per basis point used by the breakeven calculation:
+    /// the matched horizon slope `m_H` when linear mode uses one, otherwise
+    /// the starting-date sensitivity of the selected risk factor.
     pub sensitivity: f64,
     /// Signed basis points of movement that offset carry under the selected calculation.
     pub breakeven_bp: f64,
@@ -180,10 +182,61 @@ pub fn bond_breakeven_ladder(
                 "Bond spread breakeven requires instrument spread CS01".into(),
             ));
         }
+        let reported_sensitivity = if config.mode == BreakevenMode::Linear
+            && config.target == BreakevenTarget::ZSpread
+            && bond.credit_curve_id.is_none()
+        {
+            let ctx_inst = std::sync::Arc::new(instrument.clone());
+            let mut mctx = finstack_quant_valuations_core::metrics::MetricContext::new(
+                ctx_inst,
+                std::sync::Arc::new(market.clone()),
+                as_of,
+                priced.value,
+                options.config.clone().unwrap_or_else(
+                    finstack_quant_valuations_core::metrics::MetricContext::default_config,
+                ),
+            );
+            mctx.set_recalibration_provider(options.recalibration_provider.clone());
+            mctx.set_metric_pricing_overrides(Some(instrument.metric_pricing_overrides.clone()));
+            if let Some(model) = options.model {
+                let pricer_registry = options
+                    .registry
+                    .clone()
+                    .unwrap_or_else(|| instrument.family().shared_pricers());
+                mctx.set_pricer_dispatch(
+                    finstack_quant_valuations_core::pricer::PricingDispatch::registered(
+                        model,
+                        pricer_registry,
+                    ),
+                );
+            }
+            instrument.seed_metric_context(&mut mctx, market, as_of);
+            if crate::bond::metrics::risk_view::plain_rate_quote_requires_z_spread(
+                &mctx,
+                &instrument,
+            ) {
+                let metric_registry = options
+                    .metric_registry
+                    .as_deref()
+                    .unwrap_or_else(|| instrument.family().metrics());
+                let _ = metric_registry.compute(&[MetricId::ZSpread], &mut mctx)?;
+            }
+            match crate::bond::metrics::risk_view::with_bond_risk_view(&mut mctx, |ctx| {
+                finstack_quant_valuations_core::metrics::sensitivities::breakeven::try_horizon_slope(
+                    ctx,
+                    config.target,
+                )
+            })? {
+                Some(slope) => slope,
+                None => read(&sensitivity)?,
+            }
+        } else {
+            read(&sensitivity)?
+        };
         rows.push(BondBreakevenRow {
             horizon,
             carry: read(&MetricId::CarryTotal)?,
-            sensitivity: read(&sensitivity)?,
+            sensitivity: reported_sensitivity,
             breakeven_bp: read(&MetricId::Breakeven)?,
         });
     }

@@ -154,9 +154,7 @@ impl PyClearingStatus {
     #[staticmethod]
     fn cleared(ccp: &str) -> Self {
         Self {
-            inner: fm::types::ClearingStatus::Cleared {
-                ccp: ccp.to_string(),
-            },
+            inner: fm::types::ClearingStatus::cleared(ccp),
         }
     }
 

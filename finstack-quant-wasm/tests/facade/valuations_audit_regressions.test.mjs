@@ -84,7 +84,7 @@ test('metric override patches preserve omitted fields and explicitly clear nulla
   );
   fixture.instrument.instrument.spec.metric_pricing_overrides = {
     theta_period: { count: 1, unit: 'weeks' },
-    bump_config: { rate_bump_bp: 2, vol_bump_decimal: 0.02, adaptive_bumps: true },
+    bump_config: { rate_bump_bp: 2, vol_bump_decimal: 0.02 },
   };
   fixture.market.curves[0].knot_points = [
     [0, 1],
@@ -127,7 +127,6 @@ test('metric override patches preserve omitted fields and explicitly clear nulla
   assert.deepEqual(prepared.theta_period, { count: 1, unit: 'weeks' });
   assert.equal(prepared.bump_config.rate_bump_bp, 3);
   assert.equal(prepared.bump_config.vol_bump_decimal, 0.02);
-  assert.equal(prepared.bump_config.adaptive_bumps, true);
 
   const daily = price({ theta_period: null });
   assert.equal(daily.measures.theta_period_days, 1);

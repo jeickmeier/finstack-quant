@@ -74,44 +74,44 @@ impl From<&SensitivitiesConfig> for crate::instruments::GreekBumps {
     }
 }
 
-/// Resolve scalar sensitivity bump sizes for valuation provenance without
-/// allocating default DV01/CS01 bucket vectors.
+/// Resolve scalar sensitivity bump sizes and effective risk profile for
+/// valuation provenance (Decision #6 Option B).
 pub(crate) fn resolve_sensitivity_bumps(
     cfg: &FinstackConfig,
     pricing_overrides: Option<&MetricPricingOverrides>,
-    default_rate_bump_bp: Option<f64>,
 ) -> finstack_quant_core::Result<crate::results::SensitivityBumps> {
-    let bumps = resolve_config(cfg, pricing_overrides, default_rate_bump_bp, &[])?;
+    let bumps = resolve_config(cfg, pricing_overrides, &STANDARD_BUCKETS_YEARS)?;
+    let is_standard = cfg.extensions.get(SENSITIVITIES_CONFIG_KEY_V1).is_none()
+        && pricing_overrides.is_none_or(|o| o.bump_config.is_empty());
+    let horizon_period = pricing_overrides
+        .and_then(|o| o.theta_period)
+        .map(|p| p.to_string())
+        .or_else(|| Some("1D".to_string()));
     Ok(crate::results::SensitivityBumps {
+        profile: Some(if is_standard { "standard" } else { "custom" }.to_string()),
         rate_bump_bp: bumps.rate_bump_bp,
         credit_spread_bump_bp: bumps.credit_spread_bump_bp,
         spot_bump_decimal: bumps.spot_bump_decimal,
         vol_bump_decimal: bumps.vol_bump_decimal,
         ytm_bump_bp: bumps.ytm_bump_bp,
-        adaptive_bumps: pricing_overrides.is_some_and(|o| o.bump_config.adaptive_bumps),
+        dv01_buckets_years: Some(bumps.dv01_buckets_years),
+        cs01_buckets_years: Some(bumps.cs01_buckets_years),
+        horizon_period,
     })
-}
-
-fn instrument_rate_bump(context: &crate::metrics::MetricContext) -> Option<f64> {
-    let model = context
-        .pricing_model()
-        .unwrap_or_else(|| context.instrument.default_model());
-    context.instrument.default_rate_bump_bp(model)
 }
 
 /// Resolve the same shocks as [`resolve`] without allocating default bucket grids.
 ///
 /// # Arguments
 ///
-/// * `context` - Metric request supplying the instrument, configuration and
-///   explicit bump overrides for spot, volatility and rate Greeks.
+/// * `context` - Metric request supplying configuration and explicit bump
+///   overrides for spot, volatility and rate Greeks.
 pub fn resolve_greek_bumps(
     context: &crate::metrics::MetricContext,
 ) -> finstack_quant_core::Result<crate::instruments::GreekBumps> {
     let bumps = resolve_config(
         context.get_config(),
         context.get_metric_pricing_overrides(),
-        instrument_rate_bump(context),
         &[],
     )?;
     Ok((&bumps).into())
@@ -119,18 +119,20 @@ pub fn resolve_greek_bumps(
 
 /// Resolve the sensitivities configuration for a metric request.
 ///
+/// Layers the `valuations.sensitivities.v1` extension and
+/// `metric_pricing_overrides.bump_config` over the stamped `Standard` risk
+/// profile (Decision #6 Option B). Hidden per-instrument rate bump overrides
+/// are not applied.
+///
 /// # Arguments
 ///
-/// * `context` - Supplies the instrument's default rate bump in basis points,
-///   followed in increasing priority by the `valuations.sensitivities.v1`
-///   extension and `metric_pricing_overrides.bump_config`.
+/// * `context` - Supplies configuration and explicit bump overrides.
 pub fn resolve(
     context: &crate::metrics::MetricContext,
 ) -> finstack_quant_core::Result<SensitivitiesConfig> {
     resolve_config(
         context.get_config(),
         context.get_metric_pricing_overrides(),
-        instrument_rate_bump(context),
         &STANDARD_BUCKETS_YEARS,
     )
 }
@@ -181,7 +183,7 @@ pub fn from_context_or_default(
     cfg: &FinstackConfig,
     pricing_overrides: Option<&MetricPricingOverrides>,
 ) -> finstack_quant_core::Result<SensitivitiesConfig> {
-    resolve_config(cfg, pricing_overrides, None, &STANDARD_BUCKETS_YEARS)
+    resolve_config(cfg, pricing_overrides, &STANDARD_BUCKETS_YEARS)
 }
 
 // Scalar requests pass an empty default grid. All requests validate the same
@@ -189,14 +191,9 @@ pub fn from_context_or_default(
 fn resolve_config(
     cfg: &FinstackConfig,
     pricing_overrides: Option<&MetricPricingOverrides>,
-    default_rate_bump_bp: Option<f64>,
     default_buckets: &[f64],
 ) -> finstack_quant_core::Result<SensitivitiesConfig> {
     let mut base = SensitivitiesConfig::defaults(default_buckets);
-    if let Some(bp) = default_rate_bump_bp {
-        finstack_quant_core::validation::validate_f64_positive(bp, "default_rate_bump_bp")?;
-        base.rate_bump_bp = bp;
-    }
 
     if let Some(raw) = cfg.extensions.get(SENSITIVITIES_CONFIG_KEY_V1) {
         let overrides: SensitivitiesOverrides =
@@ -304,6 +301,7 @@ mod tests {
             bond_risk_basis: None,
             theta_day_basis: None,
             var_config: None,
+            carry_funding_amount: None,
         }
         .with_rate_bump_bp(2.0)
         .with_credit_spread_bump_bp(3.0)
@@ -480,26 +478,35 @@ mod tests {
     }
 
     #[test]
-    fn instrument_rate_bump_and_overrides_match_provenance() {
+    fn standard_profile_and_overrides_match_provenance() {
         let mut cfg = FinstackConfig::default();
         let explicit = MetricPricingOverrides::default().with_rate_bump_bp(4.0);
-        let check =
-            |cfg: &FinstackConfig, overrides: Option<&MetricPricingOverrides>, expected: f64| {
-                let resolved = resolve_config(cfg, overrides, Some(10.0), &STANDARD_BUCKETS_YEARS)
-                    .expect("valid metric bumps");
-                let reported = resolve_sensitivity_bumps(cfg, overrides, Some(10.0))
-                    .expect("valid provenance");
-                assert_eq!(resolved.rate_bump_bp, expected);
-                assert_eq!(reported.rate_bump_bp, expected);
-            };
-        check(&cfg, None, 10.0);
-        let shared = from_context_or_default(&cfg, None).expect("valid shared defaults");
-        assert_eq!(shared.rate_bump_bp, 1.0);
+        let check = |cfg: &FinstackConfig,
+                     overrides: Option<&MetricPricingOverrides>,
+                     expected: f64,
+                     expected_profile: &str| {
+            let resolved =
+                resolve_config(cfg, overrides, &STANDARD_BUCKETS_YEARS).expect("valid bumps");
+            let reported = resolve_sensitivity_bumps(cfg, overrides).expect("valid provenance");
+            assert_eq!(resolved.rate_bump_bp, expected);
+            assert_eq!(reported.rate_bump_bp, expected);
+            assert_eq!(reported.profile.as_deref(), Some(expected_profile));
+            assert_eq!(
+                reported.dv01_buckets_years.as_deref(),
+                Some(STANDARD_BUCKETS_YEARS.as_slice())
+            );
+            assert_eq!(
+                reported.cs01_buckets_years.as_deref(),
+                Some(STANDARD_BUCKETS_YEARS.as_slice())
+            );
+            assert_eq!(reported.horizon_period.as_deref(), Some("1D"));
+        };
+        check(&cfg, None, 1.0, "standard");
         cfg.extensions
             .insert(SENSITIVITIES_CONFIG_KEY_V1, json!({"rate_bump_bp": 2.5}))
             .expect("valid extension key");
-        check(&cfg, None, 2.5);
-        check(&cfg, Some(&explicit), 4.0);
+        check(&cfg, None, 2.5, "custom");
+        check(&cfg, Some(&explicit), 4.0, "custom");
     }
 
     #[test]

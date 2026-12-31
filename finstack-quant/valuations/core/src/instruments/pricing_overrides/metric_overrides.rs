@@ -44,15 +44,6 @@ pub struct BumpConfig {
     /// Used by CS01 calculations that bump par spreads / hazard calibration quotes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub credit_spread_bump_bp: Option<f64>,
-    /// Enable adaptive bump sizes based on volatility and moneyness.
-    ///
-    /// When true, bump sizes are scaled based on:
-    /// - Volatility level (higher vol → larger bumps)
-    /// - Time to expiry (longer dated → larger bumps)
-    /// - Moneyness (deep ITM/OTM → smaller bumps)
-    ///
-    /// Default: false (use fixed bump sizes)
-    pub adaptive_bumps: bool,
 }
 
 impl BumpConfig {
@@ -168,6 +159,11 @@ pub struct MetricPricingOverrides {
     /// Historical VaR / Expected Shortfall configuration override.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub var_config: Option<crate::metrics::risk::VarConfig>,
+    /// Explicit signed opening funding amount `B` used by carry decomposition
+    /// (`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding
+    /// cost); never inferred from `base_value` or repo-curve presence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub carry_funding_amount: Option<Money>,
 }
 
 impl MetricPricingOverrides {
@@ -188,8 +184,7 @@ impl MetricPricingOverrides {
     /// Fill every unset field from `defaults`, keeping the fields already set.
     ///
     /// Used to apply a composite's metric overrides to its legs. `Option`
-    /// fields take the default only when `None`; `bump_config.adaptive_bumps`
-    /// has no unset state, so it is enabled when either side enables it.
+    /// fields take the default only when `None`.
     ///
     /// # Arguments
     ///
@@ -205,13 +200,13 @@ impl MetricPricingOverrides {
                     vol_bump_decimal,
                     rate_bump_bp,
                     credit_spread_bump_bp,
-                    adaptive_bumps,
                 },
             theta_period,
             breakeven_config,
             bond_risk_basis,
             theta_day_basis,
             var_config,
+            carry_funding_amount,
         } = defaults;
         let bump = &mut self.bump_config;
         bump.ytm_bump_bp = bump.ytm_bump_bp.or(*ytm_bump_bp);
@@ -219,7 +214,6 @@ impl MetricPricingOverrides {
         bump.vol_bump_decimal = bump.vol_bump_decimal.or(*vol_bump_decimal);
         bump.rate_bump_bp = bump.rate_bump_bp.or(*rate_bump_bp);
         bump.credit_spread_bump_bp = bump.credit_spread_bump_bp.or(*credit_spread_bump_bp);
-        bump.adaptive_bumps |= *adaptive_bumps;
         self.theta_period = self.theta_period.or(*theta_period);
         if self.breakeven_config.is_none() {
             self.breakeven_config.clone_from(breakeven_config);
@@ -229,6 +223,7 @@ impl MetricPricingOverrides {
         if self.var_config.is_none() {
             self.var_config.clone_from(var_config);
         }
+        self.carry_funding_amount = self.carry_funding_amount.or(*carry_funding_amount);
     }
 
     /// Days per year dividing annual analytic theta: the configured

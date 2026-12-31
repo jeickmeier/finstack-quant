@@ -60,6 +60,12 @@ impl MetricId {
     /// takes precedence. Request carry separately to read its roll horizon.
     pub const ThetaPeriodDays: Self = Self(Cow::Borrowed("theta_period_days"));
 
+    /// Realized carry-decomposition horizon in **calendar days**.
+    ///
+    /// Recorded exclusively by `CarryDecompositionCalculator` so
+    /// [`Self::ThetaPeriodDays`] remains exclusive to dated theta.
+    pub const CarryPeriodDays: Self = Self(Cow::Borrowed("carry_period_days"));
+
     /// Breakeven parameter shift: how much can the configured target parameter
     /// move before carry and roll-down are wiped out.
     ///

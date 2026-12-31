@@ -40,48 +40,82 @@ pub struct DirectHazardBucketedHazard01;
 fn hazard_curve_ids(
     context: &MetricContext,
     metric: &str,
-) -> finstack_quant_core::Result<impl Iterator<Item = CurveId> + use<>> {
-    let ids = context
+) -> finstack_quant_core::Result<Vec<CurveId>> {
+    let raw = context
         .instrument
         .market_dependencies()?
         .curves
         .credit_curves;
+    let mut ids = Vec::with_capacity(raw.len());
+    for id in raw {
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
     if ids.is_empty() {
         return Err(finstack_quant_core::Error::Validation(format!(
             "Instrument {} has no credit curve dependencies for {metric} calculation",
             context.instrument.id(),
         )));
     }
-    Ok(ids.into_iter())
+    Ok(ids)
 }
 
-/// Finite-difference sensitivity under direct `bump(±bp)`, selecting forward
-/// difference only when the downward bump fails domain validation (`λ < 0` on
-/// the live horizon).
+/// Finite-difference sensitivity under direct `bump(±bp)`, pre-checking both
+/// directions before pricing and switching to forward difference only when the
+/// downward bump leaves the nonnegative intensity domain (`λ < 0`).
 fn hazard_bump_sensitivity(
     context: &mut MetricContext,
     hazard: &Arc<HazardCurve>,
     bump_bp: f64,
     bump: impl Fn(&HazardCurve, f64) -> finstack_quant_core::Result<HazardCurve>,
 ) -> finstack_quant_core::Result<f64> {
+    if !bump_bp.is_finite() || bump_bp <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "hazard01 bump_bp must be finite and positive, got {bump_bp}"
+        )));
+    }
+    // Pre-check both full directions before pricing (Record 10 §4).
+    let up = bump(hazard.as_ref(), bump_bp)?;
+    let down = match bump(hazard.as_ref(), -bump_bp) {
+        Ok(curve) => Some(curve),
+        Err(finstack_quant_core::Error::Input(
+            finstack_quant_core::InputError::UnsupportedBump { .. },
+        )) => None,
+        Err(err) => return Err(err),
+    };
     let mut reval = cs01_reval(context);
-    context.with_market_scratch(|_, scratch| {
-        let up = bump(hazard.as_ref(), bump_bp)?;
+    let result = context.with_market_scratch(|_, scratch| {
         let pv_up = reprice_with_hazard(scratch, up, hazard, &mut reval)?;
-        match bump(hazard.as_ref(), -bump_bp) {
-            Ok(down) => {
-                let pv_down = reprice_with_hazard(scratch, down, hazard, &mut reval)?;
-                sensitivity_central_diff(pv_up, pv_down, bump_bp)
-            }
-            Err(finstack_quant_core::Error::Input(
-                finstack_quant_core::InputError::UnsupportedBump { .. },
-            )) => {
-                let pv_base = reval(scratch)?;
-                Ok((pv_up - pv_base) / bump_bp)
-            }
-            Err(err) => Err(err),
+        if !pv_up.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "hazard01 up-bumped PV is non-finite: {pv_up}"
+            )));
         }
-    })
+        if let Some(down) = down {
+            let pv_down = reprice_with_hazard(scratch, down, hazard, &mut reval)?;
+            if !pv_down.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "hazard01 down-bumped PV is non-finite: {pv_down}"
+                )));
+            }
+            sensitivity_central_diff(pv_up, pv_down, bump_bp)
+        } else {
+            let pv_base = reval(scratch)?;
+            if !pv_base.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "hazard01 base PV is non-finite: {pv_base}"
+                )));
+            }
+            Ok((pv_up - pv_base) / bump_bp)
+        }
+    })?;
+    if !result.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "hazard01 produced non-finite sensitivity: {result}"
+        )));
+    }
+    Ok(result)
 }
 
 impl MetricCalculator for DirectHazardParallelHazard01 {

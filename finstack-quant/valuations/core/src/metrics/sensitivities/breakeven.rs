@@ -74,7 +74,23 @@ impl MetricCalculator for BreakevenCalculator {
         }
 
         match config.mode {
-            BreakevenMode::Linear => Ok(-carry_total / sensitivity),
+            BreakevenMode::Linear => {
+                // Record 13 §10: prefer the matched same-target horizon slope m_H
+                // on the held-market horizon date when supported, so Linear mode
+                // shares the horizon basis of Iterative mode rather than dividing
+                // by a stale opening slope.
+                if let Some(horizon_slope) = try_horizon_slope(context, config.target)? {
+                    if horizon_slope.abs() < SENSITIVITY_FLOOR {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "Breakeven for {:?} is undefined: horizon slope m_H is {} (below the \
+                             {SENSITIVITY_FLOOR:e} floor).",
+                            config.target, horizon_slope,
+                        )));
+                    }
+                    return Ok(-carry_total / horizon_slope);
+                }
+                Ok(-carry_total / sensitivity)
+            }
             BreakevenMode::Iterative => {
                 iterative_breakeven(context, carry_total, sensitivity, &sensitivity_id, &config)
             }
@@ -139,7 +155,9 @@ fn iterative_mode_error(
     target: BreakevenTarget,
 ) -> Result<Option<String>> {
     match target {
-        BreakevenTarget::Ytm | BreakevenTarget::ImpliedVol => return Ok(None),
+        BreakevenTarget::Ytm | BreakevenTarget::ParallelZeroRate | BreakevenTarget::ImpliedVol => {
+            return Ok(None);
+        }
         BreakevenTarget::ZSpread => {}
         BreakevenTarget::Oas => {
             return Ok(Some(
@@ -222,10 +240,9 @@ fn bump_market_for_target(
                 })?;
             crate::metrics::bump_discount_curve_parallel(base, &curve_id, delta)
         }
-        BreakevenTarget::Ytm => {
-            // A yield move shifts every rate the instrument discounts or
-            // projects with, so all its discount and forward curves move
-            // together in parallel.
+        BreakevenTarget::Ytm | BreakevenTarget::ParallelZeroRate => {
+            // A parallel zero-rate / yield move shifts every rate the
+            // instrument discounts or projects with together in parallel.
             let mut curve_ids = ytm_curve_ids(context.instrument.as_ref(), base)?;
             if curve_ids.is_empty() {
                 curve_ids.push(context.discount_curve_id.clone().ok_or_else(|| {
@@ -370,6 +387,102 @@ fn check_target_moves_price(
     )))
 }
 
+/// Compute the horizon slope `m_H` for curve-shifted Linear breakeven targets
+/// (`ParallelZeroRate` and credit-curve-free `ZSpread`) on the held-market
+/// horizon date. Returns `Ok(None)` for targets without a direct horizon market
+/// bumper or when the horizon date does not advance past `as_of`.
+/// Compute the matched same-target horizon slope `m_H` at the held-market
+/// horizon date when Linear mode evaluates a horizon derivative instead of an
+/// opening sensitivity metric.
+///
+/// Applies `theta_observed_state` via [`crate::metrics::sensitivities::theta::rolled_value`]
+/// so the horizon slope reprices the same observed-state claim as `CarryTotal`.
+///
+/// # Arguments
+///
+/// * `context` - Metric context of the instrument under evaluation.
+/// * `target` - Breakeven target whose horizon slope is requested.
+///
+/// # Errors
+///
+/// Returns an error if horizon rolling, observed-state resolution, bumping, or
+/// repricing fails, or if the resulting slope is non-finite.
+pub fn try_horizon_slope(context: &MetricContext, target: BreakevenTarget) -> Result<Option<f64>> {
+    match target {
+        BreakevenTarget::ParallelZeroRate => {}
+        BreakevenTarget::ZSpread => {
+            if !context
+                .instrument
+                .market_dependencies()?
+                .curves
+                .credit_curves
+                .is_empty()
+            {
+                return Ok(None);
+            }
+        }
+        _ => return Ok(None),
+    }
+    let period = crate::metrics::sensitivities::theta::theta_period(context);
+    let expiry_date = context
+        .instrument
+        .last_payment_date(&context.curves, context.as_of)?;
+    let rolled_date = calculate_theta_date(context.as_of, period, expiry_date)?;
+    if rolled_date <= context.as_of {
+        return Ok(None);
+    }
+    let held_market = context
+        .fixings_held_market(rolled_date)?
+        .condition_from(context.as_of, rolled_date)?;
+    let model = context
+        .pricing_model()
+        .unwrap_or_else(|| context.instrument.default_model());
+    let bump_bp = crate::metrics::sensitivities::bump_config::resolve(context)?.rate_bump_bp;
+    let up_market = bump_market_for_target(context, &held_market, bump_bp, target)?;
+    let down_market = bump_market_for_target(context, &held_market, -bump_bp, target)?;
+    let pv_up = crate::metrics::sensitivities::theta::rolled_value(
+        context.instrument.as_ref(),
+        context.curves.as_ref(),
+        &up_market,
+        context.as_of,
+        rolled_date,
+        model,
+        &|inst, mkt, d| {
+            context.reprice_instrument_raw(inst, mkt, d).and_then(|pv| {
+                finstack_quant_core::money::Money::from_model_value(
+                    pv,
+                    context.base_value.currency(),
+                )
+            })
+        },
+    )?
+    .amount();
+    let pv_down = crate::metrics::sensitivities::theta::rolled_value(
+        context.instrument.as_ref(),
+        context.curves.as_ref(),
+        &down_market,
+        context.as_of,
+        rolled_date,
+        model,
+        &|inst, mkt, d| {
+            context.reprice_instrument_raw(inst, mkt, d).and_then(|pv| {
+                finstack_quant_core::money::Money::from_model_value(
+                    pv,
+                    context.base_value.currency(),
+                )
+            })
+        },
+    )?
+    .amount();
+    let slope = (pv_up - pv_down) / (2.0 * bump_bp);
+    if !slope.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Breakeven horizon slope m_H for {target:?} is non-finite: {slope}"
+        )));
+    }
+    Ok(Some(slope))
+}
+
 /// Iterative breakeven using Brent root-finding.
 ///
 /// Finds the parameter shift `delta` such that:
@@ -435,14 +548,36 @@ fn iterative_breakeven(
         .fixings_held_market(rolled_date)?
         .condition_from(context.as_of, rolled_date)?;
 
+    let model = context
+        .pricing_model()
+        .unwrap_or_else(|| context.instrument.default_model());
+    let reprice_observed = |mkt: &MarketContext| -> Result<f64> {
+        Ok(crate::metrics::sensitivities::theta::rolled_value(
+            context.instrument.as_ref(),
+            context.curves.as_ref(),
+            mkt,
+            context.as_of,
+            rolled_date,
+            model,
+            &|inst, m, d| {
+                context.reprice_instrument_raw(inst, m, d).and_then(|pv| {
+                    finstack_quant_core::money::Money::from_model_value(
+                        pv,
+                        context.base_value.currency(),
+                    )
+                })
+            },
+        )?
+        .amount())
+    };
     // Base PV at the horizon with unrounded raw pricing (no cent quantization).
-    let base_pv_at_horizon = context.reprice_raw(&held_market, rolled_date)?;
+    let base_pv_at_horizon = reprice_observed(&held_market)?;
 
     let target = config.target;
 
     let objective = |delta: f64| -> Result<f64> {
         let bumped_market = bump_market_for_target(context, &held_market, delta, target)?;
-        let pv = context.reprice_raw(&bumped_market, rolled_date)?;
+        let pv = reprice_observed(&bumped_market)?;
         Ok(carry_total + pv - base_pv_at_horizon)
     };
 
@@ -752,6 +887,125 @@ mod tests {
         assert!(
             (root - 0.00025).abs() < 1e-10,
             "expected exact raw-PV root 0.00025, got {root}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn linear_parallel_zero_rate_uses_horizon_slope_m_h() -> Result<()> {
+        // Zero-coupon 100 USD claim at 4% continuous, 3Y left at opening, 2Y at
+        // the 1Y horizon, carry_total = +3.0.
+        // Independently computed (Python math.exp):
+        //   V_H(0.04 ± 1bp) = 100 * exp(-2 * (0.04 ± 0.0001))
+        //   m_H = (V_H(+1bp) - V_H(-1bp)) / 2 = -0.018462328157618... per bp
+        //   Linear breakeven = -3.0 / m_H = +162.493048844 bp
+        //   (opening 3Y slope m_0 = -0.02660763 => +112.74957 bp)
+        #[derive(Clone)]
+        struct ZeroClaimStub {
+            attrs: Attributes,
+            maturity: Date,
+            curve_id: CurveId,
+            overrides: crate::instruments::pricing_overrides::MetricPricingOverrides,
+        }
+        crate::impl_empty_cashflow_provider!(
+            ZeroClaimStub,
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        );
+        impl Instrument for ZeroClaimStub {
+            fn includes_valuation_date_cashflows(&self) -> bool {
+                false
+            }
+            fn id(&self) -> &str {
+                "zero-claim"
+            }
+            fn key(&self) -> InstrumentType {
+                InstrumentType::Bond
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+            fn attributes(&self) -> &Attributes {
+                &self.attrs
+            }
+            fn attributes_mut(&mut self) -> &mut Attributes {
+                &mut self.attrs
+            }
+            fn get_metric_pricing_overrides(
+                &self,
+            ) -> Option<&crate::instruments::pricing_overrides::MetricPricingOverrides>
+            {
+                Some(&self.overrides)
+            }
+            fn market_dependencies(&self) -> Result<MarketDependencies> {
+                let mut deps = MarketDependencies::new();
+                deps.add_discount_curve(self.curve_id.clone());
+                Ok(deps)
+            }
+            fn last_payment_date(&self, _: &MarketContext, _: Date) -> Result<Option<Date>> {
+                Ok(Some(self.maturity))
+            }
+            fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
+                Money::new(self.base_value_raw(market, as_of)?, Currency::USD)
+            }
+            fn base_value_raw(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
+                use finstack_quant_core::market_data::traits::Discounting;
+                let df = market
+                    .get_discount(self.curve_id.as_str())?
+                    .df_between_dates(as_of, self.maturity)?;
+                Ok(100.0 * df)
+            }
+            fn clone_box(&self) -> Box<dyn Instrument> {
+                Box::new(self.clone())
+            }
+        }
+
+        let as_of = date!(2025 - 01 - 01);
+        let maturity = as_of + time::Duration::days(3 * 365);
+        let overrides = crate::instruments::pricing_overrides::MetricPricingOverrides {
+            theta_period: Some(finstack_quant_core::dates::Tenor::annual()),
+            breakeven_config: Some(BreakevenConfig {
+                target: BreakevenTarget::ParallelZeroRate,
+                mode: BreakevenMode::Linear,
+            }),
+            ..Default::default()
+        };
+        let curve = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F)?;
+        let market = Arc::new(MarketContext::new().insert(curve)?);
+        let inst = Arc::new(ZeroClaimStub {
+            attrs: Attributes::default(),
+            maturity,
+            curve_id: CurveId::new("USD-OIS"),
+            overrides,
+        });
+        let base_value = inst.value(&market, as_of)?;
+        let mut ctx = MetricContext::new(
+            inst,
+            market,
+            as_of,
+            base_value,
+            MetricContext::default_config(),
+        );
+        ctx.set_metric_pricing_overrides(Some(
+            crate::instruments::pricing_overrides::MetricPricingOverrides {
+                theta_period: Some(finstack_quant_core::dates::Tenor::annual()),
+                breakeven_config: Some(BreakevenConfig {
+                    target: BreakevenTarget::ParallelZeroRate,
+                    mode: BreakevenMode::Linear,
+                }),
+                ..Default::default()
+            },
+        ));
+        ctx.computed.insert(MetricId::CarryTotal, 3.0);
+        // Supply the stale opening 3Y slope deliberately to prove Linear mode
+        // computes and uses the horizon slope m_H instead.
+        ctx.computed.insert(MetricId::Dv01, -0.026_607_63);
+        let be = BreakevenCalculator.calculate(&mut ctx)?;
+        assert!(
+            (be - 162.493_048_844).abs() < 1e-4,
+            "expected horizon-slope Linear ParallelZeroRate breakeven ~162.493 bp, got {be}"
         );
         Ok(())
     }

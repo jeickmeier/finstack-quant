@@ -126,6 +126,14 @@ pub struct OtcMarginSpec {
     /// Clearing status: bilateral or cleared through CCP
     pub clearing_status: ClearingStatus,
 
+    /// Explicit counterparty identifier for bilateral netting sets.
+    ///
+    /// Required by [`finstack_quant_valuations_core::margin::netting_set_id_from_spec`]
+    /// for bilateral trades so the agreement `csa.id` is never substituted for
+    /// the counterparty legal entity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counterparty_id: Option<String>,
+
     /// Explicit SIMM credit classification for credit-sensitive instruments.
     ///
     /// Required when a credit product uses `ImMethodology::Simm`; leave `None`
@@ -153,6 +161,7 @@ impl OtcMarginSpec {
         Self {
             csa,
             clearing_status: ClearingStatus::Bilateral,
+            counterparty_id: None,
             simm_credit_classification: None,
         }
     }
@@ -174,6 +183,7 @@ impl OtcMarginSpec {
         Self {
             csa,
             clearing_status: ClearingStatus::Bilateral,
+            counterparty_id: None,
             simm_credit_classification: None,
         }
     }
@@ -231,7 +241,8 @@ impl OtcMarginSpec {
 
         let spec = Self {
             csa,
-            clearing_status: ClearingStatus::Cleared { ccp: ccp_name },
+            clearing_status: ClearingStatus::cleared(ccp_name),
+            counterparty_id: None,
             simm_credit_classification: None,
         };
         spec.validate()?;
@@ -255,6 +266,17 @@ impl OtcMarginSpec {
         Ok(Self::bilateral_simm(CsaSpec::usd_regulatory(
             collateral_curve_id,
         )?))
+    }
+
+    /// Attach an explicit counterparty legal entity identifier for bilateral netting sets.
+    ///
+    /// # Arguments
+    ///
+    /// * `counterparty_id` - Non-empty counterparty identifier distinct from the CSA agreement ID.
+    #[must_use]
+    pub fn with_counterparty_id(mut self, counterparty_id: impl Into<String>) -> Self {
+        self.counterparty_id = Some(counterparty_id.into());
+        self
     }
 
     /// Attach an explicit SIMM credit risk-class and sector assignment.
@@ -281,12 +303,36 @@ impl OtcMarginSpec {
     /// vice versa).
     pub fn validate(&self) -> Result<()> {
         self.csa.validate()?;
-        if let ClearingStatus::Cleared { ccp } = &self.clearing_status
-            && ccp.trim().is_empty()
+        if let Some(counterparty_id) = &self.counterparty_id
+            && counterparty_id.trim().is_empty()
         {
             return Err(finstack_quant_core::Error::Validation(
-                "Cleared OTC margin spec requires a non-empty CCP identifier".into(),
+                "OTC margin spec counterparty_id must not be blank".into(),
             ));
+        }
+        if let ClearingStatus::Cleared {
+            ccp,
+            clearing_member_id,
+            account_id,
+            service_id,
+        } = &self.clearing_status
+        {
+            if ccp.trim().is_empty() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Cleared OTC margin spec requires a non-empty CCP identifier".into(),
+                ));
+            }
+            for (name, value) in [
+                ("clearing_member_id", clearing_member_id),
+                ("account_id", account_id),
+                ("service_id", service_id),
+            ] {
+                if value.as_deref().is_some_and(|v| v.trim().is_empty()) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Cleared OTC margin spec {name} must not be blank"
+                    )));
+                }
+            }
         }
         if let Some(methodology) = self.get_im_methodology()
             && self.is_cleared() != (methodology == ImMethodology::ClearingHouse)
@@ -338,7 +384,7 @@ impl OtcMarginSpec {
     #[must_use]
     pub fn ccp(&self) -> Option<&str> {
         match &self.clearing_status {
-            ClearingStatus::Cleared { ccp } => Some(ccp.as_str()),
+            ClearingStatus::Cleared { ccp, .. } => Some(ccp.as_str()),
             ClearingStatus::Bilateral => None,
         }
     }
@@ -398,7 +444,7 @@ mod tests {
 
         let mut spec =
             OtcMarginSpec::cleared("LCH", Currency::USD, "USD-OIS").expect("valid cleared spec");
-        spec.clearing_status = ClearingStatus::Cleared { ccp: "   ".into() };
+        spec.clearing_status = ClearingStatus::cleared("   ");
         assert!(spec.validate().is_err());
     }
 

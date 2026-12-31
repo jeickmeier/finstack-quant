@@ -38,6 +38,7 @@ impl MetricId {
             | "bucketed_vega"
             | "cross_gamma_credit_vol"
             | "cross_gamma_rates_credit"
+            | "cross_gamma_rates_vol"
             | "dividend01"
             | "foreign_rho"
             | "fx01"

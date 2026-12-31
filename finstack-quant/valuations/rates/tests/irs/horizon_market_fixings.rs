@@ -213,28 +213,37 @@ fn ois_swap_carry_decomposition_observes_crossed_sofr_fixings_at_the_as_of_forwa
                 .contains("Missing fixing for 'USD-SOFR' on 2025-02-03")
         );
 
-        let m = metrics(
-            &swap,
-            &market,
-            as_of,
-            &[
-                MetricId::CarryTotal,
-                MetricId::CouponIncome,
-                MetricId::PullToPar,
-                MetricId::RollDown,
-                MetricId::FundingCost,
-            ],
+        // Record 13 §7: IRS has no YieldClock so carry decomposition is
+        // explicitly unpartitioned (CarryTotal, CouponIncome, FundingCost,
+        // CarryPeriodDays; PullToPar and RollDown remain unavailable).
+        let result = swap
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[
+                    MetricId::CarryTotal,
+                    MetricId::CouponIncome,
+                    MetricId::FundingCost,
+                    MetricId::CarryPeriodDays,
+                ],
+                PricingOptions::default(),
+            )
+            .expect("unpartitioned carry metrics");
+        let measures = result.get_measures();
+        assert_eq!(measures[MetricId::CouponIncome.as_str()], 0.0);
+        assert_eq!(measures[MetricId::FundingCost.as_str()], 0.0);
+        assert!(!measures.contains_key(MetricId::PullToPar.as_str()));
+        assert!(!measures.contains_key(MetricId::RollDown.as_str()));
+        assert!(!measures.contains_key(MetricId::ThetaPeriodDays.as_str()));
+        assert_eq!(
+            measures[MetricId::CarryPeriodDays.as_str()],
+            (rolled - as_of).whole_days() as f64
         );
-        assert_eq!(m[&MetricId::CouponIncome], 0.0);
-        assert_eq!(m[&MetricId::FundingCost], 0.0);
-        assert_eq!(m[&MetricId::PullToPar], 0.0);
-        for id in [MetricId::RollDown, MetricId::CarryTotal] {
-            assert!(
-                (m[&id] - expected).abs() < 1e-6,
-                "{period} {id}: {}",
-                m[&id]
-            );
-        }
+        let actual = measures[MetricId::CarryTotal.as_str()];
+        assert!(
+            (actual - expected).abs() < 1e-6,
+            "{period} carry_total: {actual}"
+        );
     }
 }
 

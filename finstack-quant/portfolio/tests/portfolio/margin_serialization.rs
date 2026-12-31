@@ -706,7 +706,9 @@ fn portfolio_margin_wire_roundtrips_institutional_im_and_rejects_transfer_tamper
     let as_of = date!(2023 - 12 - 20);
     let market = usd_irs_margin_market(as_of);
 
-    let mut spec = OtcMarginSpec::usd_bilateral("USD-OIS").expect("USD bilateral spec");
+    let mut spec = OtcMarginSpec::usd_bilateral("USD-OIS")
+        .expect("USD bilateral spec")
+        .with_counterparty_id("BANK");
     spec.csa.id = "CSA-INST".to_string();
     let params = spec.csa.im_params.as_mut().expect("IM params");
     params.threshold = Money::zero(Currency::USD);
@@ -870,7 +872,7 @@ fn portfolio_margin_wire_roundtrips_mpor_schedule_and_multi_ns_csa_and_rejects_r
     for mpor_days in [20_u32, 11_u32] {
         let mut csa = CsaSpec::usd_regulatory("USD-OIS").expect("USD regulatory CSA");
         csa.id = format!("CSA-SCHED-{mpor_days}");
-        let mut spec = OtcMarginSpec::bilateral_schedule(csa);
+        let mut spec = OtcMarginSpec::bilateral_schedule(csa).with_counterparty_id("BANK");
         let params = spec.csa.im_params.as_mut().expect("IM params");
         params.threshold = Money::zero(Currency::USD);
         params.mta = Money::zero(Currency::USD);
@@ -914,7 +916,9 @@ fn portfolio_margin_wire_roundtrips_mpor_schedule_and_multi_ns_csa_and_rejects_r
 
     // 2. Two real InterestRateSwap::example() netting sets (1.0 and 0.0007 lots) sharing one
     //    zero-threshold SIMM CSA: required_collateral equals the exact Decimal sum gross_im.
-    let mut simm_spec = OtcMarginSpec::usd_bilateral("USD-OIS").expect("USD bilateral spec");
+    let mut simm_spec = OtcMarginSpec::usd_bilateral("USD-OIS")
+        .expect("USD bilateral spec")
+        .with_counterparty_id("BANK");
     simm_spec.csa.id = "CSA-SHARED-SIMM".to_string();
     let simm_params = simm_spec.csa.im_params.as_mut().expect("IM params");
     simm_params.threshold = Money::zero(Currency::USD);

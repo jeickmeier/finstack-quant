@@ -65,6 +65,7 @@ impl PyMetricPricingOverrides {
                 .map(|name| parse_label(name, "theta_day_basis"))
                 .transpose()?,
             var_config: opt_py_to_serde(py, var_config, "var_config")?,
+            carry_funding_amount: None,
         };
         inner.validate().map_err(core_to_py)?;
         Ok(Self { inner })

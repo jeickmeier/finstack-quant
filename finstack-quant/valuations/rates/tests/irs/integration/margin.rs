@@ -88,6 +88,7 @@ fn create_bilateral_margin_spec() -> OtcMarginSpec {
     OtcMarginSpec {
         csa,
         clearing_status: ClearingStatus::Bilateral,
+        counterparty_id: Some("TEST_COUNTERPARTY".to_string()),
         simm_credit_classification: None,
     }
 }
@@ -122,9 +123,8 @@ fn create_cleared_margin_spec() -> OtcMarginSpec {
 
     OtcMarginSpec {
         csa,
-        clearing_status: ClearingStatus::Cleared {
-            ccp: "LCH".to_string(),
-        },
+        clearing_status: ClearingStatus::cleared("LCH"),
+        counterparty_id: None,
         simm_credit_classification: None,
     }
 }
@@ -156,7 +156,7 @@ fn test_irs_with_cleared_margin() {
         spec.clearing_status,
         ClearingStatus::Cleared { .. }
     ));
-    if let ClearingStatus::Cleared { ccp } = &spec.clearing_status {
+    if let ClearingStatus::Cleared { ccp, .. } = &spec.clearing_status {
         assert_eq!(ccp, "LCH");
     }
     // CCPs have zero threshold
@@ -352,9 +352,8 @@ fn test_netting_set_from_cleared_spec() {
     // Add cleared margin spec
     swap.margin_spec = Some(OtcMarginSpec {
         csa: CsaSpec::usd_regulatory("USD-OIS").expect("registry should load"),
-        clearing_status: ClearingStatus::Cleared {
-            ccp: "LCH".to_string(),
-        },
+        clearing_status: ClearingStatus::cleared("LCH"),
+        counterparty_id: None,
         simm_credit_classification: None,
     });
 
@@ -388,9 +387,22 @@ fn same_curve_simm_matches_one_bucketed_risk_result() {
         .expect("risk");
     let expected = result.get_measures()["bucketed_dv01"];
     assert!(expected.abs() > 0.0);
-    let actual = swap
-        .simm_sensitivities(&market, start)
-        .expect("SIMM")
-        .total_ir_delta();
-    assert!((actual - expected).abs() < expected.abs() * 1e-12);
+    // Record 18 §3-4 / Decision #5 Option A: SIMM uses upward +1 bp shocks on
+    // the exact 12 ISDA SIMM vertices (2W..30Y), preserving one subcurve entry
+    // for a single-curve OIS swap.
+    let sens = swap.simm_sensitivities(&market, start).expect("SIMM");
+    let subcurves: std::collections::BTreeSet<&str> = sens
+        .ir_subcurve_delta
+        .keys()
+        .map(|(_, sc, _)| sc.as_str())
+        .collect();
+    assert_eq!(subcurves, std::collections::BTreeSet::from(["USD-OIS"]));
+    assert!(sens.ir_delta.is_empty());
+    let actual = sens.total_ir_delta();
+    // Same-curve upward +1 bp sum agrees closely with centered 11-bucket DV01
+    // (small difference from 2W/1M/3M SIMM vertices and upward-vs-centered convexity).
+    assert!(
+        (actual - expected).abs() < expected.abs() * 1e-2,
+        "actual={actual}, expected={expected}"
+    );
 }

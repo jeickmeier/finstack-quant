@@ -89,6 +89,11 @@ pub trait ZSpreadCs01 {
         None
     }
 
+    /// Label identifying the instrument in conflict diagnostics.
+    fn z_spread_cs01_conflict_label(&self) -> &str {
+        "instrument"
+    }
+
     /// Build the holder-view cashflow inputs for the z-spread bump.
     fn z_spread_cs01_inputs(
         &self,
@@ -112,7 +117,9 @@ pub trait ZSpreadCs01 {
 /// measured from the settlement anchor on the discount curve.
 type CachedFlow = (f64, f64, f64);
 
-/// Build the cached future-flow tuples for repeated z-spread repricing.
+/// Build the cached future-and-settlement-day flow tuples for repeated z-spread
+/// repricing. Zero-time rows require a base discount factor of `1.0` and have
+/// zero spread sensitivity (Record 10 §5).
 fn cache_flows(
     inputs: &ZSpreadCs01Inputs,
     disc: &finstack_quant_core::market_data::term_structures::DiscountCurve,
@@ -120,10 +127,15 @@ fn cache_flows(
     inputs
         .flows
         .iter()
-        .filter(|(d, _)| *d > inputs.settlement)
+        .filter(|(d, _)| *d >= inputs.settlement)
         .map(|(d, amt)| -> finstack_quant_core::Result<CachedFlow> {
             let t = disc.time_between_dates(inputs.settlement, *d)?;
             let df = disc.df_between_dates(inputs.settlement, *d)?;
+            if *d == inputs.settlement && (df - 1.0).abs() > 1e-12 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "z-spread settlement-day cashflow requires base DF == 1.0, got {df}"
+                )));
+            }
             Ok((t, df, amt.amount()))
         })
         .collect()
@@ -186,7 +198,8 @@ fn solve_anchor_spread(
     Ok(spread)
 }
 
-/// Resolve the anchor spread for an instrument: solve to the quoted price when
+/// Resolve the anchor spread for an instrument: error on conflicting explicit
+/// spread and dirty quote anchors, solve to the quoted dirty price when
 /// present, else `0.0` (model PV).
 fn anchor_spread<I: ZSpreadCs01>(
     instrument: &I,
@@ -195,12 +208,16 @@ fn anchor_spread<I: ZSpreadCs01>(
     cached: &[CachedFlow],
     compounding: finstack_quant_core::math::Compounding,
 ) -> finstack_quant_core::Result<f64> {
-    if let Some(spread) = instrument.z_spread_cs01_quoted_spread() {
-        return Ok(spread);
-    }
-    match instrument.z_spread_cs01_quoted_dirty(curves, as_of)? {
-        Some(target) => solve_anchor_spread(cached, compounding, target),
-        None => Ok(0.0),
+    let explicit_spread = instrument.z_spread_cs01_quoted_spread();
+    let quoted_dirty = instrument.z_spread_cs01_quoted_dirty(curves, as_of)?;
+    match (explicit_spread, quoted_dirty) {
+        (Some(_), Some(_)) => Err(finstack_quant_core::Error::Validation(format!(
+            "Instrument '{}' supplies conflicting z-spread and dirty-price quote anchors",
+            instrument.z_spread_cs01_conflict_label()
+        ))),
+        (Some(spread), None) => Ok(spread),
+        (None, Some(target)) => solve_anchor_spread(cached, compounding, target),
+        (None, None) => Ok(0.0),
     }
 }
 
@@ -403,10 +420,11 @@ where
         let series_id = MetricId::composite(&MetricId::BucketedCs01, &[inst_id]);
 
         if cached.is_empty() {
-            context.store_bucketed_series(
-                series_id,
-                Vec::<(std::borrow::Cow<'static, str>, f64)>::new(),
-            );
+            let zero_series: Vec<(std::borrow::Cow<'static, str>, f64)> = buckets
+                .iter()
+                .map(|&b| (std::borrow::Cow::Owned(format_key_rate_label(b)), 0.0))
+                .collect();
+            context.store_bucketed_series(series_id, zero_series);
             return Ok(0.0);
         }
 

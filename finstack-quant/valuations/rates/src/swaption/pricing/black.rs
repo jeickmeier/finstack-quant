@@ -289,11 +289,13 @@ mod tests {
             assert_eq!(bumps.rate_bump_bp, expected_shift);
             result.get_measures()["dv01"]
         };
-        let default = risk(&ticket, 10.0);
-        ticket.metric_pricing_overrides = ticket.metric_pricing_overrides.with_rate_bump_bp(10.0);
-        assert_eq!(risk(&ticket, 10.0), default);
+        // Decision #6 Option B: hidden per-instrument default_rate_bump_bp (10 bp)
+        // is retired; default pricing uses the stamped Standard profile (1 bp).
+        let default = risk(&ticket, 1.0);
         ticket.metric_pricing_overrides = ticket.metric_pricing_overrides.with_rate_bump_bp(1.0);
-        assert_ne!(risk(&ticket, 1.0), default);
+        assert_eq!(risk(&ticket, 1.0), default);
+        ticket.metric_pricing_overrides = ticket.metric_pricing_overrides.with_rate_bump_bp(10.0);
+        assert_ne!(risk(&ticket, 10.0), default);
     }
 
     #[test]

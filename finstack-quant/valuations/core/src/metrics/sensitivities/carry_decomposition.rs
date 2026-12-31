@@ -24,9 +24,8 @@
 use crate::metrics::period_cash::collect_period_cash_cached;
 use crate::metrics::sensitivities::theta::{calculate_theta_date, theta_termination_date};
 use crate::metrics::{MetricCalculator, MetricContext, MetricId};
-use finstack_quant_cashflows::builder::{icma_grid_from_dates, icma_year_fraction};
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DayCount, Tenor};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::traits::Discounting;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -37,8 +36,9 @@ use std::sync::Arc;
 /// horizon. How a yield turns into an accretion factor depends on the
 /// instrument's quoting convention (compounding, coupon frequency, day count),
 /// so each family that quotes a yield supplies its clock and registers the
-/// calculator with it; the universal registration accretes annually on the
-/// context's day count.
+/// calculator with it; without a clock the decomposition runs explicitly
+/// unpartitioned (total carry, income, funding, and `CarryPeriodDays`, leaving
+/// `PullToPar` and `RollDown` unavailable).
 pub trait YieldClock: Send + Sync {
     /// Accretion factor `1 / DF_y(as_of, rolled_date)` of the dirty PV under
     /// the constant yield `ytm`.
@@ -53,69 +53,34 @@ pub trait YieldClock: Send + Sync {
     -> Result<f64>;
 }
 
-/// Annual compounding on the context's day count (ACT/365F when none was
-/// stamped); the quasi-coupon period is resolved from the cached cashflow
-/// dates for ACT/ACT (ICMA).
-struct AnnualYieldClock;
-
-impl YieldClock for AnnualYieldClock {
-    fn accretion_factor(
-        &self,
-        context: &MetricContext,
-        ytm: f64,
-        rolled_date: Date,
-    ) -> Result<f64> {
-        let frequency = Tenor::annual();
-        let day_count = context.day_count.unwrap_or(DayCount::Act365F);
-        let grid = context.cashflows.as_deref().and_then(|flows| {
-            icma_grid_from_dates(
-                day_count,
-                frequency,
-                flows.iter().map(|(d, _)| *d),
-                context.as_of,
-            )
-        });
-        let tau = icma_year_fraction(day_count, Some(frequency), grid, context.as_of, rolled_date)?;
-        if tau <= 0.0 {
-            return Ok(1.0);
-        }
-        if ytm < -0.5 {
-            tracing::warn!(
-                ytm = ytm,
-                "Extreme negative yield detected (< -50%). This may indicate a data error."
-            );
-        }
-        let base = 1.0 + ytm;
-        if base <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Annual compounding base (1 + y) = {} is non-positive for ytm={}",
-                base, ytm
-            )));
-        }
-        Ok(base.powf(tau))
-    }
-}
-
 pub struct CarryDecompositionCalculator {
-    clock: Arc<dyn YieldClock>,
+    clock: Option<Arc<dyn YieldClock>>,
 }
 
 impl Default for CarryDecompositionCalculator {
     fn default() -> Self {
-        Self::with_clock(AnnualYieldClock)
+        Self::unpartitioned()
     }
 }
 
 impl CarryDecompositionCalculator {
-    /// A carry decomposition accreting along `clock`.
+    /// Explicitly unpartitioned carry calculator: publishes `CarryTotal`,
+    /// `CouponIncome`, `FundingCost`, and `CarryPeriodDays`, leaving
+    /// `PullToPar` and `RollDown` unavailable instead of fabricating an
+    /// annual ACT/365F or ICMA reference-grid fallback.
+    #[must_use]
+    pub fn unpartitioned() -> Self {
+        Self { clock: None }
+    }
+
+    /// A carry decomposition accreting along an explicit product-owned `clock`.
     ///
     /// # Arguments
     ///
-    /// * `clock` - Yield clock of the instrument family registering the
-    ///   calculator.
+    /// * `clock` - Yield clock matching the instrument family's quote convention.
     pub fn with_clock(clock: impl YieldClock + 'static) -> Self {
         Self {
-            clock: Arc::new(clock),
+            clock: Some(Arc::new(clock)),
         }
     }
 }
@@ -126,11 +91,13 @@ impl MetricCalculator for CarryDecompositionCalculator {
         let period = crate::metrics::sensitivities::theta::theta_period(context);
 
         let rolled_date = calculate_theta_date(context.as_of, period, expiry_date)?;
+        let period_days = (rolled_date - context.as_of).whole_days().max(0) as f64;
+        context
+            .computed
+            .insert(MetricId::CarryPeriodDays, period_days);
 
         if rolled_date <= context.as_of {
             context.computed.insert(MetricId::CouponIncome, 0.0);
-            context.computed.insert(MetricId::PullToPar, 0.0);
-            context.computed.insert(MetricId::RollDown, 0.0);
             context.computed.insert(MetricId::FundingCost, 0.0);
             context
                 .computed
@@ -166,67 +133,46 @@ impl MetricCalculator for CarryDecompositionCalculator {
         )?
         .amount();
         let total_pv_change = curved_pv - base_pv;
-
-        // `degenerate` is set when the pull-to-par / roll-down split cannot be
-        // computed because the `Ytm` metric is unavailable for this instrument.
-        // In that case `pull_to_par` is reported as `0.0` and `roll_down`
-        // absorbs the entire PV change — a silent collapse that the
-        // `CarryDecompositionDegenerate` diagnostic surfaces so downstream
-        // consumers do not mistake the absorbed amount for genuine roll-down.
-        let (pull_to_par, degenerate) = if let Some(&ytm) = context.computed.get(&MetricId::Ytm) {
-            // Constant-yield accretion identity (Tuckman & Serrat, "Fixed
-            // Income Securities", carry/roll-down decomposition): holding the
-            // yield fixed, the dirty PV accretes by `1/DF_y(tau)` over the
-            // horizon, and cash paid out inside the horizon is carved out so
-            // it is not double counted against `coupon_income`. For a par
-            // bond over a full coupon period this is ~0; for a zero-coupon
-            // bond it is the full accretion.
-            let accretion = self.clock.accretion_factor(context, ytm, rolled_date)?;
-            let payments =
-                crate::metrics::period_cash::period_cash_by_date_cached(context, rolled_date)?;
-            let mut intermediate_accretion = 0.0;
-            for (payment_date, amount) in payments {
-                let at_payment = self.clock.accretion_factor(context, ytm, payment_date)?;
-                intermediate_accretion += amount * (accretion / at_payment - 1.0);
-            }
-            (
-                base_pv * (accretion - 1.0) - coupon_income - intermediate_accretion,
-                false,
-            )
-        } else {
-            tracing::warn!(
-                instrument_id = context.instrument.id(),
-                "Carry decomposition missing YTM dependency; pull_to_par reported as 0.0, \
-                     roll_down absorbs the remaining PV change, and \
-                     carry_decomposition_degenerate is flagged 1.0"
-            );
-            (0.0, true)
-        };
-
-        // Principal settlement reduces the live instrument PV without being
-        // coupon income or curve roll-down. Neutralize that receipt against
-        // the price drop before partitioning the remaining carry.
-        let roll_down = total_pv_change + principal_cash - pull_to_par;
+        let gross_carry = cash.total.amount() + total_pv_change;
         let funding_cost = compute_funding_cost(context, rolled_date)?;
-        let carry_total = coupon_income + pull_to_par + roll_down - funding_cost;
+        let carry_total = gross_carry - funding_cost;
 
         context
             .computed
             .insert(MetricId::CouponIncome, coupon_income);
-        context.computed.insert(MetricId::PullToPar, pull_to_par);
-        context.computed.insert(MetricId::RollDown, roll_down);
         context.computed.insert(MetricId::FundingCost, funding_cost);
-        context.computed.insert(
-            MetricId::CarryDecompositionDegenerate,
-            if degenerate { 1.0 } else { 0.0 },
-        );
+
+        if let (Some(clock), Some(&ytm)) = (&self.clock, context.computed.get(&MetricId::Ytm)) {
+            let accretion = clock.accretion_factor(context, ytm, rolled_date)?;
+            let payments =
+                crate::metrics::period_cash::period_cash_by_date_cached(context, rolled_date)?;
+            let mut intermediate_accretion = 0.0;
+            for (payment_date, amount) in payments {
+                let at_payment = clock.accretion_factor(context, ytm, payment_date)?;
+                intermediate_accretion += amount * (accretion / at_payment - 1.0);
+            }
+            let pull_to_par = base_pv * (accretion - 1.0) - coupon_income - intermediate_accretion;
+            let roll_down = total_pv_change + principal_cash - pull_to_par;
+            context.computed.insert(MetricId::PullToPar, pull_to_par);
+            context.computed.insert(MetricId::RollDown, roll_down);
+            context
+                .computed
+                .insert(MetricId::CarryDecompositionDegenerate, 0.0);
+        } else {
+            // Explicitly unpartitioned: leave `PullToPar` and `RollDown`
+            // unavailable rather than inventing a synthetic yield clock or
+            // zero pull-to-par.
+            context
+                .computed
+                .insert(MetricId::CarryDecompositionDegenerate, 1.0);
+        }
 
         Ok(carry_total)
     }
 
     fn dependencies(&self) -> &[MetricId] {
         static DEPS: &[MetricId] = &[MetricId::Ytm];
-        DEPS
+        if self.clock.is_some() { DEPS } else { &[] }
     }
 
     fn optional_dependencies<'a>(&'a self, _context: &MetricContext) -> Cow<'a, [MetricId]> {
@@ -234,14 +180,39 @@ impl MetricCalculator for CarryDecompositionCalculator {
     }
 }
 
+/// Compute explicit funding charge `F = B * (1 / D_f(as_of, rolled_date) - 1)`.
+///
+/// Requires an explicit signed funding amount `B` on
+/// `metric_pricing_overrides.carry_funding_amount` AND a funding discount curve
+/// (`repo_curve_id`). Never infers `B = base_PV` from curve presence alone
+/// (VALUATIONS-FRAMEWORK-13 §8).
 fn compute_funding_cost(context: &MetricContext, rolled_date: Date) -> Result<f64> {
-    let Some(repo_curve_id) = context.instrument.repo_curve_id() else {
+    let Some(funding_amount) = context
+        .get_metric_pricing_overrides()
+        .and_then(|o| o.carry_funding_amount)
+    else {
         return Ok(0.0);
     };
-
+    if funding_amount.currency() != context.base_value.currency() {
+        return Err(finstack_quant_core::Error::CurrencyMismatch {
+            expected: context.base_value.currency(),
+            actual: funding_amount.currency(),
+        });
+    }
+    let repo_curve_id = context.instrument.repo_curve_id().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "Carry funding amount supplied for '{}' without a repo/funding curve",
+            context.instrument.id()
+        ))
+    })?;
     let funding_curve = context.curves.get_discount(repo_curve_id.as_str())?;
     let horizon_df = funding_curve.df_between_dates(context.as_of, rolled_date)?;
-    Ok(context.base_value.amount() * (1.0 / horizon_df - 1.0))
+    if !horizon_df.is_finite() || horizon_df <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Carry funding discount factor must be finite and positive, got {horizon_df}"
+        )));
+    }
+    Ok(funding_amount.amount() * (1.0 / horizon_df - 1.0))
 }
 
 #[cfg(test)]
@@ -250,6 +221,7 @@ mod tests {
     use crate::instruments::{Instrument, MarketDependencies};
     use crate::pricer::InstrumentType;
     use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::money::Money;
@@ -377,5 +349,147 @@ mod tests {
             !ctx.computed.contains_key(&MetricId::ThetaPeriodDays),
             "CarryDecompositionCalculator must not write ThetaPeriodDays"
         );
+        assert_eq!(ctx.computed.get(&MetricId::CarryPeriodDays), Some(&1.0));
+        assert!(
+            !ctx.computed.contains_key(&MetricId::PullToPar),
+            "unpartitioned carry must leave PullToPar unavailable"
+        );
+        assert!(
+            !ctx.computed.contains_key(&MetricId::RollDown),
+            "unpartitioned carry must leave RollDown unavailable"
+        );
+        assert_eq!(ctx.computed.get(&MetricId::FundingCost), Some(&0.0));
+    }
+
+    #[test]
+    fn explicit_funding_amount_matches_record_13_reference() {
+        // Record 13 independent review evidence: B = 80, D_f = 25/26 => F = 80*(26/25 - 1) = 3.20.
+        #[derive(Clone)]
+        struct RepoFundedStub {
+            attrs: Attributes,
+            maturity: Date,
+            curve_id: CurveId,
+            overrides: crate::instruments::pricing_overrides::MetricPricingOverrides,
+        }
+        crate::impl_empty_cashflow_provider!(
+            RepoFundedStub,
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        );
+        impl Instrument for RepoFundedStub {
+            fn includes_valuation_date_cashflows(&self) -> bool {
+                false
+            }
+            fn id(&self) -> &str {
+                "repo-funded-stub"
+            }
+            fn key(&self) -> InstrumentType {
+                InstrumentType::Bond
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+            fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+                self
+            }
+            fn attributes(&self) -> &Attributes {
+                &self.attrs
+            }
+            fn attributes_mut(&mut self) -> &mut Attributes {
+                &mut self.attrs
+            }
+            fn repo_curve_id(&self) -> Option<CurveId> {
+                Some(self.curve_id.clone())
+            }
+            fn get_metric_pricing_overrides(
+                &self,
+            ) -> Option<&crate::instruments::pricing_overrides::MetricPricingOverrides>
+            {
+                Some(&self.overrides)
+            }
+            fn market_dependencies(&self) -> Result<MarketDependencies> {
+                let mut deps = MarketDependencies::new();
+                deps.add_discount_curve(self.curve_id.clone());
+                Ok(deps)
+            }
+            fn last_payment_date(&self, _: &MarketContext, _: Date) -> Result<Option<Date>> {
+                Ok(Some(self.maturity))
+            }
+            fn base_value(&self, _: &MarketContext, _: Date) -> Result<Money> {
+                Money::new(100.0, Currency::USD)
+            }
+            fn base_value_raw(&self, _: &MarketContext, _: Date) -> Result<f64> {
+                Ok(100.0)
+            }
+            fn clone_box(&self) -> Box<dyn Instrument> {
+                Box::new(self.clone())
+            }
+        }
+
+        let as_of = date!(2025 - 01 - 01);
+        let maturity = date!(2025 - 01 - 10);
+        let curve = DiscountCurve::builder("USD-REPO")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .knots([(0.0, 1.0), (1.0 / 365.0, 25.0 / 26.0)])
+            .build()
+            .expect("repo curve");
+        let market = Arc::new(MarketContext::new().insert(curve).expect("insert"));
+
+        // Without explicit carry_funding_amount, funding cost must be 0.0 (no base_PV inference).
+        let unfunded = Arc::new(RepoFundedStub {
+            attrs: Attributes::default(),
+            maturity,
+            curve_id: CurveId::new("USD-REPO"),
+            overrides: crate::instruments::pricing_overrides::MetricPricingOverrides::default(),
+        });
+        let mut unfunded_ctx = MetricContext::new(
+            unfunded,
+            Arc::clone(&market),
+            as_of,
+            Money::new(100.0, Currency::USD).expect("money"),
+            MetricContext::default_config(),
+        );
+        CarryDecompositionCalculator::unpartitioned()
+            .calculate(&mut unfunded_ctx)
+            .expect("unfunded carry");
+        assert_eq!(unfunded_ctx.computed[&MetricId::FundingCost], 0.0);
+
+        // With explicit B = 80.0, funding cost = 80 * (26/25 - 1) = 3.20.
+        let overrides = crate::instruments::pricing_overrides::MetricPricingOverrides {
+            carry_funding_amount: Some(Money::new(80.0, Currency::USD).expect("money")),
+            ..Default::default()
+        };
+        let funded = Arc::new(RepoFundedStub {
+            attrs: Attributes::default(),
+            maturity,
+            curve_id: CurveId::new("USD-REPO"),
+            overrides,
+        });
+        let mut funded_ctx = MetricContext::new(
+            funded,
+            market,
+            as_of,
+            Money::new(100.0, Currency::USD).expect("money"),
+            MetricContext::default_config(),
+        );
+        funded_ctx.set_metric_pricing_overrides(Some(
+            crate::instruments::pricing_overrides::MetricPricingOverrides {
+                carry_funding_amount: Some(Money::new(80.0, Currency::USD).expect("money")),
+                ..Default::default()
+            },
+        ));
+        let net_carry = CarryDecompositionCalculator::unpartitioned()
+            .calculate(&mut funded_ctx)
+            .expect("funded carry");
+        assert!(
+            (funded_ctx.computed[&MetricId::FundingCost] - 3.20).abs() < 1e-12,
+            "expected funding cost 3.20, got {}",
+            funded_ctx.computed[&MetricId::FundingCost]
+        );
+        assert!((net_carry - (-3.20)).abs() < 1e-12);
+        assert_eq!(funded_ctx.computed[&MetricId::CarryPeriodDays], 1.0);
+        assert!(!funded_ctx.computed.contains_key(&MetricId::ThetaPeriodDays));
     }
 }

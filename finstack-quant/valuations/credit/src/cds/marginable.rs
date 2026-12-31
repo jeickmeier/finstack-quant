@@ -47,20 +47,22 @@ impl Marginable for CreditDefaultSwap {
     }
 
     fn netting_set_id(&self) -> Option<NettingSetId> {
-        self.margin_spec.as_ref().map(netting_set_id_from_spec)
+        self.margin_spec.as_ref().and_then(netting_set_id_from_spec)
     }
 
-    fn simm_sensitivities(
-        &self,
-        _market: &MarketContext,
-        as_of: Date,
-    ) -> Result<SimmSensitivities> {
+    fn simm_sensitivities(&self, market: &MarketContext, as_of: Date) -> Result<SimmSensitivities> {
         self.validate_for_pricing()?;
-        credit_simm_sensitivities(
-            self.margin_spec.as_ref(),
-            self.notional,
-            self.premium_leg.end <= as_of,
-        )
+        // Preserve exposure for unpaid delayed cash or upfront payments past
+        // protection end (Record 18 §2).
+        let last_cash_date = self
+            .last_payment_date(market, as_of)
+            .ok()
+            .flatten()
+            .unwrap_or(self.premium_leg.end);
+        let upfront_pending = self.upfront.as_ref().is_some_and(|(date, _)| *date > as_of);
+        let exhausted =
+            self.premium_leg.end <= as_of && last_cash_date <= as_of && !upfront_pending;
+        credit_simm_sensitivities(self.margin_spec.as_ref(), self.notional, exhausted)
     }
 
     fn mtm_for_vm(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
